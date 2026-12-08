@@ -52,10 +52,12 @@ export function RemoteNetworkScopeField({
   provider,
   config,
   disabled,
+  standard = false,
 }: {
   readonly provider: RemoteNetworkProvider;
   readonly config: ScopedCloudflareAccessConfig | null;
   readonly disabled: boolean;
+  readonly standard?: boolean;
 }) {
   const { t } = useTranslation();
   const organization = useRemoteNetworkOrganization();
@@ -90,7 +92,7 @@ export function RemoteNetworkScopeField({
         })}
         value={scope}
         disabled={disabled}
-        className="grid gap-3 sm:grid-cols-2"
+        className={standard ? "grid gap-3" : "grid gap-3 sm:grid-cols-2"}
         onValueChange={(value) => {
           if (value !== "personal" && value !== "organization") {
             return;
@@ -114,7 +116,11 @@ export function RemoteNetworkScopeField({
           return (
             <label
               key={value}
-              className="flex cursor-default items-start gap-3 rounded-lg border border-control-border p-3.5 hover:bg-gray-50 has-data-checked:border-primary has-data-checked:bg-gray-50 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50"
+              className={
+                standard
+                  ? "flex cursor-default items-start gap-3 has-data-disabled:opacity-50"
+                  : "flex cursor-default items-start gap-3 rounded-lg border border-control-border p-3.5 hover:bg-gray-50 has-data-checked:border-primary has-data-checked:bg-gray-50 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50"
+              }
             >
               <Radio
                 value={value}
@@ -133,16 +139,20 @@ export function RemoteNetworkScopeField({
                       : $.remoteNetworkScope.members;
                   })}
                 </strong>
-                <span className="text-xs leading-5 text-muted-foreground">
-                  {t(
-                    ($) => {
-                      return value === "personal"
-                        ? $.remoteNetworkScope.personalHelp
-                        : $.remoteNetworkScope.organizationHelp;
-                    },
-                    { organization },
-                  )}
-                </span>
+                {(!standard || value === "organization") && (
+                  <span className="text-xs leading-5 text-muted-foreground">
+                    {standard
+                      ? organization
+                      : t(
+                          ($) => {
+                            return value === "personal"
+                              ? $.remoteNetworkScope.personalHelp
+                              : $.remoteNetworkScope.organizationHelp;
+                          },
+                          { organization },
+                        )}
+                  </span>
+                )}
               </span>
             </label>
           );

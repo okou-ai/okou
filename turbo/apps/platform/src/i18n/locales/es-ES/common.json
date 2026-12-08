@@ -5862,6 +5862,16 @@
       }
     }
   },
+  "privateNetworkSettings": {
+    "cancelReplacement": "Cancelar reemplazo",
+    "close": "Cerrar",
+    "discard": "Descartar cambios",
+    "discardDescription": "Tus cambios no se han guardado.",
+    "discardTitle": "¿Descartar los cambios?",
+    "noConnections": "Aún no hay conexiones",
+    "replace": "Reemplazar",
+    "saveChanges": "Guardar cambios"
+  },
   "projects": {
     "archiveProject": "Archivar",
     "back": "Back",

@@ -1,3 +1,5 @@
+import { privateNetworkSettingsEnabled$ } from "../../signals/private-network-settings.ts";
+import { remoteNetworkLocation$ } from "../../signals/remote-network-location.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
   remoteDeviceCreation$,
@@ -1180,6 +1182,8 @@ function ConnectorsCurrentScopeContent({
 }
 
 function RemoteAccessDialogs() {
+  const settingsEnabled = useLastResolved(privateNetworkSettingsEnabled$);
+  const networkLocation = useGet(remoteNetworkLocation$);
   const scope = useGet(connectorsScope$);
   const session = useGet(authenticatedSessionKey$);
   const setup = useGet(remoteSetup$);
@@ -1188,9 +1192,16 @@ function RemoteAccessDialogs() {
   const devices = useLastResolved(remoteDevicesEnabled$);
   const creating = useGet(remoteDeviceCreation$);
   const deviceId = useGet(selectedRemoteDeviceId$);
+  const compactSettings = Boolean(
+    settingsEnabled && (resource || networkLocation?.id),
+  );
   if (network || (scope === "private-network" && resource)) {
     return (
-      <DialogFlow key={session} maxWidth="2xl" height={600}>
+      <DialogFlow
+        key={session}
+        maxWidth={compactSettings ? "lg" : "2xl"}
+        height={compactSettings ? "content" : 600}
+      >
         {network ? <RemoteNetworkPage /> : <RemoteResourcePage />}
       </DialogFlow>
     );

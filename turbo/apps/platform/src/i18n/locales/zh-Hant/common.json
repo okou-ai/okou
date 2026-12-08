@@ -5768,6 +5768,16 @@
       }
     }
   },
+  "privateNetworkSettings": {
+    "cancelReplacement": "取消取代",
+    "close": "關閉",
+    "discard": "捨棄變更",
+    "discardDescription": "你的變更尚未儲存。",
+    "discardTitle": "捨棄變更？",
+    "noConnections": "尚無連線",
+    "replace": "取代",
+    "saveChanges": "儲存變更"
+  },
   "projects": {
     "archiveProject": "封存",
     "back": "返回",

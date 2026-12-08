@@ -5793,6 +5793,16 @@
       }
     }
   },
+  "privateNetworkSettings": {
+    "cancelReplacement": "Cancel replacement",
+    "close": "Close",
+    "discard": "Discard changes",
+    "discardDescription": "Your changes have not been saved.",
+    "discardTitle": "Discard changes?",
+    "noConnections": "No connections yet",
+    "replace": "Replace",
+    "saveChanges": "Save changes"
+  },
   "projects": {
     "archiveProject": "Archive",
     "back": "Back",

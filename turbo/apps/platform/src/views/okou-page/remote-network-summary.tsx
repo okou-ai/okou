@@ -2,9 +2,10 @@ import {
   NetworkActionsMenu,
   type PrivateNetworkResource,
 } from "./remote-network-actions.tsx";
+import type { ReactNode } from "react";
 import { RemoteNetworkAccessSummary } from "./remote-network-scope.tsx";
 import { useTranslation } from "react-i18next";
-import { useGet, useLoadable } from "ccstate-react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import { sshConnections$ } from "../../signals/ssh.ts";
 import { vncConnections$ } from "../../signals/vnc.ts";
 import { nameCollator$ } from "../../signals/locale-formatters.ts";
@@ -15,6 +16,10 @@ import { Link } from "../router/link.tsx";
 import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
 import { searchParams$ } from "../../signals/route.ts";
 import { ChevronRight, Monitor, Terminal } from "lucide-react";
+import { requestPrivateNetworkSettingsExit$ } from "../../signals/private-network-settings.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
+import { shouldHandleLinkClick } from "../router/link-click.ts";
 import { CloudflareConnectorReferences } from "./cloudflare-connector-references.tsx";
 export function RemoteNetworkSummary({
   resource,
@@ -77,9 +82,11 @@ export function RemoteNetworkSummary({
 export function RemoteNetworkConnections({
   config,
   showHeading = true,
+  standard = false,
 }: {
   readonly config: ScopedCloudflareAccessConfig;
   readonly showHeading?: boolean;
+  readonly standard?: boolean;
 }) {
   const { t } = useTranslation();
   const collator = useGet(nameCollator$);
@@ -97,7 +104,11 @@ export function RemoteNetworkConnections({
   return (
     <section className="grid gap-3">
       {showHeading && (
-        <h3 className="text-base font-semibold">
+        <h3
+          className={
+            standard ? "text-sm font-medium" : "text-base font-semibold"
+          }
+        >
           {t(($) => {
             return $.remoteControlSetup.linkedConnections;
           })}
@@ -106,7 +117,9 @@ export function RemoteNetworkConnections({
       {hosts.length === 0 && !config.customConnectors?.length && (
         <p className="text-sm text-muted-foreground">
           {t(($) => {
-            return $.cloudflareAccess.unused;
+            return standard
+              ? $.privateNetworkSettings.noConnections
+              : $.cloudflareAccess.unused;
           })}
         </p>
       )}
@@ -149,19 +162,11 @@ export function RemoteNetworkConnections({
                 aria-label={host.displayName}
               >
                 {canOpen ? (
-                  <Link
-                    pathname="/connectors"
-                    options={{
-                      searchParams: remoteResourceSearchParams(
-                        params,
-                        host.protocol,
-                        host.id,
-                      ),
-                    }}
-                    className={cn(
-                      rowClass,
-                      "hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-ring",
-                    )}
+                  <NetworkConnectionLink
+                    params={params}
+                    host={host}
+                    standard={standard}
+                    className={rowClass}
                   >
                     {row}
                     <ChevronRight
@@ -169,7 +174,7 @@ export function RemoteNetworkConnections({
                       aria-hidden
                       className="text-muted-foreground"
                     />
-                  </Link>
+                  </NetworkConnectionLink>
                 ) : (
                   <div className={rowClass}>{row}</div>
                 )}
@@ -180,5 +185,52 @@ export function RemoteNetworkConnections({
       )}
       <CloudflareConnectorReferences config={config} />
     </section>
+  );
+}
+
+function NetworkConnectionLink({
+  params,
+  host,
+  standard,
+  className,
+  children,
+}: {
+  readonly params: URLSearchParams;
+  readonly host: { readonly protocol: "ssh" | "vnc"; readonly id: string };
+  readonly standard: boolean;
+  readonly className: string;
+  readonly children: ReactNode;
+}) {
+  const request = useSet(requestPrivateNetworkSettingsExit$);
+  const signal = useGet(pageSignal$);
+  const destination = remoteResourceSearchParams(
+    params,
+    host.protocol,
+    host.id,
+  );
+  return (
+    <Link
+      pathname="/connectors"
+      options={{ searchParams: destination }}
+      onClick={
+        standard
+          ? (event) => {
+              if (shouldHandleLinkClick(event)) {
+                event.preventDefault();
+                detach(
+                  request({ type: "connection", params: destination }, signal),
+                  Reason.DomCallback,
+                );
+              }
+            }
+          : undefined
+      }
+      className={cn(
+        className,
+        "hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-ring",
+      )}
+    >
+      {children}
+    </Link>
   );
 }

@@ -1,3 +1,9 @@
+import {
+  PrivateNetworkCredentials,
+  PrivateNetworkSettingsFooter,
+  usePrivateNetworkForm,
+} from "./private-network-settings.tsx";
+import { RemoteNetworkConnections } from "./remote-network-summary.tsx";
 import { remoteFormVersion } from "../../signals/remote-form-draft.ts";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { RemoteSecretInput } from "./remote-secret-input.tsx";
@@ -9,7 +15,6 @@ import {
 import {
   RemoteNetworkCredentialHelp,
   useRemoteNetworkSubmitLabel,
-  useRemoteNetworkGuidePage,
 } from "./remote-network-help.tsx";
 import { remoteNetworkScopeStatus$ } from "../../signals/remote-network-scope.ts";
 import {
@@ -288,9 +293,11 @@ function AccessCredentialFields() {
 function AccessFields({
   config,
   scopeField,
+  standard = false,
 }: {
   readonly config: CloudflareAccessConfig | null;
   readonly scopeField: ReactNode;
+  readonly standard?: boolean;
 }) {
   const { t } = useTranslation();
   const replace = useGet(cloudflareAccessReplaceToken$);
@@ -309,21 +316,31 @@ function AccessFields({
             placeholder={t(($) => {
               return $.remoteNetworkScope.networkNamePlaceholder;
             })}
-            aria-describedby="cloudflare-name-help"
+            aria-describedby={standard ? undefined : "cloudflare-name-help"}
             required
             pattern=".*\S.*"
             maxLength={128}
             defaultValue={config?.name}
           />
         </label>
-        <p id="cloudflare-name-help" className="text-xs text-muted-foreground">
-          {t(($) => {
-            return $.remoteNetworkScope.networkNameHelp;
-          })}
-        </p>
+        {!standard && (
+          <p
+            id="cloudflare-name-help"
+            className="text-xs text-muted-foreground"
+          >
+            {t(($) => {
+              return $.remoteNetworkScope.networkNameHelp;
+            })}
+          </p>
+        )}
       </div>
       {scopeField}
-      {config && (
+      {config && standard && (
+        <PrivateNetworkCredentials replacing={replace} onReplace={setReplace}>
+          <AccessCredentialFields />
+        </PrivateNetworkCredentials>
+      )}
+      {config && !standard && (
         <label className="flex items-center gap-2 text-sm">
           <Checkbox
             name="replaceToken"
@@ -337,7 +354,7 @@ function AccessFields({
           })}
         </label>
       )}
-      {(!config || replace) && <AccessCredentialFields />}
+      {(!config || (!standard && replace)) && <AccessCredentialFields />}
     </>
   );
 }
@@ -405,19 +422,26 @@ function CloudflareAccessSaveNotice() {
 function CloudflareAccessEditorFields({
   dialog,
   disabled,
+  standard,
 }: {
   readonly dialog: CloudflareAccessDialogState;
   readonly disabled: boolean;
+  readonly standard: boolean;
 }) {
   return (
     <>
       {dialog.kind !== "delete" && (
-        <fieldset disabled={disabled} className="grid min-w-0 gap-4">
+        <fieldset
+          disabled={disabled}
+          className={standard ? "grid min-w-0 gap-6" : "grid min-w-0 gap-4"}
+        >
           <AccessFields
             config={dialog.config}
+            standard={standard}
             scopeField={
               <RemoteNetworkScopeField
                 provider="cloudflare"
+                standard={standard}
                 config={dialog.config}
                 disabled={disabled}
               />
@@ -425,18 +449,25 @@ function CloudflareAccessEditorFields({
           />
         </fieldset>
       )}
-      {dialog.config && <AccessImpact config={dialog.config} />}
+      {dialog.config &&
+        (standard ? (
+          <RemoteNetworkConnections config={dialog.config} standard />
+        ) : (
+          <AccessImpact config={dialog.config} />
+        ))}
     </>
   );
 }
 
 export function CloudflareAccessDialog({
   inline = false,
+  standard = false,
   onCancel,
   onBack,
   saveAction = saveCloudflareAccess$,
 }: {
   readonly inline?: boolean;
+  readonly standard?: boolean;
   readonly onCancel?: () => void;
   readonly onBack?: () => void;
   readonly saveAction?: typeof saveCloudflareAccess$;
@@ -453,33 +484,40 @@ export function CloudflareAccessDialog({
   const scopeStatus = useGet(remoteNetworkScopeStatus$);
   const isSaving = saving.state === "loading";
   const submitLabel = useRemoteNetworkSubmitLabel(dialog?.kind, isSaving);
-  const guide = useRemoteNetworkGuidePage("cloudflare");
+  const ui = usePrivateNetworkForm({
+    provider: "cloudflare",
+    dialog,
+    standard,
+    inline,
+    onCancel,
+    close,
+    mount,
+    title,
+    description,
+  });
+  const { settings } = ui;
   const visible = useRemoteNetworkEditorVisible(inline, dialog);
   if (!dialog || !visible) {
     return null;
   }
   const destructive = dialog.kind === "delete";
-  const saveDisabled =
-    isSaving || uncertain || !!scopeStatus.error || !!conflict;
+  const fieldsDisabled = isSaving || uncertain;
+  const saveDisabled = fieldsDisabled || !!scopeStatus.error || !!conflict;
   return (
     <RemoteEditorFrame
       key={`${dialog.identity}:${dialog.kind}:${dialog.config?.id ?? "new"}`}
-      wide={inline}
+      {...ui.frame}
       formLayout
-      entry={guide}
-      title={title}
-      description={description}
       busy={isSaving}
-      onClose={onCancel ?? close}
+      onClose={ui.dismiss}
     >
       <form
         id="remote-network-cloudflare"
         data-draft-version={remoteFormVersion(dialog)}
-        ref={mount}
-        hidden={Boolean(guide)}
-        className={
-          guide ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col gap-4"
-        }
+        {...ui.form}
+        data-network-provider="cloudflare"
+        data-network-id={dialog.config?.id}
+        data-network-scope={dialog.config?.scope}
         autoComplete="off"
         aria-busy={isSaving}
         onSubmit={(event) => {
@@ -489,10 +527,11 @@ export function CloudflareAccessDialog({
           }
         }}
       >
-        <DialogBody className="grid gap-4">
+        <DialogBody className={ui.bodyClassName}>
           <CloudflareAccessEditorFields
             dialog={dialog}
-            disabled={isSaving || uncertain}
+            standard={settings}
+            disabled={fieldsDisabled}
           />
           <CloudflareAccessConflictNotice />
           {!isSaving && <CloudflareAccessSaveNotice />}
@@ -502,17 +541,25 @@ export function CloudflareAccessDialog({
             configId={dialog.config?.id}
           />
         </DialogBody>
-        <RemoteFormFooter
-          onBack={onBack}
-          onCancel={onCancel ?? close}
-          cancelLabel={t(($) => {
-            return $.cloudflareAccess.cancel;
-          })}
-          cancelDisabled={isSaving}
-          submitDisabled={saveDisabled}
-          destructive={destructive}
-          submitLabel={submitLabel}
-        />
+        {settings && dialog.config ? (
+          <PrivateNetworkSettingsFooter
+            resource={{ kind: "cloudflare", config: dialog.config }}
+            busy={isSaving}
+            disabled={saveDisabled}
+          />
+        ) : (
+          <RemoteFormFooter
+            onBack={onBack}
+            onCancel={ui.dismiss}
+            cancelLabel={t(($) => {
+              return $.cloudflareAccess.cancel;
+            })}
+            cancelDisabled={isSaving}
+            submitDisabled={saveDisabled}
+            destructive={destructive}
+            submitLabel={submitLabel}
+          />
+        )}
       </form>
     </RemoteEditorFrame>
   );
@@ -557,7 +604,9 @@ function CloudflareAccessDeletionReview() {
   );
 }
 
-export function CloudflareAccessDeletionDialog() {
+export function CloudflareAccessDeletionDialog({
+  confirmAction = confirmCloudflareAccessDeletion$,
+}: { readonly confirmAction?: typeof confirmCloudflareAccessDeletion$ } = {}) {
   const { t } = useTranslation();
   const dialog = useLoadable(cloudflareAccessDeletionDialog$);
   const preview = useLoadable(cloudflareAccessDeletionPreview$);
@@ -565,7 +614,7 @@ export function CloudflareAccessDeletionDialog() {
   const acknowledge = useSet(acknowledgeCloudflareAccessDeletion$);
   const error = useGet(cloudflareAccessDeletionError$);
   const close = useSet(closeCloudflareAccessDeletion$);
-  const [saving, confirm] = useLoadableSet(confirmCloudflareAccessDeletion$);
+  const [saving, confirm] = useLoadableSet(confirmAction);
   const signal = useGet(pageSignal$);
   const current = dialog.state === "hasData" ? dialog.data : null;
   if (!current) {

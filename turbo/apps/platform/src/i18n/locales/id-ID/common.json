@@ -5768,6 +5768,16 @@
       }
     }
   },
+  "privateNetworkSettings": {
+    "cancelReplacement": "Batalkan penggantian",
+    "close": "Tutup",
+    "discard": "Buang perubahan",
+    "discardDescription": "Perubahan Anda belum disimpan.",
+    "discardTitle": "Buang perubahan?",
+    "noConnections": "Belum ada koneksi",
+    "replace": "Ganti",
+    "saveChanges": "Simpan perubahan"
+  },
   "projects": {
     "archiveProject": "Arsipkan",
     "back": "Back",

@@ -5768,6 +5768,16 @@
       }
     }
   },
+  "privateNetworkSettings": {
+    "cancelReplacement": "置き換えをキャンセル",
+    "close": "閉じる",
+    "discard": "変更を破棄",
+    "discardDescription": "変更は保存されていません。",
+    "discardTitle": "変更を破棄しますか？",
+    "noConnections": "接続はまだありません",
+    "replace": "置き換える",
+    "saveChanges": "変更を保存"
+  },
   "projects": {
     "archiveProject": "アーカイブ",
     "back": "Back",
