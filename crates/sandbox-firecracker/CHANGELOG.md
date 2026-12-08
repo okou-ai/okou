@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.54.33](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.32...sandbox-firecracker-v0.54.33) (2026-12-08)
+
+
+### Refactoring
+
+* **sandbox-firecracker:** share host command failure reporting ([#54939](https://github.com/okou-ai/okou/issues/54939)) ([bbce48c](https://github.com/okou-ai/okou/commit/bbce48c1fe0497a7ad24aded71e6e51dd4d591ee)) [#54938](https://github.com/okou-ai/okou/issues/54938)
+
 ## [0.54.32](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.31...sandbox-firecracker-v0.54.32) (2026-12-07)
 
 ## [0.54.31](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.30...sandbox-firecracker-v0.54.31) (2026-12-07)
