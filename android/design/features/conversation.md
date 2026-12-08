@@ -317,7 +317,10 @@ usable replies. Historical terminal turns keep their matching expression.
 ### Activity and Stop
 
 Use `Waiting to start` below an accepted manual message when it is
-waiting for a run. During an active run, show the running activity and
+waiting for a run. If the input status reports that a run claimed it before
+conversation history catches up, keep the same Okou header and waiting row
+until history can show the run's activity or outcome. When the run is active,
+switch the activity in place. During an active run, show the running activity and
 Stop below the latest steer while it awaits delivery. Keep the preceding
 reply and work summary above the steer. If the run stops before claiming
 it, keep the message in place and use `Waiting to start` until it is
