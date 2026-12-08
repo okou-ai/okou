@@ -5165,7 +5165,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
 
             releaseDelete.countDown()
             compose.waitUntil(10_000) {
-                currentList()?.let { it.projectList.deletingId == null } == true
+                currentList()?.let { it.projectList.pendingDeletes.isEmpty() } == true
             }
             val failure = "Couldn’t delete the Project."
             compose.onNodeWithText(failure).assertDoesNotExist()
@@ -5228,9 +5228,9 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
 
             releaseDelete.countDown()
             compose.waitUntil(10_000) {
-                val list = currentList()
-                list?.projectList?.deletingId == null &&
-                    list?.projectList?.deleteFeedback?.singleOrNull()?.projectId == CHAT_PROJECT
+                val list = currentList() ?: return@waitUntil false
+                list.projectList.pendingDeletes.isEmpty() &&
+                    list.projectList.deleteFeedback.singleOrNull()?.projectId == CHAT_PROJECT
             }
             compose.onNode(archiveError).assertIsDisplayed()
             compose.onNode(projectError).assertDoesNotExist()
@@ -5300,7 +5300,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         compose.onNodeWithText("Research").assertDoesNotExist()
         compose.waitUntil(10_000) {
             val state = currentList() ?: return@waitUntil false
-            state.projects.isEmpty() && state.projectList.deletingId == null
+            state.projects.isEmpty() && state.projectList.pendingDeletes.isEmpty()
         }
         val deletionMessage = "Project deleted and its chats moved outside Projects."
         assertNull(currentList()?.threads?.single { it.id == CHAT_IN_PROJECT }?.projectId)

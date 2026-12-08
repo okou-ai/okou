@@ -93,7 +93,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         app.responseGate.countDown()
         compose.waitUntil(10_000) {
             val state = currentList() ?: return@waitUntil false
-            state.projectList.canOrganize &&
+            state.projectList.canOrganize(CHAT_PROJECT) &&
                 state.projectsPhase == ChatReadPhase.Ready &&
                 state.threads.any { it.id == CHAT_PERSONAL } &&
                 state.threads.any { it.id == archivedChat }
@@ -298,7 +298,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         }
         app.responseGate.countDown()
         awaitListAndNames()
-        compose.waitUntil(10_000) { currentList()?.projectList?.canOrganize == true }
+        compose.waitUntil(10_000) { currentList()?.projectList?.canOrganize(CHAT_PROJECT) == true }
         compose.onNodeWithText("Operations").performSemanticsAction(SemanticsActions.Expand)
         compose.onNodeWithText("Operations chat 16").assertIsDisplayed()
         val rows = compose.onNodeWithTag("chat_list")
@@ -363,7 +363,9 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         try {
             app.responseGate.countDown()
             awaitListAndNames()
-            compose.waitUntil(10_000) { currentList()?.projectList?.canOrganize == true }
+            compose.waitUntil(10_000) {
+                currentList()?.projectList?.canOrganize(CHAT_PROJECT) == true
+            }
             val research = compose.onNodeWithText("Research")
             research.assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread 1"),
