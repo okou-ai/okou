@@ -2912,7 +2912,7 @@
           "unit": "por membro"
         },
         "pendingState": "{{amount}} pendentes",
-        "rewardsNote": "As recompensas de tarefas expiram 7 dias após a concessão. O check-in reinicia às 00:00 UTC. As do Slack vão para a organização; as demais, para seu saldo pessoal.",
+        "rewardsNote": "Os créditos costumam cair em até 10 minutos após a conclusão de uma tarefa elegível. As recompensas de tarefas expiram 7 dias após a concessão. O check-in reinicia às 00:00 UTC. As do Slack vão para a organização; as demais, para seu saldo pessoal.",
         "slack": {
           "action": "Adicionar",
           "description": "Onde seu time já trabalha",

@@ -2876,7 +2876,7 @@
           "unit": "per member"
         },
         "pendingState": "{{amount}} pending",
-        "rewardsNote": "Task rewards expire 7 days after they are granted. Check-in resets at 00:00 UTC. Slack rewards go to the organization; other rewards go to your personal balance.",
+        "rewardsNote": "Credits usually arrive within 10 minutes of completing an eligible task. Task rewards expire 7 days after they are granted. Check-in resets at 00:00 UTC. Slack rewards go to the organization; other rewards go to your personal balance.",
         "slack": {
           "action": "Add",
           "description": "Where your team already works",

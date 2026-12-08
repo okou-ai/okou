@@ -2867,7 +2867,7 @@
           "unit": "per anggota"
         },
         "pendingState": "{{amount}} tertunda",
-        "rewardsNote": "Hadiah tugas kedaluwarsa 7 hari setelah diberikan. Check in direset pukul 00:00 UTC. Hadiah Slack masuk ke organisasi; hadiah lainnya ke saldo pribadi Anda.",
+        "rewardsNote": "Kredit biasanya masuk dalam waktu 10 menit setelah Anda menyelesaikan tugas yang memenuhi syarat. Hadiah tugas kedaluwarsa 7 hari setelah diberikan. Check in direset pukul 00:00 UTC. Hadiah Slack masuk ke organisasi; hadiah lainnya ke saldo pribadi Anda.",
         "slack": {
           "action": "Tambahkan",
           "description": "Tempat tim kamu sudah bekerja",
