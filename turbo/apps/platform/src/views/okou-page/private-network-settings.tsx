@@ -115,7 +115,7 @@ export function PrivateNetworkSettingsFooter({
           variant="quiet"
           className="mr-auto text-destructive"
           disabled={busy || inUse}
-          title={
+          aria-description={
             inUse
               ? t(($) => {
                   return hasConnectors

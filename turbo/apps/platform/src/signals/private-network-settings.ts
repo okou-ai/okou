@@ -35,8 +35,10 @@ import {
 } from "./remote-network-scope.ts";
 import {
   closeRemoteResource$,
+  closeRemoteNetworkPage$,
   remoteResource$,
 } from "./remote-resource-detail.ts";
+import { remoteNetworkLocation$ } from "./remote-network-location.ts";
 import { searchParams$, updateSearchParams$ } from "./route.ts";
 import { onRef } from "./utils.ts";
 
@@ -44,18 +46,29 @@ export const privateNetworkSettingsEnabled$ = computed(async (get) => {
   return (await get(featureSwitches$))[FeatureSwitchKey.PrivateNetworkSettings];
 });
 
-// The resource route resolves permissions before mounting this entry. Reuse the
-// provider editor's route and initialization so refreshed links work as well.
-export const mountPrivateNetworkSettingsEntry$ = onRef(
-  command(async ({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
+// Route setup and explicit Back actions share the provider's permission checks
+// and editor initialization. Rendering the loading state never starts navigation.
+export const setupPrivateNetworkSettings$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    if (get(remoteNetworkLocation$)) {
+      return;
+    }
     const resource = get(remoteResource$);
+    if (resource?.kind !== "cloudflare" && resource?.kind !== "tailscale") {
+      return;
+    }
+    const enabled = await get(privateNetworkSettingsEnabled$);
+    signal.throwIfAborted();
+    if (!enabled) {
+      return;
+    }
     if (resource?.kind === "cloudflare") {
       const configs = await get(cloudflareAccessConfigs$);
       signal.throwIfAborted();
       const config = configs?.find((item) => {
         return item.id === resource.id;
       });
-      if (config) {
+      if (config && get(remoteResource$) === resource) {
         await set(openCloudflareAccessDialog$, "edit", config, signal);
       }
     } else if (resource?.kind === "tailscale") {
@@ -64,11 +77,25 @@ export const mountPrivateNetworkSettingsEntry$ = onRef(
       const config = configs?.find((item) => {
         return item.id === resource.id;
       });
-      if (config) {
+      if (config && get(remoteResource$) === resource) {
         await set(openTailscaleDialog$, "edit", config, signal);
       }
     }
-  }),
+  },
+);
+
+export const backPrivateNetworkConnection$ = command(
+  async ({ set }, signal: AbortSignal) => {
+    set(closeRemoteResource$);
+    await set(setupPrivateNetworkSettings$, signal);
+  },
+);
+
+export const cancelPrivateNetworkDeletion$ = command(
+  async ({ set }, signal: AbortSignal) => {
+    set(closeRemoteNetworkPage$);
+    await set(setupPrivateNetworkSettings$, signal);
+  },
 );
 
 type SettingsExit =

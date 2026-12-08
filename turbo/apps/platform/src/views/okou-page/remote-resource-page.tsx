@@ -1,13 +1,16 @@
 import {
   privateNetworkSettingsEnabled$,
   closePrivateNetworkConnection$,
-  mountPrivateNetworkSettingsEntry$,
+  backPrivateNetworkConnection$,
+  cancelPrivateNetworkDeletion$,
   savePrivateNetworkCloudflare$,
   deletePrivateNetworkCloudflare$,
   savePrivateNetworkTailscale$,
 } from "../../signals/private-network-settings.ts";
 import { PrivateNetworkReadOnlyFields } from "./private-network-settings.tsx";
 import { searchParams$ } from "../../signals/route.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
 import { remoteNetworkLocation$ } from "../../signals/remote-network-location.ts";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { mountRemoteControlPanel$ } from "../../signals/remote-management-realtime.ts";
@@ -177,7 +180,8 @@ function RemoteResourceDetails({
 function RemoteResourceSummary() {
   const records = useRemoteResourceRecords();
   const standard = useLastResolved(privateNetworkSettingsEnabled$);
-  const mountSettings = useSet(mountPrivateNetworkSettingsEntry$);
+  const backConnection = useSet(backPrivateNetworkConnection$);
+  const signal = useGet(pageSignal$);
   const dismissConnection = useSet(closePrivateNetworkConnection$);
   const returnNetwork = useGet(searchParams$).has("returnNetwork");
   const { t } = useTranslation();
@@ -201,7 +205,7 @@ function RemoteResourceSummary() {
         })}
         onClose={close}
       >
-        <div ref={mountSettings}>
+        <DialogBody>
           <LoadingSkeleton
             variant="fields"
             count={2}
@@ -209,7 +213,7 @@ function RemoteResourceSummary() {
               return $.remoteControlSetup.loading;
             })}
           />
-        </div>
+        </DialogBody>
       </RemoteEditorFrame>
     );
   }
@@ -252,7 +256,15 @@ function RemoteResourceSummary() {
         <RemoteResourceDetails {...records} canManage={canManage} />
       </DialogBody>
       <RemoteDialogFooter>
-        <RemoteBackButton onClick={close} />
+        <RemoteBackButton
+          onClick={
+            standard && returnNetwork
+              ? () => {
+                  detach(backConnection(signal), Reason.DomCallback);
+                }
+              : close
+          }
+        />
         {sshHost && (
           <RemoteConnectionEditButton
             resource={{ kind: "ssh", connection: sshHost }}
@@ -323,8 +335,13 @@ export function RemoteNetworkPage() {
   const close = useSet(closeRemoteNetworkPage$);
   const dismissSettings = useSet(closeRemoteResource$);
   const back = useSet(backRemoteNetworkPage$);
+  const cancelDeletion = useSet(cancelPrivateNetworkDeletion$);
+  const signal = useGet(pageSignal$);
   const enabled = useLastResolved(privateNetworkSettingsEnabled$);
   const standard = Boolean(enabled && location?.id);
+  const cancelSettingsDeletion = () => {
+    detach(cancelDeletion(signal), Reason.DomCallback);
+  };
   const nested = !location?.id || Boolean(parent);
   if (initialization.state !== "hasData") {
     return (
@@ -367,8 +384,8 @@ export function RemoteNetworkPage() {
     <TailscaleDialog
       inline
       standard={standard}
-      onCancel={close}
-      onBack={nested ? back : undefined}
+      onCancel={standard ? cancelSettingsDeletion : close}
+      onBack={standard ? cancelSettingsDeletion : nested ? back : undefined}
       saveAction={
         standard ? savePrivateNetworkTailscale$ : saveRemoteTailscale$
       }
@@ -378,8 +395,8 @@ export function RemoteNetworkPage() {
       <CloudflareAccessDialog
         inline
         standard={standard}
-        onCancel={close}
-        onBack={nested ? back : undefined}
+        onCancel={standard ? cancelSettingsDeletion : close}
+        onBack={standard ? cancelSettingsDeletion : nested ? back : undefined}
         saveAction={
           standard ? savePrivateNetworkCloudflare$ : saveRemoteCloudflare$
         }
