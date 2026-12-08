@@ -18,6 +18,7 @@ import ai.okou.android.SettingsTrigger
 import ai.okou.android.chat.ConnectorConversationAuthorizationHost
 import ai.okou.android.chat.LocalConnectorConversation
 import ai.okou.android.chat.LocalRemoteDeviceActions
+import ai.okou.android.chat.LocalWorkspaceConversationActions
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entryBrandNameStyle
@@ -278,6 +279,8 @@ internal fun SessionRoot(
                         LocalRemoteDeviceActions provides
                             (ready?.remoteDeviceActions ?: opened?.remoteDeviceActions),
                         LocalConnectorConversation provides connectorConversation,
+                        LocalWorkspaceConversationActions provides
+                            (ready?.workspaceActions ?: opened?.workspaceActions),
                     ) {
                         presentation.SaveableStateProvider("workspace", workspaceContent)
                         if (connectorConversation != null) {

@@ -38,6 +38,11 @@ internal sealed interface ConversationActionBlock {
         override val originalUrl: String,
         val kind: RemoteAuthorizationKind,
     ) : ConversationActionBlock
+
+    data class WorkspaceAction(
+        override val originalUrl: String,
+        val request: ConversationWorkspaceRequest,
+    ) : ConversationActionBlock
 }
 
 internal enum class RemoteAuthorizationKind(val pathPrefix: String) {
@@ -402,6 +407,8 @@ private val strictUuidPattern =
 private val connectorSlugPattern = Regex("^[a-z0-9][a-z0-9-]*$")
 private val customConnectorSlugPattern = Regex("^_[a-z0-9][a-z0-9-]{0,60}[a-z0-9]$")
 private val subscriptionResetPath = Regex("^/subscriptions/([^/]+)/reset$")
+private val browserAuthorizationPath =
+    Regex("^/browser/authorize/(vm0_browser_authorization_request_[A-Za-z0-9_-]{43})$")
 private val connectorActionPath =
     Regex("^/connectors/([^/]+)/(authorize|connect|reconnect/([^/]+))$")
 private val connectorAccountActionPath =
@@ -525,8 +532,41 @@ internal fun classifyConversationActionUrl(
     subscriptionResetPath.matchEntire(path)?.let { match ->
         val accountId = match.groupValues[1]
         val keys = searchUrl.queryParameterValues("idempotencyKey")
-        val valid = isStrictUuid(accountId) && keys.size == 1 && isStrictUuid(keys[0])
-        return if (valid) null else invalid
+        if (
+            url.fragment != null ||
+                !isStrictUuid(accountId) ||
+                searchUrl.querySize != 1 ||
+                keys.size != 1 ||
+                !isStrictUuid(keys[0])
+        )
+            return invalid
+        return ConversationActionBlock.WorkspaceAction(
+            value,
+            ConversationWorkspaceRequest.Reset(
+                accountId.lowercase(Locale.ROOT),
+                checkNotNull(keys[0]).lowercase(Locale.ROOT),
+            ),
+        )
+    }
+
+    if (path.startsWith("/browser/authorize/")) {
+        val token =
+            browserAuthorizationPath.matchEntire(path)?.groupValues?.get(1) ?: return invalid
+        if (
+            url.fragment != null ||
+                searchUrl.querySize != searchUrl.queryParameterNames.size ||
+                searchUrl.queryParameterNames.any { it != "threadId" && it != "callbackPrompt" } ||
+                !isValidOptionalCallback(searchUrl, context)
+        )
+            return invalid
+        return ConversationActionBlock.WorkspaceAction(
+            value,
+            ConversationWorkspaceRequest.Browser(
+                token,
+                context.threadId,
+                searchUrl.queryParameter("callbackPrompt"),
+            ),
+        )
     }
 
     connectorAccountActionPath.matchEntire(path)?.let { match ->

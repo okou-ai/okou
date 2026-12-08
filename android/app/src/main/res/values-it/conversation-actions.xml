@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_browser_title">Accesso al browser cloud</string>
+    <string name="conversation_browser_description">Consenti a questa conversazione di usare il browser cloud.</string>
+    <string name="conversation_browser_allow">Consenti il browser cloud</string>
+    <string name="conversation_browser_read_failed">Impossibile verificare questa richiesta di accesso.</string>
+    <string name="conversation_browser_approving">Verifica dell’accesso al browser cloud…</string>
+    <string name="conversation_browser_unconfirmed">L’accesso al browser cloud non è ancora confermato.</string>
+    <string name="conversation_browser_allowed">Accesso al browser cloud consentito</string>
+    <string name="conversation_reset_title">Azzera l’utilizzo di Codex</string>
+    <string name="conversation_reset_reconnect">Ricollega questo account Codex per azzerare l’utilizzo.</string>
+    <string name="conversation_reset_unsupported">L’azzeramento dell’utilizzo non è disponibile per questo account.</string>
+    <string name="conversation_reset_credits_unknown">Il saldo dei crediti di azzeramento non è disponibile.</string>
+    <string name="conversation_reset_no_credit">Non ci sono crediti di azzeramento disponibili.</string>
+    <string name="conversation_reset_done">Utilizzo di Codex azzerato</string>
+    <string name="conversation_reset_nothing">Non c’era alcun utilizzo da azzerare.</string>
+</resources>

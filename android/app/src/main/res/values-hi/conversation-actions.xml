@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_browser_title">Cloud Browser का ऐक्सेस</string>
+    <string name="conversation_browser_description">इस बातचीत को Cloud Browser इस्तेमाल करने की अनुमति दें।</string>
+    <string name="conversation_browser_allow">Cloud Browser की अनुमति दें</string>
+    <string name="conversation_browser_read_failed">Cloud Browser के इस अनुरोध की जाँच नहीं हो सकी।</string>
+    <string name="conversation_browser_approving">Cloud Browser ऐक्सेस की जाँच हो रही है…</string>
+    <string name="conversation_browser_unconfirmed">Cloud Browser ऐक्सेस की पुष्टि नहीं हुई है।</string>
+    <string name="conversation_browser_allowed">Cloud Browser का ऐक्सेस दिया गया</string>
+    <string name="conversation_reset_title">Codex का इस्तेमाल रीसेट करें</string>
+    <string name="conversation_reset_reconnect">इस्तेमाल रीसेट करने के लिए इस Codex खाते को फिर से कनेक्ट करें।</string>
+    <string name="conversation_reset_unsupported">इस खाते का इस्तेमाल रीसेट नहीं किया जा सकता।</string>
+    <string name="conversation_reset_credits_unknown">रीसेट क्रेडिट की शेष राशि उपलब्ध नहीं है।</string>
+    <string name="conversation_reset_no_credit">कोई रीसेट क्रेडिट उपलब्ध नहीं है।</string>
+    <string name="conversation_reset_done">Codex का इस्तेमाल रीसेट हो गया</string>
+    <string name="conversation_reset_nothing">रीसेट करने के लिए कोई इस्तेमाल नहीं था।</string>
+</resources>

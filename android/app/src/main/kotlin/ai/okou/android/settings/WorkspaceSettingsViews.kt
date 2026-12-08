@@ -787,25 +787,29 @@ private fun ModelAccountResetSection(
 }
 
 @Composable
+internal fun modelAccountQuotaLabel(quota: ModelAccountQuota): String {
+    val seconds = quota.windowSeconds
+    return when {
+        seconds == 604_800.0 || seconds == null && quota.period == QuotaPeriod.Week ->
+            stringResource(R.string.settings_weekly_quota)
+        seconds != null && seconds >= 86_400 && seconds % 86_400 == 0.0 ->
+            stringResource(R.string.settings_day_quota, (seconds / 86_400).toInt())
+        seconds != null && seconds >= 3_600 && seconds % 3_600 == 0.0 ->
+            stringResource(R.string.settings_hour_quota, (seconds / 3_600).toInt())
+        seconds != null && seconds >= 60 && seconds % 60 == 0.0 ->
+            stringResource(R.string.settings_minute_quota, (seconds / 60).toInt())
+        seconds == null && quota.period == QuotaPeriod.Short ->
+            stringResource(R.string.settings_hour_quota, 5)
+        else -> stringResource(R.string.settings_quota)
+    }
+}
+
+@Composable
 private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier, nowMillis: Long) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
     val locale = LocalLocale.current.platformLocale
-    val seconds = quota.windowSeconds
-    val label =
-        when {
-            seconds == 604_800.0 || seconds == null && quota.period == QuotaPeriod.Week ->
-                stringResource(R.string.settings_weekly_quota)
-            seconds != null && seconds >= 86_400 && seconds % 86_400 == 0.0 ->
-                stringResource(R.string.settings_day_quota, (seconds / 86_400).toInt())
-            seconds != null && seconds >= 3_600 && seconds % 3_600 == 0.0 ->
-                stringResource(R.string.settings_hour_quota, (seconds / 3_600).toInt())
-            seconds != null && seconds >= 60 && seconds % 60 == 0.0 ->
-                stringResource(R.string.settings_minute_quota, (seconds / 60).toInt())
-            seconds == null && quota.period == QuotaPeriod.Short ->
-                stringResource(R.string.settings_hour_quota, 5)
-            else -> stringResource(R.string.settings_quota)
-        }
+    val label = modelAccountQuotaLabel(quota)
     val remaining = quota.remaining
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -42,6 +42,7 @@ import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactService
 import ai.okou.android.chat.AblyRealtimeConnection
 import ai.okou.android.chat.AssistantRecoveryService
+import ai.okou.android.chat.BrowserConversationService
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerService
@@ -119,6 +120,9 @@ interface WorkspaceSession :
         get() = null
 
     val connectors: ConnectorService?
+        get() = null
+
+    val conversationBrowser: BrowserConversationService?
         get() = null
 
     val workflowService: WorkflowService?
@@ -208,6 +212,7 @@ class CanonicalWorkspaceSession(
         get() = builtInToolsService
 
     override val connectors = ConnectorService(api)
+    override val conversationBrowser = BrowserConversationService(api)
     override val remoteDevices: RemoteDeviceActionService
         get() = this
 

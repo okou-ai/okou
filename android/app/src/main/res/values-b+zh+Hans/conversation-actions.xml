@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_browser_title">云浏览器权限</string>
+    <string name="conversation_browser_description">允许此对话使用云浏览器。</string>
+    <string name="conversation_browser_allow">允许使用云浏览器</string>
+    <string name="conversation_browser_read_failed">无法检查此云浏览器请求。</string>
+    <string name="conversation_browser_approving">正在检查云浏览器权限…</string>
+    <string name="conversation_browser_unconfirmed">尚未确认云浏览器权限。</string>
+    <string name="conversation_browser_allowed">已允许使用云浏览器</string>
+    <string name="conversation_reset_title">重置 Codex 用量</string>
+    <string name="conversation_reset_reconnect">请重新连接此 Codex 账户以重置用量。</string>
+    <string name="conversation_reset_unsupported">此账户无法重置用量。</string>
+    <string name="conversation_reset_credits_unknown">无法获取重置次数。</string>
+    <string name="conversation_reset_no_credit">没有可用的重置次数。</string>
+    <string name="conversation_reset_done">已重置 Codex 用量</string>
+    <string name="conversation_reset_nothing">没有需要重置的用量。</string>
+</resources>

@@ -17,6 +17,7 @@ import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ConnectorConversationModel
+import ai.okou.android.chat.ConversationWorkspaceRequest
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectExpansionStore
@@ -24,6 +25,7 @@ import ai.okou.android.chat.RemoteDeviceActionModel
 import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchRecentChatsStore
+import ai.okou.android.chat.WorkspaceConversationActionModel
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.connectors.ConnectorModel
@@ -101,6 +103,7 @@ data class ReadyWorkspace(
     val forYou: ai.okou.android.foryou.ForYouModel? = null,
     val remoteDeviceActions: RemoteDeviceActionModel? = null,
     val connectorConversation: ConnectorConversationModel? = null,
+    val workspaceActions: WorkspaceConversationActionModel? = null,
 ) {
     val instructions
         get() = entries.instructions
@@ -171,6 +174,7 @@ sealed interface OpeningWorkspace {
         val forYou: ai.okou.android.foryou.ForYouModel?,
         val remoteDeviceActions: RemoteDeviceActionModel? = null,
         val connectorConversation: ConnectorConversationModel? = null,
+        val workspaceActions: WorkspaceConversationActionModel? = null,
     ) : OpeningWorkspace
 }
 
@@ -225,6 +229,7 @@ private class ConversationActionRecovery(
     val identity: WorkspaceIdentity,
     val devices: List<RemoteDeviceActionModel.Entry>,
     val connectors: Map<String, ConnectorConversationModel.Entry>,
+    val workspaceActions: Map<ConversationWorkspaceRequest, WorkspaceConversationActionModel.Entry>,
 )
 
 private fun NativeSession?.sameSignIn(other: NativeSession?): Boolean =
@@ -314,12 +319,17 @@ class SessionModel(
         if (reauthorizing) {
             val devices = ready?.remoteDeviceActions ?: opened?.remoteDeviceActions
             val connectors = ready?.connectorConversation ?: opened?.connectorConversation
-            if (identity != null && (devices != null || connectors != null)) {
+            val workspaceActions = ready?.workspaceActions ?: opened?.workspaceActions
+            if (
+                identity != null &&
+                    (devices != null || connectors != null || workspaceActions != null)
+            ) {
                 actionRecovery =
                     ConversationActionRecovery(
                         identity,
                         devices?.recoveryEntries().orEmpty(),
                         connectors?.recoveryEntries().orEmpty(),
+                        workspaceActions?.recover().orEmpty(),
                     )
             }
         } else {
@@ -888,6 +898,16 @@ class SessionModel(
                             )
                         }
                     }
+                val workspaceActions = store.workspaceModel {
+                    WorkspaceConversationActionModel(
+                        owner.conversationBrowser,
+                        owner,
+                        owner,
+                        chats::refreshAfterSend,
+                        { workspaceFailure(ticket, snapshot, it) },
+                        recoveredActions?.workspaceActions.orEmpty(),
+                    )
+                }
                 val opened =
                     OpeningWorkspace.Authorized(
                         identity,
@@ -903,6 +923,7 @@ class SessionModel(
                         forYou,
                         remoteDeviceActions,
                         connectorConversation,
+                        workspaceActions,
                     )
                 entrySelection = null
                 setUiState(
@@ -1313,6 +1334,7 @@ class SessionModel(
                         forYou = opened.forYou,
                         remoteDeviceActions = opened.remoteDeviceActions,
                         connectorConversation = opened.connectorConversation,
+                        workspaceActions = opened.workspaceActions,
                     ),
                 working = false,
                 cachedPreferences = null,

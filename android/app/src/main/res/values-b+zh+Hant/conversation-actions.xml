@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_browser_title">雲端瀏覽器權限</string>
+    <string name="conversation_browser_description">允許此對話使用雲端瀏覽器。</string>
+    <string name="conversation_browser_allow">允許使用雲端瀏覽器</string>
+    <string name="conversation_browser_read_failed">無法檢查這項雲端瀏覽器請求。</string>
+    <string name="conversation_browser_approving">正在檢查雲端瀏覽器權限…</string>
+    <string name="conversation_browser_unconfirmed">尚未確認雲端瀏覽器權限。</string>
+    <string name="conversation_browser_allowed">已允許使用雲端瀏覽器</string>
+    <string name="conversation_reset_title">重設 Codex 用量</string>
+    <string name="conversation_reset_reconnect">請重新連接此 Codex 帳戶以重設用量。</string>
+    <string name="conversation_reset_unsupported">此帳戶無法重設用量。</string>
+    <string name="conversation_reset_credits_unknown">無法取得重設次數。</string>
+    <string name="conversation_reset_no_credit">沒有可用的重設次數。</string>
+    <string name="conversation_reset_done">已重設 Codex 用量</string>
+    <string name="conversation_reset_nothing">沒有需要重設的用量。</string>
+</resources>

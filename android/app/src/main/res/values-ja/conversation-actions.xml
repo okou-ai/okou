@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_browser_title">クラウドブラウザへのアクセス</string>
+    <string name="conversation_browser_description">この会話でクラウドブラウザの使用を許可します。</string>
+    <string name="conversation_browser_allow">クラウドブラウザを許可</string>
+    <string name="conversation_browser_read_failed">クラウドブラウザのリクエストを確認できませんでした。</string>
+    <string name="conversation_browser_approving">クラウドブラウザへのアクセスを確認中…</string>
+    <string name="conversation_browser_unconfirmed">クラウドブラウザへのアクセスは未確認です。</string>
+    <string name="conversation_browser_allowed">クラウドブラウザへのアクセスを許可しました</string>
+    <string name="conversation_reset_title">Codex の使用量をリセット</string>
+    <string name="conversation_reset_reconnect">使用量をリセットするには、この Codex アカウントを再接続してください。</string>
+    <string name="conversation_reset_unsupported">このアカウントの使用量はリセットできません。</string>
+    <string name="conversation_reset_credits_unknown">リセットクレジットの残高を取得できません。</string>
+    <string name="conversation_reset_no_credit">利用できるリセットクレジットがありません。</string>
+    <string name="conversation_reset_done">Codex の使用量をリセットしました</string>
+    <string name="conversation_reset_nothing">リセットする使用量がありませんでした。</string>
+</resources>

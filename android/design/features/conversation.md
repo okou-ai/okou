@@ -713,6 +713,19 @@ After a confirmed connection or policy write, reconcile the follow-up using
 the original chat input ID. Offer a follow-up retry if delivery is uncertain.
 Keep ordinary links inside Markdown tables.
 
+### Cloud Browser authorization and usage resets
+
+Show Cloud Browser authorization in the source chat. Check the request
+against that chat before enabling Allow. Cancel keeps the request inert in
+the current workspace session. After authorization, use the request ID to
+send or reconcile the optional follow-up. Read back an uncertain
+authorization before offering another action.
+
+Show the Codex account, usage windows, renewal and reset credits on the
+reset card. Use the shared reset confirmation with the account label before
+submitting. Keep the original link's idempotency key for any submission
+retry, including when the account has since used its last credit.
+
 ## Inline images and video
 
 Render complete Markdown image nodes (`![...](...)`) in replies and independent

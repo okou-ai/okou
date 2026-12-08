@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_browser_title">Akses browser cloud</string>
+    <string name="conversation_browser_description">Izinkan percakapan ini menggunakan browser cloud.</string>
+    <string name="conversation_browser_allow">Izinkan browser cloud</string>
+    <string name="conversation_browser_read_failed">Permintaan akses browser cloud ini tidak dapat diperiksa.</string>
+    <string name="conversation_browser_approving">Memeriksa akses browser cloud…</string>
+    <string name="conversation_browser_unconfirmed">Akses browser cloud belum terkonfirmasi.</string>
+    <string name="conversation_browser_allowed">Akses browser cloud diizinkan</string>
+    <string name="conversation_reset_title">Reset penggunaan Codex</string>
+    <string name="conversation_reset_reconnect">Hubungkan kembali akun Codex ini untuk mereset penggunaan.</string>
+    <string name="conversation_reset_unsupported">Penggunaan untuk akun ini tidak dapat direset.</string>
+    <string name="conversation_reset_credits_unknown">Saldo kredit reset tidak tersedia.</string>
+    <string name="conversation_reset_no_credit">Tidak ada kredit reset yang tersedia.</string>
+    <string name="conversation_reset_done">Penggunaan Codex direset</string>
+    <string name="conversation_reset_nothing">Tidak ada penggunaan yang perlu direset.</string>
+</resources>

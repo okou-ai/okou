@@ -20,6 +20,19 @@ import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 internal interface CanonicalApi {
+    @GET("/api/browser/authorization-requests/{requestToken}")
+    suspend fun `browserAuthorizationRequest`(
+        @Header("Authorization") token: String,
+        @Path("requestToken") `pathRequestToken`: String,
+    ): Response<BrowserAuthorizationRequest>
+
+    @POST("/api/browser/authorization-requests/{requestToken}/apply")
+    suspend fun `applyBrowserAuthorizationRequest`(
+        @Header("Authorization") token: String,
+        @Path("requestToken") `pathRequestToken`: String,
+        @Body body: ApplyBrowserAuthorizationRequest,
+    ): Response<BrowserAuthorizationResult>
+
     @GET("/api/connector-catalog/discovery")
     suspend fun `connectorDiscovery`(
         @Header("Authorization") token: String,
