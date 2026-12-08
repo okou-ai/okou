@@ -113,12 +113,8 @@ async function editDesktop(desktop: VncConnectionResponse): Promise<void> {
     path: `/connectors?scope=remote-control&remoteResource=vnc:${desktop.id}`,
     featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
-  await waitFor(() => {
-    expect(getConnectorAction("button", "Edit connection")).toBeEnabled();
-  });
-  click(getConnectorAction("button", "Edit connection"));
   await expect(
-    screen.findByRole("heading", { name: "Edit connection" }),
+    screen.findByRole("dialog", { name: desktop.displayName }),
   ).resolves.toBeInTheDocument();
 }
 
@@ -378,11 +374,10 @@ test("Detached native editing preserves both trust layers and requires explicit 
   click(getConnectorAction("button", "Save"));
 
   await waitFor(() => {
-    expect(getConnectorAction("button", "Edit connection")).toBeEnabled();
+    expect(
+      screen.queryByRole("dialog", { name: detached.displayName }),
+    ).not.toBeInTheDocument();
   });
-  expect(
-    screen.queryByRole("heading", { name: "Edit connection" }),
-  ).not.toBeInTheDocument();
   expect(
     screen.queryByText(
       "This private-network route needs a new configuration. It cannot connect until it is rebound.",

@@ -176,7 +176,10 @@ export function RemoteConnectionNetwork({
   return (
     <div className="grid gap-2">
       <div className="flex items-center justify-between gap-2">
-        <label htmlFor="remote-connection-network">
+        <label
+          htmlFor="remote-connection-network"
+          className="text-sm font-medium text-foreground"
+        >
           {t(($) => {
             return $.remoteControlSetup.connectionMethod;
           })}

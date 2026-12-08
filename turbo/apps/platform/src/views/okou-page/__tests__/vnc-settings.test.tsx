@@ -231,7 +231,10 @@ test("A stale VNC host generation blocks deletion", async () => {
     context,
     path: `/connectors?scope=remote-control&remoteResource=vnc:${desktop.id}`,
   });
-  click(await remoteMenuItem(desktop.displayName, "Delete connection"));
+  const editor = await screen.findByRole("dialog", {
+    name: desktop.displayName,
+  });
+  click(await findFastControl("button", "Delete connection", editor));
 
   const dialog = await confirmIn("Delete connection");
 

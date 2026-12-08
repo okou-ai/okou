@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   sshAuthorizationContract,
   type SshAuthorization,
@@ -12,7 +13,10 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { createMessageExperienceHelpers } from "./chat-message-experience-test-helpers.ts";
+import {
+  createMessageExperienceHelpers,
+  findFastControl,
+} from "./chat-message-experience-test-helpers.ts";
 import type { ScopedCloudflareAccessConfig } from "@okouai/api-contracts/contracts/cloudflare-access";
 import { SSH_ERROR_CODES } from "@okouai/api-contracts/contracts/ssh-errors";
 import {
@@ -22,10 +26,7 @@ import {
 } from "@okouai/api-contracts/contracts/ssh-connections";
 import type { SshCredentialResponse } from "@okouai/api-contracts/contracts/ssh-credentials";
 import userEvent from "@testing-library/user-event";
-import {
-  remoteMenuItem,
-  getConnectorAction,
-} from "./connector-page-test-helpers.ts";
+import { getConnectorAction } from "./connector-page-test-helpers.ts";
 import {
   mockRemoteInventory,
   REMOTE_TIMESTAMP,
@@ -284,16 +285,17 @@ async function choose(combobox: string, option: string): Promise<void> {
 }
 
 const REBIND_GUIDANCE =
-  "This host needs a new Cloudflare Access configuration. Edit it to rebind or choose Direct. It will not connect until you do.";
+  "Choose a permitted Cloudflare Access configuration or Direct to restore this host. Nothing will change until you save.";
 
 async function openHost(host: SshConnectionResponse): Promise<void> {
   await setupPage({
     context,
     path: `/connectors?scope=remote-control&remoteResource=ssh:${host.id}`,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
-  await waitFor(() => {
-    expect(getConnectorAction("button", "Edit connection")).toBeEnabled();
-  });
+  await expect(
+    screen.findByRole("dialog", { name: host.displayName }),
+  ).resolves.toBeInTheDocument();
 }
 
 async function openEditor(host: SshConnectionResponse): Promise<void> {
@@ -302,17 +304,13 @@ async function openEditor(host: SshConnectionResponse): Promise<void> {
 }
 
 async function editOpenHost(): Promise<void> {
-  click(getConnectorAction("button", "Edit connection"));
-  await expect(
-    screen.findByRole("heading", { name: "Edit connection" }),
-  ).resolves.toBeInTheDocument();
-  click(screen.getByText("Connection settings"));
+  click(await screen.findByText("Connection settings"));
 }
 
 async function saveAndReturn(): Promise<void> {
   click(getConnectorAction("button", "Save"));
   await waitFor(() => {
-    expect(getConnectorAction("button", "Edit connection")).toBeEnabled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 }
 
@@ -394,6 +392,8 @@ test("An eligible protected host can explicitly change to Direct", async () => {
   expect(screen.getByLabelText("Port")).toHaveValue(22);
 
   await saveAndReturn();
+  click(await findFastControl("link", protectedHost.displayName));
+  await screen.findByRole("dialog", { name: protectedHost.displayName });
   await editOpenHost();
 
   expect(
@@ -461,7 +461,10 @@ async function openDeletion(
       session: { token: OWNER_TOKEN, id: OWNER_SESSION_ID },
     },
   });
-  click(await remoteMenuItem(connection.displayName, "Delete connection"));
+  const editor = await screen.findByRole("dialog", {
+    name: connection.displayName,
+  });
+  click(await findFastControl("button", "Delete connection", editor));
   return await screen.findByRole("dialog", { name: "Delete connection" });
 }
 
@@ -540,10 +543,14 @@ test.each([
 
     click(getConnectorAction("button", "Cancel", dialog));
 
-    await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();
-    expect(
-      screen.queryByRole("dialog", { name: "Delete connection" }),
-    ).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Delete connection" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("dialog", { name: saved.displayName }),
+      ).not.toBeInTheDocument();
+    });
   },
 );
 
@@ -609,7 +616,14 @@ test("A same-session token refresh preserves the deletion snapshot and uses the 
   clerk.stateChanged();
   click(getConnectorAction("button", "Delete connection", dialog));
 
-  await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("dialog", { name: "Delete connection" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: "Build host" }),
+    ).not.toBeInTheDocument();
+  });
   expect(
     screen.queryByRole("heading", { name: "Build host" }),
   ).not.toBeInTheDocument();

@@ -283,19 +283,26 @@ async function mac() {
 test("remote-control-guided-setup-090 Opening identity and permissions shows one endpoint and network and enables this desktop for chats by default", async () => {
   const { device, net, changed } = await mac();
   const details = within(
-    await screen.findByRole("dialog", { name: "Connection details" }),
+    await screen.findByRole("dialog", { name: device.displayName }),
   );
-  await details.findByText(device.displayName);
+  click(
+    await screen.findByText("Connection settings", { selector: "summary" }),
+  );
+  expect(details.getAllByText(net.name)).toHaveLength(1);
+  expect(details.getByLabelText("Device address")).toHaveValue(device.host);
+  expect(details.getByLabelText("Port")).toHaveValue(device.port);
   const section = await screen.findByText(
     "Server identity and chat permissions",
     { selector: "summary" },
   );
   click(section);
-  expect(details.getAllByText(net.name)).toHaveLength(1);
-  expect(details.getAllByText(device.host + ":" + device.port)).toHaveLength(1);
-  expect(screen.getByText("Mac operator")).toBeVisible();
+  const securityDetails = section.closest("details");
+  if (!securityDetails) {
+    throw new Error("Expected security details section");
+  }
+  expect(within(securityDetails).getByText("Mac operator")).toBeVisible();
   await expect(
-    screen.findByText(/Mac VNC \(Apple DH\)/),
+    within(securityDetails).findByText(/Mac VNC \(Apple DH\)/),
   ).resolves.toBeVisible();
   expect(document.body).toHaveTextContent(/Authentication method.*Apple DH/s);
   expect(screen.queryByText(/RFB destination/i)).toBeNull();
@@ -314,10 +321,9 @@ test("remote-control-guided-setup-090 Opening identity and permissions shows one
 });
 test("remote-control-guided-setup-095 On-demand login and protocol explanations preserve the Mac editor's optional password", async () => {
   await mac();
-  await press("Edit connection");
   await screen.findByLabelText("Username");
   expect(
-    screen.getAllByText("Login information", { exact: true }),
+    screen.getAllByRole("heading", { name: "Login information" }),
   ).toHaveLength(1);
   expect(field("Username")).toHaveValue("operator");
   const secret = field("Password");

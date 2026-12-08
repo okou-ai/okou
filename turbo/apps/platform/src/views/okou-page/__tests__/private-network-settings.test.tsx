@@ -229,11 +229,11 @@ test("A linked connection returns to settings with Back and leaves the modal wit
   expect(remove).toBeDisabled();
   expect(remove).toHaveAccessibleDescription(/SSH or VNC hosts.*rebind/i);
   click(await findFastControl("link", "Office SSHSSH"));
-  await screen.findByRole("dialog", { name: "Connection details" });
-  click(await findFastControl("button", "Back"));
+  await screen.findByRole("dialog", { name: host.displayName });
+  click(await findFastControl("button", "Cancel"));
   await screen.findByLabelText("Network name");
   click(await findFastControl("link", "Office SSHSSH"));
-  await screen.findByRole("dialog", { name: "Connection details" });
+  await screen.findByRole("dialog", { name: host.displayName });
   click(await findFastControl("button", "Close"));
   await waitFor(() => {
     return expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -306,8 +306,8 @@ test("A modified connection link stays native and keyboard navigation protects t
   });
   await user.keyboard("{Enter}");
   click(await findFastControl("button", "Discard changes"));
-  await screen.findByRole("dialog", { name: "Connection details" });
-  click(await findFastControl("button", "Back"));
+  await screen.findByRole("dialog", { name: host.displayName });
+  click(await findFastControl("button", "Cancel"));
   await expect(screen.findByLabelText("Network name")).resolves.toHaveValue(
     "Office network",
   );
