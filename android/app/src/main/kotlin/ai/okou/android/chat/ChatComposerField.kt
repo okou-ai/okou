@@ -225,7 +225,7 @@ internal fun ChatComposerField(
             withFrameNanos {}
             editorFocus.requestFocus()
             if (input.value.text == original.text)
-                input.edit(input.value.copy(selection = original.selection))
+                input.replace(input.value.copy(selection = original.selection))
             if (restoreIme) keyboard?.show()
             destinationReturn = null
         }
@@ -326,7 +326,7 @@ internal fun ChatComposerField(
             if (restore.keyboard) keyboard?.show()
         }
         val editor = latestInput
-        editor.edit(editor.value.copy(selection = restore.selection))
+        editor.replace(editor.value.copy(selection = restore.selection))
         uploadedAttachmentReturn = null
     }
     val editingEnabled by
@@ -388,7 +388,8 @@ internal fun ChatComposerField(
         if (token != null && editor.value.activeWorkflowToken() != token) return
         val updated = editor.value.insertWorkflow(item.name, token)
         dismissedWorkflowInput = updated
-        if (editor.edit(updated)) model.edit(target, updated.text)
+        editor.replace(updated)
+        if (updated.text != editor.value.text) model.edit(target, updated.text)
     }
     val workflowStart = workflowToken?.range?.start
     LaunchedEffect(target.key, workflowStart, workflowCatalog) {
@@ -428,7 +429,7 @@ internal fun ChatComposerField(
             restoreSendFocus = false
             attachmentConfirmation = null
             val current = latestInput.value
-            latestInput.edit(current.copy(selection = TextRange(current.text.length)))
+            latestInput.replace(current.copy(selection = TextRange(current.text.length)))
         }
     }
     val sendEnabled = sendAvailable && state.canSend(target)
@@ -516,7 +517,7 @@ internal fun ChatComposerField(
         if (followup == null || !hasDraft) return@LaunchedEffect
         val editor = latestInput
         val updated = insertConversationFollowup(editor.value.text, followup)
-        editor.edit(updated)
+        editor.replace(updated)
         if (updated.text != editor.value.text) model.edit(target, updated.text)
         android.util.Log.i(
             "FollowupProbe",
@@ -677,7 +678,7 @@ internal fun ChatComposerField(
                             val previous = inputBeforeOptions
                             val editor = latestInput
                             if (previous != null && previous.text == editor.value.text) {
-                                editor.edit(editor.value.copy(selection = previous.selection))
+                                editor.replace(editor.value.copy(selection = previous.selection))
                             }
                             inputBeforeOptions = null
                         },

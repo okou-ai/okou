@@ -282,7 +282,7 @@ class NativeRealtimeTest {
             if (probeAttempt >= 30) {
                 editor.text = "Keep this draft"
                 ime(true)
-                if (probeAttempt >= 40) {
+                if (probeAttempt in 40..49) {
                     condition("Hold the real IME composing callback before the native tap") {
                         FollowupInputProbe.pending != null
                     }
@@ -377,12 +377,12 @@ class NativeRealtimeTest {
                     device.findObject(By.pkg(app.packageName).clazz("android.widget.EditText"))
                 input?.text == expectedDraft && input.isFocused
             }
-            if (probeAttempt >= 0) {
+            if (probeAttempt in 0..49) {
                 android.util.Log.i(
                     "FollowupProbe",
                     "attempt=$probeAttempt; native success; modelLength=${composer?.uiState?.value?.entry(target)?.text?.length}",
                 )
-                if (probeAttempt == 49) ScreenshotCapture.capture("followup-probe.png")
+                if (probeAttempt == 44) ScreenshotCapture.capture("followup-probe.png")
                 return
             }
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
