@@ -2,6 +2,7 @@ import { remoteMenuItem } from "./connector-page-test-helpers.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { setupPage, click, fill } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
@@ -22,7 +23,11 @@ const context = testContext();
 const directory = "/connectors?scope=remote-control",
   subject = "Illustration desk";
 async function openDevice() {
-  await setupPage({ context, path: directory });
+  await setupPage({
+    context,
+    path: directory,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   click(await findFastControl("link", /Illustration desk/u));
   return screen.findByRole("dialog", { name: "Connection details" });
 }
@@ -69,7 +74,11 @@ test("vnc-settings-047 A saved connection is deleted only after confirming its d
 });
 test("vnc-settings-021 The direct connection step rejects private device addresses and enables Continue for a public IPv4-mapped address", async () => {
   mockRemoteInventory(context);
-  await setupPage({ context, path: directory + "&setup=vnc&step=connection" });
+  await setupPage({
+    context,
+    path: directory + "&setup=vnc&step=connection",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   const host = await screen.findByRole("textbox", { name: /Device address/u });
   const next = await findFastControl("button", "Continue");
   for (const value of [
@@ -108,6 +117,7 @@ async function rsaEditor() {
   await setupPage({
     context,
     path: directory + "&setup=vnc&step=trust&vncProfile=rsa_aes_ra2",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
   return {
     pin: await screen.findByLabelText(/Server RSA wire-key SHA256/u),
@@ -251,6 +261,7 @@ async function begin(type: Source, ownerLabel?: () => string) {
   await setupPage({
     context,
     path: "/connectors?scope=remote-control&remoteView=credentials&type=vnc",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
   return { dialog: await dialogFor(type), saved };
 }

@@ -1,4 +1,5 @@
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse } from "msw";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -24,7 +25,11 @@ function field(label: string | RegExp) {
 }
 async function review() {
   mockRemoteInventory(context);
-  await setupPage({ context, path: route });
+  await setupPage({
+    context,
+    path: route,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   await screen.findByText("Choose a VNC login method");
   await press("Continue");
   await screen.findByText("Connect a device");

@@ -2,6 +2,7 @@ import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-r
 import { runnerSshContract } from "@okouai/api-contracts/contracts/runner-ssh";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-credentials";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -18,6 +19,7 @@ import { runnerSshRoutes } from "../runner-ssh";
 import { sshConnectionsRoutes } from "../ssh-connections";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
@@ -102,9 +104,21 @@ function enable(actor: ApiTestUser, connection: Host) {
   );
 }
 
+async function disableRemoteDevices(actor: ApiTestUser) {
+  if (!actor.orgId) {
+    throw new Error("Expected an organization member");
+  }
+  await updateFeatureSwitchesForUser(
+    context,
+    { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+    { [FeatureSwitchKey.RemoteDevices]: false },
+  );
+}
+
 async function launch() {
   const owner = await publicChatActor(context);
   const { actor } = owner;
+  await disableRemoteDevices(actor);
   const kms = useSecretKmsProbe();
   const original = await host(actor);
   await enable(actor, original);
@@ -710,6 +724,7 @@ test(
   async () => {
     const owner = await publicChatActor(context);
     const { actor } = owner;
+    await disableRemoteDevices(actor);
     const id = randomUUID();
     const privateKey = "  synthetic release key\n";
     const passphrase = " synthetic release passphrase ";

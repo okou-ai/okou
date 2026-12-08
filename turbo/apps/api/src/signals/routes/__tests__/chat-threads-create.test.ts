@@ -15,6 +15,7 @@ import {
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { describe, expect, it } from "vitest";
 
@@ -42,6 +43,7 @@ import { userPreferencesRoutes } from "../user-preferences";
 import { vncConnectionsRoutes } from "../vnc-connections";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
@@ -172,6 +174,11 @@ async function setupRemoteAccessChat() {
     seedOrgMembership$,
     { userId, orgId, role: "admin" },
     context.signal,
+  );
+  await updateFeatureSwitchesForUser(
+    context,
+    { userId, orgId, orgRole: "org:admin" },
+    { [FeatureSwitchKey.RemoteDevices]: false },
   );
   const authHeaders = signIn(userId, orgId);
   const sshId = randomUUID();
@@ -668,6 +675,11 @@ describe("POST /api/chat-threads", () => {
     async () => {
       const actor = createBddApi(context).user();
       const orgId = requireOrgId(actor);
+      await updateFeatureSwitchesForUser(
+        context,
+        { userId: actor.userId, orgId, orgRole: actor.orgRole },
+        { [FeatureSwitchKey.RemoteDevices]: false },
+      );
       const tokenHeaders = bearerHeaders(await runCredentials.okouToken(actor));
       await createStore().set(
         seedOrgMembership$,

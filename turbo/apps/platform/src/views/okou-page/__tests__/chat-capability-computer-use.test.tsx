@@ -1,4 +1,5 @@
 import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -122,7 +123,11 @@ function installChat(
 }
 
 async function openPage(path: string): Promise<void> {
-  await setupPage({ context, path });
+  await setupPage({
+    context,
+    path,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   await readyChat();
 }
 

@@ -34,6 +34,7 @@ import {
   chatSearchContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -56,6 +57,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { countPublishedTo } from "./helpers/realtime-publications";
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
@@ -321,6 +323,19 @@ describe("CHAT-01 thread detail, create, and delete cascades", () => {
     const bdd = createBddApi(context);
     const member = bdd.user();
     const peer = bdd.user({ orgId: member.orgId, orgRole: "org:member" });
+    if (!member.orgId) {
+      throw new Error("Expected an organization member");
+    }
+    await updateFeatureSwitchesForUser(
+      context,
+      { userId: member.userId, orgId: member.orgId, orgRole: member.orgRole },
+      { [FeatureSwitchKey.RemoteDevices]: false },
+    );
+    await updateFeatureSwitchesForUser(
+      context,
+      { userId: peer.userId, orgId: member.orgId, orgRole: peer.orgRole },
+      { [FeatureSwitchKey.RemoteDevices]: false },
+    );
     const created = await createThread(member);
     const host =
       await createComputerUseBddApi(context).startComputerUseHost(member);

@@ -38,6 +38,7 @@ import {
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
@@ -400,6 +401,9 @@ export const apiConnectorsHandlers = [
       }),
       customConnectors: [],
     });
+  }),
+  mockApi(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices: [] });
   }),
   mockApi(remotesContract.overview, ({ respond }) => {
     return respond(200, {

@@ -7,6 +7,7 @@ import {
 import { teamsBotContract } from "@okouai/api-contracts/contracts/teams-bot";
 import { teamsConnectContract } from "@okouai/api-contracts/contracts/teams-connect";
 import { teamsOauthContract } from "@okouai/api-contracts/contracts/teams-oauth";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { expect, test, onTestFinished } from "vitest";
 import {
@@ -44,6 +45,7 @@ import {
   okouTokenFromExecution,
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import {
   captureIntegrationInputUploads,
   expectIntegrationInputPreview,
@@ -1488,6 +1490,14 @@ test(
     const inbox = teamsInbox();
     const fixture = await inbox.entitled(false);
     const actor = inbox.actor;
+    if (!actor.orgId) {
+      throw new Error("Expected an organization member");
+    }
+    await updateFeatureSwitchesForUser(
+      context,
+      { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+      { [FeatureSwitchKey.RemoteDevices]: false },
+    );
     const desktop = createComputerUseBddApi(context);
     const chat = createChatFilesBddApi(context);
     const host = await desktop.startComputerUseHost(actor, {

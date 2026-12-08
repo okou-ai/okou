@@ -5,6 +5,7 @@ import { runnerSshContract } from "@okouai/api-contracts/contracts/runner-ssh";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-credentials";
 import { tailscaleContract } from "@okouai/api-contracts/contracts/tailscale";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -23,6 +24,7 @@ import { tailscaleRoutes } from "../tailscale";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
@@ -199,6 +201,15 @@ async function launchActorRun(
 }
 
 async function enableSshDefault(actor: Actor, connectionId: string) {
+  await updateFeatureSwitchesForUser(
+    context,
+    {
+      userId: actor.userId,
+      orgId: actor.orgId,
+      orgRole: actor.role === "admin" ? "org:admin" : "org:member",
+    },
+    { [FeatureSwitchKey.RemoteDevices]: false },
+  );
   signIn(actor);
   await accept(
     remoteAccess().updateHostDefault({

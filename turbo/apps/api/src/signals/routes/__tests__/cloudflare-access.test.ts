@@ -6,6 +6,7 @@ import { runnerSshContract } from "@okouai/api-contracts/contracts/runner-ssh";
 import { sshHostsContract } from "@okouai/api-contracts/contracts/ssh-access";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-credentials";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { describe, expect, it } from "vitest";
 
@@ -27,6 +28,7 @@ import { sshConnectionsRoutes } from "../ssh-connections";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { channelsPublishedTo } from "./helpers/realtime-publications";
@@ -123,6 +125,11 @@ async function seedWorkspaceMember(
       role: role === "org:admin" ? "admin" : "member",
     },
     context.signal,
+  );
+  await updateFeatureSwitchesForUser(
+    context,
+    { userId: created.userId, orgId: created.orgId, orgRole: created.role },
+    { [FeatureSwitchKey.RemoteDevices]: false },
   );
   return created;
 }

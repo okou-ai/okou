@@ -78,7 +78,10 @@ async function visit(
   await setupPage({
     context,
     path: opts.newChat ? "/" : RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.PhoneUse]: true },
+    featureSwitches: {
+      [FeatureSwitchKey.PhoneUse]: true,
+      [FeatureSwitchKey.RemoteDevices]: false,
+    },
   });
   const trigger = await findFastControl("button", "Connectors");
   click(trigger);

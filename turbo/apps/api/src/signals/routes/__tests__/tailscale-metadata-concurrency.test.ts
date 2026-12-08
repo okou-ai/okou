@@ -11,6 +11,7 @@ import {
   type TailscaleConfig,
   type UpdateTailscaleRequest,
 } from "@okouai/api-contracts/contracts/tailscale";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { describe, expect, it } from "vitest";
 
@@ -26,6 +27,7 @@ import { tailscaleRoutes } from "../tailscale";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { createRouteMocks } from "./helpers/route-test";
@@ -574,6 +576,11 @@ describe("Tailscale metadata concurrency", () => {
         context,
         routes: chatRemoteAccessRoutes,
       })(chatRemoteAccessContract);
+      await updateFeatureSwitchesForUser(
+        context,
+        { userId: admin.userId, orgId: admin.orgId, orgRole: "org:admin" },
+        { [FeatureSwitchKey.RemoteDevices]: false },
+      );
       signIn(admin);
       await accept(
         remoteAccessApi.updateHostDefault({

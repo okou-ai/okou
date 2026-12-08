@@ -3,6 +3,7 @@ import {
   type ThreadRemoteHostAccess,
 } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -94,7 +95,11 @@ async function twoHosts(
     },
   );
   const media = context.mocks.browser.matchMedia(true);
-  await setupPage({ context, path: "/chats/" + thread });
+  await setupPage({
+    context,
+    path: "/chats/" + thread,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   const trigger = await findFastControl("button", "Connectors");
   async function open() {
     if (!queryFastControl("button", /Remote access/)) {

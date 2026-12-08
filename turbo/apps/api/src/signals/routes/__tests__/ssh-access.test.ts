@@ -546,6 +546,11 @@ describe("SSH remote device channel management", () => {
           { orgId: actor.orgId, userId: actor.userId, role: "admin" },
           context.signal,
         ),
+        updateFeatureSwitchesForUser(
+          context,
+          { orgId: actor.orgId, userId: actor.userId, orgRole: actor.orgRole },
+          { [FeatureSwitchKey.RemoteDevices]: false },
+        ),
       ]);
       await runs.grantProEntitlement(actor, { tier: "pro" });
       createRouteMocks(context).clerk.session(

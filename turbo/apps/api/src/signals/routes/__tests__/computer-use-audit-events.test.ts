@@ -61,6 +61,16 @@ async function launchBoundRun(
     runs.configureRunnerGroup(),
   ]);
 
+  await updateFeatureSwitchesForUser(
+    testCtx,
+    {
+      userId: actor.userId,
+      orgId: requireOrgId(actor),
+      orgRole: actor.orgRole,
+    },
+    { [FeatureSwitchKey.RemoteDevices]: false },
+  );
+
   const sent = await chat.requestSendEvent(
     actor,
     {

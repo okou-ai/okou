@@ -3,6 +3,7 @@ import {
   type ThreadRemoteHostAccess,
 } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -94,7 +95,11 @@ function mockChatHosts(count: number, saveFails = false) {
 }
 
 async function openRemoteAccess(): Promise<HTMLElement> {
-  await setupPage({ context, path: `/chats/${SCOUT_THREAD_ID}` });
+  await setupPage({
+    context,
+    path: `/chats/${SCOUT_THREAD_ID}`,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   click(await findFastControl("button", "Connectors"));
   click(await findFastControl("button", /^Remote access/));
   return await screen.findByRole("dialog", { name: "Remote access" });
@@ -247,6 +252,7 @@ test("chat-composer-ssh-015 The other pane changes its SSH host override indepen
   await setupPage({
     context,
     path: "/chats/" + SCOUT_THREAD_ID + "?sidebar=" + OTHER_THREAD_ID,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
   async function open(id: string) {
     const pane = await waitFor(() => {

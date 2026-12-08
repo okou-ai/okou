@@ -3,6 +3,7 @@ import { chatThreadRoutes } from "../chat-threads";
 import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { vncHostsContract } from "@okouai/api-contracts/contracts/vnc-access";
 import { vncAuthorizationContract } from "@okouai/api-contracts/contracts/vnc-authorization";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -20,6 +21,7 @@ import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 import {
@@ -69,6 +71,14 @@ async function pending(
   initializeVncRuntimeTest();
   const owner = await publicChatActor(context, { stripeTransport: "http" });
   const { actor } = owner;
+  if (!actor.orgId) {
+    throw new Error("Expected organization owner");
+  }
+  await updateFeatureSwitchesForUser(
+    context,
+    { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+    { [FeatureSwitchKey.RemoteDevices]: false },
+  );
   const host = (
     await accept(
       runtime.connections().create({
