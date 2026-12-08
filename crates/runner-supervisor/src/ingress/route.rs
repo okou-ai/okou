@@ -13,7 +13,6 @@ pub(super) enum ControlRoute {
 pub(super) enum IngressRoute {
     Control(ControlRoute),
     SandboxWebSocket(RunId),
-    AppState { run_id: RunId, command: Uuid },
 }
 
 impl IngressRoute {
@@ -40,12 +39,6 @@ impl IngressRoute {
             return Some(Self::Control(control));
         }
         let sandbox = path.strip_prefix("sandbox/runs/")?;
-        if let Some((run, command)) = sandbox.split_once("/app-state/") {
-            return Some(Self::AppState {
-                run_id: canonical_uuid(run)?.into(),
-                command: canonical_uuid(command)?,
-            });
-        }
         Some(Self::SandboxWebSocket(canonical_uuid(sandbox)?.into()))
     }
 }

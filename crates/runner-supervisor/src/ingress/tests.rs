@@ -509,7 +509,7 @@ async fn unix_health_uses_official_service_auth_and_routes_are_disjoint() {
     let second_path = directory.join(format!("{}.sock", identity(2).runner_id()));
     let token = TOKEN;
     let valid = health_request(identity(1), token);
-    let sandbox = "sandbox/runs/00000000-0000-0000-0000-00000000abcd/app-state/00000000-0000-0000-0000-00000000cdef";
+    let dispatch = "control/runs/00000000-0000-0000-0000-00000000abcd/dispatch";
     let (status, body, _) = request(&first_path, &valid).await;
     assert_eq!(status, 200);
     assert_eq!(body, "ok");
@@ -534,13 +534,9 @@ async fn unix_health_uses_official_service_auth_and_routes_are_disjoint() {
             404,
         ),
         (valid.replace("control/health", "control%2fhealth"), 404),
-        (valid.replace("control/health", sandbox), 401),
+        (valid.replace("control/health", dispatch), 405),
         (
-            valid.replace("control/health", &sandbox.replace("abcd", "ABCD")),
-            404,
-        ),
-        (
-            valid.replace("control/health", &sandbox.replace("cdef", "CDEF")),
+            valid.replace("control/health", &dispatch.replace("abcd", "ABCD")),
             404,
         ),
         (

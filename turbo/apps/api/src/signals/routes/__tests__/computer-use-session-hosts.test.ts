@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 import {
   accept,
   desktopCompatibility,
+  shippedDesktopMinimumVersion,
   testContext,
 } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -207,26 +208,26 @@ describe("Native Computer Use session authentication", () => {
 
   it("computer-use-session-hosts-001 enforces the supported Native version at registration", async () => {
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
-    desktopCompatibility.minimumSupportedVersion = "0.54.0";
+    desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
     signInDesktop(admin);
 
     const rejected = await accept(
       sessionHosts().register({
         headers: sessionHeaders,
-        body: runtimeBody({ appVersion: "0.53.4" }),
+        body: runtimeBody({ appVersion: "0.60.0" }),
       }),
       [426],
     );
 
     expect(rejected.body).toMatchObject({
       error: { code: "DESKTOP_UPDATE_REQUIRED" },
-      minimumSupportedVersion: "0.54.0",
+      minimumSupportedVersion: "0.61.0",
     });
 
     const accepted = await accept(
       sessionHosts().register({
         headers: sessionHeaders,
-        body: runtimeBody({ appVersion: "0.54.0" }),
+        body: runtimeBody({ appVersion: "0.61.0" }),
       }),
       [200],
     );
@@ -237,9 +238,9 @@ describe("Native Computer Use session authentication", () => {
   it("computer-use-session-hosts-002 closes admission for existing old hosts but lets their claimed command finish and stop", async () => {
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
     const setup = await registerAndClaimAppsList(admin, {
-      appVersion: "0.53.4",
+      appVersion: "0.60.0",
     });
-    desktopCompatibility.minimumSupportedVersion = "0.54.0";
+    desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
 
     setAuthToken(admin, setup.sessionId);
     const poll = await accept(
@@ -272,7 +273,7 @@ describe("Native Computer Use session authentication", () => {
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
-          ...runtimeBody({ appVersion: "0.53.4" }),
+          ...runtimeBody({ appVersion: "0.60.0" }),
           connectionGeneration: setup.connectionGeneration,
         },
       }),

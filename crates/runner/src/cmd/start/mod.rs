@@ -715,9 +715,6 @@ async fn run_start_observed(
     let guest_rpc = local_group_dir.is_none().then(|| {
         let mut runtime = crate::guest_rpc::Runtime::new(ssh, vnc, usage);
         runtime.debug_events = debug_events.as_ref().map(|(sink, _)| sink.clone());
-        runtime.app_state = ingress.as_ref().map(|_| {
-            runner_remote::app_state::Runtime::new(http.clone(), &server.token, runner_identity)
-        });
         runtime
     });
     let host_telemetry = if args.local {

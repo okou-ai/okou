@@ -4,7 +4,6 @@
 //! service authentication. Sandbox routes use scoped credentials. Caddy
 //! terminates TLS and preserves the original URI.
 
-mod app_state;
 pub(crate) mod dispatch;
 mod framing;
 mod memory_warm;
@@ -61,7 +60,6 @@ struct IngressHandler {
     runner_version: &'static str,
     dispatch: OnceLock<dispatch::DispatchIntake>,
     memory_warm: OnceLock<memory_warm::MemoryWarm>,
-    app_state: OnceLock<runner_remote::app_state::Runtime>,
     active_runs: OnceLock<ActiveRuns>,
     run_wss: OnceLock<Arc<run_wss::RunWebSocket>>,
 }
@@ -81,7 +79,6 @@ impl IngressHandler {
             runner_version,
             dispatch: OnceLock::new(),
             memory_warm: OnceLock::new(),
-            app_state: OnceLock::new(),
             active_runs: OnceLock::new(),
             run_wss: OnceLock::new(),
         }
@@ -141,9 +138,6 @@ impl IngressHandler {
             return response(StatusCode::NOT_FOUND, "");
         }
         match route {
-            IngressRoute::AppState { run_id, command } => {
-                self.handle_app_state(request, run_id, command).await
-            }
             IngressRoute::SandboxWebSocket(run_id) => self.handle_run_wss(request, run_id),
             IngressRoute::Control(control) => self.handle_control(request, control).await,
         }
@@ -387,7 +381,6 @@ impl IngressRuntime {
                     biased;
                     () = cancel.cancelled() => break,
                     _ = expiry_tick.tick() => {
-                        if let Some(receiver) = handler.app_state.get() { receiver.expire(); }
                         if let Some(intake) = handler.dispatch.get() {
                             intake.expire(dispatch::now_ms());
                         }
@@ -432,13 +425,6 @@ impl IngressRuntime {
     /// Called once before the first Running publication, never as a watchdog.
     pub async fn check_public_health(&self) -> io::Result<()> {
         self.handler.check_public().await
-    }
-
-    pub(crate) fn enable_app_state(&self, receiver: runner_remote::app_state::Runtime) {
-        assert!(
-            self.handler.app_state.set(receiver).is_ok(),
-            "app state receiver configured once"
-        );
     }
 
     pub(crate) fn enable_dispatch(&self, intake: dispatch::DispatchIntake) {

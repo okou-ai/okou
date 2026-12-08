@@ -17,7 +17,7 @@ import type { DesktopShellRequest } from "@okouai/api-contracts/contracts/deskto
 import { desktopVersionIsSupported } from "../../lib/desktop-version";
 
 import { command, computed, type Computed } from "ccstate";
-import { object, string, uuid } from "zod";
+import { object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { desktopShellAuthorizations } from "@okouai/db/schema/desktop-shell-authorization";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
@@ -40,7 +40,6 @@ import {
   sql,
 } from "drizzle-orm";
 import {
-  DIRECT_APP_STATE_CAPABILITY,
   desktopDirectoryKindSchema,
   desktopShellKindSchema,
   isExpiredScreenshotPointer,
@@ -62,11 +61,6 @@ import {
 } from "@okouai/db/schema/computer-use-host";
 
 import { desktopMinimumSupportedVersion } from "../../lib/desktop-compatibility";
-import {
-  currentAppStateTransfer$,
-  signAppStateUpload,
-  selectAppStateTransfer$,
-} from "./computer-use-app-state-transfer.service";
 import { isUniqueViolation } from "../../lib/pg-errors";
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
@@ -155,7 +149,6 @@ type CreateComputerUseCommandResult =
       readonly status: "created";
       readonly commandId: string;
       readonly commandStatus: "queued";
-      readonly directAppState?: true;
       readonly notifyHosts: readonly ComputerUseCommandNotificationHost[];
     }
   | { readonly status: "no_host" }
@@ -210,9 +203,7 @@ type ClaimNextComputerUseHostCommandResult =
   | { readonly status: "idle" }
   | {
       readonly status: "command";
-      readonly command: ReturnType<typeof serializeCommand> & {
-        appStateUpload?: ReturnType<typeof signAppStateUpload>;
-      };
+      readonly command: ReturnType<typeof serializeCommand>;
     };
 
 type CompleteComputerUseHostCommandParams = ComputerUseHostAuthority &
@@ -1625,10 +1616,6 @@ interface CreateComputerUseCommandInput {
   readonly runId?: string;
   readonly deviceMode?: boolean;
   readonly requireDeviceAccess?: boolean;
-  readonly appStateRunner?: {
-    readonly runnerId: string;
-    readonly heartbeatGeneration: number;
-  };
   readonly targetHostId?: string;
   readonly kind: ComputerUseCommandKind;
   readonly payload: ComputerUseCommandPayload;
@@ -1753,23 +1740,10 @@ export const createComputerUseCommand$ = command(
       return target;
     }
 
-    const host = onlineHosts.find((candidate) => {
-      return candidate.id === target.targetHostId;
-    });
-    if (params.kind === "app.state" && params.appStateRunner) {
-      const transfer = await set(
-        selectAppStateTransfer$,
-        params,
-        host,
-        params.appStateRunner,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (transfer) {
-        payload.directAppState = transfer;
-      }
-    }
     if (params.kind.startsWith("shell.")) {
+      const host = onlineHosts.find((candidate) => {
+        return candidate.id === target.targetHostId;
+      });
       const permission = host && shellPermissionId(host);
       if (!permission) {
         return { status: "host_unsupported" };
@@ -1799,7 +1773,6 @@ export const createComputerUseCommand$ = command(
       status: "created",
       commandId: row.id,
       commandStatus: "queued",
-      ...(payload.directAppState ? { directAppState: true as const } : {}),
       notifyHosts: target.notifyHosts,
     };
   },
@@ -2073,57 +2046,6 @@ const refreshComputerUseClaimAdvertisement$ = command(
  * partial unique index on running commands per host is what keeps one host
  * from running two commands when two polls race.
  */
-const serializeClaimedComputerUseCommand$ = command(
-  async (
-    { set },
-    updated: ComputerUseCommandRow,
-    host: ComputerUseHostRow,
-    params: ComputerUseHostAuthority & {
-      readonly supportedCapabilities: readonly string[];
-    },
-    signal: AbortSignal,
-  ): Promise<ClaimNextComputerUseHostCommandResult> => {
-    const claimedCommand = serializeCommand(updated, host.displayName);
-    if (updated.payload.directAppState !== undefined) {
-      const grant =
-        updated.runId &&
-        params.supportedCapabilities.includes(DIRECT_APP_STATE_CAPABILITY)
-          ? await set(
-              currentAppStateTransfer$,
-              updated.runId,
-              updated.id,
-              signal,
-            )
-          : null;
-      signal.throwIfAborted();
-      if (!grant || !updated.runId) {
-        await set(
-          completeComputerUseHostCommand$,
-          {
-            ...params,
-            commandId: updated.id,
-            status: "failed",
-            error: {
-              code: "permission_denied",
-              message: "Direct app state delivery is unavailable",
-            },
-          },
-          signal,
-        );
-        return { status: "idle" };
-      }
-      return {
-        status: "command",
-        command: {
-          ...claimedCommand,
-          appStateUpload: signAppStateUpload(grant, updated.runId, updated.id),
-        },
-      };
-    }
-    return { status: "command", command: claimedCommand };
-  },
-);
-
 export const claimNextComputerUseHostCommand$ = command(
   async (
     { get, set },
@@ -2235,13 +2157,10 @@ export const claimNextComputerUseHostCommand$ = command(
     if (!updated) {
       return { status: "idle" };
     }
-    return set(
-      serializeClaimedComputerUseCommand$,
-      updated,
-      host,
-      params,
-      signal,
-    );
+    return {
+      status: "command",
+      command: serializeCommand(updated, host.displayName),
+    };
   },
 );
 
@@ -2355,62 +2274,6 @@ function logComputerUseCompletionSanitization(
   });
 }
 
-const prepareComputerUseCompletion$ = command(
-  async (
-    { set },
-    host: ComputerUseHostRow,
-    params: CompleteComputerUseHostCommandParams,
-    direct: boolean,
-    signal: AbortSignal,
-  ) => {
-    let nulCharacterCount = 0;
-    let keyCollisionCount = 0;
-    let storedResult: ComputerUseCommandResult | null = null;
-    let suppliedError: ComputerUseCommandError | null = null;
-    if (params.status === "succeeded" && direct) {
-      const receipt = object({
-        snapshotId: uuid(),
-        sha256: string().regex(/^[0-9a-f]{64}$/),
-      })
-        .strict()
-        .safeParse(params.result);
-      if (receipt.success) {
-        storedResult = receipt.data;
-      } else {
-        suppliedError = {
-          code: "invalid_arguments",
-          message: "Invalid direct app state receipt",
-        };
-      }
-    } else if (params.status === "succeeded") {
-      const sanitizedResult = sanitizeComputerUseJsonRecord(params.result);
-      nulCharacterCount = sanitizedResult.nulCharacterCount;
-      keyCollisionCount = sanitizedResult.keyCollisionCount;
-      storedResult = await set(
-        offloadScreenshotForResult$,
-        {
-          owner: host,
-          commandId: params.commandId,
-          result: sanitizedResult.value,
-        },
-        signal,
-      );
-    } else {
-      const sanitizedMessage = sanitizeComputerUseJsonString(
-        params.error.message,
-      );
-      nulCharacterCount = sanitizedMessage.nulCharacterCount;
-      suppliedError = { ...params.error, message: sanitizedMessage.value };
-    }
-    return {
-      storedResult,
-      suppliedError,
-      nulCharacterCount,
-      keyCollisionCount,
-    };
-  },
-);
-
 /**
  * Completion runs without a transaction or locks: plain reads of the host and
  * command, the S3 offload, then one compare-and-set on `status = 'running'`.
@@ -2430,10 +2293,7 @@ export const completeComputerUseHostCommand$ = command(
       return { status: "invalid_connection" };
     }
     const [commandRow] = await get(db$)
-      .select({
-        status: computerUseCommands.status,
-        payload: computerUseCommands.payload,
-      })
+      .select({ status: computerUseCommands.status })
       .from(computerUseCommands)
       .where(
         and(
@@ -2458,18 +2318,30 @@ export const completeComputerUseHostCommand$ = command(
       return { status: "not_running" };
     }
 
-    const {
-      storedResult,
-      suppliedError,
-      nulCharacterCount,
-      keyCollisionCount,
-    } = await set(
-      prepareComputerUseCompletion$,
-      host,
-      params,
-      commandRow.payload.directAppState !== undefined,
-      signal,
-    );
+    let nulCharacterCount = 0;
+    let keyCollisionCount = 0;
+    let storedResult: ComputerUseCommandResult | null = null;
+    let suppliedError: ComputerUseCommandError | null = null;
+    if (params.status === "succeeded") {
+      const sanitizedResult = sanitizeComputerUseJsonRecord(params.result);
+      nulCharacterCount = sanitizedResult.nulCharacterCount;
+      keyCollisionCount = sanitizedResult.keyCollisionCount;
+      storedResult = await set(
+        offloadScreenshotForResult$,
+        {
+          owner: host,
+          commandId: params.commandId,
+          result: sanitizedResult.value,
+        },
+        signal,
+      );
+    } else {
+      const sanitizedMessage = sanitizeComputerUseJsonString(
+        params.error.message,
+      );
+      nulCharacterCount = sanitizedMessage.nulCharacterCount;
+      suppliedError = { ...params.error, message: sanitizedMessage.value };
+    }
     signal.throwIfAborted();
     const storageError = commandErrorFromResult(storedResult);
     const completedAt = nowDate();

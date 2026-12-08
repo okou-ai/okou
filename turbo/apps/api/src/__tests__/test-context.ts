@@ -27,7 +27,7 @@ export interface TestContext {
 
 export const desktopCompatibility: { minimumSupportedVersion: string | null } =
   desktopCompatibilityConfig;
-const shippedDesktopMinimumVersion =
+export const shippedDesktopMinimumVersion =
   desktopCompatibility.minimumSupportedVersion;
 
 export const iosClientCompatibility: IosCompatibilityPolicy =
