@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.88.2](https://github.com/okou-ai/okou/compare/ios-v0.88.1...ios-v0.88.2) (2026-12-08)
+
+
+### Documentation
+
+* **ios:** refresh production release marker ([#54974](https://github.com/okou-ai/okou/issues/54974)) ([9262750](https://github.com/okou-ai/okou/commit/9262750debd69090b9823c619f00aee72420c677))
+
 ## [0.88.1](https://github.com/okou-ai/okou/compare/ios-v0.88.0...ios-v0.88.1) (2026-12-08)
 
 
