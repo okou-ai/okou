@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.189.3](https://github.com/okou-ai/okou/compare/api-v2.189.2...api-v2.189.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* **api:** acknowledge historical progress from native task facts ([#55088](https://github.com/okou-ai/okou/issues/55088)) ([3389455](https://github.com/okou-ai/okou/commit/33894558515ae554591b2d249a7c102b9c3d6f09))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.925.1
+    * @okouai/db bumped to 2.87.3
+    * @okouai/pi-agent-runtime bumped to 1.53.19
+
 ## [2.189.2](https://github.com/okou-ai/okou/compare/api-v2.189.1...api-v2.189.2) (2026-12-08)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.102.1](https://github.com/okou-ai/okou/compare/android-v0.102.0...android-v0.102.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **android:** keep okou visible while claimed input syncs ([#55078](https://github.com/okou-ai/okou/issues/55078)) ([0ac017d](https://github.com/okou-ai/okou/commit/0ac017d9d117031483845a409e43cc560be1628f))
+
 ## [0.102.0](https://github.com/okou-ai/okou/compare/android-v0.101.0...android-v0.102.0) (2026-12-08)
 
 

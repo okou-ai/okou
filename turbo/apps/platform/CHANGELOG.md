@@ -14,6 +14,26 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1242.1](https://github.com/okou-ai/okou/compare/app-v0.1242.0...app-v0.1242.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **app:** preserve formulas in chat quotes ([#55084](https://github.com/okou-ai/okou/issues/55084)) ([2748a28](https://github.com/okou-ai/okou/commit/2748a28c1a73d657b53cf875224f3b78d51bbb69))
+
+
+### Refactoring
+
+* remove followup placeholder and thread workspace feature switches ([#55068](https://github.com/okou-ai/okou/issues/55068)) ([3559790](https://github.com/okou-ai/okou/commit/3559790b71e8005d2208f27916ac324f977b516c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.925.1
+    * @okouai/ui bumped to 1.27.11
+
 ## [0.1242.0](https://github.com/okou-ai/okou/compare/app-v0.1241.0...app-v0.1242.0) (2026-12-08)
 
 

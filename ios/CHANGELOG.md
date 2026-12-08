@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.89.1](https://github.com/okou-ai/okou/compare/ios-v0.89.0...ios-v0.89.1) (2026-12-08)
+
+
+### Refactoring
+
+* remove followup placeholder and thread workspace feature switches ([#55068](https://github.com/okou-ai/okou/issues/55068)) ([3559790](https://github.com/okou-ai/okou/commit/3559790b71e8005d2208f27916ac324f977b516c))
+
 ## [0.89.0](https://github.com/okou-ai/okou/compare/ios-v0.88.3...ios-v0.89.0) (2026-12-08)
 
 

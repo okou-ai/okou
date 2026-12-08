@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.925.1](https://github.com/okou-ai/okou/compare/core-v8.925.0...core-v8.925.1) (2026-12-08)
+
+
+### Refactoring
+
+* remove followup placeholder and thread workspace feature switches ([#55068](https://github.com/okou-ai/okou/issues/55068)) ([3559790](https://github.com/okou-ai/okou/commit/3559790b71e8005d2208f27916ac324f977b516c))
+
 ## [8.925.0](https://github.com/okou-ai/okou/compare/core-v8.924.0...core-v8.925.0) (2026-12-08)
 
 
