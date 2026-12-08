@@ -54,11 +54,9 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
     val snapshot by model.state.collectAsStateWithLifecycle()
     val phase = snapshot.phase(request)
     val deviceName = snapshot.devices[request.deviceId]
-    val awaitingDirectory = deviceName == null && snapshot.directoryStatus != DirectoryStatus.Ready
-    val awaitingApproval = phase in setOf(Phase.Initial, Phase.Checking, Phase.Ready)
     if (
         phase == Phase.Unavailable ||
-            phase == Phase.Ready &&
+            phase.canRequestGrant &&
                 deviceName == null &&
                 snapshot.directoryStatus == DirectoryStatus.Ready
     ) {
@@ -66,11 +64,11 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         return
     }
     val directoryFailed =
-        phase == Phase.Ready &&
-            awaitingDirectory &&
+        phase.canRequestGrant &&
+            deviceName == null &&
             snapshot.directoryStatus == DirectoryStatus.Failed
     val checking = phase == Phase.Initial || phase == Phase.Checking
-    val loading = (awaitingApproval && awaitingDirectory && !directoryFailed) || checking
+    val loading = checking || phase.canRequestGrant && deviceName == null && !directoryFailed
     val status =
         when (phase) {
             Phase.CheckFailed -> R.string.chat_remote_check_failed
@@ -110,9 +108,8 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         }
 
         val showCheckRetry = phase == Phase.CheckFailed || directoryFailed
-        val approvalControls =
-            awaitingApproval || phase in setOf(Phase.ApprovalFailed, Phase.Approving)
-        val canAllow = deviceName != null && phase in setOf(Phase.Ready, Phase.ApprovalFailed)
+        val approvalControls = checking || phase.canRequestGrant || phase == Phase.Approving
+        val canAllow = deviceName != null && phase.canRequestGrant
         val showFollowupRetry = phase == Phase.ContinuationFailed
         if (showCheckRetry || approvalControls || showFollowupRetry) {
             RemoteActionButtons {
@@ -138,8 +135,7 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
                 if (!showFollowupRetry) {
                     OutlinedButton(
                         onClick = { model.cancel(request) },
-                        enabled =
-                            showCheckRetry || phase in setOf(Phase.Ready, Phase.ApprovalFailed),
+                        enabled = showCheckRetry || phase.canRequestGrant,
                     ) {
                         Text(stringResource(R.string.settings_cancel))
                     }

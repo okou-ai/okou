@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.RemoteDevice
 import ai.okou.android.api.generated.RemoteDeviceDirectory
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem
@@ -24,6 +25,8 @@ import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import java.net.ConnectException
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -108,6 +111,52 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText("Access allowed").assertIsDisplayed()
         cancel.assertDoesNotExist()
         assertEquals(listOf(threadId to deviceId), granted)
+    }
+
+    @Test
+    fun removalAfterAConnectionFailureMakesTheApprovalUnavailable() {
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        var devices =
+            listOf(RemoteDeviceDirectoryDevicesItem(deviceId, "Desktop", false, null, emptyList()))
+        val service =
+            object : RemoteDeviceActionService {
+                override suspend fun remoteDeviceDirectory() = RemoteDeviceDirectory(devices)
+
+                override suspend fun approveRemoteDevice(
+                    threadId: String,
+                    deviceId: String,
+                ): RemoteDevice {
+                    throw ApiFailure.Network(ConnectException("connection refused"))
+                }
+            }
+        compose.setContent {
+            val model = viewModel {
+                RemoteDeviceActionModel(service, TestChatComposerService(), changes, {}, {})
+            }
+            CompositionLocalProvider(LocalRemoteDeviceActions provides model) {
+                OkouTheme(dark = false) {
+                    RemoteDeviceApprovalCard(
+                        RemoteDeviceRequest(
+                            threadId,
+                            deviceId,
+                            actionId,
+                            "Check the desktop",
+                            null,
+                        ),
+                    )
+                }
+            }
+        }
+        val allow = compose.onNodeWithText("Allow for 1 hour")
+        allow.performClick()
+        compose.onNodeWithText("Couldn’t reach Okou.").assertIsDisplayed()
+
+        compose.runOnIdle {
+            devices = emptyList()
+            check(changes.tryEmit(Unit))
+        }
+        compose.onNodeWithText("Action unavailable").assertIsDisplayed()
+        allow.assertDoesNotExist()
     }
 
     @Test

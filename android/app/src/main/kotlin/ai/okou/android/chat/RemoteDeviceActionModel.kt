@@ -52,7 +52,10 @@ internal constructor(
         ContinuationFailed,
         Continued,
         Cancelled,
-        Unavailable,
+        Unavailable;
+
+        val canRequestGrant: Boolean
+            get() = this == Ready || this == ApprovalFailed
     }
 
     internal enum class DirectoryStatus {
@@ -160,10 +163,7 @@ internal constructor(
 
     internal fun allow(request: RemoteDeviceRequest) {
         val snapshot = mutable.value
-        if (
-            snapshot.phase(request) !in setOf(Phase.Ready, Phase.ApprovalFailed) ||
-                snapshot.devices[request.deviceId] == null
-        )
+        if (!snapshot.phase(request).canRequestGrant || snapshot.devices[request.deviceId] == null)
             return
         setPhase(request, Phase.Approving)
         viewModelScope.launch {
@@ -208,10 +208,8 @@ internal constructor(
     }
 
     internal fun cancel(request: RemoteDeviceRequest) {
-        if (
-            mutable.value.phase(request) in
-                setOf(Phase.Ready, Phase.CheckFailed, Phase.ApprovalFailed)
-        ) {
+        val phase = mutable.value.phase(request)
+        if (phase.canRequestGrant || phase == Phase.CheckFailed) {
             setPhase(request, Phase.Cancelled)
         }
     }
@@ -224,14 +222,15 @@ internal constructor(
     }
 
     private suspend fun continueChat(request: RemoteDeviceRequest, prompt: String) {
-        try {
-            continuation.send(request.threadId, request.actionId, prompt)
-            setPhase(request, Phase.Continued)
-            onContinuationAccepted(request.threadId)
-        } catch (failure: ApiFailure) {
-            reportSessionFailure(failure)
-            setPhase(request, Phase.ContinuationFailed)
-        }
+        val accepted =
+            try {
+                continuation.send(request.threadId, request.actionId, prompt)
+            } catch (failure: ApiFailure) {
+                reportSessionFailure(failure)
+                false
+            }
+        setPhase(request, if (accepted) Phase.Continued else Phase.ContinuationFailed)
+        if (accepted) onContinuationAccepted(request.threadId)
     }
 
     private fun setPhase(request: RemoteDeviceRequest, phase: Phase) {

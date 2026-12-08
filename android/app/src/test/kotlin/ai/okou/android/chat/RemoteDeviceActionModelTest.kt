@@ -100,6 +100,51 @@ class RemoteDeviceActionModelTest {
     }
 
     @Test
+    fun readableStatusAfterUnauthorizedSendKeepsTheGrantForFollowupRetry() = runTest {
+        withFixture { fixture ->
+            fixture.beforeSend = { throw ApiFailure.Http(401, null, null, null) }
+            fixture.model.prepare(request)
+            runCurrent()
+            fixture.model.allow(request)
+            runCurrent()
+
+            assertEquals(Phase.ContinuationFailed, fixture.phase(request))
+            assertEquals(1, fixture.grants.size)
+
+            fixture.beforeSend = {}
+            fixture.model.retryFollowup(request)
+            runCurrent()
+            assertEquals(Phase.Continued, fixture.phase(request))
+            assertEquals(1, fixture.grants.size)
+            assertEquals(
+                listOf(request.actionId, request.actionId),
+                fixture.sends.map { it.clientEventId },
+            )
+        }
+    }
+
+    @Test
+    fun unauthorizedStatusAfterUncertainSendReportsTheSessionFailure() = runTest {
+        withFixture { fixture ->
+            val unauthorized = ApiFailure.Http(401, null, null, null)
+            val reported = mutableListOf<ApiFailure>()
+            fixture.onSessionFailure = { reported += it }
+            fixture.beforeSend = {
+                fixture.beforeObservation = { throw unauthorized }
+                throw ApiFailure.Network(IOException("receipt lost"))
+            }
+            fixture.model.prepare(request)
+            runCurrent()
+            fixture.model.allow(request)
+            runCurrent()
+
+            assertEquals(listOf(unauthorized), reported)
+            assertEquals(1, fixture.grants.size)
+            assertEquals(1, fixture.sends.size)
+        }
+    }
+
+    @Test
     fun reopeningAfterADeferredReceiptReconcilesWithoutGrantingOrSendingAgain() = runTest {
         withFixture { fixture ->
             fixture.beforeSend = { throw ApiFailure.Network(IOException("connection lost")) }
@@ -200,6 +245,10 @@ class RemoteDeviceActionModelTest {
         val refreshedChats = mutableListOf<String>()
         var beforeGrant: suspend () -> Unit = {}
         var beforeSend: suspend () -> Unit = {}
+        var beforeObservation: suspend () -> Unit = {}
+        var onSessionFailure: (ApiFailure) -> Unit = {
+            throw AssertionError("Unexpected session failure", it)
+        }
         var readDirectory: suspend () -> RemoteDeviceDirectory = { directory("Desktop") }
         var directoryReads = 0
         private var ownerCount = 0
@@ -207,7 +256,7 @@ class RemoteDeviceActionModelTest {
 
         fun newOwner() =
             RemoteDeviceActionModel(this, this, directoryChanges, { refreshedChats += it }) {
-                    throw AssertionError("Unexpected session failure", it)
+                    onSessionFailure(it)
                 }
                 .also { owners.put("owner-${ownerCount++}", it) }
 
@@ -237,12 +286,14 @@ class RemoteDeviceActionModelTest {
             return RemoteDevice(deviceId, "Desktop", true, "2026-12-08T01:00:00Z")
         }
 
-        override suspend fun observeInput(threadId: String, eventId: String): InputObservation =
-            InputObservation(
+        override suspend fun observeInput(threadId: String, eventId: String): InputObservation {
+            beforeObservation()
+            return InputObservation(
                 threadId,
                 eventId,
                 TextDisposition.Queued.takeIf { eventId in recorded },
             )
+        }
 
         override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
             sends += request
