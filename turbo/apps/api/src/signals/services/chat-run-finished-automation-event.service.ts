@@ -237,10 +237,17 @@ const admitChatRunFinishedAutomation$ = command(
       readonly automation: typeof workflowAutomations.$inferSelect;
       readonly chatThreadId: string;
       readonly workflowName: string;
+      readonly sourceAutonomyBudget: number;
     },
     signal: AbortSignal,
   ) => {
-    const { event, automation, chatThreadId, workflowName } = args;
+    const {
+      event,
+      automation,
+      chatThreadId,
+      workflowName,
+      sourceAutonomyBudget,
+    } = args;
     const context = chatRunFinishedTriggerContext({
       workflowName,
       automationId: automation.id,
@@ -268,6 +275,7 @@ const admitChatRunFinishedAutomation$ = command(
             threadId: event.chatThreadId,
             titleSnapshot: chatRunSourceTitleSnapshot(event.sourceThreadTitle),
           },
+          sourceAutonomyBudget,
           triggerSource: "automation-event",
           triggerBrief: `Chat run ${event.runStatus} in watched thread`,
         },
@@ -380,7 +388,10 @@ const resolveChatRunFinishedAutomationThread$ = command(
 const admitChatRunFinishedWithBindingRetry$ = command(
   async (
     { set },
-    target: ChatRunFinishedAutomationTarget & { readonly chatThreadId: string },
+    target: ChatRunFinishedAutomationTarget & {
+      readonly chatThreadId: string;
+      readonly sourceAutonomyBudget: number;
+    },
     event: ChatRunFinishedEvent,
     currentTime: Date,
     signal: AbortSignal,
@@ -416,7 +427,12 @@ const admitChatRunFinishedWithBindingRetry$ = command(
     );
     await set(
       admitChatRunFinishedAutomation$,
-      { ...current, event, chatThreadId },
+      {
+        ...current,
+        event,
+        chatThreadId,
+        sourceAutonomyBudget: target.sourceAutonomyBudget,
+      },
       signal,
     );
   },
@@ -528,7 +544,7 @@ export const dispatchChatRunFinishedAutomationEvents$ = command(
 
       await set(
         admitChatRunFinishedWithBindingRetry$,
-        { ...row, chatThreadId },
+        { ...row, chatThreadId, sourceAutonomyBudget: sourceBudget },
         event,
         currentTime,
         signal,

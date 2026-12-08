@@ -15,6 +15,7 @@ const {
   runExecution,
   waitForThreadMessages,
   completeChatRunOk,
+  failChatRun,
   cancelChatRun,
 } = createChatEventsFixture(context);
 
@@ -125,6 +126,91 @@ describe("chat enqueue preparation receipts", () => {
       actor,
       followUp.runId,
       followUpExecution.sandboxHeaders,
+    );
+  });
+
+  it("recovers only incomplete rounds after the latest completed terminal event", async () => {
+    const { actor } = await entitledNativeChatActor();
+    const thread = await chat.createThread(actor, {
+      model: "claude-fable-5-1",
+    });
+
+    const cancelled = await sendChatRun(actor, {
+      threadId: thread.id,
+      model: "claude-fable-5-1",
+      prompt: "cancelled turn before completed boundary",
+    });
+    const cancelledExecution = await runExecution(cancelled.runId);
+    await cancelChatRun(
+      actor,
+      cancelled.runId,
+      cancelledExecution.sandboxHeaders,
+    );
+    await flushWaitUntilForTest();
+
+    const completed = await sendChatRun(actor, {
+      threadId: thread.id,
+      model: "claude-fable-5-1",
+      prompt: "turn that completes and resets boundary",
+    });
+    const completedExecution = await runExecution(completed.runId);
+    await completeRunWithReply(
+      completed.runId,
+      completedExecution.sandboxHeaders,
+      "completed boundary reply",
+    );
+
+    const failed = await sendChatRun(actor, {
+      threadId: thread.id,
+      model: "claude-fable-5-1",
+      prompt: "failed turn after completed boundary",
+    });
+    const failedExecution = await runExecution(failed.runId);
+    await failChatRun(
+      failed.runId,
+      failedExecution.sandboxHeaders,
+      "Sandbox failed after boundary",
+    );
+    await flushWaitUntilForTest();
+
+    const followUp = await sendChatRun(actor, {
+      threadId: thread.id,
+      model: "claude-fable-5-1",
+      prompt: "follow-up after completed and failed turns",
+    });
+    const followUpExecution = await runExecution(followUp.runId);
+    const followUpSystemPrompt =
+      followUpExecution.execution.appendSystemPrompt ?? "";
+    expect(followUpSystemPrompt).toContain("# Incomplete Rounds Context");
+    expect(followUpSystemPrompt).toContain("(cancelled or failed)");
+    expect(followUpSystemPrompt).toContain("- RUN_STATUS: failed");
+    expect(followUpSystemPrompt).toContain(
+      "failed turn after completed boundary",
+    );
+    expect(followUpSystemPrompt).not.toContain(
+      "cancelled turn before completed boundary",
+    );
+
+    await completeRunWithReply(
+      followUp.runId,
+      followUpExecution.sandboxHeaders,
+      "recovered cleanly",
+    );
+
+    const afterRecovery = await sendChatRun(actor, {
+      threadId: thread.id,
+      model: "claude-fable-5-1",
+      prompt: "follow-up after recovery completed",
+    });
+    const afterRecoveryExecution = await runExecution(afterRecovery.runId);
+    expect(
+      afterRecoveryExecution.execution.appendSystemPrompt ?? "",
+    ).not.toContain("# Incomplete Rounds Context");
+
+    await cancelChatRun(
+      actor,
+      afterRecovery.runId,
+      afterRecoveryExecution.sandboxHeaders,
     );
   });
 

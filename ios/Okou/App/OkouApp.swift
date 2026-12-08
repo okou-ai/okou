@@ -128,11 +128,6 @@ struct OkouApp: App {
       }
       .modifier(OkouAppearance())
       .task {
-        #if DEBUG
-          if let scenario = OkouTaskActivityDemo.scenario {
-            await OkouTaskActivityDemo.start(scenario)
-          }
-        #endif
         if let lifecycle {
           await lifecycle.run()
         } else {
@@ -655,12 +650,7 @@ private struct WorkspaceChatDetail: View {
   var body: some View {
     ChatDetailView(
       conversation: conversation, workspaceName: workspaceName,
-      didSend: {
-        guard conversation.error == nil else { return await notifications.requestAfterSend() }
-        await notifications.didSend(
-          threadID: conversation.thread.id, title: conversation.thread.titleParts,
-          followsInLiveActivity: store.followsTasksInLiveActivity)
-      },
+      didSend: { await notifications.requestAfterSend() },
       topContentInset: topContentInset,
       mentionSource: ComposerMentionSource(threads: threads ?? store.list.threads),
       onFirstMessagePresented: { store.newChatSubmission?.presentMessage($0) },
@@ -699,13 +689,7 @@ private struct WorkspaceNewChatComposer: View {
       submit: {
         await store.sendNewChat(
           sendTransition: ConversationSendTransition(), reduceMotion: reduceMotion)
-        // Creating the chat selected it.
-        guard let conversation = store.selectedConversation, conversation.error == nil else {
-          return await notifications.requestAfterSend()
-        }
-        await notifications.didSend(
-          threadID: conversation.thread.id, title: conversation.thread.titleParts,
-          followsInLiveActivity: store.followsTasksInLiveActivity)
+        await notifications.requestAfterSend()
       },
       refresh: nil,
       modelSelection: store.newModelSelection,

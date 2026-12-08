@@ -44,6 +44,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -53,6 +54,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
@@ -187,15 +189,20 @@ internal class ComposerWorkflowPickerState(
 }
 
 @Composable
-internal fun rememberComposerWorkflowPickerState(): ComposerWorkflowPickerState {
+internal fun rememberComposerWorkflowPickerState(
+    initialQuery: String = "",
+): ComposerWorkflowPickerState {
     val position = rememberLazyListState()
-    return remember(position) { ComposerWorkflowPickerState(position = position) }
+    return remember(position, initialQuery) {
+        ComposerWorkflowPickerState(position, CommittedSearchInput(initialQuery))
+    }
 }
 
 @Composable
 internal fun ComposerWorkflowPickerContent(
     catalog: ComposerWorkflowCatalog,
     pickerState: ComposerWorkflowPickerState,
+    refreshOnOpen: Boolean = true,
     select: (ComposerWorkflowsItem) -> Unit,
 ) {
     val input = pickerState.input
@@ -212,7 +219,7 @@ internal fun ComposerWorkflowPickerContent(
         remember(displayedState.snapshot, committedQuery) {
             displayedState.snapshot?.candidates(committedQuery) ?: WorkflowCandidates()
         }
-    LaunchedEffect(catalog) { catalog.refresh() }
+    if (refreshOnOpen) LaunchedEffect(catalog) { catalog.refresh() }
     val bodyHeight = currentSettingsSheetBodyHeight()
     val grouped = candidates.recent.isNotEmpty()
     Layout(
@@ -325,8 +332,8 @@ private fun WorkflowCandidate(
     val shape = RoundedCornerShape(8.dp)
     var focused by remember { mutableStateOf(false) }
     val active =
-        highlighted ||
-            focusable && focused && LocalInputModeManager.current.inputMode == InputMode.Keyboard
+        LocalInputModeManager.current.inputMode == InputMode.Keyboard &&
+            (highlighted || focusable && focused)
     val subdued = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant
     val title = item.displayName?.takeIf { it.isNotBlank() && it != item.name }
     val details =
@@ -348,17 +355,20 @@ private fun WorkflowCandidate(
         }
     Surface(
         shape = shape,
-        color = if (active) colors.secondaryContainer else colors.surface,
+        color = if (active) colors.secondaryContainer else Color.Transparent,
         contentColor = if (active) colors.onSecondaryContainer else colors.onSurface,
     ) {
         Row(
             Modifier.fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .then(if (active) Modifier.border(2.dp, colors.primary, shape) else Modifier)
+                .then(
+                    if (active) Modifier.border(2.dp, colors.onSecondaryContainer, shape)
+                    else Modifier,
+                )
                 .focusProperties { canFocus = focusable }
                 .onFocusChanged { focused = it.isFocused }
-                .clickable { select(item) }
-                .semantics { selected = highlighted }
+                .clickable(role = Role.Button) { select(item) }
+                .semantics { selected = active && highlighted }
                 .padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),

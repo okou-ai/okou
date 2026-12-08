@@ -17,6 +17,9 @@ describe("chatEvents schema", () => {
     ).toStrictEqual([
       "id",
       "chat_thread_id",
+      "user_id",
+      "org_id",
+      "autonomy_budget",
       "run_id",
       "revokes_event_id",
       "event_type",
@@ -46,11 +49,14 @@ describe("chatEvents schema", () => {
     ).toStrictEqual([
       "chat_events_control_interrupt_run_id_unique",
       "chat_events_input_automation_context_idx",
+      "chat_events_manual_input_owner_created_idx",
       "chat_events_revokes_event_id_not_null_unique",
       "chat_events_run_event_seq_unique",
       "chat_events_run_terminal_unique",
       "chat_events_thread_runless_input_seq_idx",
       "chat_events_thread_seq_unique",
+      "chat_events_v9_followups_cleanup_idx",
+      "chat_events_v9_owner_backfill_idx",
       "idx_chat_events_created_at_id",
       "idx_chat_events_thread_created",
       "idx_chat_events_thread_run_terminal_created",
@@ -59,6 +65,7 @@ describe("chatEvents schema", () => {
       return check.name;
     });
     expect([...checkNames].sort()).toStrictEqual([
+      "chat_events_autonomy_budget_check",
       "chat_events_canonical_annotation_check",
       "chat_events_canonical_selection_check",
       "chat_events_context_pair_check",

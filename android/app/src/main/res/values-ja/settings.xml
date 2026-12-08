@@ -49,7 +49,7 @@
     <string name="settings_account_reset_title">使用量をリセットしますか？</string>
     <string name="settings_account_reset_action">使用量をリセット</string>
     <string name="settings_account_resetting">リセット中…</string>
-    <string name="settings_account_reset_available">リセット可能回数 · %1$s</string>
+    <string name="settings_account_reset_available">リセット可能回数</string>
     <string name="settings_account_reset_expires_today">本日 %1$s に期限切れ</string>
     <string name="settings_account_reset_expires">%1$s %2$s に期限切れ</string>
     <string name="settings_account_reset_confirm">%1$s の現在の使用量ウィンドウをリセットするためにリセットクレジットを 1 回分使用します（残り %2$s 回）。この操作は取り消せません。</string>
@@ -64,7 +64,7 @@
     <string name="settings_quota_unavailable">現在、使用枠を取得できません</string>
     <string name="settings_quota_resets_today">本日 %1$s にリセット</string>
     <string name="settings_quota_resets">%1$s %2$s にリセット</string>
-    <string name="settings_provider_credit_balance">%1$s クレジット · %2$s</string>
+    <string name="settings_provider_credit_balance">%1$s クレジット</string>
     <string name="settings_credits_unlimited">無制限</string>
     <string name="settings_credits_unavailable_value">取得できません</string>
     <string name="settings_credits_less_than">%1$s 未満</string>
@@ -125,16 +125,15 @@
     <string name="settings_developer_options">開発者向けオプション</string>
     <string name="settings_developer_build_commit">ビルドコミット</string>
     <string name="settings_push_diagnostics">プッシュ通知の診断</string>
-    <string name="settings_push_diagnostics_device">端末の通知状態</string>
-    <string name="settings_push_diagnostics_registration">プッシュ通知の登録</string>
-    <string name="settings_push_diagnostics_receipt">最後に受信したプッシュ通知</string>
+    <string name="settings_push_diagnostics_registration">登録結果</string>
+    <string name="settings_push_diagnostics_receipt">プッシュ処理</string>
     <string name="settings_push_diagnostics_checking">確認中…</string>
-    <string name="settings_push_diagnostics_play_services">Google Play 開発者サービス：%1$s</string>
-    <string name="settings_push_diagnostics_app_permission">アプリの通知：%1$s</string>
-    <string name="settings_push_diagnostics_channel">チャット実行の通知チャンネル：%1$s</string>
+    <string name="settings_push_diagnostics_play_services">Google Play 開発者サービス</string>
+    <string name="settings_push_diagnostics_app_permission">アプリの通知</string>
+    <string name="settings_push_diagnostics_channel">チャット実行の通知チャンネル</string>
     <string name="settings_push_diagnostics_not_applicable">対象外</string>
     <string name="settings_push_diagnostics_channel_missing">未作成</string>
-    <string name="settings_push_diagnostics_no_event">このセッションの記録はありません</string>
+    <string name="settings_push_diagnostics_no_event">記録なし</string>
     <string name="settings_push_diagnostics_registered">登録済み</string>
     <string name="settings_push_diagnostics_not_registered">未登録</string>
     <string name="settings_push_diagnostics_sync_failed">登録の同期に失敗しました</string>
@@ -143,4 +142,5 @@
     <string name="settings_push_diagnostics_session_rejected">現在のセッションではスキップされました</string>
     <string name="settings_push_diagnostics_foreground">ワークスペースが前面にあったためスキップされました</string>
     <string name="settings_push_diagnostics_available">利用可能</string>
+    <string name="settings_push_diagnostics_recent">最近のプッシュ記録</string>
 </resources>

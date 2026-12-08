@@ -3187,7 +3187,7 @@ dependencies = [
 
 [[package]]
 name = "nbd-cow"
-version = "0.5.39"
+version = "0.5.40"
 dependencies = [
  "bitvec",
  "cli-test-support",
@@ -4162,7 +4162,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.259.5"
+version = "0.259.7"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4236,7 +4236,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.29.11"
+version = "0.29.12"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4562,7 +4562,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.32.11"
+version = "0.32.12"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4900,7 +4900,7 @@ dependencies = [
 
 [[package]]
 name = "sandbox-firecracker"
-version = "0.54.32"
+version = "0.54.33"
 dependencies = [
  "api-contracts",
  "async-trait",

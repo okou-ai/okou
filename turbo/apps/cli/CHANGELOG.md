@@ -1,5 +1,21 @@
 # Changelog
 
+## [10.63.0](https://github.com/okou-ai/okou/compare/cli-v10.62.1...cli-v10.63.0) (2026-12-08)
+
+
+### Features
+
+* **chat-events:** add v9 expand columns, retire followup writes, and backfill cron ([#54953](https://github.com/okou-ai/okou/issues/54953)) ([7bed221](https://github.com/okou-ai/okou/commit/7bed2219c7836ac8d7080307cb9eb3c5fe0288ce))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 2.175.0
+    * @okouai/core bumped to 8.922.3
+    * @okouai/pi-agent-runtime bumped to 1.53.11
+
 ## [10.62.1](https://github.com/okou-ai/okou/compare/cli-v10.62.0...cli-v10.62.1) (2026-12-07)
 
 

@@ -49,7 +49,7 @@
     <string name="settings_account_reset_title">Nutzung zurücksetzen?</string>
     <string name="settings_account_reset_action">Nutzung zurücksetzen</string>
     <string name="settings_account_resetting">Wird zurückgesetzt…</string>
-    <string name="settings_account_reset_available">Verfügbare Zurücksetzungen · %1$s</string>
+    <string name="settings_account_reset_available">Verfügbare Zurücksetzungen</string>
     <string name="settings_account_reset_expires_today">Läuft heute um %1$s ab</string>
     <string name="settings_account_reset_expires">Läuft am %1$s um %2$s ab</string>
     <string name="settings_account_reset_confirm">Verwendet 1 Zurücksetzungsguthaben, um die aktuellen Nutzungsfenster für %1$s zurückzusetzen (%2$s verbleibend). Dies kann nicht rückgängig gemacht werden.</string>
@@ -64,7 +64,7 @@
     <string name="settings_quota_unavailable">Kontingent vorübergehend nicht verfügbar</string>
     <string name="settings_quota_resets_today">Wird heute um %1$s zurückgesetzt</string>
     <string name="settings_quota_resets">Wird am %1$s um %2$s zurückgesetzt</string>
-    <string name="settings_provider_credit_balance">%1$s-Guthaben · %2$s</string>
+    <string name="settings_provider_credit_balance">%1$s-Guthaben</string>
     <string name="settings_credits_unlimited">Unbegrenzt</string>
     <string name="settings_credits_unavailable_value">Nicht verfügbar</string>
     <string name="settings_credits_less_than">&lt; %1$s</string>
@@ -125,16 +125,15 @@
     <string name="settings_developer_options">Entwickleroptionen</string>
     <string name="settings_developer_build_commit">Build-Commit</string>
     <string name="settings_push_diagnostics">Push-Diagnose</string>
-    <string name="settings_push_diagnostics_device">Benachrichtigungsstatus des Geräts</string>
-    <string name="settings_push_diagnostics_registration">Push-Registrierung</string>
-    <string name="settings_push_diagnostics_receipt">Zuletzt empfangene Push-Nachricht</string>
+    <string name="settings_push_diagnostics_registration">Registrierungsergebnis</string>
+    <string name="settings_push_diagnostics_receipt">Push-Verarbeitung</string>
     <string name="settings_push_diagnostics_checking">Wird geprüft…</string>
-    <string name="settings_push_diagnostics_play_services">Google Play-Dienste: %1$s</string>
-    <string name="settings_push_diagnostics_app_permission">App-Benachrichtigungen: %1$s</string>
-    <string name="settings_push_diagnostics_channel">Kanal für Chat-Ausführungen: %1$s</string>
+    <string name="settings_push_diagnostics_play_services">Google Play-Dienste</string>
+    <string name="settings_push_diagnostics_app_permission">App-Benachrichtigungen</string>
+    <string name="settings_push_diagnostics_channel">Kanal für Chat-Ausführungen</string>
     <string name="settings_push_diagnostics_not_applicable">Nicht zutreffend</string>
     <string name="settings_push_diagnostics_channel_missing">Nicht erstellt</string>
-    <string name="settings_push_diagnostics_no_event">Kein Ereignis in dieser Sitzung</string>
+    <string name="settings_push_diagnostics_no_event">Kein Eintrag</string>
     <string name="settings_push_diagnostics_registered">Registriert</string>
     <string name="settings_push_diagnostics_not_registered">Nicht registriert</string>
     <string name="settings_push_diagnostics_sync_failed">Synchronisierung der Registrierung fehlgeschlagen</string>
@@ -143,4 +142,5 @@
     <string name="settings_push_diagnostics_session_rejected">Für aktuelle Sitzung übersprungen</string>
     <string name="settings_push_diagnostics_foreground">Übersprungen, da der Arbeitsbereich im Vordergrund war</string>
     <string name="settings_push_diagnostics_available">Verfügbar</string>
+    <string name="settings_push_diagnostics_recent">Letzte Push-Einträge</string>
 </resources>

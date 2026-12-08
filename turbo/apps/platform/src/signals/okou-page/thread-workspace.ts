@@ -15,6 +15,7 @@ import {
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
+import { optimisticChatThreadCreateUnsettled } from "../chat-page/chat-thread-event-sourcing.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { updateRemoteDeviceAccess$ } from "../remote-devices.ts";
 import { resetSignal, waitLoopUntil } from "../utils.ts";
@@ -449,6 +450,8 @@ export function createNewThreadWorkspaceSignals(): ComposerWorkspaceSignals {
 export function createThreadWorkspaceSignals(
   threadId: string,
 ): ComposerWorkspaceSignals {
+  const optimisticCreateUnsettled$ =
+    optimisticChatThreadCreateUnsettled(threadId);
   const revision$ = state(0);
   const ui = createWorkspaceUiSignals();
   const optimistic$ = state<{
@@ -460,7 +463,11 @@ export function createThreadWorkspaceSignals(
     async (get): Promise<ChatThreadWorkspace | null> => {
       const session = get(authenticatedSessionKey$);
       get(revision$);
-      if (!session || !(await get(threadWorkspaceEnabled$))) {
+      if (
+        !session ||
+        get(optimisticCreateUnsettled$) ||
+        !(await get(threadWorkspaceEnabled$))
+      ) {
         return null;
       }
       const { body } = await accept(

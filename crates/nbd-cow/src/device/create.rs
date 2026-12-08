@@ -376,7 +376,7 @@ impl<K: CreateKernel> CreateAttemptGuard<K> {
     ) -> bool {
         self.dispatch.abort_and_join().await;
         let status = match self.connected.take() {
-            Some(connected) => self.disconnect_current_for_cleanup(mode, connected).await,
+            Some(connected) => self.disconnect_owned_for_cleanup(mode, connected).await,
             None => CreateDisconnectStatus::Uncertain,
         };
         if let Some(lease) = self.lease.take() {
@@ -389,20 +389,12 @@ impl<K: CreateKernel> CreateAttemptGuard<K> {
         status.is_clean()
     }
 
-    async fn disconnect_current_for_cleanup(
-        &mut self,
-        mode: CreateDisconnectCleanupMode,
-        connected: ConnectedDevice,
-    ) -> CreateDisconnectStatus {
-        self.disconnect_owned_for_cleanup(mode, connected).await
-    }
-
     async fn disconnect_owned_for_cleanup(
         &mut self,
         mode: CreateDisconnectCleanupMode,
         connected: ConnectedDevice,
     ) -> CreateDisconnectStatus {
-        match self.take_lease() {
+        let disconnect_result = match self.take_lease() {
             Some(lease) => {
                 match disconnect_connected_if_owned_result_with_lease_and_kernel(
                     connected,
@@ -414,38 +406,28 @@ impl<K: CreateKernel> CreateAttemptGuard<K> {
                     Ok(outcome) => match outcome.into_parts() {
                         Ok((lease, disconnect_result)) => {
                             self.restore_lease(lease);
-                            self.owned_disconnect_status(mode, connected, disconnect_result)
+                            disconnect_result
                         }
                         Err(e) => {
                             log_owned_disconnect_result_failed(mode, connected, &e);
-                            CreateDisconnectStatus::Uncertain
+                            return CreateDisconnectStatus::Uncertain;
                         }
                     },
                     Err(e) => {
                         log_owned_disconnect_task_failed(mode, connected, &e);
-                        CreateDisconnectStatus::Uncertain
+                        return CreateDisconnectStatus::Uncertain;
                     }
                 }
             }
-            None => match disconnect_connected_if_owned_result_with_kernel(
-                connected,
-                self.kernel.clone(),
-            )
-            .await
-            {
-                Ok(disconnect_state) => {
-                    self.owned_disconnect_status(mode, connected, Ok(disconnect_state))
-                }
-                Err(e) => {
-                    log_owned_disconnect_failed(mode, connected, &e);
-                    CreateDisconnectStatus::Uncertain
-                }
-            },
-        }
+            None => {
+                disconnect_connected_if_owned_result_with_kernel(connected, self.kernel.clone())
+                    .await
+            }
+        };
+        Self::owned_disconnect_status(mode, connected, disconnect_result)
     }
 
     fn owned_disconnect_status(
-        &self,
         mode: CreateDisconnectCleanupMode,
         connected: ConnectedDevice,
         disconnect_result: Result<OwnedDisconnectState>,

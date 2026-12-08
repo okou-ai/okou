@@ -835,25 +835,33 @@ function WorkspaceTrigger({
 }) {
   const { t } = useTranslation();
   if (!current) {
+    const label = t(($) => {
+      return $.chat.workspace.label;
+    });
     return (
-      <PopoverTrigger
-        render={
-          <Button
-            type="button"
-            variant="quiet"
-            size="sm"
-            className="h-8 shrink-0 gap-1.5 px-2.5 text-[13px] font-normal leading-5 text-muted-foreground data-popup-open:bg-state-hover data-popup-open:text-foreground"
+      <TooltipProvider delay={300}>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <PopoverTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="quiet"
+                    size="icon-sm"
+                    iconSize="md"
+                    className="shrink-0 data-popup-open:bg-state-hover data-popup-open:text-foreground"
+                    aria-label={label}
+                  />
+                }
+              >
+                <Folder size={18} aria-hidden />
+              </PopoverTrigger>
+            }
           />
-        }
-      >
-        <Folder size={15} aria-hidden />
-        <span>
-          {t(($) => {
-            return $.chat.workspace.label;
-          })}
-        </span>
-        <ChevronDown size={12} aria-hidden />
-      </PopoverTrigger>
+          {!open && <TooltipContent side="top">{label}</TooltipContent>}
+        </Tooltip>
+      </TooltipProvider>
     );
   }
   const statusNote =
@@ -1139,7 +1147,6 @@ function ComposerWorkspacePopover({
 
   return (
     <span ref={mountDirectory} className="inline-flex shrink-0 items-center">
-      <div className="mr-1 h-5 w-px shrink-0 bg-divider/60" aria-hidden />
       <Popover
         open={view.open}
         onOpenChange={(nextOpen) => {

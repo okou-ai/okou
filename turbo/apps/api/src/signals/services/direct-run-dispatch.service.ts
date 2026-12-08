@@ -46,7 +46,6 @@ import {
   type DirectRunCandidateSnapshotInput,
 } from "./runner-reuse-preference";
 import { joinAll, safeSync, settleIncludingAbort } from "../utils";
-import { scheduleIosLiveActivityUpdate$ } from "./ios-live-activities.service";
 import { recordRunContextSnapshot } from "./run-context-snapshot.service";
 
 type PlacementPreference = Extract<RunnerPreference, { kind: "preference" }>;
@@ -621,14 +620,6 @@ export const dispatchPreparedRun$ = command(
         ]);
         if (!selected.value) {
           break;
-        }
-        if (firstOwner) {
-          // The run now counts as working in a Live Activity that follows it.
-          set(scheduleIosLiveActivityUpdate$, {
-            userId: input.run.userId,
-            orgId: input.run.orgId,
-            threadId: input.run.chatThreadId,
-          });
         }
         const ownerWriteMs = selected.readyAt - selected.startedAt;
         owner = target;

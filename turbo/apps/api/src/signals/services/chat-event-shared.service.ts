@@ -1,29 +1,18 @@
 import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
 import { writeDb$ } from "../external/db";
 import { publishFirstAssistantEventCreatedSafely$ } from "./chat-first-assistant-event-metric.service";
-import {
-  presentationDeliveryContentSchema,
-  type PresentationDelivery,
-} from "@okouai/api-contracts/contracts/presentation-delivery";
-import {
-  chatEventAppendResultSchema,
-  chatEventCommandResultSchema,
-} from "./chat-event-append.service";
+import { chatEventAppendResultSchema } from "./chat-event-append.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { command } from "ccstate";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { settle, settleIncludingAbort } from "../utils";
-import { isForeignKeyViolation } from "../../lib/pg-errors";
+import { settleIncludingAbort } from "../utils";
 import { publishChatThreadReadCursorUpdatedSafely } from "../external/realtime";
 import { nowDate } from "../../lib/time";
-import {
-  assistantEventIdForRunEvent,
-  followupsEventIdForRun,
-} from "./assistant-event-id";
-import { chatEventInsertSql, chatEventsInsertSql } from "./chat-event.service";
+import { assistantEventIdForRunEvent } from "./assistant-event-id";
+import { chatEventsInsertSql } from "./chat-event.service";
 import { chatThreadEventInsertSql } from "./chat-thread-event.service";
 import { reportChatEventSideEffect } from "./chat-event-write-side-effects.service";
 import { chatThreadOrganizationCondition } from "./chat-thread-organization.service";
@@ -133,113 +122,6 @@ interface ChatThreadTouchOptions {
     readonly hidden: boolean;
   };
 }
-
-/**
- * Presentation delivery is carried by an `output.followups` event with no
- * recommended follow-ups. Recommended follow-ups themselves are no longer
- * written as events; they are suggested on demand per completed user input.
- */
-export const insertPresentationDeliveryEvent$ = command(
-  async (
-    { set },
-    args: {
-      readonly runId: string;
-      readonly threadId: string;
-      readonly userId: string;
-      readonly orgId: string;
-      readonly markRead: boolean;
-      readonly presentation: PresentationDelivery;
-      readonly outputFileId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    signal.throwIfAborted();
-    const database = set(writeDb$);
-    const content = JSON.stringify(
-      presentationDeliveryContentSchema.parse({
-        version: 1,
-        followups: [],
-        presentation: args.presentation,
-      }),
-    );
-    const query = chatEventInsertSql(
-      {
-        id: followupsEventIdForRun(args.runId, args.outputFileId),
-        chatThreadId: args.threadId,
-        eventType: "output.followups",
-        content,
-        runId: args.runId,
-      },
-      "id",
-    );
-    const result = await settle(
-      (async () => {
-        return parseRawRows(
-          chatEventCommandResultSchema,
-          await database.execute(query),
-        );
-      })(),
-      signal,
-    );
-    if (!result.ok) {
-      if (
-        !isForeignKeyViolation(
-          result.error,
-          "chat_event_sequences_chat_thread_id_chat_threads_id_fk",
-        ) &&
-        !isForeignKeyViolation(
-          result.error,
-          "chat_events_chat_thread_id_chat_threads_id_fk",
-        )
-      ) {
-        throw result.error;
-      }
-      // Generation can outlive thread deletion. Let the FK arbitrate the race,
-      // then omit only deliveries whose captured thread is actually gone.
-      const [thread] = await database
-        .select({ id: chatThreads.id })
-        .from(chatThreads)
-        .where(eq(chatThreads.id, args.threadId))
-        .limit(1);
-      signal.throwIfAborted();
-      if (thread) {
-        throw result.error;
-      }
-      return false;
-    }
-
-    const inserted = result.value[0] ?? null;
-    signal.throwIfAborted();
-    if (!inserted) {
-      return false;
-    }
-
-    if (args.markRead) {
-      await set(
-        touchChatThreadLastMessageAtIndependently$,
-        args.threadId,
-        {
-          touchedAt: inserted.createdAt,
-          orgId: args.orgId,
-          markRead: true,
-        },
-        signal,
-      );
-    }
-    await set(
-      publishChatThreadMessageCreated$,
-      {
-        userId: args.userId,
-        orgId: args.orgId,
-        threadId: args.threadId,
-        syncThroughSeqId: inserted.seqId,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    return true;
-  },
-);
 
 const appendThreadTouchEvent$ = command(
   async (

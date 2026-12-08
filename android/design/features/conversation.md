@@ -819,9 +819,9 @@ bottom padding) within the 720dp content cap. Results and browse turns use
 scrolling under the fixed field and accommodating IME, so card outer edges
 align at 16dp while row text sits at a 32dp inset. Use `titleSmall` (14/20sp,
 weight 500) supporting group heading aligned at 16dp with `bodyMedium` scope
-caption and 8dp bottom padding above the segmented cards, default row
-typography and max two lines for result excerpt
-or turn title. Bold matched text. Expose full content. Use full page on phone
+caption, 8dp top spacing, and 8dp bottom padding above the segmented cards.
+Use default row typography and max two lines for a result excerpt or turn
+title. Bold matched text. Expose full content. Use full page on phone
 and detail pane on wide.
 
 Open a hit at its highlighted block, expanding its turn if needed.

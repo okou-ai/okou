@@ -5,7 +5,6 @@ import {
 } from "./artifact-references";
 import { isUtf8 } from "node:buffer";
 import { readFileSync, statSync } from "node:fs";
-import type { PresentationOutput } from "@okouai/api-contracts/contracts/presentation-delivery";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { downloadFileFromUrl } from "../download-file-url";
 import { basename, extname, join } from "node:path";
@@ -656,7 +655,6 @@ export async function uploadWebFile(
     contentType?: string;
     purpose?: "artifact";
     requirePrivateArtifact?: boolean;
-    presentationOutput?: PresentationOutput;
   },
 ): Promise<UploadWebFileResult> {
   const stats = statSync(localPath);
@@ -750,7 +748,6 @@ export async function uploadWebFile(
     body: JSON.stringify({
       id: prepared.id,
       contentType: prepared.contentType,
-      presentationOutput: options?.presentationOutput,
     }),
   });
 

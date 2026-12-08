@@ -50,9 +50,12 @@ final class ChatThreadPinTests: XCTestCase {
         guard writes.indices.contains(index) else { return XCTFail("Unexpected pin write") }
         writes[index].fulfill()
       }, onHeldRead: { readStarted.fulfill() })
-    defer { fixture.releaseAll() }
     let store = fixture.workspace()
-    defer { store.close() }
+    defer {
+      let closing = store.close()
+      fixture.releaseAll()
+      await closing.value
+    }
     await store.refresh()
     XCTAssertFalse(isPinned(store))
 
@@ -73,10 +76,10 @@ final class ChatThreadPinTests: XCTestCase {
 
     // An older refresh was already reading before the next local click.
     let readGate = PinGate()
+    defer { readGate.open() }
     fixture.state.value.withLock { $0.nextReadGate = readGate }
     let refreshing = Task { await store.refresh() }
     addTeardownBlock { @MainActor in
-      store.close()
       refreshing.cancel()
       readGate.open()
       fixture.releaseAll()
@@ -144,9 +147,12 @@ final class ChatThreadPinTests: XCTestCase {
         guard writes.indices.contains(index) else { return XCTFail("Unexpected pin write") }
         writes[index].fulfill()
       })
-    defer { fixture.releaseAll() }
     let store = fixture.workspace()
-    defer { store.close() }
+    defer {
+      let closing = store.close()
+      fixture.releaseAll()
+      await closing.value
+    }
     await store.refresh()
     queueToggle(in: store, fixture: fixture)
     await fulfillment(of: [writes[0]], timeout: 3)
@@ -181,13 +187,15 @@ final class ChatThreadPinTests: XCTestCase {
   func testClosingWorkspaceCancelsActiveAndQueuedPinsWithoutLeakingOptimism() async throws {
     let written = expectation(description: "The active pin reached HTTP")
     let fixture = PinFixture(onWrite: { _ in written.fulfill() })
-    defer { fixture.releaseAll() }
     let store = fixture.workspace()
-    defer { store.close() }
+    defer {
+      let closing = store.close()
+      fixture.releaseAll()
+      await closing.value
+    }
     await store.refresh()
     let pin = Task { await store.list.togglePinned(PinFixture.target) }
     addTeardownBlock { @MainActor in
-      store.close()
       pin.cancel()
       fixture.releaseAll()
       await pin.value
@@ -195,7 +203,6 @@ final class ChatThreadPinTests: XCTestCase {
     await fulfillment(of: [written], timeout: 3)
     let unpin = Task { await store.list.togglePinned(PinFixture.target) }
     addTeardownBlock { @MainActor in
-      store.close()
       unpin.cancel()
       fixture.releaseAll()
       await unpin.value
@@ -205,17 +212,18 @@ final class ChatThreadPinTests: XCTestCase {
     ) {
       store.list.threads.first(where: { $0.id == PinFixture.target })?.pinnedAt == nil
     }
-    store.close()
+    let closing = store.close()
     fixture.gates[0].open()
     await pin.value
     await unpin.value
+    await closing.value
     XCTAssertEqual(fixture.writes.count, 1)
     XCTAssertNil(store.list.error)
     await store.list.togglePinned(PinFixture.target)
     XCTAssertEqual(fixture.writes.count, 1)
 
     let fresh = fixture.workspace()
-    defer { fresh.close() }
+    defer { await fresh.close().value }
     await fresh.refresh()
     XCTAssertNil(fresh.list.threads.first(where: { $0.id == PinFixture.target })?.pinnedAt)
     XCTAssertNil(fresh.list.error)
@@ -224,9 +232,12 @@ final class ChatThreadPinTests: XCTestCase {
   func testUpgradeStopsQueuedPinWritesAndRejectsFurtherChanges() async throws {
     let written = expectation(description: "The active pin reached HTTP")
     let fixture = PinFixture(statuses: [426, 204, 204], onWrite: { _ in written.fulfill() })
-    defer { fixture.releaseAll() }
     let store = fixture.workspace()
-    defer { store.close() }
+    defer {
+      let closing = store.close()
+      fixture.releaseAll()
+      await closing.value
+    }
     await store.refresh()
     queueToggle(in: store, fixture: fixture)
     await fulfillment(of: [written], timeout: 3)
@@ -303,7 +314,7 @@ final class ChatThreadPinTests: XCTestCase {
     let fixture = PinOrderFixture()
     let store = WorkspaceStore(
       client: fixture.http.client, webURL: fixture.http.baseURL, readRetrySleep: { _ in })
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.list.refresh()
     await store.projects.activate()
@@ -333,7 +344,7 @@ final class ChatThreadPinTests: XCTestCase {
     let fixture = PinOrderFixture()
     let store = WorkspaceStore(
       client: fixture.http.client, webURL: fixture.http.baseURL, readRetrySleep: { _ in })
-    defer { store.close() }
+    defer { await store.close().value }
     await store.prepareWorkspaceComposer()
     await store.list.refresh()
     await store.projects.activate()

@@ -2661,6 +2661,7 @@ internal fun OkouApp(
     var queueTriggerFocused by remember(controlThreadId) { mutableStateOf(false) }
     val restoreQueueTrigger =
         if (canOpenQueue) rememberConversationQueueFlag(controlThreadId) else null
+    val queueOpenedFromKeyboard = restoreQueueTrigger?.value == true
 
     val queueCount =
         runActions?.takeIf { canOpenQueue && !conversationMissing }?.presentation?.queue?.size ?: 0
@@ -2673,7 +2674,9 @@ internal fun OkouApp(
     LaunchedEffect(queueOpen, queueCount) {
         if (!queueOpen && restoreQueueTrigger?.value == true) {
             restoreQueueTrigger.value = false
-            if (queueCount > 0) queueTrigger.requestFocus()
+            if (queueCount > 0 && returnInputMode.inputMode == InputMode.Keyboard) {
+                queueTrigger.requestFocus()
+            }
         }
     }
     fun rowAction(id: String, action: ChatRowAction, fromConversation: Boolean = false) {
@@ -2743,7 +2746,8 @@ internal fun OkouApp(
                 ConversationQueueButton(
                     queueCount,
                     onClick = {
-                        restoreQueueTrigger?.value = queueTriggerFocused
+                        restoreQueueTrigger?.value =
+                            returnInputMode.inputMode.isKeyboardFocus(queueTriggerFocused)
                         queueOpenState?.value = true
                     },
                     modifier =
@@ -3749,6 +3753,8 @@ internal fun OkouApp(
                                                         resourcesFocus.requestFocus()
                                                     },
                                                     queueOpen = queueOpen,
+                                                    queueOpenedFromKeyboard =
+                                                        queueOpenedFromKeyboard,
                                                     queuePosition = queuePosition,
                                                     dismissQueue = {
                                                         queueOpenState?.value = false
@@ -3894,6 +3900,8 @@ internal fun OkouApp(
                                                                     provisionalId,
                                                                 ),
                                                             queueOpen = queueOpen,
+                                                            queueOpenedFromKeyboard =
+                                                                queueOpenedFromKeyboard,
                                                             queuePosition = queuePosition,
                                                             dismissQueue = {
                                                                 queueOpenState?.value = false

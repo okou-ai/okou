@@ -202,6 +202,24 @@ internal fun settingsDetailsStacked(): Boolean {
 }
 
 @Composable
+internal fun SettingsDetailRow(label: String, value: String, modifier: Modifier = Modifier) {
+    val style = MaterialTheme.typography.bodyMedium
+    val valueStyle = style.copy(fontFeatureSettings = "tnum")
+    val row = modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
+    if (settingsDetailsStacked()) {
+        Column(row, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, Modifier.fillMaxWidth(), style = style)
+            Text(value, Modifier.fillMaxWidth(), style = valueStyle)
+        }
+    } else {
+        Row(row, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(label, Modifier.weight(1f), style = style)
+            Text(value, Modifier.weight(1f), style = valueStyle, textAlign = TextAlign.End)
+        }
+    }
+}
+
+@Composable
 internal fun SettingsRow(
     title: String,
     leading: @Composable () -> Unit,
@@ -789,11 +807,12 @@ internal fun SettingsSheet(
     titleFocus: FocusRequester? = null,
     confirmDismiss: (() -> Boolean)? = null,
     feedback: SettingsSheetFeedback? = null,
+    alwaysFullScreen: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val window = currentWindowSizeDp()
     val compactHeight = isShortWindowHeight(window.height)
-    val fullScreen = compactHeight && fullScreenInShortWindow
+    val fullScreen = alwaysFullScreen || compactHeight && fullScreenInShortWindow
     val hasHeaderBack = showBack || onBack != null
     val headerBackAction = onBack ?: onDismiss
     val useFeedbackBody = pinActions || (actions == null && scroll == SettingsSheetScroll.Body)

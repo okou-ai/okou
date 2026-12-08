@@ -53,10 +53,12 @@ final class DesktopModel: ObservableObject {
   @Published var shellSessionCount = 0
   private var shellPolicyRevision = 0
   @Published var keepAwake = false
+  @Published var floatingPreviewEnabled = true
   @Published var showDiagnostics = false
   private var promptedPermissions: Set<String> = []
   let configuration: DesktopConfiguration
   let preferences: Preferences
+  let floatingPreview: FloatingPreviewController
   let executor: CommandExecutor
   let api: APIClient
   let version: String
@@ -105,8 +107,17 @@ final class DesktopModel: ObservableObject {
       rejected: preferences.bool("desktopUpdateRequired")
         && preferences.string("desktopRejectedVersion") == version)
     keepAwake = preferences.bool("keepAwakeEnabled")
+    let previewEnabled = preferences.bool("floatingPreviewEnabled", default: true)
+    floatingPreviewEnabled = previewEnabled
+    let preview = FloatingPreviewController(
+      preferences: preferences, agentDesktopURL: Self.agentDesktopURL, enabled: previewEnabled)
+    floatingPreview = preview
     executor = CommandExecutor(
-      shells: ShellSessions(helpersDirectory: Self.helpersDirectoryURL))
+      shells: ShellSessions(
+        helpersDirectory: Self.helpersDirectoryURL,
+        onLifecycle: { [weak preview] event in
+          Task { @MainActor in preview?.handleShellLifecycle(event) }
+        }))
     api = APIClient(baseURL: configuration.apiURL, version: version)
     let installationId = try preferences.installationId
     host = HostRuntime(
@@ -166,6 +177,9 @@ final class DesktopModel: ObservableObject {
           Task { await self.startHostIfSupported() }
         }
       })
+    floatingPreview.onStopComputerUse = { [weak self] in
+      self?.stopShellSessions()
+    }
   }
   static var authKeychainService: String { "\(Bundle.main.bundleIdentifier!).native-auth" }
   // Outside Contents/MacOS, so bundled CLI helpers do not adopt this app's Dock identity.
@@ -405,6 +419,14 @@ final class DesktopModel: ObservableObject {
       didChange?()
     } catch { self.error = error.localizedDescription }
   }
+  func setFloatingPreviewEnabled(_ enabled: Bool) {
+    do {
+      try preferences.set("floatingPreviewEnabled", .bool(enabled))
+      floatingPreviewEnabled = enabled
+      floatingPreview.setEnabled(enabled)
+      didChange?()
+    } catch { self.error = error.localizedDescription }
+  }
   private func applyKeepAwake() {
     if awakeAssertion != 0 {
       IOPMAssertionRelease(awakeAssertion)
@@ -422,6 +444,7 @@ final class DesktopModel: ObservableObject {
     compatibilityTask?.cancel()
     authTask?.cancel()
     refreshTask?.cancel()
+    floatingPreview.stopAll()
     await host.stop()
     await sessionCoordinator.stop()
     if awakeAssertion != 0 {

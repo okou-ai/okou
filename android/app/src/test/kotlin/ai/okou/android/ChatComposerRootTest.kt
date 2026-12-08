@@ -18,6 +18,7 @@ import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.plainText
 import android.content.Intent
 import android.os.Looper
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -47,10 +48,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
@@ -1475,25 +1478,27 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val url = checkNotNull(request.requestUrl)
             if (url.pathSegments[2] != CHAT_PERSONAL) otherRows(request)
             else {
-                val skippedBy = skips.peek()?.getValue("clientEventId")?.jsonPrimitive?.content
-                val terminalRow = skippedBy?.let { id ->
+                val skipped = skips.toList()
+                val terminalRows = skipped.mapIndexed { index, event ->
                     historyEventWire(
-                        id,
-                        4,
+                        event.getValue("clientEventId").jsonPrimitive.content,
+                        4L + index,
                         type = "control.revoke",
                         payload = "null",
                         run = null,
-                        revoke = skipId,
+                        revoke = event.getValue("revokesEventId").jsonPrimitive.content,
                     )
                 }
-                val events = queuedRows + listOfNotNull(terminalRow)
+                val events = queuedRows + terminalRows
                 if (holdHistory.compareAndSet(true, false)) {
                     historyRequested.countDown()
                     releaseHistory.await()
                 }
                 val since = url.queryParameter("sinceSeqId")?.toInt() ?: 0
                 val rows = events.drop(since).joinToString(",")
-                val lastId = skippedBy ?: automationId
+                val lastId =
+                    skipped.lastOrNull()?.getValue("clientEventId")?.jsonPrimitive?.content
+                        ?: automationId
                 jsonResponse(
                     """{"rows":[$rows],"cursor":{"lastEventId":"$lastId","lastSeqId":${events.size}},"hasMore":false}""",
                 )
@@ -1577,6 +1582,24 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             compose
                 .onNodeWithContentDescription(app.getString(R.string.conversation_queue_count, 1))
                 .assertIsDisplayed()
+            compose
+                .onNodeWithTag("open_conversation_queue")
+                .performSemanticsAction(SemanticsActions.RequestFocus)
+                .assertIsFocused()
+                .performKeyInput { pressKey(Key.Enter) }
+            compose.onNodeWithContentDescription("$skipLabel, $workflowName").performClick()
+            awaitConversation {
+                ready.chats.history.uiState.value.transcript?.pendingInputIds == setOf(manualId)
+            }
+            val emptyQueue = "No queued items"
+            compose.onNodeWithText(emptyQueue).assertIsDisplayed()
+            compose
+                .onNode(
+                    hasContentDescription("Back") and
+                        hasAnyAncestor(hasAnyDescendant(hasText(emptyQueue))),
+                )
+                .performClick()
+            compose.onNodeWithTag("conversation").assertIsFocused()
             messageText(manualId, manualText).assertIsDisplayed()
         } finally {
             releaseHistory.countDown()

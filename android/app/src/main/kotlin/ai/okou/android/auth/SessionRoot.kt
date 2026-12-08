@@ -728,6 +728,7 @@ private fun AccountSettings(account: NativeAccount?, signOutFailed: Boolean, sig
             SettingsRow(
                 stringResource(R.string.settings_account_web),
                 leading = { SettingsIcon(R.drawable.ic_verified_user) },
+                trailingIcon = R.drawable.ic_open_in_new,
                 onClick = settingsWebClick("preference"),
             )
             HorizontalDivider()

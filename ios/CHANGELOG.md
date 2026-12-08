@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.88.2](https://github.com/okou-ai/okou/compare/ios-v0.88.1...ios-v0.88.2) (2026-12-08)
+
+
+### Documentation
+
+* **ios:** refresh production release marker ([#54974](https://github.com/okou-ai/okou/issues/54974)) ([9262750](https://github.com/okou-ai/okou/commit/9262750debd69090b9823c619f00aee72420c677))
+
+## [0.88.1](https://github.com/okou-ai/okou/compare/ios-v0.88.0...ios-v0.88.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **ios:** expand inline code chips when quoting or forking messages ([#54963](https://github.com/okou-ai/okou/issues/54963)) ([c5a8b03](https://github.com/okou-ai/okou/commit/c5a8b033c8394780b893d0736983ebe8793471ab))
+
 ## [0.88.0](https://github.com/okou-ai/okou/compare/ios-v0.87.10...ios-v0.88.0) (2026-12-07)
 
 

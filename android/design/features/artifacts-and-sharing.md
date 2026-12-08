@@ -156,6 +156,7 @@ item. Closing a system picker or returning from a source restores that
 item and focus. Closing the whole viewer returns to the first clicked
 thumbnail, row or card even after paging. Fall back to the owning
 reply or the nearest remaining row if the entry disappeared.
+If the catalog has no surviving row, restore keyboard focus to the Artifacts category in the hub.
 
 ## Shared image cache
 

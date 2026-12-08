@@ -10,8 +10,8 @@ import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.R
+import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsGroup
-import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.WithButtonFocusOutline
@@ -303,7 +303,7 @@ internal fun DeveloperOptionsPage(
     SettingsGroup {
         SettingsRow(
             stringResource(R.string.settings_developer_build_commit),
-            leading = { SettingsIcon(R.drawable.ic_code) },
+            leading = {},
             supportingText = commitSha,
             supportingTextStyle =
                 MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
@@ -657,7 +657,7 @@ private fun ModelAccountRow(
     Column(
         Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
             .animateContentSize(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (account.needsReconnect) {
             SettingsWebAction(
@@ -694,8 +694,9 @@ private fun ModelAccountRow(
                             stringResource(R.string.settings_credits_less_than, formatBalance(0.01))
                         else -> formatBalance(credits.balance)
                     }
-                SettingsDetailStatus(
-                    stringResource(R.string.settings_provider_credit_balance, providerName, value),
+                SettingsDetailRow(
+                    stringResource(R.string.settings_provider_credit_balance, providerName),
+                    value,
                 )
             }
             if (resetCredits != null) {
@@ -731,20 +732,14 @@ private fun ModelAccountResetSection(
     val typography = MaterialTheme.typography
     val locale = LocalLocale.current.platformLocale
     val countText = NumberFormat.getIntegerInstance(locale).format(credits)
-    val metadata: @Composable (Modifier) -> Unit = { modifier ->
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val expiration: @Composable (Modifier) -> Unit = { modifier ->
+        if (expiresAt != null) {
             Text(
-                stringResource(R.string.settings_account_reset_available, countText),
+                expiryLabel(expiresAt, locale, nowMillis),
+                modifier,
                 color = colors.onSurfaceVariant,
                 style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
             )
-            if (expiresAt != null) {
-                Text(
-                    expiryLabel(expiresAt, locale, nowMillis),
-                    color = colors.onSurfaceVariant,
-                    style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                )
-            }
         }
     }
     val action: @Composable () -> Unit = {
@@ -773,9 +768,10 @@ private fun ModelAccountResetSection(
             }
         }
     }
+    SettingsDetailRow(stringResource(R.string.settings_account_reset_available), countText)
     if (stacked) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            metadata(Modifier.fillMaxWidth())
+            expiration(Modifier.fillMaxWidth())
             action()
         }
     } else {
@@ -784,7 +780,7 @@ private fun ModelAccountResetSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            metadata(Modifier.weight(1f))
+            Box(Modifier.weight(1f)) { expiration(Modifier.fillMaxWidth()) }
             action()
         }
     }
@@ -970,13 +966,12 @@ private fun CreditCard(balance: Number, breakdown: List<Pair<String, Number>>) {
     val typography = MaterialTheme.typography
     SettingsGroup {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                verticalAlignment = Alignment.Bottom,
+            FlowRow(
+                itemVerticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     formatBalance(balance),
-                    Modifier.weight(1f, fill = false),
                     style = typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Medium,
                 )
@@ -988,13 +983,7 @@ private fun CreditCard(balance: Number, breakdown: List<Pair<String, Number>>) {
                 )
             }
             breakdown.forEach { (label, value) ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(label, Modifier.weight(1f), style = typography.bodyMedium)
-                    Text(
-                        formatBalance(value),
-                        style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                    )
-                }
+                SettingsDetailRow(label, formatBalance(value))
             }
         }
     }

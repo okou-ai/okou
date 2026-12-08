@@ -284,6 +284,55 @@ final class ShellSessionsTests: XCTestCase {
     XCTAssertEqual(kill(job, 0), 0)
     await owner.stop()
   }
+
+  func testShellExportsIsolatedAgentDesktopHomeAndEmitsLifecycleEvents() async throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+
+    let recorder = LifecycleRecorder()
+    let owner = ShellSessions(home: home, onLifecycle: { event in recorder.record(event) })
+    await owner.configure(permissionId: permission, revision: 1)
+
+    let reply = await finish(
+      owner,
+      await request(
+        owner, "shell.cmd",
+        ["command": .string("printf '%s' \"$AGENT_DESKTOP_HOME\" > agent_home")]))
+    XCTAssertEqual(reply["status"].string, "succeeded")
+    let id = try XCTUnwrap(reply["result"]["session"]["id"].string)
+    let exportedPath = try String(
+      contentsOf: home.appendingPathComponent("agent_home"), encoding: .utf8
+    ).trimmingCharacters(in: .whitespacesAndNewlines)
+    XCTAssertFalse(exportedPath.isEmpty)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: exportedPath))
+
+    await owner.stop()
+    let events = recorder.all()
+    let openedHome = events.compactMap { event -> URL? in
+      if case .opened(let sessionId, let dir) = event, sessionId == id { return dir }
+      return nil
+    }.first
+    let closedHome = events.compactMap { event -> URL? in
+      if case .closed(let sessionId, let dir, _) = event, sessionId == id { return dir }
+      return nil
+    }.first
+    XCTAssertEqual(openedHome?.path, exportedPath)
+    XCTAssertEqual(closedHome?.path, exportedPath)
+    XCTAssertTrue(events.contains(.activity(shellSessionId: id)))
+    if let closedHome { try? FileManager.default.removeItem(at: closedHome) }
+  }
+}
+
+private final class LifecycleRecorder: @unchecked Sendable {
+  private let lock = NSLock()
+  private var events: [ShellSessionLifecycleEvent] = []
+  func record(_ event: ShellSessionLifecycleEvent) {
+    lock.withLock { events.append(event) }
+  }
+  func all() -> [ShellSessionLifecycleEvent] {
+    lock.withLock { events }
+  }
 }
 
 private final class ClockSkew: @unchecked Sendable {

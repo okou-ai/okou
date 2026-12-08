@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.98.1](https://github.com/okou-ai/okou/compare/android-v0.98.0...android-v0.98.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **android:** restore workspace navigation and picker focus ([#54902](https://github.com/okou-ai/okou/issues/54902)) ([fe0278a](https://github.com/okou-ai/okou/commit/fe0278ae692a551a9834a9e1b27aa405eef27586))
+
 ## [0.98.0](https://github.com/okou-ai/okou/compare/android-v0.97.0...android-v0.98.0) (2026-12-07)
 
 
