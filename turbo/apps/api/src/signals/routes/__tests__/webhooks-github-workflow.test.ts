@@ -684,20 +684,25 @@ describe("POST /api/webhooks/github for workflow automations", () => {
       if (!threadId) {
         throw new Error("Expected automation chatThreadId");
       }
-      const [dispatchedRuns, events] = await Promise.all([
-        Promise.all(
-          runner.acceptedOrder.map((runId) => {
-            return runsApi.readRun(member, runId);
-          }),
-        ),
+      const [queue, events] = await Promise.all([
+        runsApi.readRunQueue(member),
         readProjectedChatEvents(context, {
           threadId,
           headers: SESSION_HEADERS,
         }),
       ]);
-      const activeRuns = dispatchedRuns.filter((item) => {
-        return item.status === "pending" || item.status === "running";
-      });
+      const runningRunIds = new Set(
+        queue.body.runningTasks.flatMap((task) => {
+          return task.runId ? [task.runId] : [];
+        }),
+      );
+      const activeRuns = runner.acceptedOrder
+        .filter((runId) => {
+          return runningRunIds.has(runId);
+        })
+        .map((id) => {
+          return { id, status: "running" as const };
+        });
       return { activeRuns, events };
     }
 

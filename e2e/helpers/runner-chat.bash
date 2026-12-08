@@ -261,6 +261,7 @@ runner_chat_send_parts() {
     run_id="$(_runner_chat_wait_for_input_run \
         "$resolved_thread_id" \
         "$client_event_id")" || return 1
+    _runner_record_run_thread "$run_id" "$resolved_thread_id"
     jq -c --arg runId "$run_id" '.runId = $runId' <<< "$send_response"
 }
 
@@ -358,7 +359,143 @@ _runner_chat_post_parts() {
               + if $captureNetworkBodies then {captureNetworkBodies: true} else {} end')"
     fi
 
-    runner_api_curl "/api/chat/events" -X POST -d "$payload"
+    local response
+    response="$(runner_api_curl "/api/chat/events" -X POST -d "$payload")" || return
+    _runner_record_run_thread_from_response "$response"
+    printf '%s' "$response"
+}
+
+_runner_run_threads_file() {
+    printf '%s/runner-run-threads.tsv' "${BATS_TEST_TMPDIR:-/tmp}"
+}
+
+_runner_record_run_thread() {
+    local run_id="$1"
+    local thread_id="$2"
+    if [[ -n "$run_id" && -n "$thread_id" ]]; then
+        printf '%s\t%s\n' "$run_id" "$thread_id" >> "$(_runner_run_threads_file)"
+    fi
+}
+
+_runner_record_run_thread_from_response() {
+    local response="$1"
+    local run_id thread_id
+    run_id="$(jq -r '.runId // empty' <<< "$response" 2>/dev/null || true)"
+    thread_id="$(jq -r '.threadId // empty' <<< "$response" 2>/dev/null || true)"
+    _runner_record_run_thread "$run_id" "$thread_id"
+}
+
+_runner_thread_id_for_run() {
+    local run_id="$1"
+    local map_file thread_id=""
+    map_file="$(_runner_run_threads_file)"
+    if [[ -f "$map_file" ]]; then
+        thread_id="$(awk -F'\t' -v id="$run_id" '$1 == id { t = $2 } END { print t }' "$map_file")"
+    fi
+    if [[ -n "$thread_id" ]]; then
+        printf '%s' "$thread_id"
+        return 0
+    fi
+    if [[ -n "${THREAD_ID:-}" ]]; then
+        printf '%s' "$THREAD_ID"
+        return 0
+    fi
+    return 1
+}
+
+_runner_axiom_dataset_name() {
+    local base="$1"
+    printf 'vm0-%s-%s' "$base" "${AXIOM_DATASET_SUFFIX:-dev}"
+}
+
+_runner_axiom_query() {
+    local apl="$1"
+    if [[ -z "${AXIOM_TOKEN_TELEMETRY:-}" ]]; then
+        echo "AXIOM_TOKEN_TELEMETRY is required for Axiom telemetry queries" >&2
+        return 1
+    fi
+    local start_time end_time body response
+    start_time="$(date -u -d '1 hour ago' '+%Y-%m-%dT%H:%M:%SZ')"
+    end_time="$(date -u -d '5 minutes' '+%Y-%m-%dT%H:%M:%SZ')"
+    body="$(jq -nc \
+        --arg apl "$apl" \
+        --arg startTime "$start_time" \
+        --arg endTime "$end_time" \
+        '{apl: $apl, startTime: $startTime, endTime: $endTime}')"
+    response="$(curl --fail-with-body --silent --show-error \
+        --connect-timeout 10 \
+        --max-time 30 \
+        -X POST \
+        -H "Authorization: Bearer ${AXIOM_TOKEN_TELEMETRY}" \
+        -H "Content-Type: application/json" \
+        -H "Accept: application/json" \
+        -d "$body" \
+        "https://api.axiom.co/v1/datasets/_apl?format=legacy&nocache=true")" || return
+    jq -c '[.matches[]? | (.data + {timestamp: ._time})]' <<< "$response"
+}
+
+runner_e2e_run_completion_summary() {
+    local run_id="$1"
+    local timeout_seconds="${2:-30}"
+    local dataset start_time apl matches summary
+    dataset="$(_runner_axiom_dataset_name "run-context")"
+    local started_at=$SECONDS
+
+    while (( SECONDS - started_at < timeout_seconds )); do
+        start_time="$(date -u -d '1 hour ago' '+%Y-%m-%dT%H:%M:%SZ')"
+        apl="['${dataset}'] | where _time >= datetime(\"${start_time}\") | where runId == \"${run_id}\" and recordType == \"run-completion\" | order by _time desc | limit 1"
+        if matches="$(_runner_axiom_query "$apl" 2>&1)" &&
+            summary="$(jq -ce --arg runId "$run_id" '
+                .[0] // empty | {
+                    id: $runId,
+                    status: .status,
+                    sessionId: (.sessionId // null),
+                    modelProvider: (.modelProvider // null),
+                    modelRuntimeProvider: (.modelRuntimeProvider // null),
+                    selectedModel: (.selectedModel // null)
+                }
+            ' <<< "$matches" 2>/dev/null)"; then
+            printf '%s\n' "$summary"
+            return 0
+        fi
+        sleep 2
+    done
+
+    echo "Timed out waiting for Axiom run-completion summary for run ${run_id}" >&2
+    return 1
+}
+
+runner_e2e_run_context() {
+    local run_id="$1"
+    local dataset start_time apl
+    dataset="$(_runner_axiom_dataset_name "run-context")"
+    start_time="$(date -u -d '1 hour ago' '+%Y-%m-%dT%H:%M:%SZ')"
+    apl="['${dataset}'] | where _time >= datetime(\"${start_time}\") | where runId == \"${run_id}\" | order by _time desc | limit 5"
+    _runner_axiom_query "$apl"
+}
+
+runner_e2e_run_is_running() {
+    local run_id="$1"
+    local queue
+    queue="$(runner_api_curl "/api/runs/queue")" || return 1
+    jq -e --arg runId "$run_id" 'any(.runningTasks[]?; .runId == $runId)' <<< "$queue" >/dev/null
+}
+
+_runner_terminal_status_from_events() {
+    local events_json="$1"
+    local run_id="$2"
+    jq -r --arg runId "$run_id" '
+        [
+            .rows[]?
+            | select(
+                .runId == $runId and
+                (.eventType == "run.completed" or .eventType == "run.failed" or .eventType == "run.cancelled")
+            )
+            | .eventType
+        ]
+        | last // empty
+        | sub("^run\\."; "")
+    ' <<< "$events_json"
 }
 
 runner_wait_for_run() {
@@ -366,19 +503,26 @@ runner_wait_for_run() {
     local timeout="${2:-100}"
     local interval="${RUNNER_RUN_POLL_INTERVAL_SECONDS:-2}"
     local start=$SECONDS
-    local response="" run_status=""
+    local thread_id="" response="" run_status=""
+    thread_id="$(_runner_thread_id_for_run "$run_id")" || {
+        echo "# Cannot resolve threadId for run $run_id" >&2
+        return 1
+    }
 
     while (( SECONDS - start < timeout )); do
-        if response="$(runner_api_curl "/api/logs/$run_id" 2>&1)"; then
-            run_status="$(jq -r '.status // empty' <<< "$response")"
+        if response="$(runner_chat_event_rows "$thread_id" 2>&1)"; then
+            run_status="$(_runner_terminal_status_from_events "$response" "$run_id")"
             case "$run_status" in
                 completed)
-                    printf '%s\n' "$response"
+                    if [[ -n "${AXIOM_TOKEN_TELEMETRY:-}" ]]; then
+                        runner_e2e_run_completion_summary "$run_id" 30 && return 0
+                    fi
+                    jq -cn --arg runId "$run_id" '{id: $runId, status: "completed"}'
                     return 0
                     ;;
                 failed|timeout|cancelled)
                     echo "# Run $run_id reached terminal status: $run_status" >&2
-                    echo "# Run response: $response" >&2
+                    echo "# Chat events response: $response" >&2
                     return 1
                     ;;
             esac
@@ -387,7 +531,7 @@ runner_wait_for_run() {
     done
 
     echo "# Timed out (${timeout}s) waiting for run $run_id" >&2
-    echo "# Last run response: $response" >&2
+    echo "# Last chat events response: $response" >&2
     return 1
 }
 
@@ -396,19 +540,21 @@ runner_wait_for_run_running() {
     local timeout="${2:-60}"
     local interval="${RUNNER_RUN_POLL_INTERVAL_SECONDS:-2}"
     local start=$SECONDS
-    local response="" run_status=""
+    local thread_id="" queue="" events="" run_status=""
+    thread_id="$(_runner_thread_id_for_run "$run_id" || true)"
 
     while (( SECONDS - start < timeout )); do
-        if response="$(runner_api_curl "/api/logs/$run_id" 2>&1)"; then
-            run_status="$(jq -r '.status // empty' <<< "$response")"
+        if queue="$(runner_api_curl "/api/runs/queue" 2>&1)" &&
+            jq -e --arg runId "$run_id" 'any(.runningTasks[]?; .runId == $runId)' <<< "$queue" >/dev/null; then
+            jq -cn --arg runId "$run_id" '{id: $runId, status: "running"}'
+            return 0
+        fi
+        if [[ -n "$thread_id" ]] && events="$(runner_chat_event_rows "$thread_id" 2>&1)"; then
+            run_status="$(_runner_terminal_status_from_events "$events" "$run_id")"
             case "$run_status" in
-                running)
-                    printf '%s\n' "$response"
-                    return 0
-                    ;;
                 completed|failed|timeout|cancelled)
                     echo "# Run $run_id reached terminal status before steer: $run_status" >&2
-                    echo "# Run response: $response" >&2
+                    echo "# Chat events response: $events" >&2
                     return 1
                     ;;
             esac
@@ -417,7 +563,7 @@ runner_wait_for_run_running() {
     done
 
     echo "# Timed out (${timeout}s) waiting for run $run_id to start" >&2
-    echo "# Last run response: $response" >&2
+    echo "# Last queue response: $queue" >&2
     return 1
 }
 

@@ -1,5 +1,4 @@
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
-import { computed, type Computed } from "ccstate";
 import { Axiom } from "@axiomhq/js";
 import { serializeError } from "@okouai/core/log-utils";
 import { decodeHTML } from "entities";
@@ -16,7 +15,6 @@ import {
   settleIncludingAbort,
   startUntrackedBestEffortCleanup,
 } from "../utils";
-import { getAxiomTokenEnvNameForApl } from "./axiom-datasets";
 
 const AXIOM_API_ORIGIN = "https://api.axiom.co";
 const AXIOM_INGEST_FAILURE_DETAIL_LIMIT = 3;
@@ -25,15 +23,9 @@ const AXIOM_ERROR_BODY_MAX_BYTES = 4096;
 
 const L = logger("api:axiom");
 
-type AxiomClientName = "sessions" | "telemetry";
-
-function logClientError(
-  client: AxiomClientName,
-  error: Error,
-  dataset?: string,
-): void {
+function logClientError(error: Error, dataset?: string): void {
   L.error("Axiom client operation failed", {
-    client,
+    client: "telemetry",
     ...(dataset === undefined ? {} : { dataset }),
     failureKind: error.name === "TimeoutError" ? "timeout" : "transport_error",
     api_commit_sha: env("GIT_COMMIT_SHA"),
@@ -41,40 +33,12 @@ function logClientError(
   });
 }
 
-const sessionsAxiomQueryClient = singleton(() => {
-  return new Axiom({
-    token: env("AXIOM_TOKEN_SESSIONS"),
-    fetch: createAxiomFetch(),
-    onError: (error) => {
-      logClientError("sessions", error);
-    },
-  });
-});
-
-const telemetryAxiomQueryClient = singleton(() => {
-  return new Axiom({
-    token: env("AXIOM_TOKEN_TELEMETRY"),
-    fetch: createAxiomFetch(),
-    onError: (error) => {
-      logClientError("telemetry", error);
-    },
-  });
-});
-
 const axiomIngestClients = singleton(() => {
   return new Map<string, Axiom>();
 });
 
 export function getDatasetName(base: string): string {
   return `vm0-${base}-${env("AXIOM_DATASET_SUFFIX")}`;
-}
-
-function axiomClientForApl(apl: string): Axiom {
-  const tokenEnvName = getAxiomTokenEnvNameForApl(apl);
-  if (tokenEnvName === "AXIOM_TOKEN_SESSIONS") {
-    return sessionsAxiomQueryClient();
-  }
-  return telemetryAxiomQueryClient();
 }
 
 function axiomIngestClientForDataset(dataset: string): Axiom | null {
@@ -93,7 +57,7 @@ function axiomIngestClientForDataset(dataset: string): Axiom | null {
     token,
     fetch: createAxiomFetch(),
     onError: (error) => {
-      logClientError("telemetry", error, dataset);
+      logClientError(error, dataset);
     },
   });
   clients.set(dataset, client);
@@ -594,145 +558,6 @@ export async function flushAxiom(): Promise<void> {
   }
 }
 
-// Minimal options surface. Fresh-read consumers bypass Axiom's per-request
-// cache while waiting for asynchronously ingested terminal data; time bounds
-// constrain dataset scans, and `cursor` is used for Axiom-managed pagination.
-interface QueryAxiomOptions {
-  readonly format?: "tabular";
-  readonly noCache?: boolean;
-  readonly startTime?: string;
-  readonly endTime?: string;
-  readonly cursor?: string;
-}
-
-interface AxiomQueryMatch {
-  readonly _time: string;
-  readonly data: Record<string, unknown>;
-}
-
-interface AxiomQueryResult {
-  readonly matches?: readonly AxiomQueryMatch[];
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isAxiomQueryMatch(value: unknown): value is AxiomQueryMatch {
-  if (!isRecord(value)) {
-    return false;
-  }
-
-  return typeof value._time === "string" && isRecord(value.data);
-}
-
-function isAxiomQueryResult(value: unknown): value is AxiomQueryResult {
-  if (!isRecord(value)) {
-    return false;
-  }
-
-  return (
-    value.matches === undefined ||
-    (Array.isArray(value.matches) && value.matches.every(isAxiomQueryMatch))
-  );
-}
-
-function axiomAplQueryUrl(options: QueryAxiomOptions): string {
-  const url = new URL("/v1/datasets/_apl", AXIOM_API_ORIGIN);
-  url.searchParams.set("format", "legacy");
-  if (options.noCache === true) {
-    url.searchParams.set("nocache", "true");
-  }
-  return url.toString();
-}
-
-function mapAxiomMatches<T>(result: AxiomQueryResult): readonly T[] {
-  return (
-    result.matches?.map((m) => {
-      return { ...m.data, _time: m._time } as T;
-    }) ?? []
-  );
-}
-
-async function queryAxiomDirectWithCursor<T>(
-  apl: string,
-  options: QueryAxiomOptions & { readonly cursor: string },
-): Promise<readonly T[]> {
-  const response = await accept(
-    fetch(axiomAplQueryUrl(options), {
-      method: "POST",
-      headers: {
-        accept: "application/json",
-        authorization: `Bearer ${env(getAxiomTokenEnvNameForApl(apl))}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        apl,
-        cursor: options.cursor,
-      }),
-    }),
-    [200],
-  );
-
-  const payload: unknown = await response.json();
-  if (!isAxiomQueryResult(payload)) {
-    throw new Error("Axiom query returned an unexpected response shape");
-  }
-
-  return mapAxiomMatches<T>(payload);
-}
-
-async function queryAxiomDirect<T = Record<string, unknown>>(
-  apl: string,
-  options?: QueryAxiomOptions,
-): Promise<readonly T[]> {
-  if (options?.cursor !== undefined && options.format !== "tabular") {
-    return queryAxiomDirectWithCursor<T>(apl, {
-      ...options,
-      cursor: options.cursor,
-    });
-  }
-
-  const client = axiomClientForApl(apl);
-  const axiomOptions =
-    options !== undefined
-      ? {
-          ...(options.noCache === undefined
-            ? {}
-            : { noCache: options.noCache }),
-          ...(options.startTime === undefined
-            ? {}
-            : { startTime: options.startTime }),
-          ...(options.endTime === undefined
-            ? {}
-            : { endTime: options.endTime }),
-        }
-      : undefined;
-  if (options?.format === "tabular") {
-    const result = await client.query(apl, {
-      ...axiomOptions,
-      ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
-      format: "tabular",
-    });
-    if (result.status.isPartial) {
-      throw new Error("Axiom query returned partial results");
-    }
-    return result.tables.flatMap((table) => {
-      return [...table.events()];
-    }) as readonly T[];
-  }
-  const result = await client.query(apl, {
-    ...axiomOptions,
-    format: "legacy",
-  });
-  return mapAxiomMatches<T>(result);
-}
-
-export function queryAxiom<T = Record<string, unknown>>(
-  apl: string,
-  options?: QueryAxiomOptions,
-): Computed<Promise<readonly T[]>> {
-  return computed((): Promise<readonly T[]> => {
-    return queryAxiomDirect<T>(apl, options);
-  });
 }

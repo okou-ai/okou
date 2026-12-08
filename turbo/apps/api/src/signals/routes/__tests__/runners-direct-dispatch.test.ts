@@ -7,16 +7,16 @@ import {
   cliAuthTokenContract,
 } from "@okouai/api-contracts/contracts/cli-auth";
 import { instructionsContract } from "@okouai/api-contracts/contracts/instructions";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import {
-  runContextContract,
-  runRunnerContract,
   runsCancelContract,
   runsQueueContract,
 } from "@okouai/api-contracts/contracts/run-routes";
-import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
+import {
+  runnersCancellationContract,
+  runnersHeartbeatContract,
+} from "@okouai/api-contracts/contracts/runners";
 import {
   webhookClerkContract,
   webhookCompleteContract,
@@ -40,9 +40,8 @@ import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { cliAuthRoutes } from "../cli-auth";
 import { instructionsRoutes } from "../instructions";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
-import { runDetailRoutes } from "../run-detail";
+import { runnerCancellationRoutes } from "../runner-cancellation";
 import { runnersRoutes } from "../runners";
 import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
@@ -117,22 +116,14 @@ const runnersHeartbeatApi = setupApp({
   context,
   routes: runnersRoutes,
 })(runnersHeartbeatContract);
-const logsByIdApi = setupApp({
+const runnerCancellationApi = setupApp({
   context,
-  routes: logsRoutes,
-})(logsByIdContract);
-const runRunnerApi = setupApp({
-  context,
-  routes: runsRoutes,
-})(runRunnerContract);
+  routes: runnerCancellationRoutes,
+})(runnersCancellationContract);
 const runsQueueApi = setupApp({
   context,
   routes: runsRoutes,
 })(runsQueueContract);
-const runContextApi = setupApp({
-  context,
-  routes: runDetailRoutes,
-})(runContextContract);
 const runsCancelApi = setupApp({
   context,
   routes: runsCancelRoutes,
@@ -264,23 +255,14 @@ function createRunTracker() {
       }
       const cleaned = await settleIncludingAbort(async () => {
         signIn(entry.actor);
-        const current = await accept(
-          logsByIdApi.getById({
+        const cancel = await accept(
+          runsCancelApi.cancel({
             headers: SESSION_HEADERS,
             params: { id: entry.runId },
           }),
-          [200],
+          [200, 400, 404],
         );
-        if (["queued", "pending", "running"].includes(current.body.status)) {
-          await accept(
-            runsCancelApi.cancel({
-              headers: SESSION_HEADERS,
-              params: { id: entry.runId },
-            }),
-            [200],
-          );
-        }
-        if (!["completed", "failed", "timeout"].includes(current.body.status)) {
+        if (cancel.status === 200) {
           pendingCompletions.push(
             accept(
               webhooksAgentCompleteApi.complete({
@@ -569,28 +551,8 @@ async function setupDispatchWorkspace() {
     return { threadId: response.body.threadId, eventId: clientEventId };
   }
 
-  async function readRun(runId: string) {
-    signIn(actor);
-    const response = await accept(
-      logsByIdApi.getById({
-        headers: SESSION_HEADERS,
-        params: { id: runId },
-      }),
-      [200],
-    );
-    return response.body;
-  }
-
-  async function readRunRunner(runId: string) {
-    signIn(actor);
-    const response = await accept(
-      runRunnerApi.getRunner({
-        headers: SESSION_HEADERS,
-        params: { id: runId },
-      }),
-      [200],
-    );
-    return response.body;
+  async function readRunOutcome(threadId: string, runId: string) {
+    return await runs.readThreadRunOutcome(actor, threadId, runId);
   }
 
   async function readQueue() {
@@ -621,8 +583,7 @@ async function setupDispatchWorkspace() {
     registry,
     tracker,
     sendPrompt,
-    readRun,
-    readRunRunner,
+    readRunOutcome,
     readQueue,
     readThreadPromptRunIds,
   };
@@ -685,7 +646,7 @@ describe("Direct Runner dispatch", () => {
       }
 
       const [failedRun, queueAfterFailure] = await Promise.all([
-        setup.readRun(firstRunId),
+        setup.readRunOutcome(firstSent.threadId, firstRunId),
         setup.readQueue(),
       ]);
       expect(failedRun.status).toBe("failed");
@@ -713,7 +674,10 @@ describe("Direct Runner dispatch", () => {
         recovered.envelope.executionContext.sandboxToken,
       );
 
-      const recoveredRun = await setup.readRun(recoveredRunId);
+      const recoveredRun = await setup.readRunOutcome(
+        firstSent.threadId,
+        recoveredRunId,
+      );
       expect(recoveredRun.status).toBe("running");
     },
   );
@@ -773,8 +737,8 @@ describe("Direct Runner dispatch", () => {
       );
 
       const [firstRun, followUpRun, queue, threadRunIds] = await Promise.all([
-        setup.readRun(firstRunId),
-        setup.readRun(followUpRunId),
+        setup.readRunOutcome(firstSent.threadId, firstRunId),
+        setup.readRunOutcome(firstSent.threadId, followUpRunId),
         setup.readQueue(),
         setup.readThreadPromptRunIds(firstSent.threadId),
       ]);
@@ -792,31 +756,45 @@ describe("Direct Runner dispatch", () => {
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupDispatchWorkspace();
-      let duringDispatchRunner:
-        Awaited<ReturnType<typeof setup.readRunRunner>> | undefined;
+      let duringDispatchState:
+        { readonly state: string; readonly mode?: string | null } | undefined;
 
       const runner = await setup.registry.registerRunner({
         heartbeatGeneration: 3,
         reply: async (dispatch) => {
-          duringDispatchRunner = await setup.readRunRunner(
-            dispatch.envelope.executionContext.runId,
+          const check = await accept(
+            runnerCancellationApi.get({
+              headers: {
+                authorization: `Bearer ${dispatch.envelope.executionContext.sandboxToken}`,
+              },
+              params: { runId: dispatch.envelope.executionContext.runId },
+              query: {
+                runnerGroup: setup.group,
+                runnerId: dispatch.runnerId,
+                heartbeatGeneration: dispatch.heartbeatGeneration,
+              },
+            }),
+            [200],
           );
+          duringDispatchState = check.body;
           return acceptedResponse(dispatch);
         },
       });
 
       const promptText = "Deliver complete execution input after binding";
-      await setup.sendPrompt({ prompt: promptText });
+      const sent = await setup.sendPrompt({ prompt: promptText });
       await flushWaitUntilForTest();
 
       const dispatch = setup.registry.latestAccepted(0);
       const execution = dispatch.envelope.executionContext;
       setup.tracker.track(setup.actor, execution.runId, execution.sandboxToken);
 
-      expect(duringDispatchRunner).toMatchObject({
-        runnerId: runner.runnerId,
-        runnerHeartbeatGeneration: runner.heartbeatGeneration,
+      expect(duringDispatchState).toMatchObject({
+        state: "present",
+        mode: null,
       });
+      expect(dispatch.runnerId).toBe(runner.runnerId);
+      expect(dispatch.heartbeatGeneration).toBe(runner.heartbeatGeneration);
       expect(execution.prompt).toContain(promptText);
       expect(execution.sandboxToken).toMatch(/^vm0_sandbox_/u);
       expect(execution.platformEnvironment.OKOU_TOKEN).toMatch(
@@ -824,15 +802,11 @@ describe("Direct Runner dispatch", () => {
       );
       expect(execution.startupInputs.contentBundles.format).toBe("tar-gzip-v1");
 
-      const [runAfter, runnerAfter] = await Promise.all([
-        setup.readRun(execution.runId),
-        setup.readRunRunner(execution.runId),
-      ]);
-      expect(runAfter.status).toBe("running");
-      expect(runnerAfter.runnerId).toBe(runner.runnerId);
-      expect(runnerAfter.runnerHeartbeatGeneration).toBe(
-        runner.heartbeatGeneration,
+      const runAfter = await setup.readRunOutcome(
+        sent.threadId,
+        execution.runId,
       );
+      expect(runAfter.status).toBe("running");
     },
   );
 
@@ -846,7 +820,7 @@ describe("Direct Runner dispatch", () => {
       });
 
       const largePrompt = "Café review.".repeat(22_000);
-      await setup.sendPrompt({ prompt: largePrompt });
+      const sent = await setup.sendPrompt({ prompt: largePrompt });
       await flushWaitUntilForTest();
 
       expect(runner.dispatches).toHaveLength(1);
@@ -863,7 +837,7 @@ describe("Direct Runner dispatch", () => {
       expect(decodedBytes).toBeLessThan(4096 * 1024);
       expect(execution.prompt).toContain(largePrompt);
 
-      const run = await setup.readRun(execution.runId);
+      const run = await setup.readRunOutcome(sent.threadId, execution.runId);
       expect(run.status).toBe("running");
     },
   );
@@ -885,22 +859,14 @@ describe("Direct Runner dispatch", () => {
         throw new Error("Expected admitted Run ID in thread events");
       }
 
-      signIn(setup.actor);
-      const [run, contextResponse, queue] = await Promise.all([
-        setup.readRun(runId),
-        accept(
-          runContextApi.getContext({
-            headers: SESSION_HEADERS,
-            params: { id: runId },
-          }),
-          [404],
-        ),
+      const [run, queue] = await Promise.all([
+        setup.readRunOutcome(sent.threadId, runId),
         setup.readQueue(),
       ]);
 
       expect(run.status).toBe("failed");
       expect(run.failureReason).toBe("unknown");
-      expect(contextResponse.status).toBe(404);
+      expect(setup.registry.allDispatches).toStrictEqual([]);
       expect(queue.concurrency.active).toBe(0);
     },
   );
@@ -940,7 +906,7 @@ describe("Direct Runner dispatch", () => {
         authHeader: `Bearer ${patToken.body.access_token}`,
       });
 
-      await setup.sendPrompt({
+      const sent = await setup.sendPrompt({
         prompt: "Route exclusively to official fleet",
       });
       await flushWaitUntilForTest();
@@ -950,15 +916,10 @@ describe("Direct Runner dispatch", () => {
       setup.tracker.track(setup.actor, execution.runId, execution.sandboxToken);
 
       expect(patRunner.dispatches).toHaveLength(0);
-      const [run, assigned] = await Promise.all([
-        setup.readRun(execution.runId),
-        setup.readRunRunner(execution.runId),
-      ]);
+      const run = await setup.readRunOutcome(sent.threadId, execution.runId);
       expect(run.status).toBe("running");
-      expect(assigned.runnerId).toBe(official.runnerId);
-      expect(assigned.runnerHeartbeatGeneration).toBe(
-        official.heartbeatGeneration,
-      );
+      expect(dispatch.runnerId).toBe(official.runnerId);
+      expect(dispatch.heartbeatGeneration).toBe(official.heartbeatGeneration);
     },
   );
 
@@ -987,7 +948,7 @@ describe("Direct Runner dispatch", () => {
         }),
       ]);
 
-      await setup.sendPrompt({
+      const sent = await setup.sendPrompt({
         prompt: "Fail over to second candidate after definite refusal",
       });
       await flushWaitUntilForTest();
@@ -1004,13 +965,10 @@ describe("Direct Runner dispatch", () => {
           ? runnerA.heartbeatGeneration
           : runnerB.heartbeatGeneration;
 
-      const [run, assigned] = await Promise.all([
-        setup.readRun(execution.runId),
-        setup.readRunRunner(execution.runId),
-      ]);
+      const run = await setup.readRunOutcome(sent.threadId, execution.runId);
       expect(run.status).toBe("running");
-      expect(assigned.runnerId).toBe(secondVisited);
-      expect(assigned.runnerHeartbeatGeneration).toBe(expectedGeneration);
+      expect(dispatch.runnerId).toBe(secondVisited);
+      expect(dispatch.heartbeatGeneration).toBe(expectedGeneration);
     },
   );
 
@@ -1029,7 +987,7 @@ describe("Direct Runner dispatch", () => {
         allocatedMemoryMb: 16_384,
       });
 
-      await setup.sendPrompt({
+      const sent = await setup.sendPrompt({
         prompt: "Dispatch into reclaimable runner capacity",
       });
       await flushWaitUntilForTest();
@@ -1038,15 +996,10 @@ describe("Direct Runner dispatch", () => {
       const execution = dispatch.envelope.executionContext;
       setup.tracker.track(setup.actor, execution.runId, execution.sandboxToken);
 
-      const [run, assigned] = await Promise.all([
-        setup.readRun(execution.runId),
-        setup.readRunRunner(execution.runId),
-      ]);
+      const run = await setup.readRunOutcome(sent.threadId, execution.runId);
       expect(run.status).toBe("running");
-      expect(assigned.runnerId).toBe(runner.runnerId);
-      expect(assigned.runnerHeartbeatGeneration).toBe(
-        runner.heartbeatGeneration,
-      );
+      expect(dispatch.runnerId).toBe(runner.runnerId);
+      expect(dispatch.heartbeatGeneration).toBe(runner.heartbeatGeneration);
     },
   );
 
@@ -1126,7 +1079,7 @@ describe("Direct Runner dispatch", () => {
         ),
       ]);
 
-      await setup.sendPrompt({
+      const sent = await setup.sendPrompt({
         prompt: "Select the fresh serving Runner process",
       });
       await flushWaitUntilForTest();
@@ -1135,13 +1088,10 @@ describe("Direct Runner dispatch", () => {
       const execution = dispatch.envelope.executionContext;
       setup.tracker.track(setup.actor, execution.runId, execution.sandboxToken);
 
-      const [run, assigned] = await Promise.all([
-        setup.readRun(execution.runId),
-        setup.readRunRunner(execution.runId),
-      ]);
+      const run = await setup.readRunOutcome(sent.threadId, execution.runId);
       expect(run.status).toBe("running");
-      expect(assigned.runnerId).toBe(currentRunner.runnerId);
-      expect(assigned.runnerHeartbeatGeneration).toBe(2);
+      expect(dispatch.runnerId).toBe(currentRunner.runnerId);
+      expect(dispatch.heartbeatGeneration).toBe(2);
     },
   );
 
@@ -1169,7 +1119,7 @@ describe("Direct Runner dispatch", () => {
       }
 
       const [run, queue] = await Promise.all([
-        setup.readRun(runId),
+        setup.readRunOutcome(sent.threadId, runId),
         setup.readQueue(),
       ]);
       expect(run.status).toBe("failed");

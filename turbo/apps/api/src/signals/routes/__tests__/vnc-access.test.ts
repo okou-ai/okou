@@ -260,8 +260,9 @@ describe("live chat VNC Run inventory", () => {
       );
       await flushWaitUntilForTest();
 
-      const completedRun = await createRunsApi(context).readRun(
+      const completedRun = await createRunsApi(context).readThreadRunOutcome(
         run.apiUser,
+        run.threadId,
         run.runId,
       );
       expect(completedRun.status).toBe("completed");

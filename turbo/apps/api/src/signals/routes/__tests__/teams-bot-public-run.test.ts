@@ -35,7 +35,6 @@ import {
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
-import { createRunReadsApi } from "./helpers/api-bdd-run-reads";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { integrationsTeamsMessageRoutes } from "../integrations-teams-message";
@@ -72,7 +71,6 @@ import {
 
 const context = testContext();
 const bdd = createBddApi(context);
-const reads = createRunReadsApi(context);
 const runs = createRunsApi(context);
 const callbacks = createWebhookCallbackApi(context);
 const model = createBddIntegrationApi(context);
@@ -670,7 +668,9 @@ test(
       runs.nextSteerableInput(sandboxToken, runId),
     ).resolves.toStrictEqual({ input: null });
     await complete(run);
-    await expect(runs.readRun(inbox.actor, runId)).resolves.toMatchObject({
+    await expect(
+      runs.readThreadRunOutcome(inbox.actor, threadOf(run), runId),
+    ).resolves.toMatchObject({
       status: "completed",
     });
   },
@@ -1537,14 +1537,13 @@ test(
       computerUseHostId: host.hostId,
     });
 
-    const [lifecycle, projected, run] = await Promise.all([
+    const [lifecycle, projected] = await Promise.all([
       chat.requestThreadEvents(
         actor,
         cursor === undefined ? {} : { sinceSeqId: cursor },
         [200],
       ),
       canonical(execution, actor),
-      runs.readRun(actor, execution.runId),
     ]);
     if (lifecycle.status !== 200) {
       throw new Error("Expected the new Teams Chat in the lifecycle");
@@ -1568,10 +1567,6 @@ test(
         },
       },
     ]);
-    expect(run).toMatchObject({
-      id: execution.runId,
-      triggerSource: "teams",
-    });
 
     await desktop.stopComputerUseHost(host.connection);
     await expect(
@@ -1769,14 +1764,16 @@ test(
     const execution = await fixture.receive(
       inbox.personal(prompt, activityId, conversation),
     );
-    const [detail, events] = await Promise.all([
-      reads.requestReadLogById(inbox.actor, execution.runId, [200]),
+    const [outcome, events] = await Promise.all([
+      runs.readThreadRunOutcome(
+        inbox.actor,
+        threadOf(execution),
+        execution.runId,
+      ),
       canonical(execution, inbox.actor),
     ]);
-    expect(detail.body).toMatchObject({
+    expect(outcome).toMatchObject({
       status: "running",
-      triggerSource: "teams",
-      prompt,
     });
     expect(execution.prompt).toBe(prompt);
     for (const field of [

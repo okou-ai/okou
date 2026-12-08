@@ -36,7 +36,7 @@ collect_connector_refresh_firewall_logs() {
         return 0
     fi
 
-    runner_api_curl "/api/runs/${run_id}/context" >&2 || true
+    runner_e2e_run_context "$run_id" >&2 || true
     return 1
 }
 

@@ -25,7 +25,7 @@ teardown() {
 
 assert_auto_route() {
     local run_id="$1" response
-    response=$(runner_api_curl "/api/logs/${run_id}") || return
+    response=$(runner_e2e_run_completion_summary "$run_id" 30) || return
     jq -e --arg runId "$run_id" '
         .id == $runId and
         .status == "completed" and

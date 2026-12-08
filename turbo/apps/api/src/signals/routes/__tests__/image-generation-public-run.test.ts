@@ -163,6 +163,14 @@ async function activeImage(model = "gpt-image-2", credits = 1000) {
 
 type ActiveImage = Awaited<ReturnType<typeof activeImage>>;
 
+function imageThreadId(image: ActiveImage): string {
+  const threadId = image.execution.platformEnvironment.OKOU_CHAT_THREAD_ID;
+  if (!threadId) {
+    throw new Error("Expected image run to carry a chat thread id");
+  }
+  return threadId;
+}
+
 async function readGeneration(
   image: ActiveImage,
   generationId: string,
@@ -477,11 +485,11 @@ test(
       },
     });
     await expect(imageCredits(image)).resolves.toBe(image.initialCredits - 53);
-    await expect(runs.readRun(image.actor, image.runId)).resolves.toMatchObject(
-      {
-        status: "cancelled",
-      },
-    );
+    await expect(
+      runs.readThreadRunOutcome(image.actor, imageThreadId(image), image.runId),
+    ).resolves.toMatchObject({
+      status: "cancelled",
+    });
   },
 );
 
@@ -586,11 +594,11 @@ test(
       totalCredits: 53,
       rows: [expect.objectContaining({ credits: 53 })],
     });
-    await expect(runs.readRun(image.actor, image.runId)).resolves.toMatchObject(
-      {
-        status: "running",
-      },
-    );
+    await expect(
+      runs.readThreadRunOutcome(image.actor, imageThreadId(image), image.runId),
+    ).resolves.toMatchObject({
+      status: "running",
+    });
   },
 );
 

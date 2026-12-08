@@ -398,9 +398,15 @@ describe("chat response feedback", () => {
         expect(
           runs.receivedDispatches(fixture.owned.runnerGroup),
         ).toStrictEqual(dispatches);
-        expect((await runs.readRun(actor, fixture.runId)).status).toBe(
-          "completed",
-        );
+        expect(
+          (
+            await runs.readThreadRunOutcome(
+              actor,
+              fixture.threadId,
+              fixture.runId,
+            )
+          ).status,
+        ).toBe("completed");
       });
     },
   );

@@ -4,10 +4,7 @@ import type {
   TriggerSource,
 } from "@okouai/api-contracts/contracts/logs";
 import type { ActivityDetail } from "@okouai/api-contracts/validators/logs";
-import type {
-  AgentEventsResponse as ApiAgentEventsResponse,
-  RunEvent,
-} from "@okouai/api-contracts/contracts/runs";
+import type { RunEvent } from "@okouai/api-contracts/contracts/runs";
 import { i18n } from "../../i18n/index.ts";
 
 // Re-export from core contract to stay in sync with the API schema
@@ -122,4 +119,3 @@ export function getTriggerSourceLabel(
 export type LogDetail = ActivityDetail;
 
 export type AgentEvent = RunEvent;
-export type AgentEventsResponse = ApiAgentEventsResponse;

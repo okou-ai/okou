@@ -382,7 +382,7 @@ describe("chat-events-pi-activity", () => {
 
       const [threadEvents, storedRun] = await Promise.all([
         fixture.chat.listThreadEvents(actor, run.threadId),
-        fixture.api.readRun(actor, run.runId),
+        fixture.api.readThreadRunOutcome(actor, run.threadId, run.runId),
       ]);
 
       expect(
@@ -392,10 +392,8 @@ describe("chat-events-pi-activity", () => {
       ).toStrictEqual([beforeToolsText, afterToolsText]);
 
       expect(storedRun.status).toBe("completed");
-      expect(storedRun).toMatchObject({
-        framework: "pi",
-        sessionId: run.threadId,
-      });
+      expect(execution.cliAgentType).toBe("pi");
+      expect(execution.piSessionId).toBe(run.threadId);
     },
   );
 
@@ -507,11 +505,20 @@ describe("chat-events-pi-activity", () => {
         );
       });
 
-      const unchangedRun = await fixture.api.readRun(actor, run.runId);
-      expect(unchangedRun).toMatchObject({
-        framework: "pi",
-        sessionId: run.threadId,
+      const stillAccepted = await chatActor.run(() => {
+        return fixture.webhooks.requestAgentRunOutputs(
+          { runId: run.runId, ...completion },
+          sandboxHeaders,
+          [200],
+        );
       });
+      expect(stillAccepted.body).toStrictEqual({
+        success: true,
+        status: "completed",
+      });
+      await expect(
+        fixture.api.readThreadRunOutcome(actor, run.threadId, run.runId),
+      ).resolves.toMatchObject({ status: "completed" });
     },
   );
 

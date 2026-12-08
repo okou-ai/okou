@@ -1,24 +1,11 @@
 import {
-  runTelemetryEventsContract,
   runsQueueContract,
   runsCancelContract,
-  runContextContract,
-  runNetworkLogsContract,
 } from "@okouai/api-contracts/contracts/run-routes";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { mockApi } from "../msw-contract.ts";
 
 export const apiRunsHandlers = [
-  // GET /api/runs/:id/telemetry/events
-  mockApi(runTelemetryEventsContract.getTelemetryEvents, ({ respond }) =>
-    respond(200, {
-      events: [],
-      hasMore: false,
-      status: "completed",
-      lastEventSequence: null,
-    }),
-  ),
-
   // GET /api/runs/queue
   mockApi(runsQueueContract.getQueue, ({ respond }) =>
     respond(200, {
@@ -40,28 +27,6 @@ export const apiRunsHandlers = [
       status: "cancelled",
       message: "Run cancelled",
     }),
-  ),
-
-  // GET /api/runs/:id/context
-  mockApi(runContextContract.getContext, ({ params, respond }) =>
-    respond(200, {
-      prompt: "Test prompt",
-      appendSystemPrompt: null,
-      runId: params.id,
-      sessionId: null,
-      secretNames: [],
-      vars: null,
-      environment: {},
-      firewalls: [],
-      networkPolicies: null,
-      storageMounts: [],
-      featureFlags: null,
-    }),
-  ),
-
-  // GET /api/runs/:id/network
-  mockApi(runNetworkLogsContract.getNetworkLogs, ({ respond }) =>
-    respond(200, { networkLogs: [], hasMore: false }),
   ),
 
   // POST /api/chat/events

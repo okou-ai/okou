@@ -1,18 +1,13 @@
 import { command, computed } from "ccstate";
-import {
-  runRunnerContract,
-  runsQueueContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
 import { runWssContract } from "@okouai/api-contracts/contracts/run-wss";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { pathParamsOf } from "../context/request";
-import { notFound } from "../../lib/error";
 import {
   agentRunQueueStatus,
-  agentRunRunner,
   organizationTier,
 } from "../services/agent-runs.service";
 import { bootstrapRunWss$ } from "../services/run-wss.service";
@@ -23,24 +18,6 @@ const runReadAuth = {
   missingOrganizationStatus: 401,
   requiredCapability: "agent-run:read",
 } as const;
-
-const runNotFound = notFound("Agent run not found");
-
-const getRunRunnerInner$ = computed(async (get) => {
-  const auth = get(organizationAuthContext$);
-  const params = get(pathParamsOf(runRunnerContract.getRunner));
-  const runner = await get(
-    agentRunRunner({
-      runId: params.id,
-      userId: auth.userId,
-      orgId: auth.orgId,
-    }),
-  );
-  if (!runner) {
-    return runNotFound;
-  }
-  return { status: 200 as const, body: runner };
-});
 
 const getRunQueueInner$ = computed(async (get) => {
   const auth = get(organizationAuthContext$);
@@ -74,9 +51,5 @@ export const runsRoutes: readonly RouteEntry[] = [
   {
     route: runsQueueContract.getQueue,
     handler: authRoute(runReadAuth, getRunQueueInner$),
-  },
-  {
-    route: runRunnerContract.getRunner,
-    handler: authRoute(runReadAuth, getRunRunnerInner$),
   },
 ];

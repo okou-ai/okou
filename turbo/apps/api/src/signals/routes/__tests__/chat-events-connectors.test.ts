@@ -13,7 +13,6 @@ import {
   customConnectorValuesContract,
   customConnectorsContract,
 } from "@okouai/api-contracts/contracts/custom-connectors";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
@@ -44,7 +43,6 @@ import { connectorAccountRoutes } from "../connector-accounts";
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { builtinConnectorsRoutes } from "../connectors";
 import { customConnectorsRoutes } from "../custom-connectors";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { runnersRoutes } from "../runners";
@@ -91,7 +89,6 @@ const app = setupApp({
     ...meModelProvidersUpsertRoutes,
     ...onboardingCompleteRoutes,
     ...runnersRoutes,
-    ...logsRoutes,
     ...runsCancelRoutes,
     ...userModelPreferenceRoutes,
     ...webhooksAgentCompleteRoutes,
@@ -112,7 +109,6 @@ const customConnectorByIdApi = app(customConnectorByIdContract);
 const customConnectorValuesApi = app(customConnectorValuesContract);
 const personalModelProvidersApi = app(personalModelProvidersMainContract);
 const onboardingCompleteApi = app(onboardingCompleteContract);
-const runsByIdApi = app(logsByIdContract);
 const runsCancelApi = app(runsCancelContract);
 const userModelPreferenceApi = app(userModelPreferenceContract);
 const agentCompleteApi = app(webhookCompleteContract);
@@ -227,24 +223,13 @@ function prepareRunEnvironment() {
         const ownerHeaders = signIn(actor);
         await Promise.all(
           activeRuns.map(async (tracked) => {
-            const current = await accept(
-              runsByIdApi.getById({
+            await accept(
+              runsCancelApi.cancel({
                 headers: ownerHeaders,
                 params: { id: tracked.runId },
               }),
-              [200],
+              [200, 400, 404],
             );
-            if (
-              ["queued", "pending", "running"].includes(current.body.status)
-            ) {
-              await accept(
-                runsCancelApi.cancel({
-                  headers: ownerHeaders,
-                  params: { id: tracked.runId },
-                }),
-                [200],
-              );
-            }
           }),
         );
       }

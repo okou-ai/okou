@@ -24,7 +24,6 @@ import {
   type CodexServiceTier,
   type UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
 import {
@@ -959,23 +958,6 @@ export function mockChatLifecycle(
       ? await appendQueuedUserMessage(body)
       : await startRunFromUserMessage(body);
     return respond(201, responseBody);
-  });
-  context.mocks.api(logsByIdContract.getById, ({ respond }) => {
-    return respond(200, {
-      id: "a0000000-0000-4000-a000-000000000001",
-      sessionId: "session-1",
-      framework: "claude-code",
-      modelProvider: null,
-      selectedModel: null,
-      triggerSource: "web",
-      status: runStatus,
-      prompt: "Hello",
-      appendSystemPrompt: null,
-      failureReason: runStatus === "failed" ? "unknown" : undefined,
-      createdAt: "2026-03-10T00:00:00Z",
-      startedAt: "2026-03-10T00:00:01Z",
-      completedAt: null,
-    });
   });
   context.mocks.api(runsCancelContract.cancel, ({ respond }) => {
     return respond(200, {

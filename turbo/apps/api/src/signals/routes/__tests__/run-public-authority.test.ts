@@ -111,9 +111,10 @@ test(
     }
     await runs.requestCancelRun(owner.actor, run.runId, [200]);
     await finish(execution, true);
-    expect((await runs.readRun(owner.actor, run.runId)).status).toBe(
-      "cancelled",
-    );
+    expect(
+      (await runs.readThreadRunOutcome(owner.actor, run.threadId, run.runId))
+        .status,
+    ).toBe("cancelled");
   },
 );
 

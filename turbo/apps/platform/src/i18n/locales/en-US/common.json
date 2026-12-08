@@ -49,8 +49,6 @@
       "featureFlags": "Feature Flags",
       "filterSkills": "Filter skills by name or path",
       "firewalls": "Firewalls",
-      "modelProvider": "Model Provider",
-      "modelRoute": "Model Route",
       "mountKind": {
         "instructions": "Instructions",
         "memory": "Memory",
@@ -73,10 +71,7 @@
       "readOnly": "Read only",
       "readWrite": "Read/write",
       "runId": "Run ID",
-      "runtimeModel": "Runtime Model",
-      "runtimeProvider": "Runtime Provider",
       "secrets": "Secrets",
-      "selectedModel": "Selected Model",
       "session": "Session",
       "skillsCount": "Skills ({{total}})",
       "status": "Status",
@@ -90,11 +85,6 @@
     },
     "detail": {
       "activity": "Activity",
-      "contextUnavailable": {
-        "description": "Execution context is not available for this run. It may be an older run created before context snapshots were enabled.",
-        "title": "Context not available"
-      },
-      "downloadRawData": "Download raw data",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "Wait for your current run to complete before starting a new one.",
@@ -115,37 +105,7 @@
         "status": "Status",
         "time": "Time"
       },
-      "log": "Log",
       "modelProvidedBy": "{{model}} provided by {{provider}}",
-      "networkEmpty": {
-        "description": "No network traffic was recorded for this run.",
-        "title": "No network logs"
-      },
-      "notFound": {
-        "back": "Back to chats",
-        "description": "This log doesn't exist or you don't have permission to view it in the current workspace.",
-        "title": "Log not found"
-      },
-      "runner": {
-        "environment": "Environment",
-        "framework": "Framework",
-        "generation": "Generation",
-        "hostname": "Hostname",
-        "provisioning": "Provisioning",
-        "runnerId": "Runner ID",
-        "startup": "Startup",
-        "startupBlank": "Blank start",
-        "startupBlankDescription": "A prepared sandbox started with a fresh home directory.",
-        "startupCold": "Cold start",
-        "startupColdDescription": "A fresh sandbox and workspace were prepared.",
-        "startupHome": "Home reuse",
-        "startupHomeDescription": "A fresh sandbox restored a cached home directory.",
-        "startupSandbox": "Sandbox reuse",
-        "startupSandboxDescription": "The sandbox and its workspace were reused.",
-        "startupUnknown": "Unknown",
-        "startupUnknownDescription": "Startup reuse details are unavailable.",
-        "unavailable": "Unavailable"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} matched)",
         "noEvents": "No events available",
@@ -158,11 +118,9 @@
       "tabs": {
         "context": "Context",
         "network": "Network",
-        "runner": "Runner",
         "steps": "Steps"
       }
     },
-    "documentTitle": "Activity",
     "events": {
       "agents_one": "agent",
       "agents_other": "agents",
@@ -3227,8 +3185,6 @@
         "default": "Thinking..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "View activity logs",
-      "viewLogs": "View run logs",
       "waitingIn": "Waiting in",
       "workedFor": "Worked for {{duration}}",
       "workingFor": "Working for {{duration}}"

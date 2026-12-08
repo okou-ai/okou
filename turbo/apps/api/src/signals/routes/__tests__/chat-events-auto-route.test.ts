@@ -174,20 +174,22 @@ describe("Auto native routing", () => {
       });
 
       const [firstReadback, secondReadback] = await Promise.all([
-        fixture.api.readRun(actor, firstRun.runId),
-        fixture.api.readRun(actor, secondRun.runId),
+        fixture.api.readThreadRunOutcome(
+          actor,
+          firstRun.threadId,
+          firstRun.runId,
+        ),
+        fixture.api.readThreadRunOutcome(
+          actor,
+          firstRun.threadId,
+          secondRun.runId,
+        ),
       ]);
 
-      for (const readback of [firstReadback, secondReadback]) {
-        expect(readback.status).toBe("completed");
-        expect(readback).toMatchObject({
-          modelProvider: "built-in",
-          modelRuntimeProvider: "openrouter-codex",
-          selectedModel: "auto",
-          framework: "pi",
-          sessionId: firstRun.threadId,
-        });
-      }
+      expect(firstReadback.status).toBe("completed");
+      expect(secondReadback.status).toBe("completed");
+      expect(firstExecution.execution.piSessionId).toBe(firstRun.threadId);
+      expect(secondExecution.execution.piSessionId).toBe(firstRun.threadId);
     },
   );
 });

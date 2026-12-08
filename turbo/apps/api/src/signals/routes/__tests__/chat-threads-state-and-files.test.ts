@@ -17,7 +17,6 @@ import {
   chatThreadsContract,
   type ChatEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
@@ -49,7 +48,6 @@ import { now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { uploadsCompleteRoutes } from "../uploads-complete";
@@ -150,10 +148,6 @@ const webhookStripeClient = setupApp({
   context,
   routes: webhooksStripeRoutes,
 })(webhookStripeContract);
-const runsByIdClient = setupApp({
-  context,
-  routes: logsRoutes,
-})(logsByIdContract);
 
 function signIn(user: ApiTestUser) {
   routeMocks.clerk.session(user.userId, user.orgId, user.orgRole);
@@ -450,14 +444,12 @@ describe("conversation history deletion", () => {
       );
       await flushWaitUntilForTest();
 
-      const beforeDeletion = await accept(
-        runsByIdClient.getById({
-          headers: signIn(actor),
-          params: { id: launched.runId },
-        }),
-        [200],
+      const beforeDeletion = await runs.readThreadRunOutcome(
+        actor,
+        launched.threadId,
+        launched.runId,
       );
-      expect(beforeDeletion.body.status).toBe("completed");
+      expect(beforeDeletion.status).toBe("completed");
 
       mockOptionalEnv("CLERK_WEBHOOK_SIGNING_SECRET", "whsec_bdd_clerk");
       context.mocks.clerk.verifyWebhook.mockResolvedValueOnce({
@@ -1013,14 +1005,12 @@ describe("chat indicator realtime signal", () => {
           topic: "chatIndicatorsChanged",
         }),
       ).toBe(1);
-      const completedRun = await accept(
-        runsByIdClient.getById({
-          headers: signIn(actor),
-          params: { id: launched.runId },
-        }),
-        [200],
+      const completedRun = await runs.readThreadRunOutcome(
+        actor,
+        launched.threadId,
+        launched.runId,
       );
-      expect(completedRun.body.status).toBe("completed");
+      expect(completedRun.status).toBe("completed");
     },
   );
 });

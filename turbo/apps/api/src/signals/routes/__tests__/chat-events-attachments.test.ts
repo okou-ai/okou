@@ -1044,8 +1044,7 @@ describe("CHAT-02: generation templates and attachments", () => {
       const exec = await fixture.runExecution(launched.runId);
       tracker.track(launched.runId, exec.execution.sandboxToken);
 
-      const run = await fixture.api.readRun(actor, launched.runId);
-      expect(run.prompt).toBe(
+      expect(exec.execution.prompt).toBe(
         `[Web file] api-input.txt (text/plain)\n   [ID] ${fileId}\n\nplain API attachment`,
       );
 
@@ -1082,8 +1081,9 @@ describe("CHAT-02: generation templates and attachments", () => {
       const exec = await fixture.runExecution(launched.runId);
       tracker.track(launched.runId, exec.execution.sandboxToken);
 
-      const run = await fixture.api.readRun(actor, launched.runId);
-      expect(run.prompt).toBe(`${additionalInfo}\n\nOur launch brief`);
+      expect(exec.execution.prompt).toBe(
+        `${additionalInfo}\n\nOur launch brief`,
+      );
 
       const { events } = await fixture.chat.listThreadEvents(
         actor,

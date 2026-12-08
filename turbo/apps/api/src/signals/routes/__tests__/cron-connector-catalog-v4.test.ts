@@ -22,6 +22,7 @@ import {
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-catalog";
+import { flushWaitUntilForTest } from "../../context/wait-until";
 import { connectorCatalogRoutes } from "../connector-catalog";
 import { builtinConnectorsRoutes } from "../connectors";
 import { cronConnectorCatalogRoutes } from "../cron-connector-catalog";
@@ -316,8 +317,13 @@ describe("connector catalog v4 preparation", () => {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
+      await flushWaitUntilForTest();
       const completedRun = await owner.run(() => {
-        return fixture.api.readRun(actor, launched.runId);
+        return fixture.api.readThreadRunOutcome(
+          actor,
+          launched.threadId,
+          launched.runId,
+        );
       });
       expect(completedRun.status).toBe("completed");
 

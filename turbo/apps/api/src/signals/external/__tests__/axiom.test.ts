@@ -3,7 +3,6 @@ import { gunzipSync } from "node:zlib";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runPhaseTimingContract } from "@okouai/api-contracts/contracts/run-phase-timing";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
@@ -49,7 +48,6 @@ import { featureSwitchesRoutes } from "../../routes/feature-switches";
 import { meModelProvidersUpsertRoutes } from "../../routes/me-model-providers-upsert";
 import { runPhaseTimingRoutes } from "../../routes/run-phase-timing";
 import { runnersRoutes } from "../../routes/runners";
-import { logsRoutes } from "../../routes/logs";
 import { runsCancelRoutes } from "../../routes/runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../../routes/webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../../routes/webhooks-agent-events";
@@ -115,10 +113,6 @@ const runnersHeartbeatApi = setupApp({
   context,
   routes: runnersRoutes,
 })(runnersHeartbeatContract);
-const runsByIdApi = setupApp({
-  context,
-  routes: logsRoutes,
-})(logsByIdContract);
 const runsCancelApi = setupApp({
   context,
   routes: runsCancelRoutes,
@@ -245,23 +239,14 @@ function createRunTracker() {
     for (const entry of pendingEntries) {
       const cleaned = await settleIncludingAbort(async () => {
         signIn(entry.actor);
-        const current = await accept(
-          runsByIdApi.getById({
+        const cancelled = await accept(
+          runsCancelApi.cancel({
             headers: SESSION_HEADERS,
             params: { id: entry.runId },
           }),
-          [200],
+          [200, 400, 404],
         );
-        if (["queued", "pending", "running"].includes(current.body.status)) {
-          await accept(
-            runsCancelApi.cancel({
-              headers: SESSION_HEADERS,
-              params: { id: entry.runId },
-            }),
-            [200],
-          );
-        }
-        if (!["completed", "failed", "timeout"].includes(current.body.status)) {
+        if (cancelled.status === 200) {
           pendingCompletions.push(
             accept(
               webhooksAgentCompleteApi.complete({
@@ -496,16 +481,8 @@ async function setupNativeRunMember(
     };
   }
 
-  async function readRun(runId: string) {
-    signIn(actor);
-    const response = await accept(
-      runsByIdApi.getById({
-        headers: SESSION_HEADERS,
-        params: { id: runId },
-      }),
-      [200],
-    );
-    return response.body;
+  async function readRunOutcome(threadId: string, runId: string) {
+    return await runs.readThreadRunOutcome(actor, threadId, runId);
   }
 
   async function completeClaudeRun(
@@ -554,7 +531,7 @@ async function setupNativeRunMember(
   return {
     actor,
     launchChatRun,
-    readRun,
+    readRunOutcome,
     completeClaudeRun,
   };
 }
@@ -895,10 +872,11 @@ describe("Axiom telemetry and run observation transport", () => {
 
       await setup.completeClaudeRun(launched, { flush: false });
 
-      const [, completed] = await Promise.all([
-        flushWaitUntilForTest(),
-        setup.readRun(launched.runId),
-      ]);
+      await flushWaitUntilForTest();
+      const completed = await setup.readRunOutcome(
+        launched.threadId,
+        launched.runId,
+      );
       expect(completed.status).toBe("completed");
       expect(deliveries).toStrictEqual([]);
     },
@@ -924,10 +902,11 @@ describe("Axiom telemetry and run observation transport", () => {
       });
       await setup.completeClaudeRun(launched, { flush: false });
 
-      const [, completed] = await Promise.all([
-        flushWaitUntilForTest(),
-        setup.readRun(launched.runId),
-      ]);
+      await flushWaitUntilForTest();
+      const completed = await setup.readRunOutcome(
+        launched.threadId,
+        launched.runId,
+      );
       expect(completed.status).toBe("completed");
       expect(deliveries).toHaveLength(1);
       expect(deliveries[0]?.events).toMatchObject([
@@ -975,7 +954,10 @@ describe("Axiom telemetry and run observation transport", () => {
         },
       });
 
-      const currentRun = await setup.readRun(launched.runId);
+      const currentRun = await setup.readRunOutcome(
+        launched.threadId,
+        launched.runId,
+      );
       expect(currentRun.status).toBe("running");
       expect(launched.execution.appendSystemPrompt ?? "").toContain(
         "Selected document template:",

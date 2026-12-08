@@ -49,8 +49,6 @@
       "featureFlags": "Flag Fitur",
       "filterSkills": "Filter skill berdasarkan nama atau jalur",
       "firewalls": "Firewall",
-      "modelProvider": "Penyedia Model",
-      "modelRoute": "Rute Model",
       "mountKind": {
         "instructions": "Instruksi",
         "memory": "Memori",
@@ -73,10 +71,7 @@
       "readOnly": "Hanya baca",
       "readWrite": "Baca/tulis",
       "runId": "ID Run",
-      "runtimeModel": "Model Runtime",
-      "runtimeProvider": "Penyedia Runtime",
       "secrets": "Rahasia",
-      "selectedModel": "Model Terpilih",
       "session": "Sesi",
       "skillsCount": "Skill ({{total}})",
       "status": "Status",
@@ -90,11 +85,6 @@
     },
     "detail": {
       "activity": "Aktivitas",
-      "contextUnavailable": {
-        "description": "Konteks eksekusi tidak tersedia untuk run ini. Kemungkinan ini run lama yang dibuat sebelum snapshot konteks diaktifkan.",
-        "title": "Konteks tidak tersedia"
-      },
-      "downloadRawData": "Unduh data mentah",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "Tunggu run saat ini selesai sebelum menjalankan run baru.",
@@ -115,37 +105,7 @@
         "status": "Status",
         "time": "Waktu"
       },
-      "log": "Log",
       "modelProvidedBy": "{{model}} disediakan oleh {{provider}}",
-      "networkEmpty": {
-        "description": "Tidak ada traffic jaringan yang direkam untuk run ini.",
-        "title": "Tidak ada log jaringan"
-      },
-      "notFound": {
-        "back": "Kembali ke chat",
-        "description": "Log ini tidak ada atau Anda tidak memiliki izin untuk melihatnya di ruang kerja saat ini.",
-        "title": "Log tidak ditemukan"
-      },
-      "runner": {
-        "environment": "Lingkungan",
-        "framework": "Framework",
-        "generation": "Generasi",
-        "hostname": "Nama host",
-        "provisioning": "Menyiapkan",
-        "runnerId": "ID runner",
-        "startup": "Startup",
-        "startupBlank": "Mulai dari sandbox kosong",
-        "startupBlankDescription": "Sandbox yang sudah disiapkan dimulai dengan direktori home baru.",
-        "startupCold": "Cold start",
-        "startupColdDescription": "Sandbox dan workspace baru disiapkan.",
-        "startupHome": "Penggunaan ulang direktori home",
-        "startupHomeDescription": "Sandbox baru memulihkan direktori home yang di-cache.",
-        "startupSandbox": "Penggunaan ulang sandbox",
-        "startupSandboxDescription": "Sandbox dan workspace-nya digunakan kembali.",
-        "startupUnknown": "Tidak diketahui",
-        "startupUnknownDescription": "Detail penggunaan kembali saat startup tidak tersedia.",
-        "unavailable": "Tidak tersedia"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} cocok)",
         "noEvents": "Tidak ada event tersedia",
@@ -158,11 +118,9 @@
       "tabs": {
         "context": "Konteks",
         "network": "Jaringan",
-        "runner": "Runner",
         "steps": "Langkah"
       }
     },
-    "documentTitle": "Aktivitas",
     "events": {
       "agents_one": "agen",
       "agents_other": "agen",
@@ -3212,8 +3170,6 @@
         "default": "Sedang berpikir..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "Lihat log aktivitas",
-      "viewLogs": "Lihat log eksekusi",
       "waitingIn": "Menunggu di",
       "workedFor": "Dikerjakan selama {{duration}}",
       "workingFor": "Bekerja selama {{duration}}"

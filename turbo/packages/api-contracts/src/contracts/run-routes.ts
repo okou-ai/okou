@@ -6,18 +6,7 @@ import {
 } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
-import {
-  cancelRunResponseSchema,
-  agentEventsResponseSchema,
-  queueResponseSchema,
-  networkLogsResponseSchema,
-  createLogPaginationQuerySchema,
-} from "./runs";
-import {
-  runnerHeartbeatGenerationSchema,
-  runnerHostnameSchema,
-  sandboxStartupPathSchema,
-} from "./runner-primitives";
+import { cancelRunResponseSchema, queueResponseSchema } from "./runs";
 import { runContextResponseSchema } from "../validators/run-routes";
 export {
   runContextResponseSchema,
@@ -28,17 +17,6 @@ export {
 } from "../validators/run-routes";
 
 const c = initContract();
-
-const agentEventPaginationQuerySchema = createLogPaginationQuerySchema({
-  cursorKind: "sequence",
-});
-
-const networkLogPaginationQuerySchema = createLogPaginationQuerySchema({
-  cursorKind: "time",
-  maxLimit: 500,
-  defaultLimit: 500,
-  defaultOrder: "asc",
-});
 
 /**
  * Agent runs cancel contract (POST /api/runs/:id/cancel)
@@ -80,119 +58,9 @@ export const runsQueueContract = c.router({
   },
 });
 
-/**
- * Run telemetry events contract (GET /api/runs/:id/telemetry/events)
- */
-export const runTelemetryEventsContract = c.router({
-  getTelemetryEvents: {
-    method: "GET",
-    path: "/api/runs/:id/telemetry/events",
-    headers: authHeadersSchema,
-    pathParams: object({
-      id: uuid("Run ID must be a valid UUID"),
-    }),
-    query: agentEventPaginationQuerySchema,
-    responses: {
-      200: agentEventsResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "Get run telemetry events with pagination",
-  },
-});
-
-/**
- * Agent run context contract (GET /api/runs/:id/context)
- * Returns a launch-time execution context snapshot for debugging
- */
-export const runContextContract = c.router({
-  getContext: {
-    method: "GET",
-    path: "/api/runs/:id/context",
-    headers: authHeadersSchema,
-    pathParams: object({
-      id: uuid("Run ID must be a valid UUID"),
-    }),
-    responses: {
-      200: runContextResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "Get run execution context snapshot for debugging",
-  },
-});
-
-/**
- * Agent run network logs contract (GET /api/runs/:id/network)
- * Returns mitmproxy network logs for a run
- */
-export const runNetworkLogsContract = c.router({
-  getNetworkLogs: {
-    method: "GET",
-    path: "/api/runs/:id/network",
-    headers: authHeadersSchema,
-    pathParams: object({
-      id: uuid("Run ID must be a valid UUID"),
-    }),
-    query: networkLogPaginationQuerySchema,
-    responses: {
-      200: networkLogsResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "Get network logs for a run",
-  },
-});
-
-/**
- * Agent run runner contract (GET /api/runs/:id/runner)
- * Returns runner-level metadata about how the run was provisioned
- * (sandbox startup path and runner identity). Kept separate from logDetailSchema
- * so runner-tab fields can grow without polluting the generic log
- * detail response.
- */
-const runRunnerResponseSchema = object({
-  sandboxStartupPath: sandboxStartupPathSchema.nullable(),
-  runnerHostname: runnerHostnameSchema.nullable().optional(),
-  runnerId: uuid().nullable().optional(),
-  runnerHeartbeatGeneration: runnerHeartbeatGenerationSchema
-    .nullable()
-    .optional(),
-});
-
-export const runRunnerContract = c.router({
-  getRunner: {
-    method: "GET",
-    path: "/api/runs/:id/runner",
-    headers: authHeadersSchema,
-    pathParams: object({
-      id: uuid("Run ID must be a valid UUID"),
-    }),
-    responses: {
-      200: runRunnerResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary: "Get runner-level metadata for a run",
-  },
-});
-
 // Inferred types from Zod schemas
 export type RunContextResponse = zInfer<typeof runContextResponseSchema>;
-export type RunRunnerResponse = zInfer<typeof runRunnerResponseSchema>;
 
 // Type exports
 export type RunsCancelContract = typeof runsCancelContract;
 export type RunsQueueContract = typeof runsQueueContract;
-export type RunTelemetryEventsContract = typeof runTelemetryEventsContract;
-export type RunContextContract = typeof runContextContract;
-export type RunNetworkLogsContract = typeof runNetworkLogsContract;
-export type RunRunnerContract = typeof runRunnerContract;

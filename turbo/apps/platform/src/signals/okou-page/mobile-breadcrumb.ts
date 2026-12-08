@@ -3,8 +3,6 @@ import type { RoutePath } from "../route-paths";
 import { isWorkflowDetailRouteKey, ROUTES } from "../route-paths.ts";
 import { pathParams$, type RouterPathParams } from "../route.ts";
 import { activeRoute$ } from "../active-route.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { currentWorkflowDetail$ } from "../workflows-page/workflows-signals.ts";
 import { i18n } from "../../i18n/index.ts";
 import { locale$ } from "../locale.ts";
@@ -30,20 +28,6 @@ function getStringParam(params: Params, key: string): string | null {
 }
 
 const CHAT_PATH = "/" as RoutePath;
-
-const activityDetailBreadcrumb$ = computed(
-  async (get): Promise<MobileBreadcrumb | null> => {
-    get(locale$);
-    const section = i18n.t(($) => {
-      return $.activity.detail.activity;
-    });
-    const features = await get(featureSwitches$);
-    if (!features?.[FeatureSwitchKey.OkouDebug]) {
-      return null;
-    }
-    return { section };
-  },
-);
 
 const workflowsBreadcrumb$ = computed(
   async (get): Promise<MobileBreadcrumb> => {
@@ -91,10 +75,6 @@ export const mobileBreadcrumb$ = computed(
 
     if (route === "workflows" || isWorkflowDetailRouteKey(route)) {
       return await get(workflowsBreadcrumb$);
-    }
-
-    if (route === "activityDetail") {
-      return await get(activityDetailBreadcrumb$);
     }
 
     if (route === "works") {

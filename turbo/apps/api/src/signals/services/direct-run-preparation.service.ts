@@ -38,6 +38,7 @@ import {
 export interface DirectRunInput {
   readonly run: Omit<ExecutionPublicationRun, "isFirstRun">;
   readonly facts: AdmittedExecutionFacts;
+  readonly chatThreadId: string;
   readonly runnerGroup: string;
   readonly profile: string;
   readonly reuseKey: string;

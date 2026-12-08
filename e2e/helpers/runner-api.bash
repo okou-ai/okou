@@ -195,20 +195,31 @@ runner_e2e_wait_for_run_status() {
     local expected_status="$2"
     local timeout_seconds="${3:-90}"
     local started_at=$SECONDS
-    local response='{}'
-    local run_status=""
+    local thread_id="" queue='{}' events='{}' run_status=""
+    thread_id="$(_runner_thread_id_for_run "$run_id" || true)"
 
     while ((SECONDS - started_at < timeout_seconds)); do
-        if response=$(runner_api_curl "/api/logs/${run_id}" 2>&1); then
-            run_status=$(jq -r '.status // empty' <<<"$response")
+        if [[ "$expected_status" == "running" ]]; then
+            if queue=$(runner_api_curl "/api/runs/queue" 2>&1) &&
+                jq -e --arg runId "$run_id" 'any(.runningTasks[]?; .runId == $runId)' <<<"$queue" >/dev/null; then
+                jq -cn --arg runId "$run_id" '{id: $runId, status: "running"}'
+                return 0
+            fi
+        fi
+
+        if [[ -n "$thread_id" ]] && events=$(runner_chat_event_rows "$thread_id" 2>&1); then
+            run_status="$(_runner_terminal_status_from_events "$events" "$run_id")"
             if [[ "$run_status" == "$expected_status" ]]; then
-                printf '%s\n' "$response"
+                if [[ "$expected_status" == "completed" && -n "${AXIOM_TOKEN_TELEMETRY:-}" ]]; then
+                    runner_e2e_run_completion_summary "$run_id" 30 && return 0
+                fi
+                jq -cn --arg runId "$run_id" --arg status "$run_status" '{id: $runId, status: $status}'
                 return 0
             fi
             case "$run_status" in
                 completed|failed|timeout|cancelled)
                     echo "Run ${run_id} reached terminal status ${run_status@Q}; expected ${expected_status@Q}" >&2
-                    echo "Last run response: ${response}" >&2
+                    echo "Last chat events: ${events}" >&2
                     return 1
                     ;;
             esac
@@ -217,7 +228,8 @@ runner_e2e_wait_for_run_status() {
     done
 
     echo "Timed out waiting for run ${run_id} to reach ${expected_status@Q}" >&2
-    echo "Last run response: ${response}" >&2
+    echo "Last queue response: ${queue}" >&2
+    echo "Last chat events: ${events}" >&2
     return 1
 }
 
@@ -406,51 +418,11 @@ runner_e2e_assert_no_usage_for_thread() {
 
 runner_e2e_network_logs() {
     local run_id="$1"
-    runner_e2e_collect_pages "/api/runs/${run_id}/network" networkLogs
-}
-
-runner_e2e_collect_pages() {
-    local path="$1"
-    local collection_key="$2"
-    local accumulated='[]'
-    local cursor=""
-    local encoded_cursor
-    local has_more
-    local next_cursor
-    local page
-
-    local page_number
-    for ((page_number = 1; page_number <= 50; page_number += 1)); do
-        local query="?limit=100&order=asc"
-        if [[ -n "$cursor" ]]; then
-            encoded_cursor=$(jq -rn --arg cursor "$cursor" '$cursor | @uri')
-            query="${query}&cursor=${encoded_cursor}"
-        fi
-        page=$(runner_api_curl "${path}${query}") || return
-        accumulated=$(jq -c \
-            --arg collectionKey "$collection_key" \
-            --argjson accumulated "$accumulated" \
-            '$accumulated + .[$collectionKey]' \
-            <<<"$page") || return
-        has_more=$(jq -r \
-            'if (.hasMore | type) == "boolean" then .hasMore else error("invalid hasMore") end' \
-            <<<"$page") || {
-            echo "Runner E2E telemetry returned an invalid page: $page" >&2
-            return 1
-        }
-        if [[ "$has_more" != "true" ]]; then
-            printf '%s\n' "$accumulated"
-            return 0
-        fi
-        next_cursor=$(jq -er '.nextCursor | select(type == "string" and length > 0)' <<<"$page") || {
-            echo "Runner E2E telemetry page is missing nextCursor: $page" >&2
-            return 1
-        }
-        cursor="$next_cursor"
-    done
-
-    echo "Runner E2E telemetry exceeded 50 pages for ${path}" >&2
-    return 1
+    local dataset start_time apl
+    dataset="$(_runner_axiom_dataset_name "sandbox-telemetry-network")"
+    start_time="$(date -u -d '1 hour ago' '+%Y-%m-%dT%H:%M:%SZ')"
+    apl="['${dataset}'] | where _time >= datetime(\"${start_time}\") | where runId == \"${run_id}\" | order by _time asc | limit 500"
+    _runner_axiom_query "$apl"
 }
 
 runner_e2e_wait_for_chat_text() {
@@ -491,13 +463,12 @@ runner_e2e_wait_for_active_chat_text() {
     local timeout_seconds="${4:-90}"
     local started_at=$SECONDS
     local last_events='{}'
-    local last_run='{}'
     local matched_text=""
     local run_status=""
 
     while ((SECONDS - started_at < timeout_seconds)); do
-        if last_events=$(runner_chat_event_rows "$thread_id" 2>&1) &&
-            matched_text=$(jq -er --arg runId "$run_id" --arg expected "$expected" '
+        if last_events=$(runner_chat_event_rows "$thread_id" 2>&1); then
+            if matched_text=$(jq -er --arg runId "$run_id" --arg expected "$expected" '
                 [
                     .rows[]?
                     | select(.eventType == "output.message" and .runId == $runId)
@@ -506,17 +477,15 @@ runner_e2e_wait_for_active_chat_text() {
                 ]
                 | last // empty
             ' <<<"$last_events"); then
-            printf '%s\n' "$matched_text"
-            return 0
-        fi
+                printf '%s\n' "$matched_text"
+                return 0
+            fi
 
-        if last_run=$(runner_api_curl "/api/logs/${run_id}" 2>&1); then
-            run_status=$(jq -r '.status // empty' <<<"$last_run")
+            run_status="$(_runner_terminal_status_from_events "$last_events" "$run_id")"
             case "$run_status" in
                 completed|failed|timeout|cancelled)
                     echo "Run ${run_id} reached terminal status ${run_status@Q} before ${expected@Q} was visible" >&2
                     echo "Last chat events: ${last_events}" >&2
-                    echo "Last run response: ${last_run}" >&2
                     return 1
                     ;;
             esac
@@ -526,7 +495,6 @@ runner_e2e_wait_for_active_chat_text() {
 
     echo "Timed out waiting for active-run ${expected@Q} in chat events for run ${run_id}" >&2
     echo "Last chat events: ${last_events}" >&2
-    echo "Last run response: ${last_run}" >&2
     return 1
 }
 

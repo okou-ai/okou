@@ -494,30 +494,41 @@ describe("CHAT-01 run state and thread read cursors", () => {
       expect(deleted.body).toBeUndefined();
       await flushWaitUntilForTest();
       const [
-        targetRun,
+        queue,
         siblingRun,
         otherRun,
         cancellation,
+        otherCancellation,
         missing,
         lifecycle,
       ] = await Promise.all([
-        runs.readRun(member, target.runId),
-        runs.readRun(member, sibling.runId),
-        runs.readRun(member, other.runId),
+        runs.readRunQueue(member),
+        runs.readThreadRunOutcome(member, sibling.threadId, sibling.runId),
+        runs.readThreadRunOutcome(member, other.threadId, other.runId),
         runs.readRunnerCancellation(
           target.sandboxToken,
           target.runId,
           owner.runnerGroup,
         ),
+        runs.readRunnerCancellation(
+          other.sandboxToken,
+          other.runId,
+          owner.runnerGroup,
+        ),
         fixture.chat.requestReadThread(member, target.threadId, [404]),
         events(member),
       ]);
-      expect([
-        targetRun.status,
-        siblingRun.status,
-        otherRun.status,
-      ]).toStrictEqual(["cancelled", "completed", "running"]);
+      expect(
+        queue.body.runningTasks.map((task) => {
+          return task.runId;
+        }),
+      ).toStrictEqual([other.runId]);
+      expect([siblingRun.status, otherRun.status]).toStrictEqual([
+        "completed",
+        "running",
+      ]);
       expect(cancellation).toMatchObject({ mode: "hard" });
+      expect(otherCancellation).toMatchObject({ state: "present", mode: null });
       expect(missing.status).toBe(404);
       expect(lifecycle.events).toContainEqual(
         expect.objectContaining({

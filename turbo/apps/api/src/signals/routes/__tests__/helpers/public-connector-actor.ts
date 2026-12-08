@@ -67,7 +67,6 @@ export function captureConnectorExternalState(
     captureExternalMock(context.mocks.clerk.verifyWebhook),
     captureExternalMock(context.mocks.stripe.webhooks.constructEventAsync),
     captureExternalMock(context.mocks.axiom.ingest),
-    captureExternalMock(context.mocks.axiom.query),
   ];
   const restoreIdentity = [
     context.mocks.clerk.authenticateRequest,

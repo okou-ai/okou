@@ -4,10 +4,6 @@ import type {
   ConcurrencyMemberUsage,
   QueueResponse,
 } from "@okouai/api-contracts/contracts/runs";
-import {
-  sandboxStartupPathSchema,
-  type SandboxStartupPath,
-} from "@okouai/api-contracts/contracts/runner-primitives";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
@@ -156,51 +152,6 @@ function runningTaskItem(
     startedAt: run.startedAt?.toISOString() ?? null,
     isOwner,
   };
-}
-
-export function agentRunRunner(args: {
-  readonly runId: string;
-  readonly userId: string;
-  readonly orgId: string;
-}): Computed<
-  Promise<{
-    readonly sandboxStartupPath: SandboxStartupPath | null;
-    readonly runnerHostname: string | null;
-    readonly runnerId: string | null;
-    readonly runnerHeartbeatGeneration: number | null;
-  } | null>
-> {
-  return computed(async (get) => {
-    const [row] = await get(db$)
-      .select({
-        sandboxStartupPath: agentRuns.sandboxStartupPath,
-        runnerHostname: agentRuns.runnerHostname,
-        runnerId: agentRuns.runnerId,
-        runnerHeartbeatGeneration: agentRuns.runnerHeartbeatGeneration,
-      })
-      .from(agentRuns)
-      .where(
-        and(
-          eq(agentRuns.id, args.runId),
-          eq(agentRuns.userId, args.userId),
-          eq(agentRuns.orgId, args.orgId),
-        ),
-      )
-      .limit(1);
-
-    if (!row) {
-      return null;
-    }
-
-    return {
-      sandboxStartupPath: sandboxStartupPathSchema
-        .nullable()
-        .parse(row.sandboxStartupPath),
-      runnerHostname: row.runnerHostname,
-      runnerId: row.runnerId,
-      runnerHeartbeatGeneration: row.runnerHeartbeatGeneration,
-    };
-  });
 }
 
 export function organizationTier(orgId: string): Computed<Promise<OrgTier>> {

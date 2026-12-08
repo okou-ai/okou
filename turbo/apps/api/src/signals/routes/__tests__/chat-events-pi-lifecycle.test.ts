@@ -41,7 +41,6 @@ import { proactiveSuggestionsRoutes } from "../proactive-preferences";
 import { userPreferencesRoutes } from "../user-preferences";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
-import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createUserConfigBddApi } from "./helpers/api-bdd-user-config";
 import { chatEventDisplayText } from "./helpers/chat-event";
 import {
@@ -418,7 +417,6 @@ describe("chat-events-pi-lifecycle", () => {
   const context = testContext();
   const fixture = createChatEventsFixture(context);
   const bddApi = createBddApi(context);
-  const runsApi = createRunsApi(context);
   const userConfig = createUserConfigBddApi(context);
   const chatEventsClient = setupAppWithRoutes({
     context,
@@ -442,7 +440,6 @@ describe("chat-events-pi-lifecycle", () => {
   }
 
   async function createLimitedFreeChatActor(options?: {
-    readonly enableRunContextRead?: boolean;
     readonly includeClaude?: boolean;
   }) {
     const actor = fixture.bdd.user();
@@ -450,9 +447,6 @@ describe("chat-events-pi-lifecycle", () => {
     installBaseChatMocks();
     if (options?.includeClaude) {
       mockClaudeCodeTokenEndpoint();
-    }
-    if (options?.enableRunContextRead) {
-      fixture.chatCallbacks.mockChatOutputEvents([]);
     }
     const runnerGroupPromise = fixture.api.configureRunnerGroup();
     await Promise.all([
@@ -530,18 +524,12 @@ describe("chat-events-pi-lifecycle", () => {
   }
 
   /** Only Auto runs on Pi; it spends the actor's Built-in credits. */
-  async function createPiActor(options?: {
-    readonly includeClaude?: boolean;
-    readonly enableRunContextRead?: boolean;
-  }) {
+  async function createPiActor(options?: { readonly includeClaude?: boolean }) {
     const actor = fixture.bdd.user();
     const owned = createOwnedActorRunner(context, actor);
     installBaseChatMocks();
     if (options?.includeClaude) {
       mockClaudeCodeTokenEndpoint();
-    }
-    if (options?.enableRunContextRead) {
-      fixture.chatCallbacks.mockChatOutputEvents([]);
     }
     await owned.run(async () => {
       await Promise.all([
@@ -663,7 +651,12 @@ describe("chat-events-pi-lifecycle", () => {
       );
       await flushWaitUntilForTest();
     });
-    return { runId: writer.runId, versionId, storageId: memory.storageId };
+    return {
+      runId: writer.runId,
+      threadId: writer.threadId,
+      versionId,
+      storageId: memory.storageId,
+    };
   }
 
   async function runPiHandoffPreservation(firstPrompt: string) {
@@ -827,8 +820,8 @@ describe("chat-events-pi-lifecycle", () => {
     });
 
     const [storedRun1, storedRun2, history] = await Promise.all([
-      fixture.api.readRun(actor, run1.runId),
-      fixture.api.readRun(actor, run2.runId),
+      fixture.api.readThreadRunOutcome(actor, waiting.threadId, run1.runId),
+      fixture.api.readThreadRunOutcome(actor, waiting.threadId, run2.runId),
       fixture.chat.listThreadEvents(actor, waiting.threadId),
     ]);
 
@@ -1044,7 +1037,7 @@ describe("chat-events-pi-lifecycle", () => {
         await flushWaitUntilForTest();
 
         const [cancelledRun, usage] = await Promise.all([
-          fixture.api.readRun(actor, run.runId),
+          fixture.api.readThreadRunOutcome(actor, run.threadId, run.runId),
           readThreadModelUsage(context, actor, run.threadId),
         ]);
         expect(cancelledRun.status).toBe("cancelled");
@@ -1105,10 +1098,7 @@ describe("chat-events-pi-lifecycle", () => {
               return chatEventDisplayText(message);
             }),
           ).toStrictEqual([answer]);
-          expect(stored).toMatchObject({
-            framework: "pi",
-            sessionId: result.threadId,
-          });
+          expect(stored.status).toBe("completed");
         }
         expect(result.resourceDownloads).toBe(0);
         expect(result.historyUploadCount).toBe(0);
@@ -1168,10 +1158,7 @@ describe("chat-events-pi-lifecycle", () => {
               return chatEventDisplayText(message);
             }),
           ).toStrictEqual([answer]);
-          expect(stored).toMatchObject({
-            framework: "pi",
-            sessionId: result.threadId,
-          });
+          expect(stored.status).toBe("completed");
         }
         expect(result.resourceDownloads).toBe(0);
         expect(result.historyUploadCount).toBe(0);
@@ -1184,9 +1171,7 @@ describe("chat-events-pi-lifecycle", () => {
       "chat-events-media-001 keeps a run's image guidance stable and applies member changes to subsequent turns",
       { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
-        const chatActor = await createLimitedFreeChatActor({
-          enableRunContextRead: true,
-        });
+        const chatActor = await createLimitedFreeChatActor();
         const { actor } = chatActor;
         await publicPlanLifecycle(context, actor).update("active");
 
@@ -1244,17 +1229,15 @@ describe("chat-events-pi-lifecycle", () => {
         await userConfig.updateImageModelPreference(actor, {
           selectedImageModel: "fal-ai/nano-banana-2",
         });
-        const run2Context = await runsApi.requestRunContext(
-          actor,
-          run2.runId,
-          [200],
-        );
-        expect(run2Context.status).toBe(200);
-        if (run2Context.status === 200) {
-          expect(run2Context.body.environment?.OKOU_RUN_IMAGE_MODEL).toBe(
-            "flux-pro-1.1",
-          );
-        }
+        expect(
+          (
+            await fixture.api.readThreadRunOutcome(
+              actor,
+              run1.threadId,
+              run2.runId,
+            )
+          ).status,
+        ).toBe("running");
 
         await chatActor.completeTurn(
           run2,
@@ -1585,13 +1568,13 @@ describe("chat-events-pi-lifecycle", () => {
         });
         await flushWaitUntilForTest();
 
-        const failedReadback = await fixture.api.readRun(actor, run2.runId);
+        const failedReadback = await fixture.api.readThreadRunOutcome(
+          actor,
+          run1.threadId,
+          run2.runId,
+        );
         expect(failedReadback.status).toBe("failed");
         expect(failedReadback.failureReason).toBe("unknown");
-        expect(failedReadback).toMatchObject({
-          framework: "pi",
-          sessionId: run1.threadId,
-        });
 
         const replayComplete = await chatActor.run(() => {
           return fixture.webhooks.requestAgentComplete(
@@ -1604,10 +1587,13 @@ describe("chat-events-pi-lifecycle", () => {
           success: true,
           status: "failed",
         });
-        const replayedReadback = await fixture.api.readRun(actor, run2.runId);
+        const replayedReadback = await fixture.api.readThreadRunOutcome(
+          actor,
+          run1.threadId,
+          run2.runId,
+        );
         expect(replayedReadback.status).toBe("failed");
         expect(replayedReadback.failureReason).toBe("unknown");
-        expect(replayedReadback.sessionId).toBe(failedReadback.sessionId);
 
         const run3 = await chatActor.sendChatRun(actor, {
           threadId: run1.threadId,
@@ -1635,7 +1621,7 @@ describe("chat-events-pi-lifecycle", () => {
       "pi-memory-recall-001 (1/3) reads the selected published version in Pi independently of Suggestions and concurrent newer publishes",
       { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
-        const chatActor = await createPiActor({ enableRunContextRead: true });
+        const chatActor = await createPiActor();
         const { actor } = chatActor;
         const objects = installInMemoryObjectStore(context);
 
@@ -1669,7 +1655,13 @@ describe("chat-events-pi-lifecycle", () => {
           ],
         });
         expect(
-          (await fixture.api.readRun(actor, publishedV1.runId)).status,
+          (
+            await fixture.api.readThreadRunOutcome(
+              actor,
+              publishedV1.threadId,
+              publishedV1.runId,
+            )
+          ).status,
         ).toBe("completed");
 
         const recall = await chatActor.sendChatRun(actor, {
@@ -1683,17 +1675,9 @@ describe("chat-events-pi-lifecycle", () => {
           throw new Error("Expected selected Memory mount on recall Run");
         }
         expect(recallMemory.versionId).toBe(publishedV1.versionId);
-        const recallContext = await runsApi.requestRunContext(
-          actor,
-          recall.runId,
-          [200],
-        );
-        expect(recallContext.status).toBe(200);
-        if (recallContext.status === 200) {
-          expect(recallContext.body.storageMounts).toStrictEqual([]);
-        }
 
         let writer2RunId = "";
+        let writer2ThreadId = "";
         const piRead = await readPiExecutionMemoryInProcess(
           recallExec.execution,
           recallMemory,
@@ -1715,12 +1699,19 @@ describe("chat-events-pi-lifecycle", () => {
               ],
             });
             writer2RunId = publishedV2.runId;
+            writer2ThreadId = publishedV2.threadId;
           },
         );
 
-        expect((await fixture.api.readRun(actor, writer2RunId)).status).toBe(
-          "completed",
-        );
+        expect(
+          (
+            await fixture.api.readThreadRunOutcome(
+              actor,
+              writer2ThreadId,
+              writer2RunId,
+            )
+          ).status,
+        ).toBe("completed");
 
         const firstRequestText = JSON.stringify(piRead.requests[0]);
         const laterRequestsText = JSON.stringify(piRead.requests.slice(1));
@@ -1800,7 +1791,7 @@ describe("chat-events-pi-lifecycle", () => {
       "pi-memory-recall-001 (3/3) isolates another organization member to their own empty Memory root and denies foreign Run context",
       { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
-        const chatActor = await createPiActor({ enableRunContextRead: true });
+        const chatActor = await createPiActor();
         const { actor } = chatActor;
         const objects = installInMemoryObjectStore(context);
 
@@ -1838,12 +1829,11 @@ describe("chat-events-pi-lifecycle", () => {
           return fixture.bdd.completeOnboarding(otherMember);
         });
 
-        const foreignContext = await runsApi.requestRunContext(
+        await fixture.chat.requestReadThread(
           otherMember,
-          recall.runId,
+          recall.threadId,
           [404],
         );
-        expect(foreignContext.status).toBe(404);
 
         const otherRun = await otherOwned.run(() => {
           return fixture.sendChatRun(otherMember, {
@@ -1987,15 +1977,16 @@ describe("chat-events-pi-lifecycle", () => {
           exec4.sandboxHeaders,
           "Retry turn completed cleanly",
         );
-        const storedRetryRun = await fixture.api.readRun(actor, run4.runId);
+        const storedRetryRun = await fixture.api.readThreadRunOutcome(
+          actor,
+          run1.threadId,
+          run4.runId,
+        );
         expect(storedRetryRun.status).toBe("completed");
         expect(retryMeta.cliAgentSessionId).not.toBe(
           initialMeta.cliAgentSessionId,
         );
-        expect(storedRetryRun).toMatchObject({
-          framework: retryMeta.cliAgentType,
-          sessionId: retryMeta.cliAgentSessionId,
-        });
+        expect(exec4.execution.cliAgentType).toBe(retryMeta.cliAgentType);
       },
     );
 

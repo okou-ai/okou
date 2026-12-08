@@ -51,14 +51,12 @@ describe("chat-events-subscription-authority", () => {
       context.mocks.ably.publish.mockResolvedValue(undefined);
       await settleIncludingAbort(flushWaitUntilForTest);
       for (const [runId, sandboxToken] of activeRuns) {
-        const run = await fixture.api.readRun(actor, runId);
-        if (["queued", "pending", "running"].includes(run.status)) {
-          await fixture.api.requestCancelRun(actor, runId, [200]);
-        }
-        if (
-          sandboxToken &&
-          !["completed", "failed", "timeout"].includes(run.status)
-        ) {
+        const cancelled = await fixture.api.requestCancelRun(
+          actor,
+          runId,
+          [200, 400, 404],
+        );
+        if (sandboxToken && cancelled.status === 200) {
           await fixture.webhooks.requestAgentComplete(
             { runId, exitCode: 1, error: "Run cancelled" },
             { authorization: `Bearer ${sandboxToken}` },
@@ -327,9 +325,10 @@ describe("chat-events-subscription-authority", () => {
       });
 
       for (const runId of [first.runId, second.runId, third.runId]) {
-        await expect(fixture.api.readRun(actor, runId)).resolves.toMatchObject({
+        await expect(
+          fixture.api.readThreadRunOutcome(actor, first.threadId, runId),
+        ).resolves.toMatchObject({
           status: "completed",
-          sessionId: codexSessionId,
         });
       }
       expect(context.sessionHistoryBlobs.size).toBe(0);

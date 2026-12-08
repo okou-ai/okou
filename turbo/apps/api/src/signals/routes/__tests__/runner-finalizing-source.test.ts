@@ -2,13 +2,9 @@ import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
-import {
-  runRunnerContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
   runnersHeartbeatContract,
   type ActiveReuseProducer,
@@ -34,10 +30,8 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
@@ -120,14 +114,6 @@ const runnersHeartbeatApi = setupApp({
   context,
   routes: runnersRoutes,
 })(runnersHeartbeatContract);
-const logsByIdApi = setupApp({
-  context,
-  routes: logsRoutes,
-})(logsByIdContract);
-const runRunnerApi = setupApp({
-  context,
-  routes: runsRoutes,
-})(runRunnerContract);
 const runsCancelApi = setupApp({
   context,
   routes: runsCancelRoutes,
@@ -244,23 +230,14 @@ function createRunTracker() {
       }
       const cleaned = await settleIncludingAbort(async () => {
         signIn(entry.actor);
-        const current = await accept(
-          logsByIdApi.getById({
+        const cancel = await accept(
+          runsCancelApi.cancel({
             headers: SESSION_HEADERS,
             params: { id: entry.runId },
           }),
-          [200],
+          [200, 400, 404],
         );
-        if (["queued", "pending", "running"].includes(current.body.status)) {
-          await accept(
-            runsCancelApi.cancel({
-              headers: SESSION_HEADERS,
-              params: { id: entry.runId },
-            }),
-            [200],
-          );
-        }
-        if (!["completed", "failed", "timeout"].includes(current.body.status)) {
+        if (cancel.status === 200) {
           pendingCompletions.push(
             accept(
               webhooksAgentCompleteApi.complete({
@@ -646,28 +623,8 @@ async function setupTerminalPredecessor(
   await flushWaitUntilForTest();
   predecessor.trackedEntry.done = true;
 
-  async function readRunRunner(runId: string) {
-    signIn(actor);
-    const response = await accept(
-      runRunnerApi.getRunner({
-        headers: SESSION_HEADERS,
-        params: { id: runId },
-      }),
-      [200],
-    );
-    return response.body;
-  }
-
-  async function readRunStatus(runId: string) {
-    signIn(actor);
-    const response = await accept(
-      logsByIdApi.getById({
-        headers: SESSION_HEADERS,
-        params: { id: runId },
-      }),
-      [200],
-    );
-    return response.body.status;
+  async function readRunStatus(threadId: string, runId: string) {
+    return (await runs.readThreadRunOutcome(actor, threadId, runId)).status;
   }
 
   return {
@@ -680,7 +637,6 @@ async function setupTerminalPredecessor(
     predecessor,
     reuseKey: `thread:${predecessor.threadId}`,
     launchChatRun,
-    readRunRunner,
     readRunStatus,
   };
 }
@@ -748,10 +704,9 @@ describe("Independent finalizing resource dispatch", () => {
         threadId: fixture.predecessor.threadId,
         prompt: "Continue after failed uninitialized run",
       });
-      const runner = await fixture.readRunRunner(next.runId);
 
-      expect(runner.runnerId).toBe(runnerB.runnerId);
-      expect(runner.runnerHeartbeatGeneration).toBe(
+      expect(next.dispatch.envelope.runnerId).toBe(runnerB.runnerId);
+      expect(next.dispatch.envelope.heartbeatGeneration).toBe(
         runnerB.heartbeatGeneration,
       );
       expect(next.execution.nativeContinuation.sessionId).toBeNull();
@@ -792,10 +747,9 @@ describe("Independent finalizing resource dispatch", () => {
         prompt: "Continue with Codex after completed Claude run",
         model: CODEX_MODEL,
       });
-      const runner = await fixture.readRunRunner(next.runId);
 
-      expect(runner.runnerId).toBe(fixture.runnerA.runnerId);
-      expect(runner.runnerHeartbeatGeneration).toBe(
+      expect(next.dispatch.envelope.runnerId).toBe(fixture.runnerA.runnerId);
+      expect(next.dispatch.envelope.heartbeatGeneration).toBe(
         fixture.runnerA.heartbeatGeneration,
       );
       expect(next.execution.cliAgentType).toBe("codex");
@@ -832,10 +786,9 @@ describe("Independent finalizing resource dispatch", () => {
         prompt: "Continue with Codex after cancelled Claude run",
         model: CODEX_MODEL,
       });
-      const runner = await fixture.readRunRunner(next.runId);
 
-      expect(runner.runnerId).toBe(fixture.runnerA.runnerId);
-      expect(runner.runnerHeartbeatGeneration).toBe(
+      expect(next.dispatch.envelope.runnerId).toBe(fixture.runnerA.runnerId);
+      expect(next.dispatch.envelope.heartbeatGeneration).toBe(
         fixture.runnerA.heartbeatGeneration,
       );
       expect(next.execution.cliAgentType).toBe("codex");
@@ -872,10 +825,9 @@ describe("Independent finalizing resource dispatch", () => {
         prompt: "Continue with Codex after failed Claude run",
         model: CODEX_MODEL,
       });
-      const runner = await fixture.readRunRunner(next.runId);
 
-      expect(runner.runnerId).toBe(fixture.runnerA.runnerId);
-      expect(runner.runnerHeartbeatGeneration).toBe(
+      expect(next.dispatch.envelope.runnerId).toBe(fixture.runnerA.runnerId);
+      expect(next.dispatch.envelope.heartbeatGeneration).toBe(
         fixture.runnerA.heartbeatGeneration,
       );
       expect(next.execution.cliAgentType).toBe("codex");
@@ -910,10 +862,9 @@ describe("Independent finalizing resource dispatch", () => {
         threadId: fixture.predecessor.threadId,
         prompt: "Continue on active failed producer without native init",
       });
-      const runner = await fixture.readRunRunner(next.runId);
 
-      expect(runner.runnerId).toBe(fixture.runnerA.runnerId);
-      expect(runner.runnerHeartbeatGeneration).toBe(7);
+      expect(next.dispatch.envelope.runnerId).toBe(fixture.runnerA.runnerId);
+      expect(next.dispatch.envelope.heartbeatGeneration).toBe(7);
       expect(next.execution.nativeContinuation.sessionId).toBeNull();
       expect(next.execution.nativeContinuation.generationRunId).toBeNull();
     },
@@ -968,14 +919,11 @@ describe("Independent finalizing resource dispatch", () => {
         threadId: fixture.predecessor.threadId,
         prompt: "Continue on dispatchable Home holder",
       });
-      const [status, runner] = await Promise.all([
-        fixture.readRunStatus(next.runId),
-        fixture.readRunRunner(next.runId),
-      ]);
+      const status = await fixture.readRunStatus(next.threadId, next.runId);
 
       expect(status).toBe("running");
-      expect(runner.runnerId).toBe(runnerC.runnerId);
-      expect(runner.runnerHeartbeatGeneration).toBe(
+      expect(next.dispatch.envelope.runnerId).toBe(runnerC.runnerId);
+      expect(next.dispatch.envelope.heartbeatGeneration).toBe(
         runnerC.heartbeatGeneration,
       );
     },
@@ -1016,14 +964,11 @@ describe("Independent finalizing resource dispatch", () => {
         threadId: fixture.predecessor.threadId,
         prompt: "Continue on same-host replacement during drain",
       });
-      const [status, runner] = await Promise.all([
-        fixture.readRunStatus(next.runId),
-        fixture.readRunRunner(next.runId),
-      ]);
+      const status = await fixture.readRunStatus(next.threadId, next.runId);
 
       expect(status).toBe("running");
-      expect(runner.runnerId).toBe(replacement.runnerId);
-      expect(runner.runnerHeartbeatGeneration).toBe(
+      expect(next.dispatch.envelope.runnerId).toBe(replacement.runnerId);
+      expect(next.dispatch.envelope.heartbeatGeneration).toBe(
         replacement.heartbeatGeneration,
       );
     },
@@ -1073,14 +1018,11 @@ describe("Independent finalizing resource dispatch", () => {
         threadId: fixture.predecessor.threadId,
         prompt: largePrompt,
       });
-      const [status, runner] = await Promise.all([
-        fixture.readRunStatus(next.runId),
-        fixture.readRunRunner(next.runId),
-      ]);
+      const status = await fixture.readRunStatus(next.threadId, next.runId);
 
       expect(status).toBe("running");
-      expect(runner.runnerId).toBe(alternative.runnerId);
-      expect(runner.runnerHeartbeatGeneration).toBe(
+      expect(next.dispatch.envelope.runnerId).toBe(alternative.runnerId);
+      expect(next.dispatch.envelope.heartbeatGeneration).toBe(
         alternative.heartbeatGeneration,
       );
 
@@ -1166,10 +1108,11 @@ describe("Independent finalizing resource dispatch", () => {
         threadId: separateThread.body.id,
         prompt: "Start the first run in a separate thread",
       });
-      const runner = await fixture.readRunRunner(firstInNewThread.runId);
 
-      expect(runner.runnerId).toBe(runnerB.runnerId);
-      expect(runner.runnerHeartbeatGeneration).toBe(
+      expect(firstInNewThread.dispatch.envelope.runnerId).toBe(
+        runnerB.runnerId,
+      );
+      expect(firstInNewThread.dispatch.envelope.heartbeatGeneration).toBe(
         runnerB.heartbeatGeneration,
       );
       expect(firstInNewThread.execution.isFirstRun).toBeTruthy();

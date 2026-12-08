@@ -468,8 +468,13 @@ test(
     ).body;
     expect(membersAfter).toStrictEqual(membersBefore);
 
-    await expect(
-      runs.readRun(scene.actor, scene.run.runId),
-    ).resolves.toMatchObject({ status: "completed" });
+    const cancel = await runs.requestCancelRun(
+      scene.actor,
+      scene.run.runId,
+      [400],
+    );
+    expect(cancel.body).toMatchObject({
+      error: { code: "RUN_NOT_CANCELLABLE" },
+    });
   },
 );

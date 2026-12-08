@@ -17,7 +17,6 @@ import {
   customConnectorByIdContract,
   customConnectorsContract,
 } from "@okouai/api-contracts/contracts/custom-connectors";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import {
@@ -60,7 +59,6 @@ import { chatThreadGetRoutes } from "../chat-threads-get";
 import { chatThreadRoutes } from "../chat-threads";
 import { customConnectorsRoutes } from "../custom-connectors";
 import { customConnectorsDeleteRoutes } from "../custom-connectors-delete";
-import { logsRoutes } from "../logs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
@@ -100,7 +98,6 @@ const sharedApp = setupApp({
     ...workflowAutomationsRoutes,
     ...customConnectorsRoutes,
     ...customConnectorsDeleteRoutes,
-    ...logsRoutes,
     ...runsCancelRoutes,
     ...webhooksAgentCompleteRoutes,
     ...webhooksAgentEventsRoutes,
@@ -116,7 +113,6 @@ const workflowsApi = sharedApp(workflowsCollectionContract);
 const workflowAutomationsApi = sharedApp(workflowAutomationsContract);
 const customConnectorsApi = sharedApp(customConnectorsContract);
 const customConnectorByIdApi = sharedApp(customConnectorByIdContract);
-const runsByIdApi = sharedApp(logsByIdContract);
 const runsCancelApi = sharedApp(runsCancelContract);
 const webhookEventsApi = sharedApp(webhookEventsContract);
 const webhookCompleteApi = sharedApp(webhookCompleteContract);
@@ -245,17 +241,6 @@ async function listProjectedEvents(actor: ApiTestUser, threadId: string) {
     [200],
   );
   return projectChatEventRows(response.body.rows);
-}
-
-async function readRunDetail(actor: ApiTestUser, runId: string) {
-  const response = await accept(
-    runsByIdApi.getById({
-      headers: fixture.sessionHeaders(actor),
-      params: { id: runId },
-    }),
-    [200],
-  );
-  return response.body;
 }
 
 async function sendAndLaunchRun(
@@ -799,14 +784,12 @@ describe("thread-bound Pi Automation execution and effort", () => {
       tracker.markDone(thirdRun.runId);
       const [secondReadback, thirdReadback, eventsAfterThird] =
         await Promise.all([
-          readRunDetail(actor, secondRunId),
-          readRunDetail(actor, thirdRun.runId),
+          fixture.api.readThreadRunOutcome(actor, threadId, secondRunId),
+          fixture.api.readThreadRunOutcome(actor, threadId, thirdRun.runId),
           listProjectedEvents(actor, threadId),
         ]);
       expect(secondReadback.status).toBe("completed");
-      expect(secondReadback.sessionId).toBe(threadId);
       expect(thirdReadback.status).toBe("completed");
-      expect(thirdReadback.sessionId).toBe(threadId);
       for (const runId of [secondRunId, thirdRun.runId]) {
         expect(
           eventsAfterThird
@@ -1037,7 +1020,7 @@ describe("chat attachment lookup ownership", () => {
       );
       expect(listPrefixes).toStrictEqual([artifactPrefix]);
 
-      const readback = await readRunDetail(actor, sentRun.runId);
+      const readback = await fixture.api.executionInput(sentRun.runId);
       expect(readback.prompt).toContain("[Web file] stale.jpg (image/png)");
       expect(readback.prompt).toContain("[Web file] archived.webp (image/png)");
       expect(readback.prompt).toContain("[Web file] current.png (image/png)");
@@ -1090,7 +1073,7 @@ describe("chat attachment lookup ownership", () => {
       });
       tracker.track(ownerRun.runId);
 
-      const ownerReadback = await readRunDetail(ownerActor, ownerRun.runId);
+      const ownerReadback = await fixture.api.executionInput(ownerRun.runId);
       expect(ownerReadback.prompt).toContain(privateFile.id);
 
       const otherThread = await accept(
@@ -1174,7 +1157,7 @@ describe("chat attachment lookup ownership", () => {
       });
       tracker.track(ownerRun.runId);
 
-      const ownerReadback = await readRunDetail(ownerActor, ownerRun.runId);
+      const ownerReadback = await fixture.api.executionInput(ownerRun.runId);
       expect(ownerReadback.prompt).toContain(privateFile.id);
 
       const otherOrgThread = await accept(
@@ -1356,7 +1339,11 @@ describe("connector failure isolation in dispatched Runs", () => {
           }),
           [200],
         ),
-        readRunDetail(actor, firstRun.runId),
+        fixture.api.readThreadRunOutcome(
+          actor,
+          firstRun.threadId,
+          firstRun.runId,
+        ),
       ]);
 
       expect(larkAuth.body.error.code).toBe("CONNECTOR_NOT_CONFIGURED");
@@ -1383,9 +1370,15 @@ describe("connector failure isolation in dispatched Runs", () => {
       );
       tracker.markDone(firstRun.runId);
       await flushWaitUntilForTest();
-      expect((await readRunDetail(actor, firstRun.runId)).status).toBe(
-        "completed",
-      );
+      expect(
+        (
+          await fixture.api.readThreadRunOutcome(
+            actor,
+            firstRun.threadId,
+            firstRun.runId,
+          )
+        ).status,
+      ).toBe("completed");
 
       // Subsequent run exposes Figma (not deleted Lark), runs, and completes.
       const secondRun = await sendAndLaunchRun(actor, {
@@ -1407,9 +1400,15 @@ describe("connector failure isolation in dispatched Runs", () => {
         sourceId: figmaAccountId,
       });
       expect(secondExec.execution.environment?.LARK_TOKEN).toBeUndefined();
-      expect((await readRunDetail(actor, secondRun.runId)).status).toBe(
-        "running",
-      );
+      expect(
+        (
+          await fixture.api.readThreadRunOutcome(
+            actor,
+            secondRun.threadId,
+            secondRun.runId,
+          )
+        ).status,
+      ).toBe("running");
 
       await accept(
         webhookCompleteApi.complete({
@@ -1428,9 +1427,15 @@ describe("connector failure isolation in dispatched Runs", () => {
       );
       tracker.markDone(secondRun.runId);
       await flushWaitUntilForTest();
-      expect((await readRunDetail(actor, secondRun.runId)).status).toBe(
-        "completed",
-      );
+      expect(
+        (
+          await fixture.api.readThreadRunOutcome(
+            actor,
+            secondRun.threadId,
+            secondRun.runId,
+          )
+        ).status,
+      ).toBe("completed");
     },
   );
 });
@@ -1554,9 +1559,15 @@ describe("official connector runtime placeholders", () => {
         sandboxHeaders: execution.sandboxHeaders,
       });
       tracker.markDone(chatRun.runId);
-      expect((await readRunDetail(actor, chatRun.runId)).status).toBe(
-        "completed",
-      );
+      expect(
+        (
+          await fixture.api.readThreadRunOutcome(
+            actor,
+            chatRun.threadId,
+            chatRun.runId,
+          )
+        ).status,
+      ).toBe("completed");
     },
   );
 });
@@ -1610,9 +1621,15 @@ describe("connector runtime wakeups", () => {
       });
       const execution = await fixture.api.executionInput(chatRun.runId);
       tracker.track(chatRun.runId, execution.sandboxToken);
-      expect((await readRunDetail(actor, chatRun.runId)).status).toBe(
-        "running",
-      );
+      expect(
+        (
+          await fixture.api.readThreadRunOutcome(
+            actor,
+            chatRun.threadId,
+            chatRun.runId,
+          )
+        ).status,
+      ).toBe("running");
 
       const expectedChannel = `runner-group:${runnerGroup}`;
       const ablyRequests: {

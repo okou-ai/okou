@@ -1086,14 +1086,16 @@ describe("personal native subscription activation", () => {
       });
 
       const [run, threadPage, threadUsage, billingAfter] = await Promise.all([
-        runs.readRun(actor, runId),
+        runs.readThreadRunOutcome(actor, threadId, runId),
         chat.listThreadEvents(actor, threadId),
         readThreadUsage(actor, threadId, runId),
         runs.readBillingStatus(actor),
       ]);
 
       expect(run.status).toBe("completed");
-      expect(run.modelProvider).toBe("claude-code-oauth-token");
+      expect(execution.secretConnectorMap).toMatchObject({
+        CLAUDE_CODE_OAUTH_TOKEN: "claude-code-oauth-token",
+      });
       expect(
         threadPage.events
           .filter((event) => {
@@ -1177,14 +1179,16 @@ describe("personal native subscription activation", () => {
       });
 
       const [run, threadPage, threadUsage, billingAfter] = await Promise.all([
-        runs.readRun(actor, runId),
+        runs.readThreadRunOutcome(actor, threadId, runId),
         chat.listThreadEvents(actor, threadId),
         readThreadUsage(actor, threadId, runId),
         runs.readBillingStatus(actor),
       ]);
 
       expect(run.status).toBe("completed");
-      expect(run.modelProvider).toBe("claude-code-oauth-token");
+      expect(execution.secretConnectorMap).toMatchObject({
+        CLAUDE_CODE_OAUTH_TOKEN: "claude-code-oauth-token",
+      });
       expect(
         threadPage.events
           .filter((event) => {

@@ -16,11 +16,9 @@ import {
   customConnectorsContract,
 } from "@okouai/api-contracts/contracts/custom-connectors";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import {
-  runContextContract,
   runsCancelContract,
   runsQueueContract,
 } from "@okouai/api-contracts/contracts/run-routes";
@@ -67,9 +65,7 @@ import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback
 import { customConnectorsRoutes } from "../custom-connectors";
 import { customConnectorsValuesSetRoutes } from "../custom-connectors-values-set";
 import { featureSwitchesRoutes } from "../feature-switches";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
-import { runDetailRoutes } from "../run-detail";
 import { runnersRoutes } from "../runners";
 import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
@@ -179,10 +175,6 @@ const runnersHeartbeatApi = setupApp({
   context,
   routes: runnersRoutes,
 })(runnersHeartbeatContract);
-const logsByIdApi = setupApp({
-  context,
-  routes: logsRoutes,
-})(logsByIdContract);
 const runsQueueApi = setupApp({
   context,
   routes: runsRoutes,
@@ -191,10 +183,6 @@ const runsCancelApi = setupApp({
   context,
   routes: runsCancelRoutes,
 })(runsCancelContract);
-const runContextApi = setupApp({
-  context,
-  routes: runDetailRoutes,
-})(runContextContract);
 const webhooksAgentCompleteApi = setupApp({
   context,
   routes: webhooksAgentCompleteRoutes,
@@ -345,23 +333,14 @@ function createRunTracker() {
       }
       const cleaned = await settleIncludingAbort(async () => {
         signIn(entry.actor);
-        const current = await accept(
-          logsByIdApi.getById({
+        const cancel = await accept(
+          runsCancelApi.cancel({
             headers: SESSION_HEADERS,
             params: { id: entry.runId },
           }),
-          [200],
+          [200, 400, 404],
         );
-        if (["queued", "pending", "running"].includes(current.body.status)) {
-          await accept(
-            runsCancelApi.cancel({
-              headers: SESSION_HEADERS,
-              params: { id: entry.runId },
-            }),
-            [200],
-          );
-        }
-        if (!["completed", "failed", "timeout"].includes(current.body.status)) {
+        if (cancel.status === 200) {
           pendingCompletions.push(
             accept(
               webhooksAgentCompleteApi.complete({
@@ -579,7 +558,11 @@ function installRunContextDiagnosticCapture() {
         Array.isArray(events)
       ) {
         for (const event of events) {
-          if (isRecord(event) && typeof event.runId === "string") {
+          if (
+            isRecord(event) &&
+            typeof event.runId === "string" &&
+            typeof event.prompt === "string"
+          ) {
             capturedByRunId.set(event.runId.toLowerCase(), event);
           }
         }
@@ -587,16 +570,6 @@ function installRunContextDiagnosticCapture() {
       return true;
     },
   );
-  context.mocks.axiom.query.mockImplementation((apl: unknown) => {
-    if (typeof apl === "string" && apl.includes("run-context")) {
-      for (const [runId, snapshot] of capturedByRunId) {
-        if (apl.includes(runId)) {
-          return Promise.resolve([snapshot]);
-        }
-      }
-    }
-    return Promise.resolve([]);
-  });
 
   return {
     capturedByRunId,
@@ -764,16 +737,12 @@ async function setupNativeRunMember(
     };
   }
 
-  async function readRun(runId: string, reader: ApiTestUser = actor) {
-    signIn(reader);
-    const response = await accept(
-      logsByIdApi.getById({
-        headers: SESSION_HEADERS,
-        params: { id: runId },
-      }),
-      [200],
-    );
-    return response.body;
+  async function readRunOutcome(
+    threadId: string,
+    runId: string,
+    reader: ApiTestUser = actor,
+  ) {
+    return await runs.readThreadRunOutcome(reader, threadId, runId);
   }
 
   async function cancelAndFinishRun(
@@ -808,7 +777,7 @@ async function setupNativeRunMember(
     group,
     runner,
     launchChatRun,
-    readRun,
+    readRunOutcome,
     cancelAndFinishRun,
   };
 }
@@ -872,10 +841,17 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         [],
       );
 
-      const continuedRun = await setup.readRun(sameModelContinuation.runId);
-      expect(continuedRun.selectedModel).toBe(CODEX_MODEL);
-      expect(continuedRun.modelProvider).toBe("codex-oauth-token");
-      expect(continuedRun.modelRuntimeProvider).toBe("codex-oauth-token");
+      expect(sameModelContinuation.execution.environment?.OPENAI_MODEL).toBe(
+        CODEX_MODEL,
+      );
+      expect(
+        (
+          await setup.readRunOutcome(
+            first.threadId,
+            sameModelContinuation.runId,
+          )
+        ).status,
+      ).toBe("running");
 
       await setup.cancelAndFinishRun(sameModelContinuation);
 
@@ -1165,14 +1141,6 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       expect(firstMemory.versionId).toMatch(/\S+/u);
       expect(firstMemory.missingRootPolicy).toBe("preserveParentVersion");
 
-      signIn(newMember);
-      await accept(
-        runContextApi.getContext({
-          headers: SESSION_HEADERS,
-          params: { id: first.runId },
-        }),
-        [200],
-      );
       expect(
         diagnostics.capturedByRunId.has(first.runId.toLowerCase()),
       ).toBeTruthy();
@@ -1297,7 +1265,10 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         model: CLAUDE_MODEL,
       });
 
-      const runDetail = await setup.readRun(launched.runId);
+      const runDetail = await setup.readRunOutcome(
+        launched.threadId,
+        launched.runId,
+      );
       expect(runDetail.status).toBe("running");
 
       const mountedSkill =
@@ -1430,14 +1401,20 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       await flushWaitUntilForTest();
       first.trackedEntry.done = true;
 
-      const completedFirst = await setup.readRun(first.runId);
-      expect(completedFirst.sessionId).toBe(firstSessionId);
+      const completedFirst = await setup.readRunOutcome(
+        first.threadId,
+        first.runId,
+      );
+      expect(completedFirst.status).toBe("completed");
 
       const continuation = await setup.launchChatRun({
         prompt: "Continue thread and verify skill bundles and Memory version",
         threadId: first.threadId,
         model: CLAUDE_MODEL,
       });
+      expect(continuation.execution.nativeContinuation.sessionId).toBe(
+        firstSessionId,
+      );
 
       const skillNames =
         continuation.execution.startupInputs.contentBundles.skills.map(
@@ -1645,18 +1622,16 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       signIn(setup.actor);
       const [activeQueue, runningDetail] = await Promise.all([
         accept(runsQueueApi.getQueue({ headers: SESSION_HEADERS }), [200]),
-        accept(
-          logsByIdApi.getById({
-            headers: SESSION_HEADERS,
-            params: { id: launched.runId },
-          }),
-          [200],
-        ),
+        setup.readRunOutcome(launched.threadId, launched.runId),
       ]);
       expect(activeQueue.body.concurrency.tier).toBe("pro");
       expect(activeQueue.body.concurrency.active).toBe(1);
-      expect(runningDetail.body.status).toBe("running");
-      expect(runningDetail.body.startedAt).toStrictEqual(expect.any(String));
+      expect(runningDetail.status).toBe("running");
+      expect(
+        activeQueue.body.runningTasks.some((task) => {
+          return task.runId === launched.runId;
+        }),
+      ).toBeTruthy();
 
       const headers = sandboxHeaders(launched.execution.sandboxToken);
       const sessionId = `claude-lifecycle-${launched.runId}`;
@@ -1722,13 +1697,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       signIn(setup.actor);
       const [completedDetail, drainedQueue, cancelAfterComplete] =
         await Promise.all([
-          accept(
-            logsByIdApi.getById({
-              headers: SESSION_HEADERS,
-              params: { id: launched.runId },
-            }),
-            [200],
-          ),
+          setup.readRunOutcome(launched.threadId, launched.runId),
           accept(runsQueueApi.getQueue({ headers: SESSION_HEADERS }), [200]),
           accept(
             runsCancelApi.cancel({
@@ -1739,11 +1708,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
           ),
         ]);
 
-      expect(completedDetail.body.status).toBe("completed");
-      expect(completedDetail.body.completedAt).toStrictEqual(
-        expect.any(String),
-      );
-      expect(completedDetail.body.sessionId).toBe(sessionId);
+      expect(completedDetail.status).toBe("completed");
       expect(drainedQueue.body.concurrency.active).toBe(0);
       expect(cancelAfterComplete.status).toBe(400);
     },
@@ -1817,11 +1782,11 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       continued.trackedEntry.done = true;
 
       const [firstAfter, continuedAfter] = await Promise.all([
-        setup.readRun(first.runId),
-        setup.readRun(continued.runId),
+        setup.readRunOutcome(first.threadId, first.runId),
+        setup.readRunOutcome(first.threadId, continued.runId),
       ]);
-      expect(firstAfter.sessionId).toBe(cliSessionId);
-      expect(continuedAfter.sessionId).toBe(cliSessionId);
+      expect(firstAfter.status).toBe("completed");
+      expect(continuedAfter.status).toBe("completed");
 
       signIn(colleague);
       const colleagueSend = await accept(
@@ -1871,7 +1836,10 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
       );
       expect(outsideSend.body.error.code).toBe("NOT_FOUND");
 
-      const firstFinal = await setup.readRun(first.runId);
+      const firstFinal = await setup.readRunOutcome(
+        first.threadId,
+        first.runId,
+      );
       expect(firstFinal.status).toBe("completed");
     },
   );

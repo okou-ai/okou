@@ -9,7 +9,6 @@ import {
   type CodexServiceTier,
   type ReasoningEffort,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { runnersSteerContract } from "@okouai/api-contracts/contracts/runners";
@@ -40,7 +39,6 @@ import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadGetRoutes } from "../chat-threads-get";
 import { chatThreadModelSelectionRoutes } from "../chat-threads-model-selection";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersRoutes } from "../runners";
 import { runsCancelRoutes } from "../runs-cancel";
@@ -107,10 +105,6 @@ describe("chat-thread-queue-pick", () => {
     context,
     routes: userModelPreferenceRoutes,
   })(userModelPreferenceContract);
-  const runsByIdClient = setupAppWithRoutes({
-    context,
-    routes: logsRoutes,
-  })(logsByIdContract);
   const runsCancelClient = setupAppWithRoutes({
     context,
     routes: runsCancelRoutes,
@@ -247,20 +241,11 @@ describe("chat-thread-queue-pick", () => {
           runId: string,
           sandboxToken: string | undefined,
         ) {
-          const read = await accept(
-            runsByIdClient.getById({ headers, params: { id: runId } }),
-            [200],
+          const cancelled = await accept(
+            runsCancelClient.cancel({ headers, params: { id: runId } }),
+            [200, 400, 404],
           );
-          if (["queued", "pending", "running"].includes(read.body.status)) {
-            await accept(
-              runsCancelClient.cancel({ headers, params: { id: runId } }),
-              [200],
-            );
-          }
-          if (
-            sandboxToken &&
-            !["completed", "failed", "timeout"].includes(read.body.status)
-          ) {
+          if (sandboxToken && cancelled.status === 200) {
             await accept(
               webhookCompleteClient.complete({
                 headers: { authorization: `Bearer ${sandboxToken}` },
@@ -423,16 +408,8 @@ describe("chat-thread-queue-pick", () => {
         trackedRuns.delete(runId);
         await flushWaitUntilForTest();
       },
-      readRun(runId: string) {
-        return accept(
-          runsByIdClient.getById({
-            headers: authHeaders(actor),
-            params: { id: runId },
-          }),
-          [200],
-        ).then((response) => {
-          return response.body;
-        });
+      readRunOutcome(threadId: string, runId: string) {
+        return runsApi.readThreadRunOutcome(actor, threadId, runId);
       },
       async cancelRun(runId: string) {
         const response = await accept(
@@ -631,7 +608,10 @@ describe("chat-thread-queue-pick", () => {
         prompt: "Hold the sole workspace slot until cancelled and ended",
       });
       const blockerExec = await envActor.runExecution(blocker.runId);
-      const startedRun = await envActor.readRun(blocker.runId);
+      const startedRun = await envActor.readRunOutcome(
+        blocker.threadId,
+        blocker.runId,
+      );
       expect(startedRun.status).toBe("running");
 
       const waitingPrompt = "Launch after the cancelled blocker ends";
@@ -644,7 +624,7 @@ describe("chat-thread-queue-pick", () => {
       expect(cancelResponse.status).toBe(200);
 
       const [cancelledReadback, stillWaiting] = await Promise.all([
-        envActor.readRun(blocker.runId),
+        envActor.readRunOutcome(blocker.threadId, blocker.runId),
         envActor.listEvents(waiting.threadId),
       ]);
       expect(cancelledReadback.status).toBe("cancelled");

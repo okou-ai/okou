@@ -191,7 +191,7 @@ describe("chat event source annotations", () => {
       );
       await flushWaitUntilForTest();
       await expect(
-        runs.readRun(member, execution.runId),
+        runs.readThreadRunOutcome(member, threadId, execution.runId),
       ).resolves.toMatchObject({ status: "completed" });
     },
   );
@@ -276,14 +276,14 @@ test(
       computerUseHostId: host.hostId,
     });
 
-    const [after, events, run, metadata] = await Promise.all([
+    const [after, events, runOutcome, metadata] = await Promise.all([
       chat.requestThreadEvents(
         actor,
         cursor === undefined ? {} : { sinceSeqId: cursor },
         [200],
       ),
       chat.listThreadEvents(actor, threadId),
-      runs.readRun(actor, execution.runId),
+      runs.readThreadRunOutcome(actor, threadId, execution.runId),
       chat.readThreadMetadata(actor, threadId),
     ]);
     if (after.status !== 200) {
@@ -302,10 +302,7 @@ test(
     expect(sourcesOf(inputs)).toMatchObject([
       { type: "source", kind: "slack" },
     ]);
-    expect(run).toMatchObject({
-      id: execution.runId,
-      triggerSource: "slack",
-    });
+    expect(runOutcome).toMatchObject({ status: "running" });
     expect(metadata.computerUseHostId).toBe(host.hostId);
     await callbacks.requestAgentComplete(
       {

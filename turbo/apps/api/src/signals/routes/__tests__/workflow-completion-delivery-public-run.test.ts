@@ -65,7 +65,9 @@ async function runWorkflow(actor: ApiTestUser, workflowId: string) {
     details.run({ headers: session(actor), params: { workflowId } }),
     [200],
   );
-  return started.body.runId ?? launchedInput(actor, started.body.chatThreadId);
+  const threadId = started.body.chatThreadId;
+  const runId = started.body.runId ?? (await launchedInput(actor, threadId));
+  return { runId, threadId };
 }
 
 async function createEventWorkflow(actor: ApiTestUser) {
@@ -143,7 +145,7 @@ test(
       name: "member-workflow",
       instruction: "Summarize the private workspace planning notes.",
     });
-    const runId = await runWorkflow(member, workflowId);
+    const { runId, threadId } = await runWorkflow(member, workflowId);
     const execution = await runs.executionInput(runId);
     await createPublicAutomationRunApi(context).complete(
       member,
@@ -161,7 +163,9 @@ test(
     );
     expect(deleted.status).toBe(204);
     await flushWaitUntilForTest();
-    await expect(runs.readRun(member, runId)).resolves.toMatchObject({
+    await expect(
+      runs.readThreadRunOutcome(member, threadId, runId),
+    ).resolves.toMatchObject({
       status: "completed",
     });
     await expect(
@@ -217,10 +221,14 @@ test(
     );
     await flushWaitUntilForTest();
 
-    await expect(runs.readRun(actor, failedRunId)).resolves.toMatchObject({
+    await expect(
+      runs.readThreadRunOutcome(actor, event.threadId, failedRunId),
+    ).resolves.toMatchObject({
       status: "failed",
     });
-    await expect(runs.readRun(actor, chatRun.runId)).resolves.toMatchObject({
+    await expect(
+      runs.readThreadRunOutcome(actor, chatRun.threadId, chatRun.runId),
+    ).resolves.toMatchObject({
       status: "completed",
     });
     await expect(

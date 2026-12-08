@@ -2731,6 +2731,8 @@ jobs:
           done
           exit "$status"
         env:
+          AXIOM_DATASET_SUFFIX: dev
+          AXIOM_TOKEN_TELEMETRY: ${{ secrets.AXIOM_TOKEN_TELEMETRY }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
       - name: Print runner E2E trace log
         if: always()

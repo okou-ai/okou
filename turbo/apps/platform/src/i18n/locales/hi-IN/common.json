@@ -49,8 +49,6 @@
       "featureFlags": "फ़ीचर झंडे",
       "filterSkills": "नाम या पथ से स्किल्स फ़िल्टर करें",
       "firewalls": "फ़ायरवाल",
-      "modelProvider": "मॉडल प्रदाता",
-      "modelRoute": "मॉडल रूट",
       "mountKind": {
         "instructions": "निर्देश",
         "memory": "मेमोरी",
@@ -73,10 +71,7 @@
       "readOnly": "केवल पढ़ने के लिए",
       "readWrite": "पढ़ना/लिखना",
       "runId": "ID चलाएँ",
-      "runtimeModel": "रनटाइम मॉडल",
-      "runtimeProvider": "रनटाइम प्रदाता",
       "secrets": "रहस्य",
-      "selectedModel": "चयनित मॉडल",
       "session": "सत्र",
       "skillsCount": "स्किल्स ({{total}})",
       "status": "स्थिति",
@@ -90,11 +85,6 @@
     },
     "detail": {
       "activity": "गतिविधि",
-      "contextUnavailable": {
-        "description": "इस रन के लिए निष्पादन संदर्भ उपलब्ध नहीं है. यह संदर्भ स्नैपशॉट सक्षम होने से पहले बनाया गया एक पुराना रन हो सकता है।",
-        "title": "प्रसंग उपलब्ध नहीं है"
-      },
-      "downloadRawData": "कच्चा डेटा डाउनलोड करें",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "नया शुरू करने से पहले अपने वर्तमान रन के पूरा होने की प्रतीक्षा करें।",
@@ -115,37 +105,7 @@
         "status": "स्थिति",
         "time": "समय"
       },
-      "log": "लॉग",
       "modelProvidedBy": "{{model}} {{provider}} द्वारा प्रदान किया गया",
-      "networkEmpty": {
-        "description": "इस रन के लिए कोई नेटवर्क ट्रैफ़िक रिकॉर्ड नहीं किया गया था.",
-        "title": "कोई नेटवर्क लॉग नहीं"
-      },
-      "notFound": {
-        "back": "चैट पर वापस जाएँ",
-        "description": "यह लॉग मौजूद नहीं है या आपके पास इसे वर्तमान वर्कस्पेस में देखने की अनुमति नहीं है।",
-        "title": "लॉग नहीं मिला"
-      },
-      "runner": {
-        "environment": "परिवेश",
-        "framework": "फ़्रेमवर्क",
-        "generation": "जनरेशन",
-        "hostname": "होस्टनाम",
-        "provisioning": "तैयार किया जा रहा है",
-        "runnerId": "रनर आईडी",
-        "startup": "प्रारंभ",
-        "startupBlank": "खाली सैंडबॉक्स से शुरू",
-        "startupBlankDescription": "एक तैयार सैंडबॉक्स नई होम निर्देशिका के साथ शुरू हुआ।",
-        "startupCold": "कोल्ड स्टार्ट",
-        "startupColdDescription": "एक नया सैंडबॉक्स और कार्यस्थान तैयार किया गया।",
-        "startupHome": "होम निर्देशिका का पुन: उपयोग",
-        "startupHomeDescription": "एक नए सैंडबॉक्स ने कैश की गई होम निर्देशिका को पुनर्स्थापित किया।",
-        "startupSandbox": "सैंडबॉक्स पुन: उपयोग",
-        "startupSandboxDescription": "सैंडबॉक्स और उसके कार्यस्थान का पुन: उपयोग किया गया।",
-        "startupUnknown": "अज्ञात",
-        "startupUnknownDescription": "स्टार्टअप पुन: उपयोग का विवरण उपलब्ध नहीं है।",
-        "unavailable": "अनुपलब्ध"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} मिलान हुआ)",
         "noEvents": "कोई ईवेंट उपलब्ध नहीं है",
@@ -158,11 +118,9 @@
       "tabs": {
         "context": "प्रसंग",
         "network": "नेटवर्क",
-        "runner": "हरकारा",
         "steps": "कदम"
       }
     },
-    "documentTitle": "गतिविधि",
     "events": {
       "agents_one": "एजेंट",
       "agents_other": "एजेंट",
@@ -3227,8 +3185,6 @@
         "default": "सोच रहा हूँ..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "गतिविधि लॉग देखें",
-      "viewLogs": "रन लॉग देखें",
       "waitingIn": "प्रतीक्षा कर रहा है",
       "workedFor": "{{duration}} के लिए काम किया",
       "workingFor": "{{duration}} से काम जारी"

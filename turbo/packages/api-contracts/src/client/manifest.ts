@@ -527,10 +527,6 @@ export const clientDescriptorManifest = [
     contracts: ["linkApprovalWorkflowContract"],
   },
   {
-    module: "logs",
-    contracts: ["logsByIdContract"],
-  },
-  {
     module: "mail",
     contracts: ["mailContract"],
   },
@@ -695,14 +691,7 @@ export const clientDescriptorManifest = [
   },
   {
     module: "run-routes",
-    contracts: [
-      "runContextContract",
-      "runNetworkLogsContract",
-      "runRunnerContract",
-      "runTelemetryEventsContract",
-      "runsCancelContract",
-      "runsQueueContract",
-    ],
+    contracts: ["runsCancelContract", "runsQueueContract"],
   },
   {
     module: "run-wss",

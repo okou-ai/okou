@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import {
   paidToolsContract,
   type PaidToolId,
@@ -20,7 +19,6 @@ import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
-import { logsRoutes } from "../logs";
 import { paidToolsRoutes } from "../paid-tools";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -44,9 +42,6 @@ const webhooksAgentCompleteClient = setupApp({
   context,
   routes: webhooksAgentCompleteRoutes,
 })(webhookCompleteContract);
-const runDetailClient = setupApp({ context, routes: logsRoutes })(
-  logsByIdContract,
-);
 const runsCancelClient = setupApp({ context, routes: runsCancelRoutes })(
   runsCancelContract,
 );
@@ -127,26 +122,14 @@ describe("paid tool preferences", () => {
           runs.acceptTelemetryIngest();
           context.mocks.ably.publish.mockResolvedValue(undefined);
           signIn(identity);
-          const current = await accept(
-            runDetailClient.getById({
+          const cancelled = await accept(
+            runsCancelClient.cancel({
               headers,
               params: { id: runId },
             }),
-            [200],
+            [200, 400, 404],
           );
-          if (["queued", "pending", "running"].includes(current.body.status)) {
-            await accept(
-              runsCancelClient.cancel({
-                headers,
-                params: { id: runId },
-              }),
-              [200],
-            );
-          }
-          if (
-            runCleanupState.sandboxToken &&
-            !["completed", "failed", "timeout"].includes(current.body.status)
-          ) {
+          if (runCleanupState.sandboxToken && cancelled.status === 200) {
             await accept(
               webhooksAgentCompleteClient.complete({
                 headers: {

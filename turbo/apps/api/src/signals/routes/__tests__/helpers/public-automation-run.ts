@@ -76,17 +76,13 @@ export function createPublicAutomationRunApi(context: TestContext) {
       run.restoreStorage();
       cleanupRuns.acceptTelemetryIngest();
       context.mocks.ably.publish.mockResolvedValue(undefined);
-      const current = await cleanupRuns.readRun(actor, run.runId);
-      if (current.status === "pending" || current.status === "running") {
-        await cleanupRuns.requestCancelRun(actor, run.runId, [200]);
-      }
+      const cancel = await cleanupRuns.requestCancelRun(
+        actor,
+        run.runId,
+        [200, 400, 404],
+      );
       // A public cancellation keeps an executing slot until its Runner ACKs.
-      if (
-        run.sandboxToken &&
-        (current.status === "pending" ||
-          current.status === "running" ||
-          current.status === "cancelled")
-      ) {
+      if (run.sandboxToken && cancel.status === 200) {
         await cleanupWebhooks.requestAgentComplete(
           { runId: run.runId, exitCode: 1, error: "Cancelled by test cleanup" },
           { authorization: `Bearer ${run.sandboxToken}` },
@@ -200,11 +196,8 @@ export function createPublicAutomationRunApi(context: TestContext) {
     );
     run.acknowledged = true;
     await flushWaitUntilForTest();
-    const current = await runs.readRun(actor, runId);
-    expect(current.status).toBe(args.exitCode === 1 ? "failed" : "completed");
-    if (args.exitCode !== 1) {
-      expect(current.sessionId).toStrictEqual(expect.any(String));
-    }
+    // Completed/failed runs can no longer be cancelled.
+    await runs.requestCancelRun(actor, runId, [400]);
   }
 
   return {

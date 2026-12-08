@@ -4,7 +4,6 @@ import {
   integrationsTelegramContract,
   OFFICIAL_TELEGRAM_BOT_ID,
 } from "@okouai/api-contracts/contracts/integrations-telegram";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { createStore } from "ccstate";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -23,7 +22,6 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { integrationsTelegramRoutes } from "../integrations-telegram";
 import { integrationsTelegramLinkRoutes } from "../integrations-telegram-link";
-import { logsRoutes } from "../logs";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -948,7 +946,11 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       await actor.completeRun(execution, first + second + "last page");
       await actor.completeRun(execution);
       expect(requests).toStrictEqual([first, second]);
-      const run = await runsApi.readRun(actor.actor, execution.runId);
+      const run = await runsApi.readThreadRunOutcome(
+        actor.actor,
+        threadIdFromExecution(execution),
+        execution.runId,
+      );
       expect(run.status).toBe("completed");
     },
   );
@@ -1001,7 +1003,11 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       expect(attempts).toStrictEqual([
         { text: "Report delivered", accepted: true },
       ]);
-      const run = await runsApi.readRun(actor.actor, execution.runId);
+      const run = await runsApi.readThreadRunOutcome(
+        actor.actor,
+        threadIdFromExecution(execution),
+        execution.runId,
+      );
       expect(run.status).toBe("completed");
     },
   );
@@ -1048,7 +1054,11 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       expect(officialBot?.isConnected).toBeFalsy();
 
       await envActor.completeRun(execution, "Completed after unlink");
-      const run = await runsApi.readRun(envActor.actor, execution.runId);
+      const run = await runsApi.readThreadRunOutcome(
+        envActor.actor,
+        threadIdFromExecution(execution),
+        execution.runId,
+      );
       expect(run.status).toBe("completed");
       expect(envActor.sent).toHaveLength(0);
     },
@@ -1082,7 +1092,11 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       );
       const execution = await envActor.nextExecution();
       const threadId = threadIdFromExecution(execution);
-      const run = await runsApi.readRun(envActor.actor, execution.runId);
+      const run = await runsApi.readThreadRunOutcome(
+        envActor.actor,
+        threadId,
+        execution.runId,
+      );
       const events = await chatApi.listThreadEvents(envActor.actor, threadId);
       const promptEvent = events.events.find((event) => {
         return (
@@ -1101,7 +1115,6 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       ].join("\n");
 
       expect(run.status).toBe("running");
-      expect(run.startedAt).toBeTruthy();
       expect(execution.prompt).toBe("@official_okou_bot");
       if (promptEvent?.eventType !== "input.prompt") {
         throw new Error("Expected input.prompt event");
@@ -1172,19 +1185,9 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       expect(systemPrompt).toContain(`Telegram user ID: ${envActor.senderId}`);
       expect(systemPrompt).toContain("Telegram language: en");
 
-      createRouteMocks(context).clerk.session(
-        envActor.actor.userId,
-        envActor.actor.orgId,
-        envActor.actor.orgRole,
-      );
-      const logResponse = await accept(
-        setupApp({ context, routes: logsRoutes })(logsByIdContract).getById({
-          headers: SESSION,
-          params: { id: execution.runId },
-        }),
-        [200],
-      );
-      expect(logResponse.body.triggerSource).toBe("telegram");
+      await expect(
+        runsApi.readThreadRunOutcome(envActor.actor, threadId, execution.runId),
+      ).resolves.toMatchObject({ status: "running" });
     },
   );
 

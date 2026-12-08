@@ -6,7 +6,6 @@ import {
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
@@ -36,7 +35,6 @@ import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { featureSwitchesRoutes } from "../feature-switches";
-import { logsRoutes } from "../logs";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -87,7 +85,6 @@ const connectorAccountsApi = setupApp({
   context,
   routes: connectorAccountRoutes,
 })(connectorAccountsContract);
-const runByIdApi = setupApp({ context, routes: logsRoutes })(logsByIdContract);
 const runCancelApi = setupApp({ context, routes: runsCancelRoutes })(
   runsCancelContract,
 );
@@ -249,29 +246,14 @@ function prepareMcpRunEnv(actor = bdd.user({ orgRole: "org:admin" })) {
           mockNow(issuedAtMs);
           await Promise.all(
             group.map(async (tracked) => {
-              const current = await accept(
-                runByIdApi.getById({
+              const cancelled = await accept(
+                runCancelApi.cancel({
                   headers: ownerHeaders,
                   params: { id: tracked.runId },
                 }),
-                [200],
+                [200, 400, 404],
               );
-              if (
-                ["queued", "pending", "running"].includes(current.body.status)
-              ) {
-                await accept(
-                  runCancelApi.cancel({
-                    headers: ownerHeaders,
-                    params: { id: tracked.runId },
-                  }),
-                  [200],
-                );
-              }
-              if (
-                !["completed", "failed", "timeout"].includes(
-                  current.body.status,
-                )
-              ) {
+              if (cancelled.status === 200) {
                 await accept(
                   runAgentCompleteApi.complete({
                     headers: bearerHeaders(tracked.sandboxToken),

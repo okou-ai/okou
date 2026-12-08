@@ -1198,27 +1198,6 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "logs",
-    contracts: ["logsByIdContract"],
-    bindings: [
-      {
-        name: "logDetailSchema",
-        source: "validators/logs",
-        imported: "activityDetailSchema",
-      },
-      {
-        name: "logStatusSchema",
-        source: "validators/logs",
-        imported: "logStatusSchema",
-      },
-      {
-        name: "triggerSourceSchema",
-        source: "validators/logs",
-        imported: "triggerSourceSchema",
-      },
-    ],
-  },
-  {
     module: "mail",
     contracts: ["mailContract"],
     bindings: [],
@@ -1655,14 +1634,7 @@ export const clientContractImportManifest = [
   },
   {
     module: "run-routes",
-    contracts: [
-      "runContextContract",
-      "runNetworkLogsContract",
-      "runRunnerContract",
-      "runTelemetryEventsContract",
-      "runsCancelContract",
-      "runsQueueContract",
-    ],
+    contracts: ["runsCancelContract", "runsQueueContract"],
     bindings: [
       {
         name: "runContextResponseSchema",

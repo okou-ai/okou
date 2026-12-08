@@ -130,25 +130,21 @@ async function runHostBrandedDelivery(platform: FeishuPlatform) {
   const sandboxHeaders = {
     authorization: `Bearer ${execution.sandboxToken}`,
   };
-  const [activeRun] = await Promise.all([
-    runs.readRun(admin, execution.runId),
-    callbacks.requestAgentEvents(
-      {
-        runId: execution.runId,
-        events: [
-          {
-            type: "assistant",
-            sequenceNumber: 1,
-            message: { content: [{ type: "text", text: answer }] },
-          },
-        ],
-      },
-      sandboxHeaders,
-      [200],
-    ),
-  ]);
-  expect(activeRun.triggerSource).toBe(platform);
-  expect(activeRun.prompt).toContain(prompt);
+  await callbacks.requestAgentEvents(
+    {
+      runId: execution.runId,
+      events: [
+        {
+          type: "assistant",
+          sequenceNumber: 1,
+          message: { content: [{ type: "text", text: answer }] },
+        },
+      ],
+    },
+    sandboxHeaders,
+    [200],
+  );
+  expect(execution.prompt).toContain(prompt);
   expect(execution.appendSystemPrompt ?? "").toContain("Your name is Okou.");
 
   await callbacks.requestAgentComplete(

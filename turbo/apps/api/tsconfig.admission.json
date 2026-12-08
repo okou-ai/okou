@@ -28,7 +28,6 @@
     "src/signals/context/system-skill-storage-resolution.ts",
     "src/signals/services/system-skills-context.service.ts",
     "src/signals/external/agentphone-client.ts",
-    "src/signals/external/axiom-datasets.ts",
     "src/signals/external/axiom.ts",
     "src/signals/external/discord-client.ts",
     "src/signals/external/gcp-llm-auth.ts",

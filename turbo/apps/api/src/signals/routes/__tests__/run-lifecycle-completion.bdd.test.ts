@@ -9,14 +9,10 @@ import {
   cliAuthTokenContract,
 } from "@okouai/api-contracts/contracts/cli-auth";
 import { CHAT_RUN_TRANSIENT_ERROR_MESSAGE } from "@okouai/api-contracts/contracts/errors";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
-import {
-  runRunnerContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
   runnersHeartbeatContract,
   type ExecutionContext,
@@ -49,10 +45,8 @@ import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { cliAuthRoutes } from "../cli-auth";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersRoutes } from "../runners";
-import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
@@ -132,18 +126,10 @@ const runnerRealtimeTokenApi = setupApp({
   context,
   routes: runnersRoutes,
 })(runnerRealtimeTokenContract);
-const runRunnerApi = setupApp({
-  context,
-  routes: runsRoutes,
-})(runRunnerContract);
 const runsCancelApi = setupApp({
   context,
   routes: runsCancelRoutes,
 })(runsCancelContract);
-const logsByIdApi = setupApp({
-  context,
-  routes: logsRoutes,
-})(logsByIdContract);
 const webhooksAgentCompleteApi = setupApp({
   context,
   routes: webhooksAgentCompleteRoutes,
@@ -271,23 +257,14 @@ function createRunTracker() {
       }
       const cleaned = await settleIncludingAbort(async () => {
         signIn(entry.actor);
-        const current = await accept(
-          logsByIdApi.getById({
+        const cancel = await accept(
+          runsCancelApi.cancel({
             headers: SESSION_HEADERS,
             params: { id: entry.runId },
           }),
-          [200],
+          [200, 400, 404],
         );
-        if (["queued", "pending", "running"].includes(current.body.status)) {
-          await accept(
-            runsCancelApi.cancel({
-              headers: SESSION_HEADERS,
-              params: { id: entry.runId },
-            }),
-            [200],
-          );
-        }
-        if (!["completed", "failed", "timeout"].includes(current.body.status)) {
+        if (cancel.status === 200) {
           pendingCompletions.push(
             accept(
               webhooksAgentCompleteApi.complete({
@@ -516,28 +493,8 @@ async function setupNativeRunMember() {
     };
   }
 
-  async function readRun(runId: string) {
-    signIn(actor);
-    const response = await accept(
-      logsByIdApi.getById({
-        headers: SESSION_HEADERS,
-        params: { id: runId },
-      }),
-      [200],
-    );
-    return response.body;
-  }
-
-  async function readRunRunner(runId: string) {
-    signIn(actor);
-    const response = await accept(
-      runRunnerApi.getRunner({
-        headers: SESSION_HEADERS,
-        params: { id: runId },
-      }),
-      [200],
-    );
-    return response.body;
+  async function readRunOutcome(threadId: string, runId: string) {
+    return await runs.readThreadRunOutcome(actor, threadId, runId);
   }
 
   async function cancelRun(runId: string) {
@@ -558,8 +515,7 @@ async function setupNativeRunMember() {
     group,
     registeredRunner,
     launchChatRun,
-    readRun,
-    readRunRunner,
+    readRunOutcome,
     cancelRun,
   };
 }
@@ -650,9 +606,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
       const [firstRun, secondRun, thirdRun, projectedEvents] =
         await Promise.all([
-          setup.readRun(first.runId),
-          setup.readRun(second.runId),
-          setup.readRun(third.runId),
+          setup.readRunOutcome(first.threadId, first.runId),
+          setup.readRunOutcome(first.threadId, second.runId),
+          setup.readRunOutcome(first.threadId, third.runId),
           (async () => {
             signIn(setup.actor);
             return await readProjectedChatEvents(context, {
@@ -829,9 +785,11 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       await flushWaitUntilForTest();
       expect(recovery.body).toStrictEqual({ success: true, status: "failed" });
 
-      const afterRecovery = await setup.readRun(first.runId);
+      const afterRecovery = await setup.readRunOutcome(
+        first.threadId,
+        first.runId,
+      );
       expect(afterRecovery.status).toBe("failed");
-      expect(afterRecovery.sessionId).toBe(recoveredSessionId);
 
       const replay = await accept(
         webhooksAgentCompleteApi.complete({
@@ -841,9 +799,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         [200],
       );
       expect(replay.body).toStrictEqual({ success: true, status: "failed" });
-      expect((await setup.readRun(first.runId)).sessionId).toBe(
-        recoveredSessionId,
-      );
 
       const conflict = await accept(
         webhooksAgentCompleteApi.complete({
@@ -861,9 +816,17 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(conflict.body.error.message).toContain(
         "[RUN_OUTPUT_ALREADY_COMMITTED]",
       );
-      expect((await setup.readRun(first.runId)).sessionId).toBe(
-        recoveredSessionId,
+      const replayAfterConflict = await accept(
+        webhooksAgentCompleteApi.complete({
+          headers: sandboxHeaders(first.execution.sandboxToken),
+          body: recoveryBody,
+        }),
+        [200],
       );
+      expect(replayAfterConflict.body).toStrictEqual({
+        success: true,
+        status: "failed",
+      });
 
       const continued = await setup.launchChatRun({
         prompt: "Continue after failed fallback",
@@ -911,9 +874,11 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(recovery.body).toStrictEqual({ success: true, status: "failed" });
       first.trackedEntry.done = true;
 
-      const afterRecovery = await setup.readRun(first.runId);
+      const afterRecovery = await setup.readRunOutcome(
+        first.threadId,
+        first.runId,
+      );
       expect(afterRecovery.status).toBe("cancelled");
-      expect(afterRecovery.sessionId).toBe(recoveredSessionId);
 
       const replay = await accept(
         webhooksAgentCompleteApi.complete({
@@ -923,9 +888,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         [200],
       );
       expect(replay.body).toStrictEqual({ success: true, status: "failed" });
-      expect((await setup.readRun(first.runId)).sessionId).toBe(
-        recoveredSessionId,
-      );
 
       const conflict = await accept(
         webhooksAgentCompleteApi.complete({
@@ -943,9 +905,17 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(conflict.body.error.message).toContain(
         "[RUN_OUTPUT_ALREADY_COMMITTED]",
       );
-      expect((await setup.readRun(first.runId)).sessionId).toBe(
-        recoveredSessionId,
+      const replayAfterConflict = await accept(
+        webhooksAgentCompleteApi.complete({
+          headers: sandboxHeaders(first.execution.sandboxToken),
+          body: recoveryBody,
+        }),
+        [200],
       );
+      expect(replayAfterConflict.body).toStrictEqual({
+        success: true,
+        status: "failed",
+      });
 
       const continued = await setup.launchChatRun({
         prompt: "Continue after cancelled recovery",
@@ -1006,7 +976,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(timedOut.body).toStrictEqual({ success: true, status: "failed" });
       first.trackedEntry.done = true;
 
-      const failedRun = await setup.readRun(first.runId);
+      const failedRun = await setup.readRunOutcome(first.threadId, first.runId);
       expect(failedRun.status).toBe("failed");
       expect(failedRun.failureReason).toBe("unknown");
 
@@ -1030,9 +1000,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         success: true,
         status: "failed",
       });
-
-      const recoveredRun = await setup.readRun(first.runId);
-      expect(recoveredRun.sessionId).toBe(cliSessionId);
 
       const continued = await setup.launchChatRun({
         prompt: "Continue initialized timed-out conversation",
@@ -1073,7 +1040,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(timedOut.body).toStrictEqual({ success: true, status: "failed" });
       first.trackedEntry.done = true;
 
-      const failedRun = await setup.readRun(first.runId);
+      const failedRun = await setup.readRunOutcome(first.threadId, first.runId);
       expect(failedRun.status).toBe("failed");
       expect(failedRun.failureReason).toBe("unknown");
 
@@ -1099,8 +1066,24 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         status: "failed",
       });
 
-      const recoveredRun = await setup.readRun(first.runId);
-      expect(recoveredRun.sessionId).toBe(lateSessionId);
+      const conflictingSession = await accept(
+        webhooksAgentCompleteApi.complete({
+          headers: sandboxHeaders(first.execution.sandboxToken),
+          body: {
+            runId: first.runId,
+            exitCode: 124,
+            completion: {
+              cliAgentType: "claude-code",
+              cliAgentSessionId: `conflicting-uninit-${first.runId}`,
+              cliAgentSessionHistoryDisposition: "native_only",
+            },
+          },
+        }),
+        [400],
+      );
+      expect(conflictingSession.body.error.message).toContain(
+        "[RUN_OUTPUT_ALREADY_COMMITTED]",
+      );
 
       const continued = await setup.launchChatRun({
         prompt: "Continue uninitialized timed-out conversation",
@@ -1125,14 +1108,18 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         model: CLAUDE_MODEL,
       });
 
-      expect((await setup.readRun(launched.runId)).status).toBe("running");
+      expect(
+        (await setup.readRunOutcome(launched.threadId, launched.runId)).status,
+      ).toBe("running");
 
       context.mocks.ably.publish.mockClear();
       context.mocks.ably.channelGet.mockClear();
 
       const firstCancel = await setup.cancelRun(launched.runId);
       expect(firstCancel.status).toBe("cancelled");
-      expect((await setup.readRun(launched.runId)).status).toBe("cancelled");
+      expect(
+        (await setup.readRunOutcome(launched.threadId, launched.runId)).status,
+      ).toBe("cancelled");
 
       expect(context.mocks.ably.channelGet).toHaveBeenCalledWith(
         `runner-group:${setup.group}`,
@@ -1322,7 +1309,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         );
         expect(rejected.body.error.code).toBe("BAD_REQUEST");
       }
-      expect((await setup.readRun(launched.runId)).status).toBe("running");
+      expect(
+        (await setup.readRunOutcome(launched.threadId, launched.runId)).status,
+      ).toBe("running");
 
       const completed = await accept(
         webhooksAgentCompleteApi.complete({
@@ -1338,9 +1327,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         status: "completed",
       });
 
-      const runAfterComplete = await setup.readRun(launched.runId);
+      const runAfterComplete = await setup.readRunOutcome(
+        launched.threadId,
+        launched.runId,
+      );
       expect(runAfterComplete.status).toBe("completed");
-      expect(runAfterComplete.framework).toBe("claude-code");
+      expect(launched.execution.cliAgentType).toBe("claude-code");
 
       const replayed = await accept(
         webhooksAgentCompleteApi.complete({
@@ -1373,9 +1365,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         );
         expect(changedReplay.body.error.code).toBe("BAD_REQUEST");
       }
-      await expect(setup.readRun(launched.runId)).resolves.toStrictEqual(
-        runAfterComplete,
-      );
+      await expect(
+        setup.readRunOutcome(launched.threadId, launched.runId),
+      ).resolves.toStrictEqual(runAfterComplete);
 
       const lateFailure = await accept(
         webhooksAgentCompleteApi.complete({
@@ -1393,7 +1385,10 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         success: true,
         status: "completed",
       });
-      const runAfterLateFailure = await setup.readRun(launched.runId);
+      const runAfterLateFailure = await setup.readRunOutcome(
+        launched.threadId,
+        launched.runId,
+      );
       expect(runAfterLateFailure.status).toBe("completed");
       expect(runAfterLateFailure.failureReason).toBeUndefined();
     },
@@ -1421,7 +1416,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
       signIn(member.actor);
       const [settled, projected, raw] = await Promise.all([
-        member.readRun(run.runId),
+        member.readRunOutcome(run.threadId, run.runId),
         readProjectedChatEvents(context, {
           threadId: run.threadId,
           headers: SESSION_HEADERS,
@@ -1438,9 +1433,8 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       expect(settled).toMatchObject({
         status: "failed",
         failureReason: "unknown",
-        selectedModel: CLAUDE_MODEL,
-        modelProvider: "claude-code-oauth-token",
       });
+      expect(run.execution.cliAgentType).toBe("claude-code");
       for (const events of [projected, raw.body.rows]) {
         expect(
           events.filter((event) => {
@@ -1485,7 +1479,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
       signIn(setup.actor);
       const [run, projectedEvents, rawRows] = await Promise.all([
-        setup.readRun(launched.runId),
+        setup.readRunOutcome(launched.threadId, launched.runId),
         readProjectedChatEvents(context, {
           threadId: launched.threadId,
           headers: SESSION_HEADERS,
@@ -1532,7 +1526,6 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         prompt: "Clean exit without native outputs",
         model: CLAUDE_MODEL,
       });
-      const runnerBefore = await setup.readRunRunner(launched.runId);
 
       const completed = await accept(
         webhooksAgentCompleteApi.complete({
@@ -1548,13 +1541,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       launched.trackedEntry.done = true;
 
       expect(completed.body).toStrictEqual({ success: true, status: "failed" });
-      const [runAfter, runnerAfter] = await Promise.all([
-        setup.readRun(launched.runId),
-        setup.readRunRunner(launched.runId),
-      ]);
+      const runAfter = await setup.readRunOutcome(
+        launched.threadId,
+        launched.runId,
+      );
       expect(runAfter.status).toBe("failed");
       expect(runAfter.failureReason).toBe("unknown");
-      expect(runnerAfter).toStrictEqual(runnerBefore);
     },
   );
 
@@ -1592,7 +1584,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         success: true,
         status: "failed",
       });
-      expect((await setup.readRun(launched.runId)).status).toBe("cancelled");
+      expect(
+        (await setup.readRunOutcome(launched.threadId, launched.runId)).status,
+      ).toBe("cancelled");
     },
   );
 

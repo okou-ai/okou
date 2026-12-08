@@ -30,6 +30,7 @@ import type { SandboxAuth } from "../../types/auth";
 import { db$, writeDb$ } from "../external/db";
 import { publishDesktopShellAuthorizationChangedSafely } from "../external/realtime";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
+import { recordRunCompletionSnapshot } from "./run-context-snapshot.service";
 import { tapError } from "../utils";
 import { expireRunTimeBudgetInput$ } from "./active-input-delivery.service";
 import { dispatchRunCallbacks$ } from "./agent-run-callback.service";
@@ -560,7 +561,8 @@ function recordCompletionCommitOutcome(
 ): void {
   if (commit.transitioned) {
     const terminalCommittedAt = now();
-    const terminalCommittedAtIso = new Date(terminalCommittedAt).toISOString();
+    const terminalCommittedAtDate = new Date(terminalCommittedAt);
+    const terminalCommittedAtIso = terminalCommittedAtDate.toISOString();
     recordSandboxOperation({
       sandboxType: "runner",
       actionType: "run_terminal_transition_committed",
@@ -568,6 +570,16 @@ function recordCompletionCommitOutcome(
       success: true,
       runId: input.body.runId,
       timestamp: terminalCommittedAtIso,
+    });
+    recordRunCompletionSnapshot({
+      runId: input.body.runId,
+      userId: commit.run.userId,
+      status: commit.responseStatus,
+      sessionId: input.body.completion?.cliAgentSessionId ?? null,
+      modelProvider: commit.run.modelProvider,
+      modelRuntimeProvider: commit.run.modelRuntimeProvider,
+      selectedModel: commit.run.selectedModel,
+      recordedAt: terminalCommittedAtDate,
     });
     logAgentRunCompletionOutcome(input, commit);
   } else if (

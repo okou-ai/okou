@@ -5,12 +5,8 @@ import {
   chatSearchContract,
   chatThreadEventsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
-import {
-  runRunnerContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import type {
   HomeReuseResult,
   SandboxReuseResult,
@@ -40,10 +36,8 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersStartupRoutes } from "../runners-startup";
-import { runsRoutes } from "../runs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -101,10 +95,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
     context,
     routes: chatThreadRoutes,
   })(chatSearchContract);
-  const runsByIdClient = setupAppWithRoutes({
-    context,
-    routes: logsRoutes,
-  })(logsByIdContract);
   const runsCancelClient = setupAppWithRoutes({
     context,
     routes: runsCancelRoutes,
@@ -129,10 +119,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
     context,
     routes: runnersStartupRoutes,
   })(runnersRunStartupContract);
-  const runRunnerApi = setupAppWithRoutes({
-    context,
-    routes: runsRoutes,
-  })(runRunnerContract);
   const rawCompleteRequest = setupRawAppRequest({
     context,
     routes: webhooksAgentCompleteRoutes,
@@ -147,18 +133,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
     return SESSION_HEADERS;
   }
 
-  function sessionHeadersOrUnauth(actor: ApiTestUser | null): {
-    readonly authorization?: string;
-  } {
-    if (!actor) {
-      context.mocks.clerk.authenticateRequest.mockResolvedValue({
-        isAuthenticated: false,
-      });
-      return {};
-    }
-    return sessionHeaders(actor);
-  }
-
   async function reportStartup<TStatus extends 204 | 400 | 401 | 404 | 409>(
     runId: string,
     sandboxStartupPath: SandboxStartupPath,
@@ -170,20 +144,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
         headers,
         params: { runId },
         body: { sandboxStartupPath },
-      }),
-      statuses,
-    );
-  }
-
-  async function readRunner<TStatus extends 200 | 400 | 401 | 403 | 404>(
-    actor: ApiTestUser | null,
-    runId: string,
-    statuses: readonly TStatus[],
-  ) {
-    return await accept(
-      runRunnerApi.getRunner({
-        headers: sessionHeadersOrUnauth(actor),
-        params: { id: runId },
       }),
       statuses,
     );
@@ -261,15 +221,14 @@ describe("run-lifecycle-chat-events.bdd", () => {
           await flushWaitUntilForTest();
           if (activeRun && !completed) {
             const target = activeRun;
-            const current = await readRun(actor, target.runId);
-            if (["queued", "pending", "running"].includes(current.status)) {
-              await accept(
-                runsCancelClient.cancel({
-                  headers: sessionHeaders(actor),
-                  params: { id: target.runId },
-                }),
-                [200],
-              );
+            const cancel = await accept(
+              runsCancelClient.cancel({
+                headers: sessionHeaders(actor),
+                params: { id: target.runId },
+              }),
+              [200, 400, 404],
+            );
+            if (cancel.status === 200) {
               await accept(
                 webhookCompleteClient.complete({
                   headers: { authorization: `Bearer ${target.sandboxToken}` },
@@ -405,17 +364,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
     return response.body;
   }
 
-  async function readRun(actor: ApiTestUser, runId: string) {
-    const response = await accept(
-      runsByIdClient.getById({
-        headers: sessionHeaders(actor),
-        params: { id: runId },
-      }),
-      [200],
-    );
-    return response.body;
-  }
-
   async function cancelRun(actor: ApiTestUser, runId: string) {
     return await accept(
       runsCancelClient.cancel({
@@ -488,11 +436,12 @@ describe("run-lifecycle-chat-events.bdd", () => {
         await Promise.all([
           runs.configureRunnerGroup({
             reply: async (envelope) => {
-              const observedRun = await readRun(
-                actor,
-                envelope.executionContext.runId,
-              );
-              statusBeforeDispatchAck = observedRun.status;
+              const queue = await runs.readRunQueue(actor);
+              statusBeforeDispatchAck = queue.body.runningTasks.some((task) => {
+                return task.runId === envelope.executionContext.runId;
+              })
+                ? "running"
+                : "pending";
               return HttpResponse.json({
                 runnerId: envelope.runnerId,
                 heartbeatGeneration: envelope.heartbeatGeneration,
@@ -718,7 +667,11 @@ describe("run-lifecycle-chat-events.bdd", () => {
 
           await cancelRun(actor, launched.runId);
           await flushWaitUntilForTest();
-          const cancelledRun = await readRun(actor, launched.runId);
+          const cancelledRun = await runs.readThreadRunOutcome(
+            actor,
+            launched.threadId,
+            launched.runId,
+          );
           expect(cancelledRun.status).toBe("cancelled");
         });
       },
@@ -979,9 +932,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
         const run = await startDispatchedChatRun();
         const sandboxHeaders = { authorization: `Bearer ${run.sandboxToken}` };
 
-        const beforeReport = await readRunner(run.actor, run.runId, [200]);
-        expect(beforeReport.body.sandboxStartupPath).toBeNull();
-
         const reported = await reportStartup(
           run.runId,
           "sandbox",
@@ -990,8 +940,13 @@ describe("run-lifecycle-chat-events.bdd", () => {
         );
         expect(reported.status).toBe(204);
 
-        const afterReport = await readRunner(run.actor, run.runId, [200]);
-        expect(afterReport.body.sandboxStartupPath).toBe("sandbox");
+        const conflictBeforeComplete = await reportStartup(
+          run.runId,
+          "home",
+          sandboxHeaders,
+          [409],
+        );
+        expect(conflictBeforeComplete.status).toBe(409);
 
         const completed = await completeStartupRunWithLegacyReuseFields(run, {
           sandboxReuseResult: "reused",
@@ -1003,8 +958,20 @@ describe("run-lifecycle-chat-events.bdd", () => {
           status: "completed",
         });
 
-        const afterCompletion = await readRunner(run.actor, run.runId, [200]);
-        expect(afterCompletion.body.sandboxStartupPath).toBe("sandbox");
+        const sameAfterCompletion = await reportStartup(
+          run.runId,
+          "sandbox",
+          sandboxHeaders,
+          [204],
+        );
+        expect(sameAfterCompletion.status).toBe(204);
+        const conflictAfterCompletion = await reportStartup(
+          run.runId,
+          "home",
+          sandboxHeaders,
+          [409],
+        );
+        expect(conflictAfterCompletion.status).toBe(409);
       },
     );
 
@@ -1015,9 +982,6 @@ describe("run-lifecycle-chat-events.bdd", () => {
         const run = await startDispatchedChatRun();
         const sandboxHeaders = { authorization: `Bearer ${run.sandboxToken}` };
 
-        const beforeReport = await readRunner(run.actor, run.runId, [200]);
-        expect(beforeReport.body.sandboxStartupPath).toBeNull();
-
         const reported = await reportStartup(
           run.runId,
           "home",
@@ -1026,8 +990,13 @@ describe("run-lifecycle-chat-events.bdd", () => {
         );
         expect(reported.status).toBe(204);
 
-        const afterReport = await readRunner(run.actor, run.runId, [200]);
-        expect(afterReport.body.sandboxStartupPath).toBe("home");
+        const conflictBeforeComplete = await reportStartup(
+          run.runId,
+          "sandbox",
+          sandboxHeaders,
+          [409],
+        );
+        expect(conflictBeforeComplete.status).toBe(409);
 
         const completed = await completeStartupRunWithLegacyReuseFields(run, {
           sandboxReuseResult: "poolMiss",
@@ -1039,8 +1008,20 @@ describe("run-lifecycle-chat-events.bdd", () => {
           status: "completed",
         });
 
-        const afterCompletion = await readRunner(run.actor, run.runId, [200]);
-        expect(afterCompletion.body.sandboxStartupPath).toBe("home");
+        const sameAfterCompletion = await reportStartup(
+          run.runId,
+          "home",
+          sandboxHeaders,
+          [204],
+        );
+        expect(sameAfterCompletion.status).toBe(204);
+        const conflictAfterCompletion = await reportStartup(
+          run.runId,
+          "sandbox",
+          sandboxHeaders,
+          [409],
+        );
+        expect(conflictAfterCompletion.status).toBe(409);
       },
     );
 
@@ -1117,22 +1098,29 @@ describe("run-lifecycle-chat-events.bdd", () => {
         );
         expect(telemetry.status).toBe(200);
 
-        const finalRunner = await readRunner(run.actor, run.runId, [200]);
-        expect(finalRunner.body.sandboxStartupPath).toBe("blank");
+        const afterTelemetryBlank = await reportStartup(
+          run.runId,
+          "blank",
+          sandboxHeaders,
+          [204],
+        );
+        expect(afterTelemetryBlank.status).toBe(204);
+        const afterTelemetryCold = await reportStartup(
+          run.runId,
+          "cold",
+          sandboxHeaders,
+          [409],
+        );
+        expect(afterTelemetryCold.status).toBe(409);
       },
     );
 
     it(
-      "run-runner-startup.bdd-008 startup writes and reads preserve Run token, user and organization boundaries",
+      "run-runner-startup.bdd-008 startup writes preserve Run token boundaries",
       { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
       async () => {
         const run = await startDispatchedChatRun();
         const sandboxHeaders = { authorization: `Bearer ${run.sandboxToken}` };
-        const sameOrgMember = bdd.user({
-          orgId: run.actor.orgId,
-          orgRole: "org:member",
-        });
-        const sameUserOtherOrg = bdd.user({ userId: run.actor.userId });
 
         const ownerSessionHeaders = sessionHeaders(run.actor);
         const [wrongRunReport, missingAuthReport, clerkSessionReport] =
@@ -1145,36 +1133,21 @@ describe("run-lifecycle-chat-events.bdd", () => {
         expect(missingAuthReport.status).toBe(401);
         expect(clerkSessionReport.status).toBe(401);
 
-        const stillNull = await readRunner(run.actor, run.runId, [200]);
-        expect(stillNull.body.sandboxStartupPath).toBeNull();
-
         const validReport = await reportStartup(
           run.runId,
-          "blank",
+          "home",
           sandboxHeaders,
           [204],
         );
         expect(validReport.status).toBe(204);
 
-        const otherMemberRead = await readRunner(
-          sameOrgMember,
+        const conflictingBlank = await reportStartup(
           run.runId,
-          [404],
+          "blank",
+          sandboxHeaders,
+          [409],
         );
-        expect(otherMemberRead.status).toBe(404);
-
-        const otherOrgRead = await readRunner(
-          sameUserOtherOrg,
-          run.runId,
-          [404],
-        );
-        expect(otherOrgRead.status).toBe(404);
-
-        const unauthRead = await readRunner(null, run.runId, [401]);
-        expect(unauthRead.status).toBe(401);
-
-        const ownerRead = await readRunner(run.actor, run.runId, [200]);
-        expect(ownerRead.body.sandboxStartupPath).toBe("blank");
+        expect(conflictingBlank.status).toBe(409);
       },
     );
   });

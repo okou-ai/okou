@@ -2824,6 +2824,7 @@ export function createThreadClaimRunObjects(
       return await set(
         prepareDirectRunCandidates$,
         {
+          chatThreadId: claim.chatThreadId,
           runnerGroup,
           profile: DEFAULT_PROFILE,
           reuseKey: runnerReuseKey(claim.chatThreadId),
@@ -2960,6 +2961,7 @@ interface PersistedAtomicLaunchRows {
 }
 
 interface PreparedRunnerLaunch {
+  readonly chatThreadId: string;
   readonly runnerGroup: string;
   readonly profile: string;
   readonly reuseKey: string;
@@ -3437,6 +3439,7 @@ function prepareRunnerLaunch(input: {
     },
   };
   return {
+    chatThreadId: args.chatThreadId,
     runnerGroup: preparedRunnerGroup(),
     profile: args.profile,
     reuseKey: runnerReuseKey(args.chatThreadId),
@@ -3683,6 +3686,7 @@ function threadDispatchInput(args: ThreadRunContext): DirectRunInput {
       codexServiceTier: rows.agentRunMetadata.codexServiceTier ?? null,
     },
     facts: args.launch.facts,
+    chatThreadId: args.launch.chatThreadId,
     runnerGroup: args.launch.runnerGroup,
     profile: args.launch.profile,
     reuseKey: args.launch.reuseKey,

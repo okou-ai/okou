@@ -49,8 +49,6 @@
       "featureFlags": "功能开关",
       "filterSkills": "按名称或路径筛选技能",
       "firewalls": "防火墙",
-      "modelProvider": "模型提供方",
-      "modelRoute": "模型路由",
       "mountKind": {
         "instructions": "指令",
         "memory": "记忆",
@@ -73,10 +71,7 @@
       "readOnly": "只读",
       "readWrite": "读写",
       "runId": "运行 ID",
-      "runtimeModel": "运行时模型",
-      "runtimeProvider": "运行时提供方",
       "secrets": "密钥",
-      "selectedModel": "所选模型",
       "session": "会话",
       "skillsCount": "技能（{{total}}）",
       "status": "状态",
@@ -90,11 +85,6 @@
     },
     "detail": {
       "activity": "活动",
-      "contextUnavailable": {
-        "description": "本次运行没有执行上下文。它可能是在启用上下文快照之前创建的较早运行。",
-        "title": "无执行上下文"
-      },
-      "downloadRawData": "下载原始数据",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "请等当前运行结束后再发起新的运行。",
@@ -115,37 +105,7 @@
         "status": "状态",
         "time": "时间"
       },
-      "log": "日志",
       "modelProvidedBy": "{{model}}，由 {{provider}} 提供",
-      "networkEmpty": {
-        "description": "本次运行没有记录到网络流量。",
-        "title": "无网络日志"
-      },
-      "notFound": {
-        "back": "返回聊天",
-        "description": "该日志不存在，或者你在当前工作区没有查看权限。",
-        "title": "未找到日志"
-      },
-      "runner": {
-        "environment": "环境",
-        "framework": "框架",
-        "generation": "代次",
-        "hostname": "主机名",
-        "provisioning": "置备",
-        "runnerId": "运行器 ID",
-        "startup": "启动",
-        "startupBlank": "预备沙箱启动",
-        "startupBlankDescription": "使用预备好的空白沙箱与全新的主目录。",
-        "startupCold": "冷启动",
-        "startupColdDescription": "已准备全新的沙箱和工作区。",
-        "startupHome": "主目录复用",
-        "startupHomeDescription": "全新的沙箱恢复了缓存的主目录。",
-        "startupSandbox": "沙箱复用",
-        "startupSandboxDescription": "沙箱及其工作区都被复用。",
-        "startupUnknown": "未知",
-        "startupUnknownDescription": "暂无启动复用详情。",
-        "unavailable": "不可用"
-      },
       "steps": {
         "matched": "（匹配 {{matched}}/{{total}}）",
         "noEvents": "暂无事件",
@@ -158,11 +118,9 @@
       "tabs": {
         "context": "上下文",
         "network": "网络",
-        "runner": "运行器",
         "steps": "步骤"
       }
     },
-    "documentTitle": "活动",
     "events": {
       "agents_one": "个智能体",
       "agents_other": "个智能体",
@@ -3212,8 +3170,6 @@
         "default": "思考中…"
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "查看活动日志",
-      "viewLogs": "查看运行日志",
       "waitingIn": "正在等待",
       "workedFor": "共工作 {{duration}}",
       "workingFor": "已工作 {{duration}}"

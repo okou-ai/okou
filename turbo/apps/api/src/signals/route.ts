@@ -162,7 +162,6 @@ import { integrationsTelegramRoutes } from "./routes/integrations-telegram";
 import { integrationsTelegramMessageRoutes } from "./routes/integrations-telegram-message";
 import { integrationsTelegramUploadCompleteRoutes } from "./routes/integrations-telegram-upload-complete";
 import { integrationsTelegramUploadInitRoutes } from "./routes/integrations-telegram-upload-init";
-import { logsRoutes } from "./routes/logs";
 import { mailRoutes } from "./routes/mail";
 import { mcpConnectorsRoutes } from "./routes/mcp-connectors";
 import { mcpOAuthClientMetadataRoutes } from "./routes/mcp-oauth-client-metadata";
@@ -202,7 +201,6 @@ import { iosNotificationsRoutes } from "./routes/ios-notifications";
 import { pushSubscriptionsRoutes } from "./routes/push-subscriptions";
 import { realtimeTokenRoutes } from "./routes/realtime-token";
 import { registryResourceDownloadRoutes } from "./routes/registry-resources-download";
-import { runDetailRoutes } from "./routes/run-detail";
 import { runModelsRoutes } from "./routes/run-models";
 import { runPhaseTimingRoutes } from "./routes/run-phase-timing";
 import { runnerCancellationRoutes } from "./routes/runner-cancellation";
@@ -404,7 +402,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...artifactDownloadRoutes,
   ...builtInGenerationRoutes,
   ...imageIoGenerateRoutes,
-  ...logsRoutes,
   ...mailRoutes,
   ...mcpConnectorsRoutes,
   ...mcpOAuthClientMetadataRoutes,
@@ -439,7 +436,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...voiceIoTranscribeRoutes,
   ...webFileUrlRoutes,
   ...realtimeTokenRoutes,
-  ...runDetailRoutes,
   ...runsRoutes,
   ...runsCancelRoutes,
   ...onboardingCompleteRoutes,

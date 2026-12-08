@@ -32,7 +32,6 @@ import {
   sandboxReuseResultSchema,
   homeReuseResultSchema,
 } from "../runner-primitives";
-import { runRunnerContract } from "../run-routes";
 import {
   sandboxReuseResultSchema as webhookSandboxReuseResultSchema,
   homeReuseResultSchema as webhookHomeReuseResultSchema,
@@ -55,38 +54,7 @@ describe("cancellation recovery timing contract", () => {
   });
 });
 
-describe("run runner response contract", () => {
-  it("accepts nullable startup attribution with optional runner metadata", () => {
-    expect(
-      runRunnerContract.getRunner.responses[200].parse({
-        sandboxStartupPath: null,
-      }),
-    ).toStrictEqual({ sandboxStartupPath: null });
-
-    const currentResponse = {
-      sandboxStartupPath: null,
-      runnerHostname: null,
-      runnerId: null,
-      runnerHeartbeatGeneration: null,
-    };
-    expect(
-      runRunnerContract.getRunner.responses[200].parse(currentResponse),
-    ).toStrictEqual(currentResponse);
-  });
-
-  it("accepts a ready runner lifecycle snapshot", () => {
-    const readyResponse = {
-      sandboxStartupPath: "sandbox",
-      runnerHostname: "prod-1.aws.vm3.ai",
-      runnerId: "00000000-0000-4000-8000-000000000001",
-      runnerHeartbeatGeneration: 1,
-    } as const;
-
-    expect(
-      runRunnerContract.getRunner.responses[200].parse(readyResponse),
-    ).toStrictEqual(readyResponse);
-  });
-
+describe("runner readiness metadata", () => {
   it("rejects invalid runner readiness metadata", () => {
     expect(runnerHeartbeatGenerationSchema.safeParse(0).success).toBe(false);
     expect(runnerHostnameSchema.safeParse("").success).toBe(false);

@@ -179,11 +179,12 @@ describe("Published member instructions in direct Runs", () => {
         instructionsC,
       );
 
-      await expect(
-        fixture.api.readRun(actor, firstRunId),
-      ).resolves.toMatchObject({
-        status: "running",
-      });
+      const queue = await fixture.api.readRunQueue(actor);
+      expect(
+        queue.body.runningTasks.some((task) => {
+          return task.runId === firstRunId;
+        }),
+      ).toBeTruthy();
     },
   );
 

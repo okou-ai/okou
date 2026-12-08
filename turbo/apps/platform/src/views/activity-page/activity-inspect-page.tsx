@@ -21,13 +21,10 @@ import type {
 import {
   formatLogTime,
   formatDuration,
-} from "../../signals/activity-page/activity-signals.ts";
+  type ActivityDurationFormats,
+} from "../../signals/activity-page/activity-time.ts";
 import { eventGroupMatchesSearch } from "../../signals/activity-page/log-detail-utils";
-import type { ActivityDurationFormats } from "../../signals/activity-page/activity-time.ts";
-import {
-  ActivityHeaderCard,
-  StepsList,
-} from "../okou-page/activity-detail-page.tsx";
+import { ActivityHeaderCard, StepsList } from "./activity-inspect-views.tsx";
 import {
   inspectLogData$,
   inspectLogLoadError$,

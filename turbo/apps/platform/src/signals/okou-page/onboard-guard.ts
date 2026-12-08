@@ -11,7 +11,6 @@ import {
 } from "../onboarding/onboarding-sources-first-state.ts";
 
 const ONBOARDING_GUARDED_PATHS = [
-  ROUTES.activityDetail,
   ROUTES.activityInspect,
   ROUTES.artifacts,
   ROUTES.browser,
