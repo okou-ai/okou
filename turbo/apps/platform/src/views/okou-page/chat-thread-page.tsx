@@ -4072,7 +4072,6 @@ function PresentationSuggestionChips({
           <button
             key={action}
             type="button"
-            title={labels[action]}
             className={cn(PRESENTATION_ACTION_CHIP_CLASS, RAIL_ITEM_ENTER)}
             style={{ animationDelay: railItemEnterDelay(index) }}
             onClick={() => {
