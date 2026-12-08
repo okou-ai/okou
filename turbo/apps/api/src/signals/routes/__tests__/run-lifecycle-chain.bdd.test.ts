@@ -558,7 +558,11 @@ function installRunContextDiagnosticCapture() {
         Array.isArray(events)
       ) {
         for (const event of events) {
-          if (isRecord(event) && typeof event.runId === "string") {
+          if (
+            isRecord(event) &&
+            typeof event.runId === "string" &&
+            typeof event.prompt === "string"
+          ) {
             capturedByRunId.set(event.runId.toLowerCase(), event);
           }
         }

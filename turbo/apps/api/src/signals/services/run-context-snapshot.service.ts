@@ -163,6 +163,34 @@ export function recordRunContextSnapshot(args: {
   });
 }
 
+/** Record terminal completion metadata alongside the run-context Axiom stream. */
+export function recordRunCompletionSnapshot(args: {
+  readonly runId: string;
+  readonly userId: string;
+  readonly status: "completed" | "failed";
+  readonly sessionId: string | null;
+  readonly modelProvider: string | null;
+  readonly modelRuntimeProvider: string | null;
+  readonly selectedModel: string | null;
+  readonly recordedAt: Date;
+}): void {
+  safeSync(() => {
+    return ingestToAxiom(getDatasetName("run-context"), [
+      {
+        _time: args.recordedAt.toISOString(),
+        recordType: "run-completion",
+        runId: args.runId,
+        userId: args.userId,
+        status: args.status,
+        sessionId: args.sessionId,
+        modelProvider: args.modelProvider,
+        modelRuntimeProvider: args.modelRuntimeProvider,
+        selectedModel: args.selectedModel,
+      },
+    ]);
+  });
+}
+
 function redactedValueEntries(
   values: Readonly<Record<string, string>>,
   secrets: ReadonlySet<string>,

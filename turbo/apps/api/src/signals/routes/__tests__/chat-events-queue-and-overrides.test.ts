@@ -1314,6 +1314,7 @@ describe("chat-events-message-queue", () => {
       }
 
       await fixture.api.requestCancelRun(actor1, run1.runId, [200]);
+      await flushWaitUntilForTest();
       const cancelledRun = await fixture.api.readThreadRunOutcome(
         actor1,
         run1.threadId,

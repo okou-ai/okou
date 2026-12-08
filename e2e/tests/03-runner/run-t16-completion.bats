@@ -29,7 +29,7 @@ teardown() {
     echo "$output"
     assert_success
 
-    run runner_api_curl "/api/logs/${RUN_ID}"
+    run runner_e2e_run_completion_summary "$RUN_ID" 30
     echo "$output"
     assert_success
     run jq -e '
