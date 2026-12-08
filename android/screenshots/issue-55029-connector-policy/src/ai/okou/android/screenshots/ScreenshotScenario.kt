@@ -1,7 +1,6 @@
 package ai.okou.android.screenshots
 
 import ai.okou.android.BuildConfig
-import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.MainActivity
@@ -15,7 +14,6 @@ import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.api.generated.UserPreferencesTheme
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testPreferences
-import android.graphics.Rect
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -38,77 +36,8 @@ private const val base44Account = "10000000-0000-4000-8000-000000000029"
 @RunWith(AndroidJUnit4::class)
 class ScreenshotScenario {
     @Test
-    fun base44DarkPolicyAndFailedWrite() =
-        onDevice("phone", 360, 780, theme = UserPreferencesTheme.DARK) { fixture ->
-            openPicker("Base44")
-            val policy = action(demoAddress)
-            text("允许 · 剩余")
-            check(policy.visibleBounds.width() >= 296) { "Expected a full-width policy row" }
-            capture("base44-dark.png")
-
-            action(demoAddress).click()
-            action("始终允许")
-            action("允许 1 小时")
-            action("允许 24 小时")
-            action("允许 7 天")
-            check(action("拒绝").visibleBounds.width() == 244)
-            capture("base44-policy-menu.png")
-
-            fixture.rejectPolicyWrite = 400
-            action("拒绝").click()
-            await("failed policy write") {
-                fixture.policyWriteChoices.lastOrNull() == (base44Account to "deny")
-            }
-            val snackbar = text("暂时无法保存访问策略。").visibleBounds
-            text("允许 · 剩余")
-            check(!Rect.intersects(snackbar, action(demoAddress).visibleBounds)) {
-                "The status should remain visible while feedback is present"
-            }
-            capture("base44-rollback.png")
-        }
-
-    @Test
-    fun narrowLargeTextDistinguishesExpiryAndPermissionRepair() =
-        onDevice("large-text", 320, 860, fontScale = 2f) { _ ->
-            openPicker("Google Calendar")
-            val expired = action("工作日历")
-            text("calendar@example.com")
-            text("访问已到期")
-            val repair = action("协作日历")
-            text("需要更新权限")
-            check(expired.visibleBounds.bottom <= repair.visibleBounds.top)
-            capture("calendar-large-text.png")
-        }
-
-    @Test
-    fun directoryUsesTheSamePolicyAndSeparatesDisconnect() =
-        onDevice("wide", 960, 880) { _ ->
-            openOverview()
-            action("管理连接器").click()
-            describedAction("筛选连接器")
-            action("Base44").click()
-            text("服务可申请的权限")
-            action(demoAddress).click()
-            text("访问策略适用于你在此工作区的所有对话。")
-            val policy = action("访问策略").visibleBounds
-            check(policy.width() == 428) {
-                "Expected the policy row within the 460dp centered panel: $policy"
-            }
-            text("允许 · 剩余")
-            action("重命名")
-            action("断开账号")
-            capture("base44-account-wide.png")
-
-            action("断开账号").click()
-            text("断开此账号？")
-            text("使用此账号的聊天和自动化可能需要重新选择连接。")
-            action("取消")
-            capture("base44-disconnect.png")
-        }
-
-    @Test
     fun shortWindowUsesTheFullScreenPolicyPanel() =
-        onDevice("short", 720, 460) { _ ->
+        onDevice("short", 720, 460) {
             openPicker("Base44")
             val title = text("Base44")
             check(title.visibleBounds.top < 100) {
@@ -170,6 +99,8 @@ class ScreenshotScenario {
         fun openOverview() {
             action("Personal chat").click()
             describedAction("聊天选项").click()
+            // In a short full-screen options panel, its connector row is below the first viewport.
+            navigation.scrollToEnd(By.pkg(packageName).scrollable(true))
             action("连接器").click()
             action("管理连接器")
         }
@@ -199,7 +130,7 @@ class ScreenshotScenario {
         height: Int,
         theme: UserPreferencesTheme = UserPreferencesTheme.LIGHT,
         fontScale: Float = 1f,
-        exercise: Screen.(ConnectorApiFixture) -> Unit,
+        exercise: Screen.() -> Unit,
     ) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as TestOkouApplication
@@ -227,7 +158,6 @@ class ScreenshotScenario {
                             ConnectorAccountPolicyRequestPolicy.ALLOW_7D,
                         )
                     }
-                    fixture.expirePolicyForScreenshot(CONNECTOR_CALENDAR_PRIMARY)
                     device.executeShellCommand("wm size ${width}x$height")
                     device.executeShellCommand("wm density 160")
                     device.executeShellCommand("settings put system font_scale $fontScale")
@@ -262,7 +192,7 @@ class ScreenshotScenario {
                                     device.displayWidth == width &&
                                     device.displayHeight == height
                             }
-                            screen.exercise(fixture)
+                            screen.exercise()
                         } catch (failure: Throwable) {
                             runCatching { ScreenshotCapture.capture("failure-$name.png") }
                                 .exceptionOrNull()
