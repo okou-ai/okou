@@ -180,6 +180,28 @@ function isDraftRejection(error: GmailError | null): boolean {
   );
 }
 
+export class GmailRateLimitError extends Error {
+  constructor() {
+    super("Gmail rate limited this request");
+    this.name = "GmailRateLimitError";
+  }
+}
+
+export class GmailSendRejectedError extends Error {}
+
+function isGmailRateLimit(status: number, error: GmailError | null): boolean {
+  return (
+    status === 429 ||
+    (status === 403 &&
+      [...(error?.errors ?? []), ...(error?.details ?? [])].some((detail) => {
+        return (
+          detail.reason === "rateLimitExceeded" ||
+          detail.reason === "userRateLimitExceeded"
+        );
+      }))
+  );
+}
+
 export interface GmailDraftRejection {
   readonly kind: "rejected";
   readonly message: string;
@@ -189,12 +211,15 @@ export async function gmailDraftReadError(
   response: Response,
   signal: AbortSignal,
 ): Promise<Error> {
-  const body = await readGmailErrorBody(response, signal);
-  return gmailRequestError(
-    "Failed to read Gmail draft",
-    response.status,
-    parseGmailError(body),
-  );
+  const body =
+    response.status === 401 ? null : await readGmailErrorBody(response, signal);
+  if (requiresReconnect(response.status, body)) {
+    return new GmailAuthorizationError();
+  }
+  const error = parseGmailError(body);
+  return isGmailRateLimit(response.status, error)
+    ? new GmailRateLimitError()
+    : gmailRequestError("Failed to read Gmail draft", response.status, error);
 }
 
 export async function handleGmailSendError(
@@ -207,6 +232,9 @@ export async function handleGmailSendError(
     throw new GmailAuthorizationError();
   }
   const error = parseGmailError(body);
+  if (isGmailRateLimit(response.status, error)) {
+    throw new GmailRateLimitError();
+  }
   if (response.status === 400 && isDraftRejection(error)) {
     return {
       kind: "rejected",
@@ -215,11 +243,19 @@ export async function handleGmailSendError(
     };
   }
 
-  throw gmailRequestError(
+  const failure = gmailRequestError(
     "Gmail rejected the draft send",
     response.status,
     error,
   );
+  if (
+    response.status >= 400 &&
+    response.status < 500 &&
+    response.status !== 408
+  ) {
+    throw new GmailSendRejectedError(failure.message, { cause: failure });
+  }
+  throw failure;
 }
 
 function gmailRequestError(

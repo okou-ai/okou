@@ -556,6 +556,10 @@ runs:
         add_doppler_config RESEND_API_KEY
         add_doppler_config RESEND_WEBHOOK_SECRET
         add_doppler_config RESEND_FROM_DOMAIN
+        mail_batch_send_concurrency="$(repo_var MAIL_BATCH_SEND_CONCURRENCY)"
+        if [[ "$INPUT_APP" == "api" && -n "$mail_batch_send_concurrency" ]]; then
+          add_env MAIL_BATCH_SEND_CONCURRENCY "$mail_batch_send_concurrency"
+        fi
         add_doppler_config GMAIL_PUBSUB_TOPIC_NAME
         add_doppler_config GMAIL_PUBSUB_PUSH_AUDIENCE
         add_doppler_config GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL

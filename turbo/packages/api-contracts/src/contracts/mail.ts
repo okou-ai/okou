@@ -127,7 +127,40 @@ export const threadMailSummarySchema = object({
   createdAt: string(),
 });
 
+export const MAIL_BATCH_SEND_MAX_DRAFTS = 100;
+
+const mailBatchSendResultSchema = object({
+  mailDraftId: uuid(),
+  outcome: zEnum(["sent", "failed", "skipped", "unknown"]),
+  reason: zEnum([
+    "not_available",
+    "rejected",
+    "rate_limited",
+    "deadline",
+    "unconfirmed",
+  ]).optional(),
+});
+
+export type MailBatchSendResult = zInfer<typeof mailBatchSendResultSchema>;
+
 export const mailContract = c.router({
+  sendThreadDrafts: {
+    method: "POST",
+    path: "/api/mail/threads/:threadId/drafts/batch-send",
+    headers: authHeadersSchema,
+    pathParams: object({ threadId: uuid() }),
+    body: object({
+      draftIds: array(uuid()).min(1).max(MAIL_BATCH_SEND_MAX_DRAFTS),
+    }),
+    responses: {
+      200: object({ results: array(mailBatchSendResultSchema) }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Send selected linked drafts in a chat",
+  },
   listThreadMail: {
     method: "GET",
     path: "/api/mail/threads/:threadId/drafts",

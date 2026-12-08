@@ -19,6 +19,7 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createDeferredPromise, onRejection } from "../../utils";
 import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { chatThreadDeleteRoutes } from "../chat-threads-delete";
 import { connectorAccountRoutes } from "../connector-accounts";
@@ -630,6 +631,183 @@ describe("POST /api/mail/drafts/link", () => {
       id: gmail.connectionId,
       connectionStatus: "connected",
     });
+  });
+
+  it.each([4, 2])(
+    "sends only selected thread drafts with up to %i concurrent Gmail requests",
+    async (concurrency) => {
+      if (concurrency !== 4) {
+        mockEnv("MAIL_BATCH_SEND_CONCURRENCY", concurrency);
+      }
+      const { actor, gmail, thread } = await gmailMember();
+      const providerIds = [
+        "batch-1",
+        "batch-2",
+        "batch-3",
+        "batch-4",
+        "batch-5",
+      ];
+      let subject = "Before confirmation";
+      mockGmail(
+        gmail.token,
+        Object.fromEntries(
+          [...providerIds, "other-thread"].map((id) => {
+            return [
+              id,
+              () => {
+                return HttpResponse.json(gmailDraftResource(id, { subject }));
+              },
+            ];
+          }),
+        ),
+      );
+      const draftIds: string[] = [];
+      for (const id of providerIds) {
+        draftIds.push((await linked(actor, thread.id, id)).mailDraftId);
+      }
+      const otherThread = await chats.createThread(actor, { model: null });
+      const foreignDraft = (await linked(actor, otherThread.id, "other-thread"))
+        .mailDraftId;
+      subject = "Updated in Gmail";
+      const missing = randomUUID();
+      const reached = createDeferredPromise<void>(context.signal);
+      const release = createDeferredPromise<void>(context.signal);
+      const writes: unknown[] = [];
+      let active = 0;
+      let peak = 0;
+      server.use(
+        http.post(`${GMAIL}/drafts/send`, async ({ request }) => {
+          expect(request.headers.get("authorization")).toBe(
+            `Bearer ${gmail.token}`,
+          );
+          const input: unknown = await request.json();
+          writes.push(input);
+          active += 1;
+          peak = Math.max(peak, active);
+          if (active === concurrency) {
+            reached.resolve();
+          }
+          await release.promise;
+          active -= 1;
+          return HttpResponse.json({
+            id: randomUUID(),
+            threadId: "sent-thread",
+          });
+        }),
+      );
+      const sending = accept(
+        mail.sendThreadDrafts({
+          headers: as(actor),
+          params: { threadId: thread.id },
+          body: {
+            draftIds: [...draftIds, draftIds[0]!, missing, foreignDraft],
+          },
+        }),
+        [200],
+      );
+      await onRejection(
+        (async () => {
+          await Promise.race([
+            reached.promise,
+            sending.then(() => {
+              throw new Error(
+                "The batch completed before reaching the configured pool size",
+              );
+            }),
+          ]);
+          const inFlight = await listThread(actor, thread.id);
+          expect(inFlight.body).toMatchObject({
+            mails: expect.arrayContaining([
+              expect.objectContaining({ status: "sending" }),
+            ]),
+          });
+          expect((await send(actor, draftIds[0]!)).status).toBe(409);
+        })(),
+        () => {
+          release.resolve();
+        },
+      );
+      release.resolve();
+      expect((await sending).body.results).toStrictEqual([
+        ...draftIds.map((mailDraftId) => {
+          return { mailDraftId, outcome: "sent" };
+        }),
+        { mailDraftId: missing, outcome: "skipped", reason: "not_available" },
+        {
+          mailDraftId: foreignDraft,
+          outcome: "skipped",
+          reason: "not_available",
+        },
+      ]);
+      expect(peak).toBe(concurrency);
+      expect(writes).toHaveLength(providerIds.length);
+      const final = await listThread(actor, thread.id);
+      expect(final.status).toBe(200);
+      expect(final.body).toMatchObject({
+        mails: providerIds.map(() => {
+          return {
+            status: "sent",
+            subject: "Updated in Gmail",
+          };
+        }),
+      });
+    },
+  );
+
+  it("stops dispatching the remaining drafts after Gmail rate limits the batch", async () => {
+    mockEnv("MAIL_BATCH_SEND_CONCURRENCY", 1);
+    const { actor, gmail, thread } = await gmailMember();
+    const recorder = mockGmail(
+      gmail.token,
+      { first: gmailJson("first"), second: gmailJson("second") },
+      () => {
+        return new HttpResponse(null, { status: 429 });
+      },
+    );
+    const first = (await linked(actor, thread.id, "first")).mailDraftId;
+    const second = (await linked(actor, thread.id, "second")).mailDraftId;
+    const batch = await accept(
+      mail.sendThreadDrafts({
+        headers: as(actor),
+        params: { threadId: thread.id },
+        body: { draftIds: [first, second] },
+      }),
+      [200],
+    );
+    expect(batch.body.results).toStrictEqual([
+      { mailDraftId: first, outcome: "failed", reason: "rate_limited" },
+      { mailDraftId: second, outcome: "failed", reason: "rate_limited" },
+    ]);
+    expect(recorder.sends).toStrictEqual([{ id: "first" }]);
+    expect((await draftOf(actor, first)).status).toBe("draft");
+    expect((await draftOf(actor, second)).status).toBe("draft");
+  });
+
+  it("does not send a draft again after an ambiguous Gmail failure", async () => {
+    const { actor, gmail, thread } = await gmailMember();
+    const providerId = "batch-unknown";
+    const recorder = mockGmail(
+      gmail.token,
+      { [providerId]: gmailJson(providerId) },
+      () => {
+        return new HttpResponse(null, { status: 503 });
+      },
+    );
+    const { mailDraftId } = await linked(actor, thread.id, providerId);
+    const batch = await accept(
+      mail.sendThreadDrafts({
+        headers: as(actor),
+        params: { threadId: thread.id },
+        body: { draftIds: [mailDraftId] },
+      }),
+      [200],
+    );
+    expect(batch.body.results).toStrictEqual([
+      { mailDraftId, outcome: "unknown", reason: "unconfirmed" },
+    ]);
+    expect((await draftOf(actor, mailDraftId)).status).toBe("sending");
+    expect((await send(actor, mailDraftId)).status).toBe(409);
+    expect(recorder.sends).toStrictEqual([{ id: providerId }]);
   });
 
   it("mail-054 requires reconnect when Gmail rejects authorization during send with 401", async () => {

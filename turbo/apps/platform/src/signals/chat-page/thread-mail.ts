@@ -9,6 +9,7 @@ import {
 import { mailContract } from "@okouai/api-contracts/client/mail";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type {
+  MailBatchSendResult,
   MailDraftStatus,
   ThreadMailSummary,
 } from "@okouai/api-contracts/contracts/mail";
@@ -130,13 +131,152 @@ export function createMailSelectionSignals<Row extends MailSelectionItem>(
   };
 }
 
+function createSendThreadDrafts(
+  threadId: string,
+  registry: MailDraftCardSignalsRegistry,
+  selected$: State<ReadonlySet<string>>,
+  result$: State<MailResult | null>,
+) {
+  return command(
+    async (
+      { get, set },
+      draftIds: readonly string[],
+      signal: AbortSignal,
+    ): Promise<boolean> => {
+      const client = get(apiClient$)(mailContract);
+      const [request] = await Promise.allSettled([
+        accept(
+          client.sendThreadDrafts({
+            params: { threadId },
+            body: { draftIds: [...draftIds] },
+            fetchOptions: { signal },
+          }),
+          [200, 400, 401, 403, 404],
+          signal,
+          { showErrorToast: false },
+        ),
+      ]);
+      signal.throwIfAborted();
+      if (request.status === "fulfilled" && request.value.status === 404) {
+        // Older API builds lack this route. A 404 from the new route also
+        // occurs before any provider write is admitted.
+        return false;
+      }
+      const results = new Map<string, MailBatchSendResult["outcome"]>();
+      if (request.status === "fulfilled" && request.value.status === 200) {
+        for (const item of request.value.body.results) {
+          results.set(item.mailDraftId, item.outcome);
+        }
+      }
+      const fallback =
+        request.status === "rejected" || request.value.status === 200
+          ? "unknown"
+          : "failed";
+      const nextSelection = new Set(get(selected$));
+      const counts = { sent: 0, failed: 0, unknown: 0, skipped: 0 };
+      for (const id of draftIds) {
+        const outcome = results.get(id) ?? fallback;
+        counts[outcome] += 1;
+        if (outcome !== "failed") {
+          nextSelection.delete(id);
+        }
+      }
+      set(selected$, nextSelection);
+      set(result$, {
+        succeeded: counts.sent,
+        failed: counts.failed,
+        awaitingConfirmation: counts.unknown,
+        skipped: counts.skipped,
+      });
+      // Only invalidate cards already loaded here. The list GET can refresh
+      // the rest from stored summaries without reads for every selected draft.
+      const submitted = new Set(draftIds);
+      for (const card of get(registry.values$)) {
+        if (submitted.has(card.mailDraftId)) {
+          set(card.reloadDraft$);
+        }
+      }
+      return true;
+    },
+  );
+}
+
+function createSerialMailOperation<Row extends MailSelectionItem>(
+  registry: MailDraftCardSignalsRegistry,
+  selection: ReturnType<typeof createMailSelectionSignals<Row>>,
+  result$: State<MailResult | null>,
+) {
+  return command(
+    async (
+      { get, set },
+      pending: MailConfirmation<Row>,
+      ownerSignal: AbortSignal,
+      signal: AbortSignal,
+    ) => {
+      // A selection from the thread-wide list can include drafts with no mounted card.
+      const drafts = pending.mails.map(({ mailDraftId }) => {
+        const href = `/mail/drafts/${mailDraftId}`;
+        return set(registry.register$, {
+          mailDraftId,
+          href,
+          originalUrl: new URL(href, window.location.origin).href,
+        });
+      });
+      set(registry.subscribe$, ownerSignal);
+      let succeeded = 0;
+      let failed = 0;
+      let awaitingConfirmation = 0;
+      let skipped = 0;
+      for (const draft of drafts) {
+        signal.throwIfAborted();
+        // Re-read the explicit source before each turn; never widen a confirmation
+        // to the full thread or send a row which stopped being ready.
+        const source = await get(selection.mails$);
+        signal.throwIfAborted();
+        const current = source.find((row) => {
+          return row.mailDraftId === draft.mailDraftId;
+        });
+        if (!current || !isActionableMail(current, pending.action)) {
+          skipped += 1;
+        } else {
+          const outcome = await set(draft.mutate$, pending.action, signal);
+          signal.throwIfAborted();
+          if (outcome.outcome === "sent" || outcome.outcome === "deleted") {
+            succeeded += 1;
+          } else if (outcome.outcome === "unknown") {
+            awaitingConfirmation += 1;
+          } else if (outcome.outcome === "failed") {
+            failed += 1;
+          } else {
+            skipped += 1;
+          }
+          if (outcome.outcome !== "failed") {
+            const next = new Set(get(selection.selected$));
+            next.delete(draft.mailDraftId);
+            set(selection.selected$, next);
+          }
+        }
+        set(result$, { succeeded, failed, awaitingConfirmation, skipped });
+      }
+    },
+  );
+}
+
 export function createMailBulkSignals<Row extends MailSelectionItem>(
   registry: MailDraftCardSignalsRegistry,
   selection: ReturnType<typeof createMailSelectionSignals<Row>>,
   refresh$: Command<void, []>,
   pending$: State<MailConfirmation<Row> | null>,
-  result$: State<MailResult | null>,
+  options: {
+    readonly result$: State<MailResult | null>;
+    readonly threadId?: string;
+  },
 ) {
+  const { result$, threadId } = options;
+  const sendThreadDrafts$ = threadId
+    ? createSendThreadDrafts(threadId, registry, selection.selected$, result$)
+    : null;
+  const serial$ = createSerialMailOperation(registry, selection, result$);
   const resetOperation$ = resetSignal();
   const prepareMails$ = command(
     async (
@@ -189,51 +329,29 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
       }
     };
     signal.addEventListener("abort", retire, { once: true });
-    // A selection from the thread-wide list can include drafts with no mounted card.
-    const drafts = pending.mails.map(({ mailDraftId }) => {
-      const href = `/mail/drafts/${mailDraftId}`;
-      return set(registry.register$, {
-        mailDraftId,
-        href,
-        originalUrl: new URL(href, window.location.origin).href,
-      });
-    });
-    set(registry.subscribe$, ownerSignal);
-    let succeeded = 0;
-    let failed = 0;
-    let awaitingConfirmation = 0;
-    let skipped = 0;
-    for (const draft of drafts) {
+    if (
+      sendThreadDrafts$ &&
+      pending.action === "send" &&
+      pending.mails.length > 1 &&
+      pending.mails.length <= 100
+    ) {
+      const handled = await set(
+        sendThreadDrafts$,
+        pending.mails.map((mail) => {
+          return mail.mailDraftId;
+        }),
+        signal,
+      );
       signal.throwIfAborted();
-      // Re-read the explicit source before each turn; never widen a confirmation
-      // to the full thread or send a row which stopped being ready.
-      const source = await get(selection.mails$);
-      signal.throwIfAborted();
-      const current = source.find((row) => {
-        return row.mailDraftId === draft.mailDraftId;
-      });
-      if (!current || !isActionableMail(current, pending.action)) {
-        skipped += 1;
-      } else {
-        const outcome = await set(draft.mutate$, pending.action, signal);
-        signal.throwIfAborted();
-        if (outcome.outcome === "sent" || outcome.outcome === "deleted") {
-          succeeded += 1;
-        } else if (outcome.outcome === "unknown") {
-          awaitingConfirmation += 1;
-        } else if (outcome.outcome === "failed") {
-          failed += 1;
-        } else {
-          skipped += 1;
-        }
-        if (outcome.outcome !== "failed") {
-          const next = new Set(get(selection.selected$));
-          next.delete(draft.mailDraftId);
-          set(selection.selected$, next);
-        }
+      if (handled) {
+        signal.removeEventListener("abort", retire);
+        set(pending$, null);
+        set(refresh$);
+        return;
       }
-      set(result$, { succeeded, failed, awaitingConfirmation, skipped });
     }
+    await set(serial$, pending, ownerSignal, signal);
+    signal.throwIfAborted();
     signal.removeEventListener("abort", retire);
     set(pending$, null);
     set(refresh$);
@@ -469,13 +587,10 @@ export function createThreadMailSignals(
     pending$,
     result$,
   );
-  const bulk = createMailBulkSignals(
-    registry,
-    selection,
-    refresh$,
-    pending$,
+  const bulk = createMailBulkSignals(registry, selection, refresh$, pending$, {
     result$,
-  );
+    threadId,
+  });
   const menuAnchor$ = state<HTMLElement | null>(null);
   return {
     ...location,

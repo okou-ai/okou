@@ -5,6 +5,17 @@ import type { mailContract as OriginalMailContract } from "../contracts/mail";
 import type { ClientDescriptor } from "./types";
 
 export const mailContract: ClientDescriptor<typeof OriginalMailContract> = {
+  sendThreadDrafts: {
+    method: "POST",
+    path: "/api/mail/threads/:threadId/drafts/batch-send",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
   listThreadMail: {
     method: "GET",
     path: "/api/mail/threads/:threadId/drafts",

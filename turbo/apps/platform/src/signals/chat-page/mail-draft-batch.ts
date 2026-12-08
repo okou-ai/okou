@@ -295,13 +295,9 @@ function createMailDraftBatchSignals(
     result$,
     initialSelection,
   );
-  const bulk = createMailBulkSignals(
-    registry,
-    selection,
-    refresh$,
-    pending$,
+  const bulk = createMailBulkSignals(registry, selection, refresh$, pending$, {
     result$,
-  );
+  });
   const initializeSelection$ = command(
     async ({ get, set }, signal: AbortSignal) => {
       if (get(selection.selected$) !== initialSelection) {

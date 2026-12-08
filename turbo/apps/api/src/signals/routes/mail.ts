@@ -7,6 +7,7 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
+import { sendThreadMailDrafts$ } from "../services/mail-batch-send.service";
 import {
   deleteMailDraft$,
   getMailDraftAttachment$,
@@ -217,6 +218,32 @@ const sendDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     : mutationResponse(result);
 });
 
+const sendThreadDraftsParams$ = pathParamsOf(mailContract.sendThreadDrafts);
+const sendThreadDraftsBody$ = bodyResultOf(mailContract.sendThreadDrafts);
+const sendThreadDraftsInner$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const auth = get(organizationAuthContext$);
+    const body = await get(sendThreadDraftsBody$);
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
+    const results = await set(
+      sendThreadMailDrafts$,
+      {
+        orgId: auth.orgId,
+        userId: auth.userId,
+        ...get(sendThreadDraftsParams$),
+        ...body.data,
+      },
+      signal,
+    );
+    return results === null
+      ? notFound("Chat thread not found")
+      : { status: 200 as const, body: { results } };
+  },
+);
+
 const mailDraftLinkAuth = Object.freeze({
   requireOrganization: true,
   missingOrganizationStatus: 401 as const,
@@ -232,6 +259,10 @@ const mailDraftHumanAuth = Object.freeze({
 });
 
 export const mailRoutes: readonly RouteEntry[] = [
+  {
+    route: mailContract.sendThreadDrafts,
+    handler: authRoute(mailDraftHumanAuth, sendThreadDraftsInner$),
+  },
   {
     route: mailContract.listThreadMail,
     handler: authRoute(mailDraftHumanAuth, listThreadMailInner$),
