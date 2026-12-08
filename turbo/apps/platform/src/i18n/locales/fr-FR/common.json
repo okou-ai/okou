@@ -5865,6 +5865,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Ajouter un appareil",
+    "description": "Enregistrez un réseau pour connecter vos appareils.",
+    "discard": "Abandonner les modifications",
+    "discardHelp": "Vos identifiants et modifications non enregistrés seront effacés.",
+    "discardTitle": "Abandonner cette configuration ?",
+    "done": "Terminé",
+    "getCredentials": "Obtenir les identifiants",
+    "hideGuide": "Masquer le guide",
+    "notTested": "La connexion de l’appareil n’a pas été testée.",
+    "oauthCredentials": "Identifiants OAuth",
+    "pasteHelp": "Vous pouvez coller les deux en-têtes CF-Access dans l’un des champs.",
+    "saved": "Réseau enregistré",
+    "savedHelp": "Utilisez ce réseau lors de l’ajout d’un appareil."
+  },
   "projects": {
     "archiveProject": "Archiver",
     "back": "Back",

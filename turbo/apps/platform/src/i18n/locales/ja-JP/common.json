@@ -5771,6 +5771,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "デバイスを追加",
+    "description": "デバイスの接続時に使うネットワークを保存します。",
+    "discard": "変更を破棄",
+    "discardHelp": "未保存の認証情報と変更が消去されます。",
+    "discardTitle": "この設定を破棄しますか？",
+    "done": "完了",
+    "getCredentials": "認証情報を取得",
+    "hideGuide": "ガイドを閉じる",
+    "notTested": "デバイスの接続はまだテストされていません。",
+    "oauthCredentials": "OAuth 認証情報",
+    "pasteHelp": "2 つの CF-Access ヘッダーをどちらかの欄にまとめて貼り付けられます。",
+    "saved": "ネットワークを保存しました",
+    "savedHelp": "デバイスの追加時にこのネットワークを使用できます。"
+  },
   "projects": {
     "archiveProject": "アーカイブ",
     "back": "Back",

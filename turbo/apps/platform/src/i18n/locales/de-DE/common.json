@@ -5798,6 +5798,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Gerät hinzufügen",
+    "description": "Speichere ein Netzwerk, um deine Geräte damit zu verbinden.",
+    "discard": "Änderungen verwerfen",
+    "discardHelp": "Deine ungespeicherten Zugangsdaten und Änderungen werden gelöscht.",
+    "discardTitle": "Diese Einrichtung verwerfen?",
+    "done": "Fertig",
+    "getCredentials": "Zugangsdaten abrufen",
+    "hideGuide": "Anleitung ausblenden",
+    "notTested": "Die Geräteverbindung wurde noch nicht getestet.",
+    "oauthCredentials": "OAuth-Zugangsdaten",
+    "pasteHelp": "Du kannst beide CF-Access-Header in eines der Felder einfügen.",
+    "saved": "Netzwerk gespeichert",
+    "savedHelp": "Verwende dieses Netzwerk beim Hinzufügen eines Geräts."
+  },
   "projects": {
     "archiveProject": "Archivieren",
     "back": "Back",

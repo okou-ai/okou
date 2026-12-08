@@ -48,14 +48,26 @@ export function useRemoteNetworkOrganization() {
         return $.remoteNetworkScope.unknownOrganization;
       });
 }
+const scopeLayout = {
+  compact: "grid gap-3 sm:flex sm:gap-6",
+  detailed: "grid gap-3 sm:grid-cols-2",
+} as const;
+const scopeOptionStyle = {
+  compact:
+    "flex cursor-default items-start gap-2 rounded-lg hover:bg-gray-50 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50",
+  detailed:
+    "flex cursor-default items-start gap-3 rounded-lg border border-control-border p-3.5 hover:bg-gray-50 has-data-checked:border-primary has-data-checked:bg-gray-50 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50",
+} as const;
 export function RemoteNetworkScopeField({
   provider,
   config,
   disabled,
+  compact = false,
 }: {
   readonly provider: RemoteNetworkProvider;
   readonly config: ScopedCloudflareAccessConfig | null;
   readonly disabled: boolean;
+  readonly compact?: boolean;
 }) {
   const { t } = useTranslation();
   const organization = useRemoteNetworkOrganization();
@@ -90,7 +102,7 @@ export function RemoteNetworkScopeField({
         })}
         value={scope}
         disabled={disabled}
-        className="grid gap-3 sm:grid-cols-2"
+        className={scopeLayout[compact ? "compact" : "detailed"]}
         onValueChange={(value) => {
           if (value !== "personal" && value !== "organization") {
             return;
@@ -114,7 +126,7 @@ export function RemoteNetworkScopeField({
           return (
             <label
               key={value}
-              className="flex cursor-default items-start gap-3 rounded-lg border border-control-border p-3.5 hover:bg-gray-50 has-data-checked:border-primary has-data-checked:bg-gray-50 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50"
+              className={scopeOptionStyle[compact ? "compact" : "detailed"]}
             >
               <Radio
                 value={value}
@@ -133,7 +145,13 @@ export function RemoteNetworkScopeField({
                       : $.remoteNetworkScope.members;
                   })}
                 </strong>
-                <span className="text-xs leading-5 text-muted-foreground">
+                <span
+                  className={
+                    compact
+                      ? "sr-only"
+                      : "text-xs leading-5 text-muted-foreground"
+                  }
+                >
                   {t(
                     ($) => {
                       return value === "personal"

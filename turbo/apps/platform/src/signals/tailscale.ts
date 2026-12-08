@@ -264,11 +264,12 @@ export const mountTailscaleSecrets$ = onRef(
   }),
 );
 
-export const openTailscaleDialog$ = command(
+const prepareTailscaleDialog$ = command(
   async (
     { get, set },
     kind: TailscaleOperation,
     config: TailscaleConfig | null,
+    updateLocation: boolean,
     signal: AbortSignal,
   ) => {
     const [identity, admin] = await Promise.all([
@@ -293,9 +294,25 @@ export const openTailscaleDialog$ = command(
       kind,
       config,
     });
-    if (kind === "create" || kind === "edit") {
+    if (updateLocation && (kind === "create" || kind === "edit")) {
       set(openRemoteNetworkEditor$, "tailscale", config?.id ?? null);
     }
+  },
+);
+
+export const openTailscaleDialog$ = command(
+  (
+    { set },
+    kind: TailscaleOperation,
+    config: TailscaleConfig | null,
+    signal: AbortSignal,
+  ) => {
+    return set(prepareTailscaleDialog$, kind, config, true, signal);
+  },
+);
+export const startTailscaleCreation$ = command(
+  ({ set }, signal: AbortSignal) => {
+    return set(prepareTailscaleDialog$, "create", null, false, signal);
   },
 );
 

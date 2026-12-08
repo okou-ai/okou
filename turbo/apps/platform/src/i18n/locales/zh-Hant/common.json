@@ -5771,6 +5771,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "新增裝置",
+    "description": "儲存網路，以便連接裝置時使用。",
+    "discard": "放棄變更",
+    "discardHelp": "未儲存的憑證和變更將被清除。",
+    "discardTitle": "放棄此次設定？",
+    "done": "完成",
+    "getCredentials": "取得憑證",
+    "hideGuide": "收起指南",
+    "notTested": "尚未測試裝置連線。",
+    "oauthCredentials": "OAuth 憑證",
+    "pasteHelp": "可以將兩行 CF-Access 憑證貼到任一欄位。",
+    "saved": "網路已儲存",
+    "savedHelp": "新增裝置時可使用此網路。"
+  },
   "projects": {
     "archiveProject": "封存",
     "back": "返回",

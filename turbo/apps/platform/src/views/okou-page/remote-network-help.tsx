@@ -597,3 +597,40 @@ export function useRemoteNetworkGuidePage(provider: NetworkGuideProvider) {
     },
   };
 }
+
+export function RemoteNetworkInlineGuide({
+  provider,
+  tags,
+}: {
+  readonly provider: NetworkGuideProvider;
+  readonly tags: string;
+}) {
+  const { t } = useTranslation();
+  const steps = useGuideSteps(provider, tags);
+  return (
+    <aside className="grid content-start gap-4 rounded-lg bg-gray-50 p-4 text-sm">
+      <h3 className="font-medium">
+        {t(($) => {
+          return provider === "tailscale"
+            ? $.remoteNetworkGuide.tailscaleTitle
+            : $.remoteNetworkGuide.cloudflareTitle;
+        })}
+      </h3>
+      <ol className="grid gap-5">
+        {steps.map((step, index) => {
+          return (
+            <li key={step.title} className="grid grid-cols-[1.25rem_1fr] gap-2">
+              <span className="text-xs leading-6 text-muted-foreground">
+                {index + 1}
+              </span>
+              <div className="grid gap-2">
+                <h4 className="text-sm font-medium">{step.title}</h4>
+                <GuideActions step={step} />
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </aside>
+  );
+}

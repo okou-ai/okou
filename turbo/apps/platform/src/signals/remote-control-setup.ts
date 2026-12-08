@@ -18,7 +18,13 @@ import {
   updateSearchParams$,
   replaceSearchParams$,
 } from "./route.ts";
-import { resetSignal } from "./utils.ts";
+import { resetSignal, detach, Reason } from "./utils.ts";
+import { pageSignal$ } from "./page-signal.ts";
+import {
+  startPrivateNetworkDialog$,
+  closePrivateNetworkDialog$,
+  privateNetworkSaved$,
+} from "./private-network-dialog.ts";
 import {
   chooseSshAuthMethod$,
   chooseSshConnectionMode$,
@@ -787,13 +793,19 @@ export const saveRemoteVnc$ = command(
   },
 );
 
-export const setRemoteNetworkPicker$ = command(({ set }, open: boolean) => {
-  if (open) {
-    set(openRemoteNetworkEditor$, "add");
-  } else {
-    set(closeRemoteNetworkEditor$);
-  }
-});
+export const setRemoteNetworkPicker$ = command(
+  ({ get, set }, open: boolean) => {
+    if (open) {
+      set(openRemoteNetworkEditor$, "add");
+      detach(
+        set(startPrivateNetworkDialog$, get(pageSignal$)),
+        Reason.DomCallback,
+      );
+    } else {
+      set(closeRemoteNetworkEditor$);
+    }
+  },
+);
 export const chooseRemoteNetworkProvider$ = command(
   async (
     { get, set },
@@ -843,3 +855,16 @@ export const addComputerNetwork$ = command(
     set(updateSearchParams$, params);
   },
 );
+
+export const connectPrivateNetworkDevice$ = command(({ get, set }) => {
+  const saved = get(privateNetworkSaved$);
+  if (!saved) {
+    return;
+  }
+  set(closePrivateNetworkDialog$);
+  set(enterRemoteSetup$, "ssh", {
+    id: saved.id,
+    name: saved.name,
+    route: saved.provider === "tailscale" ? "tailscale" : "cloudflare_access",
+  });
+});
