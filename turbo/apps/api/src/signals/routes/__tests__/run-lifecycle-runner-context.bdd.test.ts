@@ -1206,9 +1206,9 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou ssh --help",
         "the relevant subcommand's `--help` before use",
         "okou ssh diagnose",
-        "okou ssh request-access",
         "okou vnc diagnose",
-        "okou vnc request-access",
+        "okou remote list --json",
+        "okou remote request-access",
       ]) {
         expect(prompt).toContain(expectedSnippet);
       }

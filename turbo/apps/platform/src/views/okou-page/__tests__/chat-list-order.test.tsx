@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -94,6 +95,7 @@ test.each(["Studio Mac", "Workshop Mac"] as const)(
     await setupPage({
       context,
       path: "/agents/c7000000-0000-4000-a000-000000000001/chat",
+      featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
     });
     const browse = await findFastControl("link", "Browse workflows");
     expect(browse).toHaveAttribute("href", "/workflows");
@@ -156,6 +158,7 @@ test("chat-list-configuration-003 applies tier and host changes without moving t
     context,
     path: `/chats/${configured.id}`,
     cachedChatThreadEvents: cachedChatListEvents(287, records),
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
   await page.content;
   await waitFor(() => {
