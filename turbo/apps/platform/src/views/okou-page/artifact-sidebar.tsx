@@ -1,4 +1,8 @@
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { addArtifactCheckboxContext$ } from "../../signals/okou-page/artifact-checkbox-context.ts";
+import type { ArtifactCheckboxSelection } from "../../lib/artifact-checkbox-context.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ApiError } from "../../lib/api-error.ts";
 import { ArtifactAccessCard } from "../components/artifact-access-card.tsx";
@@ -126,6 +130,7 @@ type ArtifactSidebarContentProps = {
   item?: ChatArtifactPreviewItem;
   markdownTree$?: MarkdownPreviewTreeComputed;
   markdownSelection?: ArtifactMarkdownSelection;
+  onCheckboxSelection?: (selection: ArtifactCheckboxSelection) => void;
   onBack?: () => void;
   onClose: () => void;
   /** The surface deleting the artifact; it decides what follows. */
@@ -150,6 +155,8 @@ export function ArtifactSidebar({
   );
   const item = detail.state === "hasData" ? detail.data : undefined;
   const setArtifactSourceRef = useSet(thread.feedback.setArtifactSourceRef$);
+  const addCheckboxContext = useSet(addArtifactCheckboxContext$);
+  const features = useLastResolved(featureSwitches$);
   const imageNavigation = thread.imageNavigation.sidebar;
   const pageSignal = useGet(pageSignal$);
   const neighbors = useLoadable(imageNavigation.neighbors$);
@@ -181,6 +188,24 @@ export function ArtifactSidebar({
             : undefined,
         }}
         item={item}
+        onCheckboxSelection={
+          item && features?.[FeatureSwitchKey.ArtifactCheckboxContext]
+            ? (selection) => {
+                addCheckboxContext(
+                  thread.composer.feedback,
+                  {
+                    type: "artifact",
+                    fileId: item.file.id,
+                    filenameSnapshot: item.file.filename,
+                    ...(item.file.artifactId
+                      ? { artifactId: item.file.artifactId }
+                      : {}),
+                  },
+                  selection,
+                );
+              }
+            : undefined
+        }
         markdownTree$={markdownTree$}
         markdownSelection={
           item
@@ -245,6 +270,7 @@ export function ArtifactSidebarContent({
   item,
   markdownTree$,
   markdownSelection,
+  onCheckboxSelection,
   onBack,
   onClose,
   deletionOrigin,
@@ -337,6 +363,7 @@ export function ArtifactSidebarContent({
       imageNavigation={imageNavigation}
       markdownTree$={markdownTree$}
       markdownSelection={selection}
+      onCheckboxSelection={viewerOnly ? undefined : onCheckboxSelection}
       onBack={onBack}
       syncTarget={syncTarget}
       text$={text$}
@@ -360,6 +387,7 @@ type ArtifactSidebarResolvedContentProps = {
   readonly imageNavigation?: ArtifactImageNavigationActions;
   readonly markdownTree$?: MarkdownPreviewTreeComputed;
   readonly markdownSelection?: ArtifactMarkdownSelection;
+  readonly onCheckboxSelection?: (selection: ArtifactCheckboxSelection) => void;
   readonly onBack?: () => void;
   readonly syncTarget?: ArtifactDownloadSyncTarget;
   readonly text$?: TextPreviewComputed;
@@ -381,6 +409,7 @@ function ArtifactSidebarResolvedContent({
   imageNavigation,
   markdownTree$,
   markdownSelection,
+  onCheckboxSelection,
   onBack,
   syncTarget,
   text$,
@@ -438,6 +467,7 @@ function ArtifactSidebarResolvedContent({
             fullscreen={fullscreen}
             markdownTree$={markdownTree$}
             markdownSelection={markdownSelection}
+            onCheckboxSelection={onCheckboxSelection}
             text$={text$}
           />
         )}
@@ -804,6 +834,7 @@ function ArtifactBody({
   fullscreen,
   markdownTree$,
   markdownSelection,
+  onCheckboxSelection,
   text$,
 }: {
   recovery: ReactNode;
@@ -818,6 +849,7 @@ function ArtifactBody({
   fullscreen: boolean;
   markdownTree$?: MarkdownPreviewTreeComputed;
   markdownSelection?: ArtifactMarkdownSelection;
+  onCheckboxSelection?: (selection: ArtifactCheckboxSelection) => void;
   text$?: TextPreviewComputed;
 }) {
   const { t } = useTranslation();
@@ -879,6 +911,7 @@ function ArtifactBody({
   if (kind === "html" || kind === "pdf") {
     return (
       <ArtifactIframeBody
+        onCheckboxSelection={onCheckboxSelection}
         resourceUrl={resourceUrl}
         kind={kind}
         filename={filename}
@@ -1311,12 +1344,14 @@ function ArtifactAudioBody({
 }
 
 function ArtifactIframeBody({
+  onCheckboxSelection,
   resourceUrl,
   kind,
   filename,
   artifactKind,
   fullscreen,
 }: {
+  onCheckboxSelection?: (selection: ArtifactCheckboxSelection) => void;
   resourceUrl: string | null;
   kind: "html" | "pdf";
   filename: string;
@@ -1339,6 +1374,7 @@ function ArtifactIframeBody({
   if (kind === "html") {
     const frame = (
       <AutoFocusedArtifactIframe
+        onCheckboxSelection={onCheckboxSelection}
         focusKey={`${resourceUrl}:${fullscreen ? "fullscreen" : "sidebar"}`}
         focusOnMount={fullscreen && !isPresentationHtml}
         src={resourceUrl}
