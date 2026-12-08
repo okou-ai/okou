@@ -1,19 +1,16 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.state.ChatSearchState
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -33,7 +30,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import kotlin.math.abs
@@ -44,6 +40,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -109,38 +106,57 @@ class WorkspaceSearchDirectoryTest {
     @Test
     @Config(qualifiers = "b+zh+Hans-w320dp-h800dp")
     fun stackedDarkDirectoryRowsAtTwoHundredPercentFitLocalizedText() {
-        val search = ChatSearchState()
-        compose.setContent {
-            CompositionLocalProvider(
-                LocalDensity provides Density(LocalDensity.current.density, 2f),
-            ) {
+        val fontScale = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            compose.activityRule.scenario.recreate()
+            assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
+            val search = ChatSearchState()
+            compose.setContent {
                 OkouTheme(true) {
                     Box(Modifier.width(320.dp)) { SearchWithDirectories(search, enabled = false) }
                 }
             }
-        }
-        val categories =
-            listOf(
-                "Workflows" to R.string.chat_search_directory_workflows,
-                "Connectors" to R.string.chat_search_directory_connectors,
-                "Artifacts" to R.string.chat_search_directory_artifacts,
-            )
-        val bounds = categories.map { (name, subtitle) ->
-            val tag = "search_directory_$name"
-            val row = compose.onNodeWithTag(tag).assertIsDisplayed().assertIsNotEnabled()
-            val layouts = mutableListOf<TextLayoutResult>()
-            compose
-                .onNode(
-                    hasText(compose.activity.getString(subtitle)) and
-                        hasAnyAncestor(hasTestTag(tag)),
-                    useUnmergedTree = true,
+            val categories =
+                listOf(
+                    Triple("Workflows", "工作流", "个人与共享"),
+                    Triple("Connectors", "连接器", "应用与 MCP"),
+                    Triple("Artifacts", "成果", "文件与站点"),
                 )
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            assertFalse(layouts.single().hasVisualOverflow)
-            row.getUnclippedBoundsInRoot()
+            val bounds = categories.map { (name, title, subtitle) ->
+                val tag = "search_directory_$name"
+                val row = compose.onNodeWithTag(tag).assertIsDisplayed().assertIsNotEnabled()
+                for (label in listOf(title, subtitle)) {
+                    val layouts = mutableListOf<TextLayoutResult>()
+                    val text =
+                        compose
+                            .onNode(
+                                hasText(label) and hasAnyAncestor(hasTestTag(tag)),
+                                useUnmergedTree = true,
+                            )
+                            .assertIsDisplayed()
+                    text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                        it(layouts)
+                    }
+                    val layout = layouts.single()
+                    assertFalse(
+                        "$label overflowed its ${layout.size} layout " +
+                            "(paragraph ${layout.multiParagraph.width}×${layout.multiParagraph.height}, " +
+                            "constraints ${layout.layoutInput.constraints})",
+                        layout.hasVisualOverflow,
+                    )
+                    assertEquals(
+                        label.length,
+                        layout.getLineEnd(layout.lineCount - 1, visibleEnd = true),
+                    )
+                }
+                row.getUnclippedBoundsInRoot()
+            }
+            assertTrue(bounds.all { it.left == 16.dp && it.right == 304.dp })
+            assertTrue(bounds.zipWithNext().all { (a, b) -> a.bottom < b.top })
+        } finally {
+            RuntimeEnvironment.setFontScale(fontScale)
         }
-        assertTrue(bounds.all { it.left == 16.dp && it.right == 304.dp })
-        assertTrue(bounds.zipWithNext().all { (a, b) -> a.bottom < b.top })
     }
 
     @Test
