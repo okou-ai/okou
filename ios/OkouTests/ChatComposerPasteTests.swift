@@ -197,8 +197,9 @@ final class ChatComposerPasteTests: XCTestCase {
     let oldWorkspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
     let replacement = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
     defer {
-      oldWorkspace.close()
-      replacement.close()
+      let closing = oldWorkspace.close()
+      await replacement.close().value
+      await closing.value
     }
     let file = try makeImage()
     let started = expectation(description: "Image provider started")
@@ -222,10 +223,11 @@ final class ChatComposerPasteTests: XCTestCase {
     oldWorkspace.newAttachmentDraft.importPastedImages([provider])
     await fulfillment(of: [started], timeout: 3)
     XCTAssertFalse(oldWorkspace.newAttachmentDraft.isReady)
-    oldWorkspace.close()
+    let closing = oldWorkspace.close()
     await fulfillment(of: [cancelled], timeout: 3)
     delivery.release()
     await fulfillment(of: [completed], timeout: 3)
+    await closing.value
     XCTAssertFalse(replacement.newAttachmentDraft.hasAttachments)
     XCTAssertFalse(oldWorkspace.newAttachmentDraft.hasAttachments)
     XCTAssertTrue(fixture.state.value.withLock { $0.preparations.isEmpty })
