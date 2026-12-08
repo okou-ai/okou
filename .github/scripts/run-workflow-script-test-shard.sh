@@ -157,21 +157,9 @@ fi
 
 requested_shard=$1
 
-# Reuse an already-installed rustup toolchain so workflow script tests that
-# invoke cargo in fixture directories never trigger internet toolchain downloads.
-if [[ -z "${RUSTUP_TOOLCHAIN:-}" ]] && command -v rustup >/dev/null 2>&1; then
-  installed_toolchain="$(
-    rustup toolchain list 2>/dev/null | awk '
-      /no installed/ || NF == 0 { next }
-      /\([^)]*default[^)]*\)/ { preferred = $1; exit }
-      !fallback { fallback = $1 }
-      END { if (preferred != "") print preferred; else if (fallback != "") print fallback }
-    '
-  )"
-  if [[ -n "$installed_toolchain" ]]; then
-    export RUSTUP_TOOLCHAIN="$installed_toolchain"
-  fi
-fi
+# shellcheck source=.github/scripts/tests/fixtures/use-installed-rust-toolchain.sh
+source "${SCRIPT_DIR}/tests/fixtures/use-installed-rust-toolchain.sh"
+use_installed_fixture_rust_toolchain
 
 declare -a shard_tests=()
 while read -r shard test_script; do
