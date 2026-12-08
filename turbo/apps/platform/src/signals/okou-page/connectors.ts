@@ -9,6 +9,7 @@ import { onRef, resetSignal } from "../utils.ts";
 import { createConnectorResourceSignals } from "./connector-overview.ts";
 import type { PlatformConnectorCatalogStatusItem } from "../connector-domain.ts";
 import {
+  createDebouncedConnectorKeyword,
   relatedConnectorCatalog,
   subscribeBuiltinConnectorChanges$,
   withConnectorCompletion,
@@ -226,9 +227,39 @@ function createConnectorTriggerSignals(
   return { triggerElement$, setTriggerRef$ };
 }
 
+function createAddDialogSearchSync(
+  addDialogSearch: ReturnType<typeof createDebouncedConnectorKeyword>,
+) {
+  return command(
+    (
+      { get, set },
+      current: ComposerConnectorUiState,
+      next: ComposerConnectorUiState,
+    ): void => {
+      if (!next.showAddDialog && current.showAddDialog) {
+        set(addDialogSearch.cancel$);
+        return;
+      }
+      if (next.addDialogSearch === current.addDialogSearch) {
+        return;
+      }
+      if (next.showAddDialog && next.addDialogSearch.trim()) {
+        set(
+          addDialogSearch.scheduleKeyword$,
+          next.addDialogSearch,
+          get(pageSignal$),
+        );
+      } else {
+        set(addDialogSearch.cancel$);
+      }
+    },
+  );
+}
+
 function createConnectorUiSignals(
   resources: ReturnType<typeof createConnectorResourceSignals>,
   chatAccess: ReturnType<typeof createChatConnectorAccessSignals>,
+  addDialogSearch: ReturnType<typeof createDebouncedConnectorKeyword>,
 ): Pick<
   ComposerConnectorSignals,
   | "connectorUiState$"
@@ -247,6 +278,7 @@ function createConnectorUiSignals(
   const internalUiState$ = state(initialComposerConnectorUiState());
   const { triggerElement$, setTriggerRef$ } =
     createConnectorTriggerSignals(chatAccess);
+  const syncAddDialogSearch$ = createAddDialogSearchSync(addDialogSearch);
   const resetBuiltinSubscription$ = resetSignal();
   const connectorUiState$ = computed((get): ComposerConnectorUiState => {
     return get(internalUiState$);
@@ -278,6 +310,7 @@ function createConnectorUiSignals(
       if (patch.selectedConnectorSlug) {
         set(resetBuiltinManualGrantForm$, patch.selectedConnectorSlug);
       }
+      set(syncAddDialogSearch$, current, next);
       set(internalUiState$, next);
     },
   );
@@ -350,14 +383,17 @@ export function createComposerConnectorSignals(
   const resources = createConnectorResourceSignals(threadId);
   const phoneAccess = createPhoneUseAccessSignals(resources, threadId);
   const chatAccess = createChatConnectorAccessSignals();
-  const ui = createConnectorUiSignals(resources, chatAccess);
+  const addDialogSearch = createDebouncedConnectorKeyword();
+  const ui = createConnectorUiSignals(resources, chatAccess, addDialogSearch);
   const addDialogKeyword$ = computed((get) => {
     return get(ui.connectorUiState$).addDialogSearch;
   });
   const addDialogCategory$ = computed((get) => {
     return get(ui.connectorUiState$).directoryCategory;
   });
-  const searchedCatalog$ = relatedConnectorCatalog(addDialogKeyword$);
+  const searchedCatalog$ = relatedConnectorCatalog(
+    addDialogSearch.debouncedFor(addDialogKeyword$),
+  );
   /**
    * A chosen category is fetched by name, so the directory holds all of it.
    * The browse response carries a slice per category, which is what the

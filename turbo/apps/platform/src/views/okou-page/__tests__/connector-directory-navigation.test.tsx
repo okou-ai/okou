@@ -5,7 +5,7 @@ import {
   catalogConnector,
 } from "./chat-capability-connector-test-helpers.ts";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
-import { screen, within, waitFor } from "@testing-library/react";
+import { fireEvent, screen, within, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
   click,
@@ -370,4 +370,65 @@ test("connectors-category-virtualization-001 the open category reserves space fo
       return /^span [1-9]\d*$/.test(row.style.gridRow);
     }),
   ).toBeTruthy();
+});
+
+test("connectors-catalog-debounce-001 rapid typing sends only the settled keyword and clearing cancels unsettled input", async () => {
+  const git = publicStatusItem({ connectorSlug: "github", label: "GitHub" });
+  const slack = publicStatusItem({ connectorSlug: "slack", label: "Slack" });
+  const requestedKeywords: string[] = [];
+  context.mocks.api(
+    connectorCatalogContract.discovery,
+    ({ query, respond }) => {
+      if (query.keyword) {
+        requestedKeywords.push(query.keyword);
+      }
+      return respond(200, {
+        connectors:
+          query.keyword === "slack" ? [slack] : query.keyword ? [] : [git],
+        totalConnectorCount: 2,
+      });
+    },
+  );
+  await setupPage({ context, path: "/connectors" });
+  await findButton("Connect GitHub");
+  const field = screen.getByPlaceholderText("Find connectors");
+  for (const value of ["s", "sl", "sla", "slac", "slack"]) {
+    fireEvent.change(field, { target: { value } });
+    expect(field).toHaveValue(value);
+  }
+  await findButton("Connect Slack");
+  expect(requestedKeywords).toStrictEqual(["slack"]);
+
+  fireEvent.change(field, { target: { value: "discarded" } });
+  fireEvent.change(field, { target: { value: "" } });
+  await findButton("Connect GitHub");
+  expect(requestedKeywords).toStrictEqual(["slack"]);
+});
+
+test("connector-directory-debounce-002 composer add-connectors dialog debounces search to the settled keyword", async () => {
+  const git = publicStatusItem({ connectorSlug: "github", label: "GitHub" });
+  const slack = publicStatusItem({ connectorSlug: "slack", label: "Slack" });
+  const requestedKeywords: string[] = [];
+  context.mocks.api(
+    connectorCatalogContract.discovery,
+    ({ query, respond }) => {
+      if (query.keyword) {
+        requestedKeywords.push(query.keyword);
+      }
+      return respond(200, {
+        connectors:
+          query.keyword === "slack" ? [slack] : query.keyword ? [] : [git],
+        totalConnectorCount: 2,
+      });
+    },
+  );
+  const catalog = await directory();
+  await findButton("Connect GitHub");
+  const field = within(catalog).getByRole("textbox");
+  for (const value of ["s", "sl", "sla", "slac", "slack"]) {
+    fireEvent.change(field, { target: { value } });
+    expect(field).toHaveValue(value);
+  }
+  await findButton("Connect Slack");
+  expect(requestedKeywords).toStrictEqual(["slack"]);
 });
