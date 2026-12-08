@@ -252,12 +252,13 @@ internal fun rememberConversationMotion(
 ): ConversationMotion {
     val presented = remember { PresentedConversation() }
     val playing = remember { mutableStateListOf<ConversationArrivalAnimation>() }
+    val trackPlacement = frame.output.messages.isEmpty()
     val starting =
         if (following) {
             presented.arrivals(frame)?.let { arrivals ->
                 ConversationArrivalAnimation(
                     arrivals,
-                    frame.timeline.takeIf { arrivals.movesRows },
+                    frame.timeline.takeIf { trackPlacement && arrivals.movesRows },
                     frame.hasFollowup,
                 )
             }
@@ -276,6 +277,9 @@ internal fun rememberConversationMotion(
             }
         }
     }
+    // Even snap placement keeps the previous offset until a frame arrives. In a reverse
+    // list that offset combines with the new height and briefly shifts the growing reply.
+    if (!trackPlacement) return ConversationMotion(visible, null)
     val lastPlacement = visible.lastOrNull { it.placementTimeline != null }
     val arrivalLayout =
         lastPlacement != null &&

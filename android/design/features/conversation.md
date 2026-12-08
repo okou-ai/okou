@@ -218,13 +218,14 @@ decelerating entry. Lift them 10dp into their final position. When an
 activity header hands off to the first reply, apply the entrance to the
 summary and content while keeping the Okou name and avatar fully visible.
 Fade only the new body for a later reply in the same turn. Apply the
-entrance to the first visible streaming chunk and let later chunks grow
-directly in place. A delayed suggestion for the same visible completion
+entrance to the first visible streaming chunk. Use direct list placement
+throughout streaming so the reply and adjacent rows use the same layout
+each time the text grows. A delayed suggestion for the same visible completion
 fades in over 150ms.
 
-When following the end, give existing rows 200ms with standard easing
-to make room for newly arriving rows. Use the final measured geometry
-throughout for the reading anchor and automatic read. Short transcripts
+When following the end outside streaming, give existing rows 200ms with
+standard easing to make room for newly arriving rows. Use the final measured
+geometry throughout for the reading anchor and automatic read. Short transcripts
 keep their top alignment and use the entrance even when no row moves.
 All durations and easing follow [shared motion](../shared/components.md#motion).
 
