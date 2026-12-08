@@ -23,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -81,19 +80,23 @@ internal fun ConnectorConversationCard(
         return
     }
     val action = request.action
+    val account = entry?.account
+    val reuseAccount =
+        action is Authorize && action.connectionId == null && account?.connected == true
     val title =
         when (action) {
             is Authorize ->
-                if (action.connectionId == null) R.string.connector_connect
-                else R.string.connector_reauthorize
+                if (action.connectionId != null || account?.connected == false)
+                    R.string.connector_reauthorize
+                else R.string.connector_connect
             is MemberApproval -> R.string.chat_connector_member_approval
             else -> R.string.chat_connector_review_permissions
         }
     val phase = entry?.phase ?: Phase.Initial
-    var review by rememberSaveable(id) { mutableStateOf(false) }
+    var review by remember(id) { mutableStateOf(false) }
     FailureFeedbackCard(title, modifier, testTag = "connector-conversation-card") {
         when (action) {
-            is Authorize ->
+            is Authorize -> {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -101,6 +104,11 @@ internal fun ConnectorConversationCard(
                     ConnectorMark(entry?.icon, 24.dp)
                     Text(entry?.label ?: action.slug)
                 }
+                account?.label?.let { CardText(it) }
+                if (reuseAccount && phase == Phase.Ready) {
+                    CardText(stringResource(R.string.connector_connected))
+                }
+            }
             is MemberApproval -> {
                 entry?.member?.let { CardText(it.label) }
                 CardText(stringResource(R.string.chat_connector_member_scope))
@@ -129,7 +137,9 @@ internal fun ConnectorConversationCard(
                 Phase.Reading -> null
                 Phase.ReadFailed -> R.string.chat_remote_check_failed
                 Phase.ApplyFailed -> R.string.chat_connector_apply_failed
-                Phase.Applied -> R.string.chat_connector_saved
+                Phase.Applied ->
+                    if (action is Authorize) R.string.connector_connected
+                    else R.string.chat_connector_saved
                 Phase.Applying -> R.string.chat_connector_saving
                 Phase.Continuing -> R.string.chat_connector_sending
                 Phase.RetryFollowup -> R.string.chat_connector_followup_failed
@@ -147,7 +157,8 @@ internal fun ConnectorConversationCard(
                 Phase.Ready,
                 Phase.ApplyFailed ->
                     when (action) {
-                        is Authorize -> title
+                        is Authorize ->
+                            if (reuseAccount) R.string.chat_connector_continue else title
                         is MemberApproval ->
                             if (entry?.member?.enabled == true) R.string.chat_connector_continue
                             else R.string.chat_remote_allow
@@ -203,24 +214,29 @@ internal fun ConnectorConversationCard(
 @Composable
 internal fun ConnectorConversationAuthorizationHost(model: ConnectorConversationModel) {
     val snapshot by model.state.collectAsStateWithLifecycle()
-    val key = snapshot.authorizing ?: return
+    val panel = snapshot.authorizing ?: return
+    val key = panel.entryId
     val request = snapshot.entries[key]?.request?.action as? Authorize ?: return
     val authorization = model.authorization
     val state by authorization.uiState.collectAsStateWithLifecycle()
     val account =
-        request.connectionId?.let { id -> state.accountsFor(request.slug).find { it.id == id } }
+        panel.connectionId?.let { id -> state.accountsFor(request.slug).find { it.id == id } }
     val feedback = remember(key) { SnackbarHostState() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { authorization.resume() }
-    if (state.detail.data == null || request.connectionId != null && account == null) {
+    if (state.detail.data == null || panel.connectionId != null && account == null) {
         SettingsSheet(
-            title = stringResource(R.string.connector_connect),
+            title =
+                stringResource(
+                    if (panel.connectionId == null) R.string.connector_connect
+                    else R.string.connector_reauthorize,
+                ),
             onDismiss = model::closeAuthorization,
             fullScreenInShortWindow = true,
         ) {
             val failed =
                 state.detail.failure != null ||
                     state.accounts.failure != null ||
-                    request.connectionId != null && state.accounts.data != null
+                    panel.connectionId != null && state.accounts.data != null
             if (failed) {
                 CardText(stringResource(R.string.chat_remote_check_failed))
                 if (state.accounts.failure != null || state.detail.failure != null) {
@@ -252,7 +268,7 @@ private fun PermissionReviewSheet(
     onDismiss: () -> Unit,
     onConfirm: (PermissionDuration) -> Unit,
 ) {
-    var duration by rememberSaveable { mutableStateOf(entry.selectedDuration ?: action.duration) }
+    var duration by remember { mutableStateOf(entry.selectedDuration ?: action.duration) }
     var expanded by remember { mutableStateOf(false) }
     val busy = entry.phase == Phase.Applying
     val needed = entry.permissions.any { it.allowed != action.allow }

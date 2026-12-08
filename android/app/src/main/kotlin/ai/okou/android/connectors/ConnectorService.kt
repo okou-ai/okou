@@ -30,6 +30,8 @@ import ai.okou.android.api.generated.ConnectorAccountTargetRequestTargetVariant1
 import ai.okou.android.api.generated.ConnectorAccountTargetVariant1
 import ai.okou.android.api.generated.ConnectorAccountsConnectionsItemConnectionStatus
 import ai.okou.android.api.generated.ConnectorAccountsConnectionsItemTargetVariant1
+import ai.okou.android.api.generated.ConnectorAccountsDefaultConnectionConnectionStatus
+import ai.okou.android.api.generated.ConnectorAccountsDefaultConnectionTargetVariant1
 import ai.okou.android.api.generated.ConnectorAccountsQueryVariant1
 import ai.okou.android.api.generated.ConnectorAccountsQueryVariant1IncludeScopeMismatch
 import ai.okou.android.api.generated.ConnectorAccountsQueryVariant1Kind
@@ -156,6 +158,13 @@ internal data class ConnectorServiceDetail(
     val methods: List<ConnectorDetailConnectorAuthMethodsItem>,
     val googleSecurityWarning: Boolean,
     val hasPermissions: Boolean,
+)
+
+internal data class ConnectorConnectionReview(
+    val id: String,
+    val label: String?,
+    val authMethod: String,
+    val connected: Boolean,
 )
 
 internal data class ConnectorPermission(val name: String, val description: String?)
@@ -434,22 +443,60 @@ class ConnectorService(private val api: ApiClient) {
         return memberPolicy(result.allowed, result.enabled, result.expiresAt)
     }
 
-    internal suspend fun accountIsConnected(slug: String, id: String): Boolean {
-        val account = api.read {
-            connectorAccount(
-                it,
-                id,
-                ConnectorAccountQueryVariant1(ConnectorAccountQueryVariant1Kind.BUILTIN, slug),
+    internal suspend fun connection(slug: String, id: String?): ConnectorConnectionReview? {
+        if (id != null) {
+            val account = api.read {
+                connectorAccount(
+                    it,
+                    id,
+                    ConnectorAccountQueryVariant1(ConnectorAccountQueryVariant1Kind.BUILTIN, slug),
+                )
+            }
+            if (
+                account.id != id ||
+                    (account.target as? ConnectorAccountTargetVariant1)?.connectorSlug != slug
+            ) {
+                throw ApiFailure.IncompatibleResponse()
+            }
+            return ConnectorConnectionReview(
+                account.id,
+                account.displayName ?: account.externalEmail ?: account.externalUsername,
+                account.authMethod,
+                account.connectionStatus == ConnectorAccountConnectionStatus.CONNECTED &&
+                    account.scopeMismatch != true,
             )
         }
+        val account =
+            api.read {
+                    connectorAccounts(
+                        it,
+                        ConnectorAccountsQueryVariant1(
+                            ConnectorAccountsQueryVariant1Kind.BUILTIN,
+                            slug,
+                            ConnectorAccountsQueryVariant1IncludeScopeMismatch.TRUE,
+                            limit = 1,
+                        ),
+                    )
+                }
+                .defaultConnection ?: return null
         if (
-            (account.target as? ConnectorAccountTargetVariant1)?.connectorSlug != slug ||
-                account.id != id
+            (account.target as? ConnectorAccountsDefaultConnectionTargetVariant1)?.connectorSlug !=
+                slug
         ) {
             throw ApiFailure.IncompatibleResponse()
         }
-        return account.connectionStatus == ConnectorAccountConnectionStatus.CONNECTED
+        return ConnectorConnectionReview(
+            account.id,
+            account.displayName ?: account.externalEmail ?: account.externalUsername,
+            account.authMethod,
+            account.connectionStatus ==
+                ConnectorAccountsDefaultConnectionConnectionStatus.CONNECTED &&
+                account.scopeMismatch != true,
+        )
     }
+
+    internal suspend fun accountIsConnected(slug: String, id: String): Boolean =
+        connection(slug, id)?.connected == true
 
     internal suspend fun impact(slug: String, id: String): Long {
         val response = api.read {

@@ -1,5 +1,8 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CONNECTOR_CALENDAR
+import ai.okou.android.CONNECTOR_MANUAL_EXAMPLE
+import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
@@ -10,13 +13,18 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -42,6 +50,108 @@ class ConnectorConversationCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun builtinConnectContinuesAfterTheNativePanelVerifiesTheAccount() {
+        ConnectorApiFixture(includeGrantExamples = true).use { fixture ->
+            val sent = renderBuiltinConnect(fixture, CONNECTOR_MANUAL_EXAMPLE)
+            val connect = hasText("Connect account") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(connect, 10_000)
+            compose.onNode(connect).performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("connector-input"), 10_000)
+            assertEquals(0, sent.size)
+            compose
+                .onAllNodes(hasTestTag("connector-input"))[0]
+                .performTextReplacement("Example workspace")
+            compose.onNode(connect and hasAnyAncestor(hasTestTag("connector-sheet"))).performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
+
+            assertEquals(1, fixture.manualRequests.get())
+            assertEquals(threadId, sent.single().threadId)
+            assertEquals("Continue with the account", sent.single().prompt)
+        }
+    }
+
+    @Test
+    fun builtinConnectReusesTheHealthyDefaultWithoutOpeningAuthorization() {
+        ConnectorApiFixture().use { fixture ->
+            val sent = renderBuiltinConnect(fixture, CONNECTOR_CALENDAR)
+            val continueButton = hasText("Continue") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(continueButton, 10_000)
+            compose.onNodeWithText("工作日历").assertIsDisplayed()
+            assertEquals(0, sent.size)
+            compose.onNode(continueButton).performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
+
+            compose.onNode(hasTestTag("connector-sheet")).assertDoesNotExist()
+            assertEquals(threadId, sent.single().threadId)
+            assertEquals(
+                List(2) { "/api/connector-accounts/connections" to CONNECTOR_CALENDAR },
+                fixture.chatConnectorReads.toList(),
+            )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun builtinConnectOpensReconnectForTheExistingDefaultWhenItNeedsAttention() {
+        ConnectorApiFixture().use { fixture ->
+            val sent = renderBuiltinConnect(fixture, "slack")
+            val reauthorize = hasText("Reauthorize") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(reauthorize, 10_000)
+            compose.onNode(reauthorize).performClick()
+            val accountInSheet = hasText("示例团队") and hasAnyAncestor(hasTestTag("connector-sheet"))
+            compose.waitUntilAtLeastOneExists(accountInSheet, 10_000)
+            compose.onNode(accountInSheet).assertIsDisplayed()
+            assertEquals(0, sent.size)
+        }
+    }
+
+    private fun renderBuiltinConnect(
+        fixture: ConnectorApiFixture,
+        slug: String,
+    ): List<SendRequestVariant1> {
+        val sent = CopyOnWriteArrayList<SendRequestVariant1>()
+        val composer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun observeInput(threadId: String, eventId: String) =
+                    InputObservation(threadId, eventId, null)
+
+                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                    sent += request
+                    return AcceptedInput(checkNotNull(request.threadId))
+                }
+            }
+        val link =
+            "/connectors/$slug/connect?threadId=$threadId&callbackPrompt=Continue%20with%20the%20account"
+        compose.setContent {
+            val auth = viewModel {
+                ConnectorModel(
+                    fixture.service,
+                    authorized = { true },
+                    sessionFailure = { throw it },
+                )
+            }
+            val model = viewModel {
+                ConnectorConversationModel(fixture.service, composer, auth, {}, { throw it })
+            }
+            CompositionLocalProvider(LocalConnectorConversation provides model) {
+                OkouTheme(dark = false) {
+                    HistoryMarkdown(
+                        source = "[Connect]($link)",
+                        style = MaterialTheme.typography.bodyLarge,
+                        artifacts = null,
+                        messageId = "assistant-message",
+                        artifactTurnKey = "assistant-message",
+                        actionContext = ConversationActionContext(threadId),
+                    )
+                    ConnectorConversationAuthorizationHost(model)
+                }
+            }
+        }
+        return sent
+    }
 
     @Test
     fun batchRetryKeepsPriorGrantsAndFollowupRetryOnlySendsTheMessage() {

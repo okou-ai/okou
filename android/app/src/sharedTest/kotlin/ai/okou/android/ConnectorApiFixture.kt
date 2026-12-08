@@ -13,6 +13,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -567,25 +568,28 @@ internal class ConnectorApiFixture(
                     accountRetryAfterSeconds?.let { response.setHeader("Retry-After", it) }
                     return response
                 }
+                val limit = url.queryParameter("limit")?.toIntOrNull()
                 if (
                     querySlug == null ||
                         url.queryParameter("kind") != "builtin" ||
                         url.queryParameter("includeScopeMismatch") != "true" ||
-                        url.queryParameter("limit") != "100"
+                        limit == null ||
+                        limit !in 1..100
                 )
                     return rejected(400)
+                val matching =
+                    accounts
+                        .filterValues { it.slug == querySlug }
+                        .map { (id, account) -> account.row(id) }
                 json(
                     buildJsonObject {
-                        put(
-                            "connections",
-                            JsonArray(
-                                accounts
-                                    .filterValues { it.slug == querySlug }
-                                    .map { (id, account) -> account.row(id) },
-                            ),
-                        )
+                        put("connections", JsonArray(matching.take(limit)))
                         put("nextCursor", Json.parseToJsonElement("null"))
-                        put("defaultConnection", Json.parseToJsonElement("null"))
+                        put(
+                            "defaultConnection",
+                            matching.firstOrNull { it["isDefault"] == JsonPrimitive(true) }
+                                ?: Json.parseToJsonElement("null"),
+                        )
                     },
                 )
             }
@@ -880,7 +884,7 @@ internal class ConnectorApiFixture(
             put("target", target(slug))
             put("authMethod", authMethod)
             put("displayName", name)
-            put("isDefault", id == CONNECTOR_CALENDAR_PRIMARY)
+            put("isDefault", id == CONNECTOR_CALENDAR_PRIMARY || id == CONNECTOR_SLACK_ACCOUNT)
             put("externalId", Json.parseToJsonElement("null"))
             put("externalUsername", username)
             put("externalEmail", email)

@@ -680,10 +680,11 @@ original parameters. That page owns authorization and its status feedback.
 
 ### Connector and permission requests
 
-Show native connect and reconnect cards for builtin connectors. Open the
-existing connector authorization panel and use its verified connection
-receipt before continuing the chat. Open custom connect and reconnect in
-Custom Tabs with the original URL and its parameters.
+Show native connect and reconnect cards for builtin connectors. A connect
+card can continue with a healthy default account. When a default account
+needs attention, authorize that account in the existing connector panel.
+Use the panel's verified receipt before continuing the chat. Open custom
+connect and reconnect in Custom Tabs with the original URL and its parameters.
 
 Show the account and workspace scope before allowing member-wide access.
 Read the current account policy and offer continuation when it already

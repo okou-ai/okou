@@ -6,6 +6,7 @@ import ai.okou.android.chat.ConnectorConversationAction.Authorize
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.ConnectorConversationAction.Permissions
 import ai.okou.android.connectors.ConnectorBrandIcon
+import ai.okou.android.connectors.ConnectorConnectionReview
 import ai.okou.android.connectors.ConnectorConversationService
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult
@@ -73,6 +74,7 @@ internal constructor(
         val phase: Phase = Phase.Initial,
         val label: String? = null,
         val icon: ConnectorBrandIcon? = null,
+        val account: ConnectorConnectionReview? = null,
         val member: MemberApprovalReview? = null,
         val permissions: List<PermissionRow> = emptyList(),
         val selectedDuration: PermissionDuration? = null,
@@ -81,8 +83,10 @@ internal constructor(
 
     internal data class Snapshot(
         val entries: Map<String, Entry> = emptyMap(),
-        val authorizing: String? = null,
+        val authorizing: AuthorizationPanel? = null,
     )
+
+    internal data class AuthorizationPanel(val entryId: String, val connectionId: String?)
 
     private val mutable = MutableStateFlow(Snapshot(entries = recoveredEntries))
     internal val state = mutable.asStateFlow()
@@ -106,15 +110,16 @@ internal constructor(
     init {
         viewModelScope.launch {
             authorization.uiState.collect { snapshot ->
-                val id = mutable.value.authorizing ?: return@collect
+                val panel = mutable.value.authorizing ?: return@collect
+                val id = panel.entryId
                 val entry = mutable.value.entries[id] ?: return@collect
                 val requested = entry.request.action as? Authorize ?: return@collect
                 val verified = snapshot.action ?: return@collect
                 if (
                     verified.result == ConnectorResult.Authorized &&
                         verified.target.slug == requested.slug &&
-                        (requested.connectionId == null ||
-                            verified.target.connectionId == requested.connectionId)
+                        (panel.connectionId == null ||
+                            verified.target.connectionId == panel.connectionId)
                 ) {
                     closeAuthorization()
                     onConnectorChanged(requested.slug, verified.target.connectionId)
@@ -140,11 +145,22 @@ internal constructor(
                         } else {
                             when (val action = request.action) {
                                 is Authorize -> {
-                                    val catalogEntry = service.detail(action.slug).entry
+                                    val detail = service.detail(action.slug)
+                                    val account =
+                                        service.connection(action.slug, action.connectionId)
+                                    val canContinue =
+                                        action.connectionId == null && account?.connected == true
+                                    val canAuthorize =
+                                        detail.methods.any {
+                                            account == null || it.id == account.authMethod
+                                        }
                                     entry.copy(
-                                        phase = Phase.Ready,
-                                        label = catalogEntry.name,
-                                        icon = catalogEntry.icon,
+                                        phase =
+                                            if (canContinue || canAuthorize) Phase.Ready
+                                            else Phase.Unavailable,
+                                        label = detail.entry.name,
+                                        icon = detail.entry.icon,
+                                        account = account,
                                     )
                                 }
                                 is MemberApproval ->
@@ -208,10 +224,39 @@ internal constructor(
         val entry = mutable.value.entries[id] ?: return
         val action = entry.request.action as? Authorize ?: return
         if (entry.phase != Phase.Ready || mutable.value.authorizing != null) return
-        authorization.dismissAction()
-        authorization.setOpen(true, loadBrowse = false)
-        authorization.select(action.slug)
-        mutable.update { it.copy(authorizing = id) }
+        put(id, entry.copy(phase = Phase.Reading))
+        viewModelScope.launch {
+            try {
+                if (
+                    entry.request.prompt != null &&
+                        continuation.isRecorded(entry.request.threadId, id)
+                ) {
+                    put(id, entry.copy(phase = Phase.Sent))
+                    return@launch
+                }
+                val account = service.connection(action.slug, action.connectionId)
+                val updated = entry.copy(account = account)
+                if (action.connectionId == null && account?.connected == true) {
+                    complete(id, updated.copy(connectedAccountId = account.id))
+                    return@launch
+                }
+                put(id, updated)
+                if (mutable.value.authorizing != null) return@launch
+                authorization.dismissAction()
+                authorization.setOpen(true, loadBrowse = false)
+                authorization.select(action.slug)
+                mutable.update { it.copy(authorizing = AuthorizationPanel(id, account?.id)) }
+            } catch (error: ApiFailure) {
+                put(
+                    id,
+                    entry.copy(
+                        phase =
+                            if (error.targetUnavailable()) Phase.Unavailable else Phase.ReadFailed,
+                    ),
+                )
+                report(error)
+            }
+        }
     }
 
     internal fun closeAuthorization() {
