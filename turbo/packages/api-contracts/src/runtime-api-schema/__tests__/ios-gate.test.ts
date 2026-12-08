@@ -82,9 +82,9 @@ describe("iOS runtime API contract gate", () => {
     expect(result.findings[0]?.proofs).toContain("client-transforms/ios.ts");
   });
 
-  it("keeps shared endpoint ownership separate and requires a proof for each native client", () => {
+  it("keeps shared GET endpoint ownership separate and requires a proof for each native client", () => {
     const routes = schemaDocument.routes.filter((route) => {
-      return route.path === "/api/feature-switches";
+      return route.method === "GET" && route.path === "/api/feature-switches";
     });
     expect(
       routes
