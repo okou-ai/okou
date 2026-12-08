@@ -174,11 +174,14 @@ test("One confirmation sends more than twenty selected drafts, including unrende
   await waitFor(() => {
     expect(dialog).not.toBeInTheDocument();
   });
-  expect(mailbox.sends).toStrictEqual(
-    ids.filter((_, i) => {
-      return i !== 0 && i !== 1 && i !== 2 && i !== 24;
-    }),
-  );
+  // The dialog closes when the queue starts; the sends finish behind it.
+  await waitFor(() => {
+    expect(mailbox.sends).toStrictEqual(
+      ids.filter((_, i) => {
+        return i !== 0 && i !== 1 && i !== 2 && i !== 24;
+      }),
+    );
+  });
   await expect(findMailButton("Drafts", panel)).resolves.toHaveTextContent("3");
   await expect(findMailButton("Sent", panel)).resolves.toHaveTextContent("22");
   expect(mailbox.discards).toStrictEqual([]);
@@ -207,9 +210,11 @@ test("Sending the last appended draft keeps the remaining rows visible in the Dr
   await waitFor(() => {
     expect(dialog).not.toBeInTheDocument();
   });
+  await waitFor(() => {
+    expect(mailbox.sends).toStrictEqual(ids.slice(20));
+  });
   expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
   expect(mailButton("Next page", panel)).toBeNull();
-  expect(mailbox.sends).toStrictEqual(ids.slice(20));
   await findBatchSendButton(panel, "Send 20 emails");
 });
 

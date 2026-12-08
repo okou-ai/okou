@@ -292,13 +292,22 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends th
   try {
     click(await findMailButton("Send", dialog));
     await firstStarted.promise;
+    // The dialog only confirms; the queue continues behind it without
+    // blocking the page, and the panel keeps the selection locked.
     await waitFor(() => {
-      expect(mailButton("Send", dialog)).toBeDisabled();
+      expect(dialog).not.toBeInTheDocument();
     });
-    expect(mailButton("Cancel", dialog)).toBeDisabled();
-    expect(within(dialog).getByRole("status")).toHaveTextContent(
+    const footer = panel.querySelector("footer")!;
+    expect(within(footer).getByRole("progressbar")).toHaveAttribute(
+      "aria-valuetext",
       "Sending 1 of 2…",
     );
+    expect(mailButton("Send 2 emails", footer)).toBeDisabled();
+    expect(
+      within(batchRow(panel, second)).getByRole("checkbox", {
+        name: "Select Proposal 1",
+      }),
+    ).toHaveAttribute("aria-disabled", "true");
     expect(mailbox.sends).toStrictEqual([first]);
 
     // A provider event during the in-flight POST must not start a second write
@@ -317,7 +326,8 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends th
     await findBatchStatus(panel, first, "Sent");
     expect(mailbox.sends).toStrictEqual([first, second]);
     await waitFor(() => {
-      expect(within(dialog).getByRole("status")).toHaveTextContent(
+      expect(within(footer).getByRole("progressbar")).toHaveAttribute(
+        "aria-valuetext",
         "Sending 2 of 2…",
       );
     });
@@ -331,12 +341,12 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends th
     await within(panel).findByText("No drafts left");
     expect(mailButton("Expand all", panel)).toBeNull();
     // With nothing left to send, the footer keeps only the batch result.
-    const footer = panel.querySelector("footer");
-    expect(footer).not.toBeNull();
-    expect(within(footer!).getByRole("status")).toHaveTextContent(
+    const resultFooter = panel.querySelector("footer");
+    expect(resultFooter).not.toBeNull();
+    expect(within(resultFooter!).getByRole("status")).toHaveTextContent(
       "2 completed · 0 failed",
     );
-    expect(queryAllByRoleFast("button", footer!)).toHaveLength(0);
+    expect(queryAllByRoleFast("button", resultFooter!)).toHaveLength(0);
   } finally {
     if (!releaseFirst.settled()) {
       releaseFirst.resolve();

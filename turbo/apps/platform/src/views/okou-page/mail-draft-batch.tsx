@@ -74,7 +74,9 @@ export function MailDraftBatchPanel({
       aria-label={signals.title}
       data-testid="mail-draft-batch-panel"
       data-chat-thread-container-id={signals.threadId}
-      className="flex h-full w-full min-h-0 flex-col bg-background"
+      data-mail-draft-batch-panel={signals.href}
+      tabIndex={-1}
+      className="flex h-full w-full min-h-0 flex-col bg-background outline-none"
     >
       <header className="flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-3">
         <Mail size={18} className="shrink-0 text-muted-foreground" />
@@ -104,6 +106,14 @@ export function MailDraftBatchPanel({
       <MailDraftBatchConfirmation signals={signals} />
     </section>
   );
+}
+
+function mailDraftBatchPanelElement(href: string): HTMLElement | undefined {
+  return [
+    ...document.querySelectorAll<HTMLElement>("[data-mail-draft-batch-panel]"),
+  ].find((element) => {
+    return element.dataset.mailDraftBatchPanel === href;
+  });
 }
 
 function MailDraftBatchFilters({ signals }: BatchProps) {
@@ -933,16 +943,7 @@ function MailDraftBatchFooter({
   const shownCount = progress ? progress.total : count;
   let status;
   if (progress) {
-    status = (
-      <span className="text-xs text-muted-foreground">
-        {t(
-          ($) => {
-            return $.chat.mail.batch.sendProgress;
-          },
-          { current: progress.current, total: progress.total },
-        )}
-      </span>
-    );
+    status = <BatchFooterProgress {...progress} />;
   } else if (result && pending === null) {
     status = <MailDraftBatchResult result={result} />;
   } else if (count === null) {
@@ -960,7 +961,7 @@ function MailDraftBatchFooter({
     );
   }
   return (
-    <footer className="flex min-h-[57px] shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-4 py-3">
+    <footer className="relative flex min-h-[57px] shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-4 py-3">
       <div className="mr-auto flex min-w-0 items-center">{status}</div>
       {noDrafts ? null : (
         <Button
@@ -1042,25 +1043,35 @@ function BatchConfirmationRecipient({
   );
 }
 
-function BatchSendProgress({
+/**
+ * A confirmed batch runs behind a closed dialog, so a long queue never blocks
+ * the page. The footer's top edge fills as results arrive; nothing else moves.
+ */
+function BatchFooterProgress({
   current,
   done,
   total,
 }: ReturnType<typeof batchSendProgress>) {
   const { t } = useTranslation();
+  const label = t(
+    ($) => {
+      return $.chat.mail.batch.sendProgress;
+    },
+    { current, total },
+  );
   return (
-    <div role="status" className="min-w-0 space-y-2">
-      <p className="text-xs text-muted-foreground">
-        {t(
-          ($) => {
-            return $.chat.mail.batch.sendProgress;
-          },
-          { current, total },
-        )}
-      </p>
-      <div className="h-1 overflow-hidden rounded-full bg-muted">
+    <>
+      <div
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={done}
+        aria-valuetext={label}
+        className="absolute inset-x-0 -top-px h-0.5 overflow-hidden"
+      >
         <div
-          className="h-full w-[var(--mail-batch-progress)] rounded-full bg-foreground motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out"
+          className="h-full w-[var(--mail-batch-progress)] bg-foreground motion-safe:transition-[width] motion-safe:duration-300 motion-safe:ease-out"
           style={
             {
               "--mail-batch-progress": `${String((done / total) * 100)}%`,
@@ -1068,7 +1079,8 @@ function BatchSendProgress({
           }
         />
       </div>
-    </div>
+      <span className="truncate text-xs text-muted-foreground">{label}</span>
+    </>
   );
 }
 
@@ -1124,7 +1136,6 @@ function BatchConfirmationHeading({
 function MailDraftBatchConfirmation({ signals }: BatchProps) {
   const { t } = useTranslation();
   const pending = useGet(signals.pending$);
-  const result = useGet(signals.result$);
   const cancel = useSet(signals.cancel$);
   const [confirmation, confirm] = useLoadableSet(signals.confirm$);
   const signal = useGet(pageSignal$);
@@ -1132,9 +1143,12 @@ function MailDraftBatchConfirmation({ signals }: BatchProps) {
   const sending = pending?.action === "send";
   const quantity = pending?.mails.length ?? 0;
   const singleDraft = quantity === 1 ? pending?.mails[0]?.draft : undefined;
+  const confirmed = pending?.confirmed === true;
   return (
     <Dialog
-      open={pending !== null}
+      // The dialog only confirms. Once the queue starts it closes and progress
+      // continues in the footer, so a long batch never blocks the page.
+      open={pending !== null && !confirmed}
       onOpenChange={(open, details) => {
         if (!open && busy) {
           details.cancel();
@@ -1151,6 +1165,13 @@ function MailDraftBatchConfirmation({ signals }: BatchProps) {
         closeLabel={t(($) => {
           return $.chat.mail.manager.cancel;
         })}
+        finalFocus={() => {
+          // A confirmed queue disables the control that opened the dialog, so
+          // focus moves to the batch panel instead of falling to the page.
+          return confirmed
+            ? (mailDraftBatchPanelElement(signals.href) ?? true)
+            : true;
+        }}
       >
         <BatchConfirmationHeading
           sending={sending}
@@ -1158,11 +1179,7 @@ function MailDraftBatchConfirmation({ signals }: BatchProps) {
           singleDraft={singleDraft}
         />
         {pending && sending && quantity > 1 ? (
-          busy ? (
-            <BatchSendProgress {...batchSendProgress(pending, result)} />
-          ) : (
-            <BatchConfirmationRecipients mails={pending.mails} />
-          )
+          <BatchConfirmationRecipients mails={pending.mails} />
         ) : null}
         <DialogFooter>
           <Button
