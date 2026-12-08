@@ -1214,6 +1214,11 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
                 }
             }
             org.junit.Assert.assertTrue(indicatorReads.get() >= 2)
+            // Returning from Settings starts a history read. Finish it before installing the
+            // gate for a distinct explicit refresh, which otherwise coalesces with that read.
+            compose.waitUntil(10_000) {
+                compose.runOnIdle { model.uiState.value.phase == HistoryPhase.Ready }
+            }
             compose.onNodeWithTag("conversation").performScrollToIndex(1)
             val message = compose.onNodeWithText("Hello history")
             val input = compose.onNode(hasTestTag("message_input") and hasSetTextAction())
