@@ -26,6 +26,43 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 
 @Serializable
+data class BrowserAuthorizationRequest(
+    val `id`: String,
+    val `chatThreadId`: String,
+    val `expiresAt`: String,
+    val `completedAt`: String?,
+    val `cloudBrowserEnabled`: Boolean,
+)
+
+@Serializable data object ApplyBrowserAuthorizationRequest
+
+@Serializable(with = CanonicalTrueSerializer::class) data object CanonicalTrue
+
+object CanonicalTrueSerializer : KSerializer<CanonicalTrue> {
+    override val descriptor = JsonPrimitive.serializer().descriptor
+
+    override fun deserialize(decoder: Decoder): CanonicalTrue {
+        val input =
+            decoder as? JsonDecoder ?: throw SerializationException("Expected JSON boolean literal")
+        if (input.decodeJsonElement() != JsonPrimitive(true))
+            throw SerializationException("Unexpected boolean literal")
+        return CanonicalTrue
+    }
+
+    override fun serialize(encoder: Encoder, value: CanonicalTrue) {
+        val output =
+            encoder as? JsonEncoder ?: throw SerializationException("Expected JSON boolean literal")
+        output.encodeJsonElement(JsonPrimitive(true))
+    }
+}
+
+@Serializable
+data class BrowserAuthorizationResult(
+    val `ok`: CanonicalTrue,
+    val `cloudBrowserEnabled`: CanonicalTrue,
+)
+
+@Serializable
 data class ConnectorDiscoveryConnectorsItemIcon(
     val `url`: String,
     val `invertInDarkMode`: Boolean,
@@ -1408,26 +1445,6 @@ enum class ConnectorAccountInspectionResultsItemVariant1ReconnectReason {
     @SerialName("configuration_incomplete") CONFIGURATION_INCOMPLETE,
     @SerialName("configuration_invalid") CONFIGURATION_INVALID,
     @SerialName("account_unavailable") ACCOUNT_UNAVAILABLE,
-}
-
-@Serializable(with = CanonicalTrueSerializer::class) data object CanonicalTrue
-
-object CanonicalTrueSerializer : KSerializer<CanonicalTrue> {
-    override val descriptor = JsonPrimitive.serializer().descriptor
-
-    override fun deserialize(decoder: Decoder): CanonicalTrue {
-        val input =
-            decoder as? JsonDecoder ?: throw SerializationException("Expected JSON boolean literal")
-        if (input.decodeJsonElement() != JsonPrimitive(true))
-            throw SerializationException("Unexpected boolean literal")
-        return CanonicalTrue
-    }
-
-    override fun serialize(encoder: Encoder, value: CanonicalTrue) {
-        val output =
-            encoder as? JsonEncoder ?: throw SerializationException("Expected JSON boolean literal")
-        output.encodeJsonElement(JsonPrimitive(true))
-    }
 }
 
 @Serializable

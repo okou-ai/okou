@@ -350,7 +350,6 @@ class ConversationUrlScannerTest {
         val validToken = "vm0_browser_user_action_${"A".repeat(43)}"
         val validUrls =
             listOf(
-                "/subscriptions/$accountId/reset?idempotencyKey=$requestId",
                 "/banking/access?reason=Check+balances&threadId=$threadId&callbackPrompt=Continue",
                 "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue",
                 // Non-app service origins stay ordinary links on /connectors/:slug/connect
@@ -371,6 +370,54 @@ class ConversationUrlScannerTest {
         )
         assertTrue(bareLinks("Path /banking/access-denied").isEmpty())
         assertEquals("/banking/access", bareLinks("Go to /banking/access.").single().destination)
+    }
+
+    @Test
+    fun browserAndCodexLinksKeepTheServerRequestAndExplicitContinuationScope() {
+        val token = "vm0_browser_authorization_request_${"A".repeat(43)}"
+        val authorization = "/browser/authorize/$token"
+        val callback =
+            "https://app.okou.ai$authorization?threadId=$threadId&callbackPrompt=Check+A+%2B+B"
+        val reset = "/subscriptions/$accountId/reset?idempotencyKey=$requestId"
+
+        assertEquals(
+            ConversationActionBlock.WorkspaceAction(
+                authorization,
+                ConversationWorkspaceRequest.Browser(token, threadId, null),
+            ),
+            classifyConversationActionUrl(authorization, context),
+        )
+        assertEquals(
+            ConversationActionBlock.WorkspaceAction(
+                callback,
+                ConversationWorkspaceRequest.Browser(token, threadId, "Check A + B"),
+            ),
+            classifyConversationActionUrl(callback, context),
+        )
+        assertEquals(
+            ConversationActionBlock.WorkspaceAction(
+                reset,
+                ConversationWorkspaceRequest.Reset(accountId, requestId),
+            ),
+            classifyConversationActionUrl(reset, context),
+        )
+        for (invalid in
+            listOf(
+                "/browser/authorize/not-a-request-token",
+                "$authorization?threadId=$otherThreadId&callbackPrompt=Continue",
+                "$authorization?threadId=$threadId",
+                "$callback&threadId=$threadId",
+                "$authorization#stale",
+                "$reset&idempotencyKey=$deviceId",
+                "$reset&callbackPrompt=Continue",
+            )) {
+            assertEquals(
+                ConversationActionBlock.Unavailable(invalid),
+                classifyConversationActionUrl(invalid, context),
+            )
+        }
+        assertNull(classifyConversationActionUrl("https://other.example$authorization", context))
+        assertNull(classifyConversationActionUrl(reset, null))
     }
 
     @Test

@@ -20,6 +20,19 @@ import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 internal interface CanonicalApi {
+    @GET("/api/browser/authorization-requests/{requestToken}")
+    suspend fun `browserAuthorizationRequest`(
+        @Header("Authorization") token: String,
+        @Path("requestToken") `pathRequestToken`: String,
+    ): Response<BrowserAuthorizationRequest>
+
+    @POST("/api/browser/authorization-requests/{requestToken}/apply")
+    suspend fun `applyBrowserAuthorizationRequest`(
+        @Header("Authorization") token: String,
+        @Path("requestToken") `pathRequestToken`: String,
+        @Body body: ApplyBrowserAuthorizationRequest,
+    ): Response<BrowserAuthorizationResult>
+
     @GET("/api/connector-catalog/discovery")
     suspend fun `connectorDiscovery`(
         @Header("Authorization") token: String,
@@ -469,6 +482,12 @@ internal interface CanonicalApi {
         @Header("Authorization") token: String,
         @Query("refresh") `queryRefresh`: String? = null,
     ): Response<RecoverySubscriptions>
+
+    @GET("/api/me/subscriptions/{id}")
+    suspend fun `personalSubscription`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<RecoverySubscriptionsSubscriptionsItem>
 
     @GET("/api/billing/status")
     suspend fun `recoveryBilling`(@Header("Authorization") token: String): Response<RecoveryBilling>

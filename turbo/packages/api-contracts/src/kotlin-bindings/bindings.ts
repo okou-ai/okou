@@ -70,7 +70,10 @@ import { chatRelationsContract } from "../contracts/chat-relations";
 import { artifactDownloadsContract } from "../contracts/artifact-downloads";
 import { artifactReferencesContract } from "../contracts/artifact-references";
 import { hostContract } from "../contracts/host";
-import { personalModelProviderAccountsByIdContract } from "../contracts/personal-model-providers";
+import {
+  personalModelProviderAccountsByIdContract,
+  personalSubscriptionsContract,
+} from "../contracts/personal-model-providers";
 import { connectedConnectorsContract } from "../contracts/connected-connectors";
 import {
   workflowAutomationsContract,
@@ -83,6 +86,7 @@ import { connectorCatalogContract } from "../contracts/connector-catalog";
 import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
 import { connectorPermissionsContract } from "../contracts/connector-permissions";
+import { browserAuthorizationRequestsContract } from "../contracts/browser";
 import {
   builtinConnectorAutomaticContract,
   builtinConnectorExternalCodeSessionContract,
@@ -325,6 +329,17 @@ const connectorBindings = [
 
 /** Only routes used by the installed native client, not every Web contract. */
 export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
+  {
+    name: "browserAuthorizationRequest",
+    response: "BrowserAuthorizationRequest",
+    route: browserAuthorizationRequestsContract.get,
+  },
+  {
+    name: "applyBrowserAuthorizationRequest",
+    request: "ApplyBrowserAuthorizationRequest",
+    response: "BrowserAuthorizationResult",
+    route: browserAuthorizationRequestsContract.apply,
+  },
   ...connectorBindings,
   {
     name: "artifactCatalog",
@@ -572,6 +587,11 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "recoverySubscriptions",
     response: "RecoverySubscriptions",
     route: thirdPartySubscriptionsMainContract.list,
+  },
+  {
+    name: "personalSubscription",
+    response: "RecoverySubscriptionsSubscriptionsItem",
+    route: personalSubscriptionsContract.get,
   },
   {
     name: "recoveryBilling",
@@ -895,6 +915,21 @@ const connectorTypeBindings: KotlinTypeBinding[] = connectorBindings.flatMap(
 );
 
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
+  {
+    name: "BrowserAuthorizationRequest",
+    schema: browserAuthorizationRequestsContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "ApplyBrowserAuthorizationRequest",
+    schema: browserAuthorizationRequestsContract.apply.body,
+    direction: "input",
+  },
+  {
+    name: "BrowserAuthorizationResult",
+    schema: browserAuthorizationRequestsContract.apply.responses[200],
+    direction: "output",
+  },
   ...new Map(
     connectorTypeBindings.map((binding) => {
       return [binding.name, binding] as const;
@@ -1327,10 +1362,16 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    name: "RecoverySubscriptionsSubscriptionsItem",
+    schema: personalSubscriptionsContract.get.responses[200],
+    direction: "output",
+    preserveOptionalNullable: ["subscriptionCredits"],
+    reusableOutput: true,
+  },
+  {
     name: "RecoverySubscriptions",
     schema: thirdPartySubscriptionsMainContract.list.responses[200],
     direction: "output",
-    preserveOptionalNullable: ["subscriptionCredits"],
   },
   {
     name: "RecoveryBilling",
