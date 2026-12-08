@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1238.4](https://github.com/okou-ai/okou/compare/app-v0.1238.3...app-v0.1238.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* **app:** polish project artifact mentions in the composer ([#55002](https://github.com/okou-ai/okou/issues/55002)) ([be7f770](https://github.com/okou-ai/okou/commit/be7f7702d9b72e0b178cf671a1eef8033e0ac8f1))
+
 ## [0.1238.3](https://github.com/okou-ai/okou/compare/app-v0.1238.2...app-v0.1238.3) (2026-12-08)
 
 
