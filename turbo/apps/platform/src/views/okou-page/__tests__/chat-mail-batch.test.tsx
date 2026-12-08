@@ -204,6 +204,52 @@ test("One batch card opens the existing sidebar, expands without sending, and se
   expect(location.pathname).toBe(RUN_PATH);
 });
 
+test("A batch card stays reviewable while a member draft is still loading", async () => {
+  const first = batchMailId(1);
+  const second = batchMailId(2);
+  const mailbox = installBatchMailApi(context, [
+    [first, batchGmailDraft(1)],
+    [second, batchGmailDraft(2)],
+  ]);
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(mailContract.getDraft, async ({ params, respond }) => {
+    const id = params.mailDraftId.toLowerCase();
+    if (id === second) {
+      await release.promise;
+    }
+    return respond(200, mailResponse(id, mailbox.drafts.get(id)!));
+  });
+  installCapabilityChat({
+    events: completedConversation(
+      batchMailUrl([first, second], "Partner review"),
+    ),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  await readyChat();
+  const card = await screen.findByTestId("mail-draft-batch-card-shell");
+  try {
+    expect(
+      within(card).getByTestId("mail-draft-batch-card-loading"),
+    ).toBeInTheDocument();
+    expect(within(card).getByText("Partner review")).toBeInTheDocument();
+    expect(within(card).getByText("2 emails")).toBeInTheDocument();
+    const panel = await openBatch(card);
+    expect(panel).toBeInTheDocument();
+  } finally {
+    release.resolve();
+  }
+  await within(card).findByText("Draft");
+  expect(
+    within(card).queryByTestId("mail-draft-batch-card-loading"),
+  ).not.toBeInTheDocument();
+  expect(mailbox.sends).toStrictEqual([]);
+});
+
 test("CC-only and BCC-only drafts are ready and sendable in the same batch", async () => {
   const first = batchMailId(1);
   const second = batchMailId(2);
@@ -292,10 +338,22 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends th
   try {
     click(await findMailButton("Send", dialog));
     await firstStarted.promise;
+    // The dialog only confirms; the queue continues behind it without
+    // blocking the page, and the panel keeps the selection locked.
     await waitFor(() => {
-      expect(mailButton("Send", dialog)).toBeDisabled();
+      expect(dialog).not.toBeInTheDocument();
     });
-    expect(mailButton("Cancel", dialog)).toBeDisabled();
+    const footer = panel.querySelector("footer")!;
+    expect(within(footer).getByRole("progressbar")).toHaveAttribute(
+      "aria-valuetext",
+      "Sending 1 of 2…",
+    );
+    expect(mailButton("Send 2 emails", footer)).toBeDisabled();
+    expect(
+      within(batchRow(panel, second)).getByRole("checkbox", {
+        name: "Select Proposal 1",
+      }),
+    ).toHaveAttribute("aria-disabled", "true");
     expect(mailbox.sends).toStrictEqual([first]);
 
     // A provider event during the in-flight POST must not start a second write
@@ -313,6 +371,12 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends th
     await secondStarted.promise;
     await findBatchStatus(panel, first, "Sent");
     expect(mailbox.sends).toStrictEqual([first, second]);
+    await waitFor(() => {
+      expect(within(footer).getByRole("progressbar")).toHaveAttribute(
+        "aria-valuetext",
+        "Sending 2 of 2…",
+      );
+    });
 
     releaseSecond.resolve();
     await findBatchStatus(panel, second, "Sent");
@@ -322,7 +386,13 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends th
     click(await findMailButton("Drafts", panel));
     await within(panel).findByText("No drafts left");
     expect(mailButton("Expand all", panel)).toBeNull();
-    expect(panel.querySelector("footer")).toBeNull();
+    // With nothing left to send, the footer keeps only the batch result.
+    const resultFooter = panel.querySelector("footer");
+    expect(resultFooter).not.toBeNull();
+    expect(within(resultFooter!).getByRole("status")).toHaveTextContent(
+      "2 completed · 0 failed",
+    );
+    expect(queryAllByRoleFast("button", resultFooter!)).toHaveLength(0);
   } finally {
     if (!releaseFirst.settled()) {
       releaseFirst.resolve();
