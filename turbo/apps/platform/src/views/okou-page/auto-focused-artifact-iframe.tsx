@@ -1,4 +1,8 @@
 import type { ComponentPropsWithoutRef, ReactEventHandler } from "react";
+import {
+  bindArtifactCheckboxContext,
+  type ArtifactCheckboxSelection,
+} from "../../lib/artifact-checkbox-context.ts";
 
 type AutoFocusedArtifactIframeProps = Omit<
   ComponentPropsWithoutRef<"iframe">,
@@ -6,11 +10,13 @@ type AutoFocusedArtifactIframeProps = Omit<
 > & {
   focusKey: string;
   focusOnMount: boolean;
+  onCheckboxSelection?: (selection: ArtifactCheckboxSelection) => void;
 };
 
 export function AutoFocusedArtifactIframe({
   focusKey,
   focusOnMount,
+  onCheckboxSelection,
   onLoad,
   tabIndex,
   ...props
@@ -25,6 +31,10 @@ export function AutoFocusedArtifactIframe({
       {...props}
       ref={(element) => {
         deferIframeFocus(element, focusKey, focusOnMount, "mount");
+        if (element && onCheckboxSelection) {
+          return bindArtifactCheckboxContext(element, onCheckboxSelection);
+        }
+        return undefined;
       }}
       onLoad={handleLoad}
       tabIndex={focusOnMount && tabIndex === undefined ? -1 : tabIndex}
