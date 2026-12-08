@@ -178,10 +178,24 @@ export const invalidateRemoteDeviceDirectory$ = command(({ set }) => {
   });
 });
 
+export const subscribeRemoteDevicesChanged$ = command(
+  ({ set }, signal: AbortSignal) => {
+    set(
+      setAblyInvalidationLoop$,
+      {
+        scope: "credential",
+        topic: "remoteDevicesChanged",
+        invalidations: [invalidateRemoteDeviceDirectory$],
+      },
+      signal,
+    );
+  },
+);
+
 export const mountRemoteDeviceDirectory$ = onRef(
   command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
+    set(subscribeRemoteDevicesChanged$, signal);
     for (const [scope, topic] of [
-      ["credential", "remoteDevicesChanged"],
       ["credential", phoneUseDevicesChangedEvent],
       ["user", "computerUseHostsChanged"],
     ] as const) {

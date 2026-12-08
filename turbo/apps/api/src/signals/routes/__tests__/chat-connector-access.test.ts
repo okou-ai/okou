@@ -12,6 +12,7 @@ import { connectedConnectorsRoutes } from "../connected-connectors";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { createRouteMocks } from "./helpers/route-test";
+import { channelsPublishedTo } from "./helpers/realtime-publications";
 
 const context = testContext();
 
@@ -202,5 +203,36 @@ describe("Chat connector account configuration", () => {
     };
     expect(access.body).toMatchObject({ ...expected, available: false });
     expect(summary.body.connector).toMatchObject(expected);
+  });
+
+  it("publishes connectorAccountAccessChanged when approving or updating an account policy", async () => {
+    const actor = member();
+    signIn(actor);
+    const connectionId = await addOpenAiAccount("Work");
+    const api = accessApi();
+
+    await accept(
+      api.approveAccount({
+        headers,
+        params: { connectionId },
+        body: { target: OPENAI },
+      }),
+      [200],
+    );
+    expect(
+      channelsPublishedTo(context.mocks, "connectorAccountAccessChanged"),
+    ).toStrictEqual([`user:${actor.userId}`]);
+
+    await accept(
+      api.updateAccountPolicy({
+        headers,
+        params: { connectionId },
+        body: { target: OPENAI, policy: "deny" },
+      }),
+      [200],
+    );
+    expect(
+      channelsPublishedTo(context.mocks, "connectorAccountAccessChanged"),
+    ).toStrictEqual([`user:${actor.userId}`, `user:${actor.userId}`]);
   });
 });
