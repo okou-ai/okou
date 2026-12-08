@@ -1218,7 +1218,15 @@ private fun ProjectRow(
         }
     }
     val shapes = chatRowShapes()
-    Box(modifier) {
+    ListRowSwipe(
+        startAction =
+            Unit.takeIf { newChat != null && !archived && !menuOpen && !deleteDialogOpen },
+        endAction = null,
+        performAction = { newChat?.invoke() },
+        label = { R.string.composer_new },
+        icon = { R.drawable.ic_edit_square },
+        modifier = modifier,
+    ) { swipeModifier ->
         WithButtonFocusOutline(colors.onSurface, inset = ChatListRowFocusInset) {
             ListItem(
                 onClick = toggle,
@@ -1226,7 +1234,8 @@ private fun ProjectRow(
                 onLongClickLabel = stringResource(R.string.chat_more_actions),
                 shapes = shapes,
                 modifier =
-                    Modifier.fillMaxWidth()
+                    swipeModifier
+                        .fillMaxWidth()
                         .contextMenuInput(openMenu)
                         .then(
                             if (organizationFocus == null) Modifier
