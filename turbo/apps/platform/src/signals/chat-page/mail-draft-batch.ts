@@ -37,6 +37,12 @@ export const MAIL_DRAFT_BATCH_PAGE_SIZE = 20;
 export interface MailDraftBatchRow extends MailSelectionItem {
   readonly signals: MailDraftSignals;
   readonly draft: MailDraft | null;
+  /**
+   * The last draft this row could read. A confirmed discard clears `draft`;
+   * the row keeps showing who the email was for instead of an empty subject.
+   * Display only: selection and actions read `draft`.
+   */
+  readonly snapshot: MailDraft | null;
   readonly ready: boolean;
   readonly discardable: boolean;
   readonly readFailed: boolean;
@@ -67,6 +73,7 @@ export interface MailDraftBatchSignals
     }>
   >;
   readonly scrollEndRef$: ReturnType<typeof createBatchScrollEndRef>;
+  readonly rowsRef$: ReturnType<typeof createBatchRowsRef>;
   readonly selected$: Computed<ReadonlySet<string>>;
   readonly filter$: Computed<ThreadMailFilter>;
   readonly setFilter$: Command<void, [ThreadMailFilter]>;
@@ -92,6 +99,7 @@ interface BatchRegistration extends MailDraftBatchDescriptor {
 }
 
 function createMailDraftBatchRows(drafts: readonly MailDraftSignals[]) {
+  const snapshots = new Map<string, MailDraft>();
   return computed(async (get): Promise<readonly MailDraftBatchRow[]> => {
     if (!(await get(featureSwitches$))[FeatureSwitchKey.MailBatchSend]) {
       return [];
@@ -115,10 +123,14 @@ function createMailDraftBatchRows(drafts: readonly MailDraftSignals[]) {
         ] as const);
         const value =
           draftResult.status === "fulfilled" ? draftResult.value : null;
+        if (value) {
+          snapshots.set(signals.mailDraftId, value);
+        }
         return {
           mailDraftId: signals.mailDraftId,
           signals,
           draft: value,
+          snapshot: value ?? snapshots.get(signals.mailDraftId) ?? null,
           status: value?.status ?? null,
           ready: readyResult.status === "fulfilled" && readyResult.value,
           discardable:
@@ -211,6 +223,32 @@ function createBatchScrollEndRef(
   );
 }
 
+/**
+ * Each filter returns to where it was left; a first visit starts at the top.
+ * The list element mounts only once rows render, so the restored offset is
+ * applied against real content rather than a loading placeholder.
+ */
+function createBatchRowsRef(filter$: State<ThreadMailFilter>) {
+  const scrollPositions = new Map<ThreadMailFilter, number>();
+  return onRef(
+    command(({ get }, list: HTMLDivElement, signal: AbortSignal) => {
+      const viewport = list.parentElement;
+      if (!viewport) {
+        return;
+      }
+      const filter = get(filter$);
+      viewport.scrollTop = scrollPositions.get(filter) ?? 0;
+      viewport.addEventListener(
+        "scroll",
+        () => {
+          scrollPositions.set(filter, viewport.scrollTop);
+        },
+        { passive: true, signal },
+      );
+    }),
+  );
+}
+
 function createMailDraftBatchList(drafts: readonly MailDraftSignals[]) {
   const filter$ = state<ThreadMailFilter>("all");
   const visibleLimit$ = state(MAIL_DRAFT_BATCH_PAGE_SIZE);
@@ -263,6 +301,7 @@ function createMailDraftBatchList(drafts: readonly MailDraftSignals[]) {
     filtered$,
     visible$,
     scrollEndRef$: createBatchScrollEndRef(visibleLimit$, drafts.length),
+    rowsRef$: createBatchRowsRef(filter$),
     filter$: computed((get) => {
       return get(filter$);
     }),

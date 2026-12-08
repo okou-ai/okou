@@ -1,17 +1,24 @@
 import type { MailProvider } from "@okouai/api-contracts/contracts/mail";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { cn } from "@okouai/ui";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { ChevronRight, Mail } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { MailDraftBatchSignals } from "../../signals/chat-page/mail-draft-batch.ts";
-import { openThreadMailBatch$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+import {
+  activeSidebarMailDraftBatch$,
+  openThreadMailBatch$,
+} from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
-import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
+import {
+  MailDraftCardSkeleton,
+  MailDraftStatusBadge,
+} from "./mail-draft-card.tsx";
 import { useMailConnector } from "./use-mail-reconnect.ts";
 
 interface BatchProps {
@@ -47,6 +54,12 @@ function MailDraftBatchCardContent({ signals }: BatchProps) {
   const rows = useLastLoadable(signals.rows$);
   const open = useSet(openThreadMailBatch$);
   const signal = useGet(pageSignal$);
+  const selected = useGet(activeSidebarMailDraftBatch$) === signals;
+  if (rows.state === "loading") {
+    // Wait in the card's own layout, like a single email card, so the provider
+    // mark and status never swap in after a placeholder glyph.
+    return <MailDraftCardSkeleton />;
+  }
   const values = rows.state === "hasData" ? rows.data : [];
   const count = signals.mailDraftIds.length;
   const provider = values[0]?.draft?.provider;
@@ -110,7 +123,10 @@ function MailDraftBatchCardContent({ signals }: BatchProps) {
       onClick={() => {
         detach(open({ signals }, signal), Reason.DomCallback);
       }}
-      className="flex h-full w-full items-center gap-3 rounded-[var(--okou-chat-card-radius)] border border-border/70 bg-card px-4 py-3 text-left hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      className={cn(
+        "flex h-full w-full items-center gap-3 rounded-[var(--okou-chat-card-radius)] border bg-card px-4 py-3 text-left transition-colors hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+        selected ? "border-ring/60 bg-muted/20" : "border-border/70",
+      )}
     >
       <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background">
         {sharedProvider ? (

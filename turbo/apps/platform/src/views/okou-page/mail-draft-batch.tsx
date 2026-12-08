@@ -4,6 +4,7 @@ import {
   Button,
   buttonVariants,
   Checkbox,
+  cn,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -17,8 +18,9 @@ import {
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
-  ChevronDown,
+  AlertCircle,
   ChevronRight,
+  CircleCheck,
   ExternalLink,
   Loader2,
   Mail,
@@ -26,6 +28,7 @@ import {
   Trash,
   X,
 } from "lucide-react";
+import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -33,14 +36,23 @@ import {
   type MailDraftBatchRow,
   type MailDraftBatchSignals,
 } from "../../signals/chat-page/mail-draft-batch.ts";
-import type { ThreadMailFilter } from "../../signals/chat-page/thread-mail.ts";
+import type {
+  MailConfirmation,
+  MailResult,
+  ThreadMailFilter,
+} from "../../signals/chat-page/thread-mail.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
 import {
   getMailDraftProviderUrl,
   MailDraftDetails,
+  STANDALONE_ACTION_CLASS_NAME,
 } from "./mail-draft-panel.tsx";
+
+/** Focus ring that stays visible on a checked (primary-filled) box. */
+const BATCH_CHECKBOX_CLASS_NAME =
+  "focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 interface BatchProps {
   readonly signals: MailDraftBatchSignals;
@@ -88,7 +100,7 @@ export function MailDraftBatchPanel({
       <MailDraftBatchFilters signals={signals} />
       <MailDraftBatchSelection signals={signals} />
       <MailDraftBatchRows key={filter} signals={signals} />
-      <MailDraftBatchFooter signals={signals} />
+      <MailDraftBatchFooter signals={signals} standalone={!onClose} />
       <MailDraftBatchConfirmation signals={signals} />
     </section>
   );
@@ -160,8 +172,8 @@ function MailDraftBatchFilters({ signals }: BatchProps) {
 
 function MailDraftBatchSelection({ signals }: BatchProps) {
   const { t } = useTranslation();
-  const rows = useLoadable(signals.filtered$);
-  const ready = useLoadable(signals.filteredDrafts$);
+  const rows = useLastLoadable(signals.filtered$);
+  const ready = useLastLoadable(signals.filteredDrafts$);
   const selected = useGet(signals.selected$);
   const expanded = useGet(signals.expanded$);
   const pending = useGet(signals.pending$);
@@ -183,6 +195,18 @@ function MailDraftBatchSelection({ signals }: BatchProps) {
     values.every((row) => {
       return expanded.has(row.mailDraftId);
     });
+  if (rows.state === "loading") {
+    // Hold the bar's height while the first rows load so nothing below shifts.
+    return (
+      <div
+        aria-hidden="true"
+        className="flex h-[42px] shrink-0 items-center gap-2 border-y border-border/60 px-4"
+      >
+        <Skeleton className="size-4 rounded-md" />
+        <Skeleton className="h-3 w-32 rounded" />
+      </div>
+    );
+  }
   if (values.length === 0) {
     return null;
   }
@@ -197,6 +221,7 @@ function MailDraftBatchSelection({ signals }: BatchProps) {
             checked={allSelected}
             indeterminate={someSelected && !allSelected}
             disabled={pending !== null}
+            className={BATCH_CHECKBOX_CLASS_NAME}
             aria-label={selectAllLabel}
             onCheckedChange={(checked) => {
               detach(selectAll(checked, signal), Reason.DomCallback);
@@ -232,6 +257,7 @@ function MailDraftBatchRows({ signals }: BatchProps) {
   const { t } = useTranslation();
   const visible = useLastLoadable(signals.visible$);
   const scrollEndRef = useSet(signals.scrollEndRef$);
+  const rowsRef = useSet(signals.rowsRef$);
   const allRows = useLastLoadable(signals.rows$);
   const filter = useGet(signals.filter$);
   const noDraftsLeft =
@@ -246,11 +272,11 @@ function MailDraftBatchRows({ signals }: BatchProps) {
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4"
     >
       {visible.state === "loading" ? (
-        <div aria-busy="true" className="space-y-3 py-4">
+        <div aria-busy="true">
           {signals.mailDraftIds
             .slice(0, MAIL_DRAFT_BATCH_PAGE_SIZE)
             .map((id) => {
-              return <Skeleton key={id} className="h-24 w-full rounded-lg" />;
+              return <MailDraftBatchRowSkeleton key={id} />;
             })}
         </div>
       ) : visible.state === "hasError" ? (
@@ -268,15 +294,20 @@ function MailDraftBatchRows({ signals }: BatchProps) {
           })}
         </p>
       ) : (
-        visible.data.rows.map((row) => {
-          return (
-            <MailDraftBatchEmail
-              key={row.mailDraftId}
-              row={row}
-              signals={signals}
-            />
-          );
-        })
+        <div
+          ref={rowsRef}
+          className="motion-safe:animate-mail-batch-content-in"
+        >
+          {visible.data.rows.map((row) => {
+            return (
+              <MailDraftBatchEmail
+                key={row.mailDraftId}
+                row={row}
+                signals={signals}
+              />
+            );
+          })}
+        </div>
       )}
       {visible.state === "hasData" && visible.data.hasMore ? (
         <div
@@ -285,6 +316,19 @@ function MailDraftBatchRows({ signals }: BatchProps) {
           aria-hidden="true"
         />
       ) : null}
+    </div>
+  );
+}
+
+/** One row's resting geometry: checkbox column and two text lines, 57px. */
+function MailDraftBatchRowSkeleton() {
+  return (
+    <div className="flex items-center gap-2 border-b border-border/60 py-1.5 last:border-b-0">
+      <Skeleton className="size-4 shrink-0 rounded-md" />
+      <div className="flex h-11 min-w-0 flex-1 flex-col justify-center gap-1.5 px-2">
+        <Skeleton className="h-3.5 w-1/2 rounded" />
+        <Skeleton className="h-3 w-1/3 rounded" />
+      </div>
     </div>
   );
 }
@@ -323,6 +367,8 @@ interface BatchEmailViewProps extends BatchEmailProps {
   readonly state: BatchEmailState;
 }
 
+type BatchStatusTone = Parameters<typeof MailDraftStatusBadge>[0]["status"];
+
 function MailDraftBatchEmailStatus({
   row,
   state,
@@ -332,60 +378,144 @@ function MailDraftBatchEmailStatus({
 }) {
   const { t } = useTranslation();
   const { draft, sent, discarded, unknown, attempt, outcome } = state;
-  let status: string;
+  let label: string;
+  let tone: BatchStatusTone;
+  let busy = false;
   if (sent) {
-    return (
-      <span className="flex min-w-0 max-w-[40%]" role="status">
-        <MailDraftStatusBadge status="sent">
-          {t(($) => {
-            return $.chat.mail.status.sent;
-          })}
-        </MailDraftStatusBadge>
-      </span>
-    );
+    label = t(($) => {
+      return $.chat.mail.status.sent;
+    });
+    tone = "sent";
   } else if (discarded) {
-    status = t(($) => {
+    label = t(($) => {
       return $.chat.mail.batch.discarded;
     });
+    tone = "deleted";
   } else if (unknown) {
-    status = t(($) => {
+    label = t(($) => {
       return $.chat.mail.batch.unknown;
     });
+    tone = "unknown";
   } else if (attempt === "deleting") {
-    status = t(($) => {
+    label = t(($) => {
       return $.chat.mail.batch.discarding;
     });
+    tone = "deleted";
+    busy = true;
   } else if (attempt === "sending" || draft?.status === "sending") {
-    status = t(($) => {
+    label = t(($) => {
       return $.chat.mail.status.sending;
     });
+    tone = "sending";
+    busy = true;
   } else if (outcome === "failed") {
-    status = t(($) => {
+    label = t(($) => {
       return $.chat.mail.batch.failed;
     });
+    tone = "failed";
   } else if (draft?.accessStatus === "reconnect") {
-    status = t(($) => {
+    label = t(($) => {
       return $.chat.mail.needReconnect;
     });
+    tone = "reconnect";
   } else if (row.readFailed) {
-    status = t(($) => {
+    label = t(($) => {
       return $.chat.mail.manager.loadError;
     });
+    tone = "unknown";
   } else if (!draft) {
-    status = t(($) => {
+    label = t(($) => {
       return $.chat.mail.unavailable;
     });
+    tone = "unknown";
   } else {
     return null;
   }
+  // A fixed minimum slot: Sending → Sent / Failed / Outcome unknown changes the
+  // label in place without re-wrapping the title beside it.
   return (
     <span
-      className="max-w-[40%] rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground"
+      className="flex min-w-0 max-w-[40%] shrink-0 justify-end sm:min-w-28"
       role="status"
     >
-      {status}
+      <MailDraftStatusBadge
+        key={label}
+        status={tone}
+        className="inline-flex max-w-full items-center gap-1 motion-safe:animate-mail-batch-status-in"
+      >
+        {busy ? (
+          <Loader2
+            aria-hidden="true"
+            className="size-3 shrink-0 animate-spin motion-reduce:animate-none"
+          />
+        ) : null}
+        <span className="truncate" title={label}>
+          {label}
+        </span>
+      </MailDraftStatusBadge>
     </span>
   );
+}
+
+/**
+ * The collapsed row names its first recipient and counts the rest, like the
+ * single email card. A first recipient that is only Cc or Bcc keeps its label.
+ */
+function useBatchRecipientSummary(draft: MailDraft | null) {
+  const { t } = useTranslation();
+  const to = draft?.to ?? [];
+  const cc = draft?.cc ?? [];
+  const bcc = draft?.bcc ?? [];
+  const total = to.length + cc.length + bcc.length;
+  let first: string | undefined = to[0];
+  if (!first && cc[0]) {
+    first = `${t(($) => {
+      return $.chat.mail.cc;
+    })} ${cc[0]}`;
+  } else if (!first && bcc[0]) {
+    first = `${t(($) => {
+      return $.chat.mail.bcc;
+    })} ${bcc[0]}`;
+  }
+  if (!first) {
+    return {
+      text: t(($) => {
+        return $.chat.mail.noRecipient;
+      }),
+      missing: true,
+    };
+  }
+  return { text: total > 1 ? `${first} +${total - 1}` : first, missing: false };
+}
+
+function useBatchRowIdentity(
+  row: MailDraftBatchRow,
+  state: BatchEmailState,
+  batchTitle: string,
+) {
+  const { t } = useTranslation();
+  // A discarded row keeps naming the email it was, not "(No subject)".
+  const draft = state.draft ?? (state.discarded ? row.snapshot : null);
+  const summary = useBatchRecipientSummary(draft);
+  const subject =
+    draft?.subject ||
+    t(($) => {
+      return $.chat.mail.noSubject;
+    });
+  const recipients = draft
+    ? [...draft.to, ...draft.cc, ...draft.bcc].join(", ")
+    : "";
+  const rowTitle = recipients || subject;
+  return {
+    summary,
+    subject,
+    recipients,
+    showSubject: subject !== batchTitle,
+    accessibleTitle:
+      recipients && subject !== batchTitle
+        ? `${rowTitle} · ${subject}`
+        : rowTitle,
+  };
 }
 
 function MailDraftBatchEmailHeader({
@@ -398,29 +528,24 @@ function MailDraftBatchEmailHeader({
   const selected = useGet(signals.selected$);
   const pending = useGet(signals.pending$);
   const select = useSet(signals.select$);
-  const { draft, ready, sent, discarded } = state;
-  const subject =
-    draft?.subject ||
-    t(($) => {
-      return $.chat.mail.noSubject;
-    });
-  const recipients = draft
-    ? [...draft.to, ...draft.cc, ...draft.bcc].join(", ")
-    : "";
-  const rowTitle = recipients || subject;
-  const accessibleTitle =
-    recipients && subject !== signals.title
-      ? `${rowTitle} · ${subject}`
-      : rowTitle;
+  const { ready, sent, discarded } = state;
+  const { summary, subject, recipients, showSubject, accessibleTitle } =
+    useBatchRowIdentity(row, state, signals.title);
   return (
-    <div className="flex items-center gap-2">
+    <div
+      className={cn(
+        "-mx-2 flex items-center gap-2 rounded-lg px-2 transition-colors",
+        !discarded && "hover:bg-state-hover",
+      )}
+    >
       {sent || discarded ? (
         <span className="size-4 shrink-0" aria-hidden="true" />
       ) : (
         <Checkbox
           checked={ready && selected.has(row.mailDraftId)}
           disabled={!ready || pending !== null}
-          aria-description={recipients || undefined}
+          className={BATCH_CHECKBOX_CLASS_NAME}
+          aria-description={recipients || summary.text}
           aria-label={t(
             ($) => {
               return $.chat.mail.batch.selectEmail;
@@ -433,7 +558,6 @@ function MailDraftBatchEmailHeader({
         />
       )}
       <Collapsible.Trigger
-        render={<Button variant="quiet" />}
         disabled={discarded}
         aria-label={
           expanded
@@ -450,24 +574,26 @@ function MailDraftBatchEmailHeader({
                 { subject: accessibleTitle },
               )
         }
-        className="h-auto min-h-9 min-w-0 flex-1 justify-start gap-2 px-2 py-1 text-left text-foreground"
+        className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-default"
       >
-        {expanded ? (
-          <ChevronDown size={15} className="shrink-0" />
-        ) : (
-          <ChevronRight size={15} className="shrink-0" />
-        )}
+        <ChevronRight
+          aria-hidden="true"
+          className={cn(
+            "size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-out motion-reduce:transition-none",
+            expanded && "rotate-90",
+          )}
+        />
         <span className="min-w-0 flex-1">
           <span
-            className={
-              expanded
-                ? "block break-words text-sm font-medium whitespace-normal"
-                : "block truncate text-sm font-medium"
-            }
+            className={cn(
+              "block text-sm font-medium",
+              expanded ? "break-words whitespace-normal" : "truncate",
+              (summary.missing || discarded) && "text-muted-foreground",
+            )}
           >
-            {rowTitle}
+            {summary.text}
           </span>
-          {recipients && subject !== signals.title ? (
+          {showSubject ? (
             <span className="block truncate text-xs font-normal text-muted-foreground">
               {subject}
             </span>
@@ -493,12 +619,13 @@ function MailDraftBatchEmailActions({
   const providerUrl = draft ? getMailDraftProviderUrl(draft) : undefined;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
+      {/* The icon, not the button padding, lines up with the text column. */}
       {!sent && !discarded ? (
         <Button
           type="button"
           variant="quiet"
           size="sm"
-          className="text-destructive hover:text-destructive"
+          className="-ml-3 text-destructive hover:text-destructive"
           disabled={!discardable || pending !== null}
           onClick={() => {
             detach(
@@ -526,7 +653,7 @@ function MailDraftBatchEmailActions({
             href={providerUrl}
             target="_blank"
             rel="noreferrer"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
+            className={buttonVariants({ variant: "quiet", size: "sm" })}
           >
             <ExternalLink size={14} />
             {t(
@@ -625,7 +752,8 @@ function MailDraftBatchEmailDetails({
   readonly row: MailDraftBatchRow;
   readonly state: BatchEmailState;
 }) {
-  const { draft } = state;
+  // A discarded row collapses with the content it had, not an unavailable notice.
+  const draft = state.draft ?? (state.discarded ? row.snapshot : null);
   if (draft?.detailAvailable && draft.accessStatus !== "reconnect") {
     return (
       <MailDraftDetails
@@ -644,9 +772,11 @@ function MailDraftBatchEmail({ row, signals }: BatchEmailProps) {
   const expanded = useGet(signals.expanded$).has(row.mailDraftId);
   const expand = useSet(signals.expand$);
   const state = useBatchEmailState(row);
+  // Discarding closes the row through the same height transition.
+  const open = expanded && !state.discarded;
   return (
     <Collapsible.Root
-      open={expanded}
+      open={open}
       onOpenChange={(open) => {
         expand(row.mailDraftId, open);
       }}
@@ -658,26 +788,28 @@ function MailDraftBatchEmail({ row, signals }: BatchEmailProps) {
         row={row}
         signals={signals}
         state={state}
-        expanded={expanded}
+        expanded={open}
       />
       {state.unknown ? (
-        <p className="px-2 py-2 text-xs text-muted-foreground">
+        <p className="pb-2 pl-14 pr-2 pt-0.5 text-xs text-muted-foreground">
           {t(($) => {
             return $.chat.mail.batch.unknownDescription;
           })}
         </p>
       ) : null}
-      <Collapsible.Panel>
-        {expanded && !state.discarded ? (
-          <div className="pb-2 pl-14">
-            <MailDraftBatchEmailDetails row={row} state={state} />
+      {/* Base UI measures the panel and keeps its content mounted until the
+          close transition ends. Reduced motion opens and closes in one step. */}
+      <Collapsible.Panel className="h-[var(--collapsible-panel-height)] overflow-hidden data-starting-style:h-0 data-ending-style:h-0 motion-safe:transition-[height] motion-safe:duration-200 motion-safe:ease-out">
+        <div className="pb-2 sm:pl-14">
+          <MailDraftBatchEmailDetails row={row} state={state} />
+          {!state.discarded ? (
             <MailDraftBatchEmailActions
               row={row}
               signals={signals}
               state={state}
             />
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </Collapsible.Panel>
     </Collapsible.Root>
   );
@@ -692,7 +824,7 @@ function BatchUnavailableDetails({
 }) {
   const { t } = useTranslation();
   return (
-    <p className="px-2 py-3 text-sm text-muted-foreground">
+    <p className="py-3 text-sm text-muted-foreground">
       {readFailed
         ? t(($) => {
             return $.chat.mail.manager.loadError;
@@ -711,63 +843,288 @@ function BatchUnavailableDetails({
   );
 }
 
-function MailDraftBatchFooter({ signals }: BatchProps) {
+/** The confirmed queue's position: results arrive one draft at a time. */
+function batchSendProgress<Row extends MailDraftBatchRow>(
+  pending: MailConfirmation<Row>,
+  result: MailResult | null,
+) {
+  const total = pending.mails.length;
+  const done = result
+    ? result.succeeded +
+      result.failed +
+      result.awaitingConfirmation +
+      result.skipped
+    : 0;
+  return { total, done, current: Math.min(done + 1, total) };
+}
+
+function MailDraftBatchResult({ result }: { readonly result: MailResult }) {
   const { t } = useTranslation();
-  const selected = useLoadable(signals.selectedDrafts$);
-  const rows = useLoadable(signals.rows$);
+  const clean = result.failed === 0 && result.awaitingConfirmation === 0;
+  return (
+    <span
+      role="status"
+      className="flex min-w-0 items-center gap-1.5 text-xs text-foreground motion-safe:animate-mail-batch-content-in"
+    >
+      {clean ? (
+        <CircleCheck
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+        />
+      ) : (
+        <AlertCircle
+          aria-hidden="true"
+          className={cn(
+            "size-3.5 shrink-0",
+            result.failed > 0
+              ? "text-destructive"
+              : "text-amber-600 dark:text-amber-400",
+          )}
+        />
+      )}
+      <span className="min-w-0 truncate">
+        {result.awaitingConfirmation > 0
+          ? t(
+              ($) => {
+                return $.chat.mail.manager.resultAwaiting;
+              },
+              {
+                succeeded: result.succeeded,
+                failed: result.failed,
+                awaitingConfirmation: result.awaitingConfirmation,
+              },
+            )
+          : t(
+              ($) => {
+                return $.chat.mail.manager.result;
+              },
+              { succeeded: result.succeeded, failed: result.failed },
+            )}
+      </span>
+    </span>
+  );
+}
+
+function MailDraftBatchFooter({
+  signals,
+  standalone,
+}: BatchProps & { readonly standalone: boolean }) {
+  const { t } = useTranslation();
+  // Last-value reads: a recount after each send result keeps showing the
+  // previous count instead of flashing a placeholder.
+  const selected = useLastLoadable(signals.selectedDrafts$);
+  const rows = useLastLoadable(signals.rows$);
   const pending = useGet(signals.pending$);
+  const result = useGet(signals.result$);
   const prepare = useSet(signals.prepare$);
   const signal = useGet(pageSignal$);
   const count = selected.state === "hasData" ? selected.data.length : null;
-  if (
+  const noDrafts =
     rows.state === "hasData" &&
     rows.data.every((row) => {
       return row.status !== "draft" && row.status !== "sending";
-    })
-  ) {
+    });
+  if (noDrafts && !result) {
     return null;
   }
+  const sending = pending?.confirmed === true && pending.action === "send";
+  const progress = sending ? batchSendProgress(pending, result) : null;
+  // While the queue runs, the action keeps the count that was confirmed.
+  const shownCount = progress ? progress.total : count;
+  let status;
+  if (progress) {
+    status = (
+      <span className="text-xs text-muted-foreground">
+        {t(
+          ($) => {
+            return $.chat.mail.batch.sendProgress;
+          },
+          { current: progress.current, total: progress.total },
+        )}
+      </span>
+    );
+  } else if (result && pending === null) {
+    status = <MailDraftBatchResult result={result} />;
+  } else if (count === null) {
+    status = <Skeleton className="h-4 w-16" />;
+  } else {
+    status = (
+      <span className="text-xs text-muted-foreground">
+        {t(
+          ($) => {
+            return $.chat.mail.manager.selected;
+          },
+          { quantity: count },
+        )}
+      </span>
+    );
+  }
   return (
-    <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-4 py-3">
-      <span className="mr-auto text-xs text-muted-foreground">
-        {count === null ? (
-          <Skeleton className="h-4 w-16" />
+    <footer className="flex min-h-[57px] shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-4 py-3">
+      <div className="mr-auto flex min-w-0 items-center">{status}</div>
+      {noDrafts ? null : (
+        <Button
+          type="button"
+          size="sm"
+          className={standalone ? STANDALONE_ACTION_CLASS_NAME : undefined}
+          disabled={pending !== null || !count}
+          onClick={() => {
+            detach(prepare("send", signal), Reason.DomCallback);
+          }}
+        >
+          {progress ? (
+            <Loader2
+              size={15}
+              className="animate-spin motion-reduce:animate-none"
+            />
+          ) : (
+            <Send size={15} />
+          )}
+          {!shownCount
+            ? t(($) => {
+                return $.chat.actions.send;
+              })
+            : t(
+                ($) => {
+                  return $.chat.mail.batch.sendEmails;
+                },
+                { count: shownCount },
+              )}
+        </Button>
+      )}
+    </footer>
+  );
+}
+
+/** Who a multi-email confirmation will reach, before anything is sent. */
+function BatchConfirmationRecipients<Row extends MailDraftBatchRow>({
+  mails,
+}: {
+  readonly mails: readonly Row[];
+}) {
+  const { t } = useTranslation();
+  const shown = mails.slice(0, 3);
+  const more = mails.length - shown.length;
+  return (
+    <ul className="space-y-1 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+      {shown.map((mail) => {
+        return (
+          <li key={mail.mailDraftId} className="truncate">
+            <BatchConfirmationRecipient draft={mail.draft} />
+          </li>
+        );
+      })}
+      {more > 0 ? (
+        <li>
+          {t(
+            ($) => {
+              return $.chat.mail.batch.moreEmails;
+            },
+            { count: more },
+          )}
+        </li>
+      ) : null}
+    </ul>
+  );
+}
+
+function BatchConfirmationRecipient({
+  draft,
+}: {
+  readonly draft: MailDraft | null;
+}) {
+  const summary = useBatchRecipientSummary(draft);
+  return (
+    <>
+      <span className="text-foreground">{summary.text}</span>
+      {draft?.subject ? ` · ${draft.subject}` : null}
+    </>
+  );
+}
+
+function BatchSendProgress({
+  current,
+  done,
+  total,
+}: ReturnType<typeof batchSendProgress>) {
+  const { t } = useTranslation();
+  return (
+    <div role="status" className="space-y-2">
+      <p className="text-xs text-muted-foreground">
+        {t(
+          ($) => {
+            return $.chat.mail.batch.sendProgress;
+          },
+          { current, total },
+        )}
+      </p>
+      <div className="h-1 overflow-hidden rounded-full bg-muted">
+        <div
+          className="h-full w-[var(--mail-batch-progress)] rounded-full bg-foreground motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out"
+          style={
+            {
+              "--mail-batch-progress": `${String((done / total) * 100)}%`,
+            } as CSSProperties
+          }
+        />
+      </div>
+    </div>
+  );
+}
+
+function BatchConfirmationHeading({
+  sending,
+  quantity,
+  singleDraft,
+}: {
+  readonly sending: boolean;
+  readonly quantity: number;
+  readonly singleDraft: MailDraft | null | undefined;
+}) {
+  const { t } = useTranslation();
+  return (
+    <DialogHeader>
+      <DialogTitle>
+        {sending
+          ? t(
+              ($) => {
+                return $.chat.mail.batch.sendTitle;
+              },
+              { count: quantity },
+            )
+          : t(
+              ($) => {
+                return $.chat.mail.batch.discardTitle;
+              },
+              { count: quantity },
+            )}
+      </DialogTitle>
+      <DialogDescription className="break-words">
+        {sending ? (
+          singleDraft ? (
+            <BatchRecipientLines draft={singleDraft} />
+          ) : (
+            t(($) => {
+              return $.chat.mail.batch.separateEmails;
+            })
+          )
         ) : (
           t(
             ($) => {
-              return $.chat.mail.manager.selected;
+              return $.chat.mail.manager.deleteDescription;
             },
-            { quantity: count },
+            { quantity },
           )
         )}
-      </span>
-      <Button
-        type="button"
-        size="sm"
-        disabled={pending !== null || !count}
-        onClick={() => {
-          detach(prepare("send", signal), Reason.DomCallback);
-        }}
-      >
-        <Send size={15} />
-        {!count
-          ? t(($) => {
-              return $.chat.actions.send;
-            })
-          : t(
-              ($) => {
-                return $.chat.mail.batch.sendEmails;
-              },
-              { count },
-            )}
-      </Button>
-    </footer>
+      </DialogDescription>
+    </DialogHeader>
   );
 }
 
 function MailDraftBatchConfirmation({ signals }: BatchProps) {
   const { t } = useTranslation();
   const pending = useGet(signals.pending$);
+  const result = useGet(signals.result$);
   const cancel = useSet(signals.cancel$);
   const [confirmation, confirm] = useLoadableSet(signals.confirm$);
   const signal = useGet(pageSignal$);
@@ -795,41 +1152,18 @@ function MailDraftBatchConfirmation({ signals }: BatchProps) {
           return $.chat.mail.manager.cancel;
         })}
       >
-        <DialogHeader>
-          <DialogTitle>
-            {sending
-              ? t(
-                  ($) => {
-                    return $.chat.mail.batch.sendTitle;
-                  },
-                  { count: quantity },
-                )
-              : t(
-                  ($) => {
-                    return $.chat.mail.batch.discardTitle;
-                  },
-                  { quantity },
-                )}
-          </DialogTitle>
-          <DialogDescription className="break-words">
-            {sending ? (
-              singleDraft ? (
-                <BatchRecipientLines draft={singleDraft} />
-              ) : (
-                t(($) => {
-                  return $.chat.mail.batch.separateEmails;
-                })
-              )
-            ) : (
-              t(
-                ($) => {
-                  return $.chat.mail.manager.deleteDescription;
-                },
-                { quantity },
-              )
-            )}
-          </DialogDescription>
-        </DialogHeader>
+        <BatchConfirmationHeading
+          sending={sending}
+          quantity={quantity}
+          singleDraft={singleDraft}
+        />
+        {pending && sending && quantity > 1 ? (
+          busy ? (
+            <BatchSendProgress {...batchSendProgress(pending, result)} />
+          ) : (
+            <BatchConfirmationRecipients mails={pending.mails} />
+          )
+        ) : null}
         <DialogFooter>
           <Button
             type="button"

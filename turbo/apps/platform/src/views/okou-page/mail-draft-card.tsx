@@ -62,7 +62,7 @@ function statusLabel(status: MailDraftStatus): string {
 
 // The card's own layout drawn with the shared Skeleton, the way the other chat
 // cards wait, rather than a spinner standing in for the provider mark.
-function MailDraftCardSkeleton() {
+export function MailDraftCardSkeleton() {
   return (
     <div
       data-testid="mail-draft-card-loading"
@@ -92,9 +92,11 @@ function mailDraftRecipients(draft: MailDraft): string {
 export function MailDraftStatusBadge({
   status,
   children,
+  className,
 }: {
-  readonly status: MailDraftStatus | "reconnect";
+  readonly status: MailDraftStatus | "reconnect" | "failed" | "unknown";
   readonly children: ReactNode;
+  readonly className?: string;
 }) {
   return (
     <span
@@ -104,9 +106,11 @@ export function MailDraftStatusBadge({
           "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
         (status === "draft" || status === "sending") &&
           "bg-amber-500/10 text-amber-700 dark:text-amber-300",
-        status === "reconnect" &&
+        (status === "reconnect" || status === "failed") &&
           "bg-destructive/10 text-destructive dark:text-red-300",
-        status === "deleted" && "bg-muted text-muted-foreground",
+        (status === "deleted" || status === "unknown") &&
+          "bg-muted text-muted-foreground",
+        className,
       )}
     >
       {children}

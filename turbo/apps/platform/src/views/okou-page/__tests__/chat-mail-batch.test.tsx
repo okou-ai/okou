@@ -296,6 +296,9 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends th
       expect(mailButton("Send", dialog)).toBeDisabled();
     });
     expect(mailButton("Cancel", dialog)).toBeDisabled();
+    expect(within(dialog).getByRole("status")).toHaveTextContent(
+      "Sending 1 of 2…",
+    );
     expect(mailbox.sends).toStrictEqual([first]);
 
     // A provider event during the in-flight POST must not start a second write
@@ -313,6 +316,11 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends th
     await secondStarted.promise;
     await findBatchStatus(panel, first, "Sent");
     expect(mailbox.sends).toStrictEqual([first, second]);
+    await waitFor(() => {
+      expect(within(dialog).getByRole("status")).toHaveTextContent(
+        "Sending 2 of 2…",
+      );
+    });
 
     releaseSecond.resolve();
     await findBatchStatus(panel, second, "Sent");
@@ -322,7 +330,13 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends th
     click(await findMailButton("Drafts", panel));
     await within(panel).findByText("No drafts left");
     expect(mailButton("Expand all", panel)).toBeNull();
-    expect(panel.querySelector("footer")).toBeNull();
+    // With nothing left to send, the footer keeps only the batch result.
+    const footer = panel.querySelector("footer");
+    expect(footer).not.toBeNull();
+    expect(within(footer!).getByRole("status")).toHaveTextContent(
+      "2 completed · 0 failed",
+    );
+    expect(queryAllByRoleFast("button", footer!)).toHaveLength(0);
   } finally {
     if (!releaseFirst.settled()) {
       releaseFirst.resolve();
