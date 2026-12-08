@@ -6,6 +6,7 @@ use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::env::{GuestConfig, GuestConfigRaw};
 use guest_agent::paths::GuestPaths;
 use guest_agent::run_context::GuestRuntime;
+use guest_contracts::stdout_framing::ORDINARY_CLI_STDOUT_MAX_LINE_BYTES;
 use serde_json::{Value, json};
 use std::io::{BufWriter, Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -451,7 +452,7 @@ fn write_session_record(
 // Reuse the complete canonical message in both independent source streams.
 // RawValue is produced by serde_json, never by hand-built JSON fragments.
 fn write_delivery_records(
-    rpc: &mut impl Write,
+    rpc: &mut Vec<u8>,
     session: &mut impl Write,
     messages: Vec<Value>,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -459,6 +460,7 @@ fn write_delivery_records(
         let fields = event.as_object().ok_or("RPC fixture must be an object")?;
         let message =
             serde_json::value::to_raw_value(fields.get("message").unwrap_or(&Value::Null))?;
+        let line_start = rpc.len();
         serde_json::to_writer(
             &mut *rpc,
             &MessageRecord {
@@ -466,7 +468,11 @@ fn write_delivery_records(
                 message: &message,
             },
         )?;
-        rpc.write_all(b"\n")?;
+        assert!(
+            rpc.len() - line_start < ORDINARY_CLI_STDOUT_MAX_LINE_BYTES,
+            "RPC fixture record {index} exceeds the stdout line limit"
+        );
+        rpc.push(b'\n');
         write_session_record(&mut *session, index, &message)?;
         session.write_all(b"\n")?;
     }
@@ -530,7 +536,7 @@ async fn deliver_pi_rpc(
         .suffix(&format!("_{session_id}.jsonl"))
         .tempfile_in(session_dir)?;
     let session_path = session_file.path();
-    let mut original = BufWriter::new(Vec::new());
+    let mut original = Vec::new();
     let mut session = BufWriter::new(serde_json::to_vec(
         &json!({"type":"session","version":3,"id":session_id,"timestamp":"2026-09-11T00:00:00Z","cwd":"/home/user/workspace"}),
     )?);
@@ -551,10 +557,6 @@ async fn deliver_pi_rpc(
     let terminal_sequence = u32::try_from(projected_count)? + 2;
     // Both canonical streams own these bytes after each event is written.
     write_delivery_records(&mut original, &mut session, messages)?;
-    let original = String::from_utf8(original.into_inner()?)?;
-    assert!(original.lines().all(
-        |line| line.len() < guest_contracts::stdout_framing::ORDINARY_CLI_STDOUT_MAX_LINE_BYTES
-    ));
     std::fs::write(&events_path, &original)?;
     let session = session.into_inner()?;
     std::fs::write(session_path, &session)?;
@@ -650,7 +652,7 @@ async fn deliver_pi_rpc(
     // Compare each complete canonical file without allocating an observed copy.
     let mut buffer = vec![0; 64 * 1024];
     for (path, expected) in [
-        (events_path.as_path(), original.as_bytes()),
+        (events_path.as_path(), original.as_slice()),
         (session_path, session.as_slice()),
     ] {
         let mut file = std::fs::File::open(path)?;
