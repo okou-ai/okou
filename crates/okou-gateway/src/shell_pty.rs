@@ -63,20 +63,20 @@ pub fn spawn_pty_shell(
 
     let mut master: libc::c_int = -1;
     let mut slave: libc::c_int = -1;
-    let winsize = libc::winsize {
+    let mut winsize = libc::winsize {
         ws_row: DEFAULT_SHELL_ROWS,
         ws_col: DEFAULT_SHELL_COLS,
         ws_xpixel: 0,
         ws_ypixel: 0,
     };
-    // SAFETY: valid pointers for openpty().
+    // SAFETY: valid pointers for openpty(); macOS expects `*mut winsize`, Linux `*const winsize`.
     if unsafe {
         libc::openpty(
             &mut master,
             &mut slave,
             ptr::null_mut(),
             ptr::null_mut(),
-            &winsize,
+            ptr::from_mut(&mut winsize),
         )
     } != 0
     {
