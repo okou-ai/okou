@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.187.1](https://github.com/okou-ai/okou/compare/api-v2.187.0...api-v2.187.1) (2026-12-08)
+
+
+### Performance Improvements
+
+* **api:** measure direct-dispatch bundle url signing ([#54923](https://github.com/okou-ai/okou/issues/54923)) ([ec02a9a](https://github.com/okou-ai/okou/commit/ec02a9a12db0002938de0c9b760de100ac6137fb))
+
 ## [2.187.0](https://github.com/okou-ai/okou/compare/api-v2.186.1...api-v2.187.0) (2026-12-08)
 
 
