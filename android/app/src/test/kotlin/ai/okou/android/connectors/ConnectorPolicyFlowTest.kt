@@ -13,13 +13,13 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -46,9 +46,9 @@ class ConnectorPolicyFlowTest {
     fun accountPanelShowsOptimisticTimedPolicyAndRollsBackWithPanelSnackbarOnFailure() =
         withCalendar { fixture, _ ->
             compose.onNodeWithText("工作日历").performClick()
-            val allowAlways = "Access for 工作日历, Allow Always"
+            val allowAlways = policyRow("Allow always")
             val error = "Couldn’t save the access policy. Restored the previous policy."
-            compose.onNodeWithContentDescription(allowAlways).assertIsDisplayed()
+            compose.onNode(allowAlways).assertIsDisplayed()
             val renameBounds = compose.onNodeWithText("Rename").getUnclippedBoundsInRoot()
             val disconnectBounds =
                 compose.onNodeWithText("Disconnect account").getUnclippedBoundsInRoot()
@@ -57,11 +57,16 @@ class ConnectorPolicyFlowTest {
             val gate = CountDownLatch(1)
             fixture.policyWriteReplyGate = gate
             try {
-                compose.onNodeWithContentDescription(allowAlways).performClick()
+                compose.onNode(allowAlways).performClick()
+                compose
+                    .onNode(
+                        hasText("Allow always") and hasAnyAncestor(hasTestTag("workspace_popup")),
+                    )
+                    .assertIsSelected()
                 compose.onNodeWithText("Allow for 1h").performClick()
                 compose.waitUntil(10_000) { fixture.policyWriteReplyStarted.count == 0L }
                 compose
-                    .onNodeWithContentDescription("Access for 工作日历, Allow 1h")
+                    .onNode(policyRow("Allowed · 1 hour remaining"))
                     .assertIsDisplayed()
                     .assertIsEnabled()
                 compose.onNodeWithText("Submitting…").assertDoesNotExist()
@@ -80,7 +85,7 @@ class ConnectorPolicyFlowTest {
             }
 
             compose.waitUntilAtLeastOneExists(hasText(error) and hasAnyAncestor(isPopup()), 10_000)
-            compose.onNodeWithContentDescription(allowAlways).assertIsDisplayed().assertIsEnabled()
+            compose.onNode(allowAlways).assertIsDisplayed().assertIsEnabled()
             assertEquals(renameBounds, compose.onNodeWithText("Rename").getUnclippedBoundsInRoot())
             assertEquals(
                 disconnectBounds,
@@ -98,16 +103,16 @@ class ConnectorPolicyFlowTest {
     fun closingAccountPanelBeforeFailureShowsSnackbarOnServiceDetail() =
         withCalendar { fixture, _ ->
             compose.onNodeWithText("工作日历").performClick()
-            val allowAlways = "Access for 工作日历, Allow Always"
+            val allowAlways = policyRow("Allow always")
             val error = "Couldn’t save the access policy. Restored the previous policy."
             fixture.losePolicyReply = true
             val gate = CountDownLatch(1)
             fixture.policyWriteReplyGate = gate
             try {
-                compose.onNodeWithContentDescription(allowAlways).performClick()
+                compose.onNode(allowAlways).performClick()
                 compose.onNodeWithText("Deny").performClick()
                 compose.waitUntil(10_000) { fixture.policyWriteReplyStarted.count == 0L }
-                compose.onNodeWithContentDescription("Access for 工作日历, Deny").assertIsDisplayed()
+                compose.onNode(policyRow("Deny")).assertIsDisplayed()
                 dismissSheet()
                 compose.waitUntilDoesNotExist(hasTestTag("connector-sheet"), 10_000)
             } finally {
@@ -117,7 +122,7 @@ class ConnectorPolicyFlowTest {
             compose.waitUntilAtLeastOneExists(hasText(error), 10_000)
             compose.onNodeWithText(error).assertIsDisplayed()
             compose.onNodeWithText("工作日历").performClick()
-            compose.onNodeWithContentDescription(allowAlways).assertIsDisplayed()
+            compose.onNode(allowAlways).assertIsDisplayed()
             // Opening the account panel after the detail Snackbar appeared must not replay it.
             compose.onNodeWithText(error).assertDoesNotExist()
         }
@@ -126,7 +131,7 @@ class ConnectorPolicyFlowTest {
     fun consecutiveSelectionsInAccountPanelCoalesceToTheLatestPolicy() =
         withCalendar { fixture, model ->
             compose.onNodeWithText("工作日历").performClick()
-            val allowAlways = "Access for 工作日历, Allow Always"
+            val allowAlways = policyRow("Allow always")
             val firstStarted = CountDownLatch(1)
             val firstGate = CountDownLatch(1)
             fixture.onPolicyWriteReply = {
@@ -134,22 +139,17 @@ class ConnectorPolicyFlowTest {
                 firstGate.await()
             }
             try {
-                compose.onNodeWithContentDescription(allowAlways).performClick()
+                compose.onNode(allowAlways).performClick()
                 compose.onNodeWithText("Deny").performClick()
                 compose.waitUntil(10_000) { firstStarted.count == 0L }
-                compose
-                    .onNodeWithContentDescription("Access for 工作日历, Deny")
-                    .assertIsDisplayed()
-                    .performClick()
+                compose.onNode(policyRow("Deny")).assertIsDisplayed().performClick()
                 compose.onNodeWithText("Allow for 1h").performClick()
                 compose
-                    .onNodeWithContentDescription("Access for 工作日历, Allow 1h")
+                    .onNode(policyRow("Allowed · 1 hour remaining"))
                     .assertIsDisplayed()
                     .performClick()
                 compose.onNodeWithText("Allow for 7d").performClick()
-                compose
-                    .onNodeWithContentDescription("Access for 工作日历, Allow 7d")
-                    .assertIsDisplayed()
+                compose.onNode(policyRow("Allowed · 7 days remaining")).assertIsDisplayed()
                 fixture.onPolicyWriteReply = null
             } finally {
                 firstGate.countDown()
@@ -164,19 +164,19 @@ class ConnectorPolicyFlowTest {
                 ),
                 fixture.policyWriteChoices.toList(),
             )
-            compose.onNodeWithContentDescription("Access for 工作日历, Allow 7d").assertIsDisplayed()
+            compose.onNode(policyRow("Allowed · 7 days remaining")).assertIsDisplayed()
         }
 
     @Test
     fun policyFailureStaysAheadOfLaterRefreshErrorAndClearsOnNextSelection() =
         withCalendar(allowSessionFailures = true) { fixture, model ->
             compose.onNodeWithText("工作日历").performClick()
-            val allowAlways = "Access for 工作日历, Allow Always"
+            val allowAlways = policyRow("Allow always")
             val policyError = "Couldn’t save the access policy. Restored the previous policy."
             val refreshError = "Couldn’t refresh. Showing the last loaded connectors."
 
             fixture.rejectPolicyWrite = 400
-            compose.onNodeWithContentDescription(allowAlways).performClick()
+            compose.onNode(allowAlways).performClick()
             compose.onNodeWithText("Deny").performClick()
             compose.waitUntilAtLeastOneExists(
                 hasText(policyError) and hasAnyAncestor(isPopup()),
@@ -203,7 +203,7 @@ class ConnectorPolicyFlowTest {
             val gate = CountDownLatch(1)
             fixture.policyWriteReplyGate = gate
             try {
-                compose.onNodeWithContentDescription(allowAlways).performClick()
+                compose.onNode(allowAlways).performClick()
                 compose.onNodeWithText("Allow for 1h").performClick()
                 compose.waitUntilDoesNotExist(hasText(policyError), 10_000)
                 compose.waitUntilAtLeastOneExists(
@@ -214,6 +214,8 @@ class ConnectorPolicyFlowTest {
                 gate.countDown()
             }
         }
+
+    private fun policyRow(summary: String) = hasText("Access policy") and hasText(summary)
 
     private fun dismissSheet() {
         compose

@@ -12,18 +12,19 @@ import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.connectors.ChatConnectorOptions
-import ai.okou.android.connectors.ConnectorAccountPolicyMenu
-import ai.okou.android.connectors.ConnectorAccountStatus
+import ai.okou.android.connectors.ConnectorAccountPolicyRow
 import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorButton
 import ai.okou.android.connectors.ConnectorButtonTreatment
 import ai.okou.android.connectors.ConnectorChevron
 import ai.okou.android.connectors.ConnectorDirectoryRow
 import ai.okou.android.connectors.ConnectorDirectorySkeleton
+import ai.okou.android.connectors.ConnectorNavigationRow
 import ai.okou.android.connectors.ConnectorReadFailure
 import ai.okou.android.connectors.ConnectorReadFailureContent
 import ai.okou.android.connectors.ConnectorSavedAccount
 import ai.okou.android.connectors.ConnectorSkeleton
+import ai.okou.android.connectors.connectorAccountStatus
 import ai.okou.android.connectors.connectorBodyType
 import ai.okou.android.connectors.connectorFeedbackType
 import ai.okou.android.connectors.connectorPolicyFailureError
@@ -61,11 +62,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -795,49 +797,42 @@ private fun ChatConnectorRow(
     onPolicy: (ConnectorAccountPolicyRequestPolicy) -> Unit,
     onRepair: () -> Unit,
 ) {
-    val needsRepair = account.status.needsAttention
     val label = account.label()
     val identity = account.identity?.takeIf { it != label }
-    val colors = MaterialTheme.colorScheme
-    val supporting = colors.onSurfaceVariant
-    Row(
-        Modifier.fillMaxWidth()
-            .heightIn(min = 72.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .then(if (!needsRepair && modifier != Modifier) modifier.focusable() else Modifier)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(label, style = connectorBodyType())
-            identity?.let {
-                Text(it, color = supporting, style = connectorFeedbackType())
+    when {
+        account.status.needsAttention ->
+            ConnectorNavigationRow(
+                onClick = onRepair,
+                modifier = modifier.testTag("chat-connector-repair-${account.id}"),
+                supportingContent = {
+                    Column {
+                        if (identity != null) Text(identity)
+                        Text(
+                            connectorAccountStatus(account),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                },
+            ) {
+                Text(label)
             }
-        }
-        when {
-            needsRepair ->
-                TextButton(
-                    onClick = onRepair,
-                    modifier = modifier.testTag("chat-connector-repair-${account.id}"),
-                ) {
-                    val label =
-                        if (account.status == ConnectorAccountStatus.UpdatePermissions)
-                            R.string.connector_update_permissions
-                        else R.string.connector_reauthorize
-                    Text(stringResource(label), style = connectorFeedbackType())
-                }
-            else ->
-                account.policy?.let {
-                    ConnectorAccountPolicyMenu(
-                        account,
-                        it,
-                        enabled = true,
-                        onPolicy,
-                        outlined = true,
-                    )
-                }
-        }
+        account.policy != null ->
+            ConnectorAccountPolicyRow(
+                title = label,
+                policy = account.policy,
+                enabled = true,
+                update = onPolicy,
+                modifier = modifier,
+                identity = identity,
+            )
+        else ->
+            ListItem(
+                modifier = if (modifier == Modifier) modifier else modifier.focusable(),
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                supportingContent = identity?.let { value -> { Text(value) } },
+            ) {
+                Text(label)
+            }
     }
 }
 

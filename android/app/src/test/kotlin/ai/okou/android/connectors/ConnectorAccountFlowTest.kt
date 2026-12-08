@@ -31,7 +31,6 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -434,7 +433,7 @@ class ConnectorAccountFlowTest {
     fun memberPolicyUpdatesOptimisticallyWithoutLockingAccountActions() =
         withCalendar { fixture, _ ->
             compose.onNodeWithText("工作日历").performClick()
-            val policy = compose.onNodeWithContentDescription("Access for 工作日历, Allow Always")
+            val policy = compose.onNode(hasText("Access policy") and hasText("Allow always"))
             val release = CountDownLatch(1)
             fixture.policyWriteReplyGate = release
             try {
@@ -442,7 +441,7 @@ class ConnectorAccountFlowTest {
                 compose.onNodeWithText("Deny").performClick()
                 compose.waitUntil(10_000) { fixture.policyWriteReplyStarted.count == 0L }
                 compose
-                    .onNodeWithContentDescription("Access for 工作日历, Deny")
+                    .onNode(hasText("Access policy") and hasText("Deny"))
                     .assertIsDisplayed()
                     .assertIsEnabled()
                 compose.onNodeWithText("Submitting…").assertDoesNotExist()
@@ -452,7 +451,7 @@ class ConnectorAccountFlowTest {
                 release.countDown()
             }
             compose.waitUntilAtLeastOneExists(
-                hasContentDescription("Access for 工作日历, Deny"),
+                hasText("Access policy") and hasText("Deny"),
                 10_000,
             )
             assertEquals(
@@ -466,7 +465,7 @@ class ConnectorAccountFlowTest {
     fun accountPanelUsesTheSharedWideWidth() = withCalendar { _, _ ->
         compose.onNodeWithText("工作日历").performClick()
         compose.onNodeWithTag("connector-sheet").assertIsDisplayed().assertWidthIsEqualTo(460.dp)
-        compose.onNodeWithContentDescription("Access for 工作日历, Allow Always").assertIsDisplayed()
+        compose.onNode(hasText("Access policy") and hasText("Allow always")).assertIsDisplayed()
     }
 
     @Test

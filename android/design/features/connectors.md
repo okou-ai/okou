@@ -64,11 +64,13 @@ stable until a confirmed result, then update its original row.
 | Detail groups          | Use shared 24/32sp title and 16/24sp description. Separate accounts and permissions with 1dp theme border and 16dp group top and inner spacing. Primary account action is 8dp below the last row.                                                                                                                                                                                                                                                    |
 | Account row            | `bodyLarge` (16/24sp) name, `bodyMedium` (14/20sp) identifier and status, 4dp between lines and a default 24dp trailing chevron. Grow with type. Use `Error` with text for required reauthorization or permission update, supporting color for other states.                                                                                                                                                                                                                            |
 
-An available account panel shows its identifier and the same member access
-policy as the [chat picker](#connectors-in-chat). The policy menu offers
-`Allow always`, `Allow for 1h`, `Allow for 24h`, `Allow for 7d`, and
-`Deny`. The choice applies to this member's chats and drafts throughout
-the active workspace. Selecting a policy displays the chosen value
+The account panel shows the account's distinct identifier and connection
+status below its title. Show the same member policy as the
+[chat picker](#connectors-in-chat) in an `Access policy` list item. Align
+the scope copy, status and action labels with the row content. Separate
+the policy from Rename and Disconnect with a theme divider. Put any
+required connection repair next to the connection status, above the
+policy. Selecting a policy displays the chosen value
 immediately across both service detail and the chat picker, projecting
 remaining duration from the current time for timed grants until server
 confirmation supplies the authoritative expiration. Save silently in the
@@ -149,19 +151,38 @@ scroll body independently, and transition only the affected content.
    hidden, and Back restores the overview. Account-specific links open service
    detail directly and Back restores that service view. Back from a service
    returns to the overview at its previous scroll position.
-2. **One service.** Use the service title. Give rows a minimum height of
-   72dp, 16dp horizontal and 8dp vertical padding, 12dp element spacing, a
-   `bodyLarge` name and `bodyMedium` supporting identity, aligning scope and
-   feedback copy at 16dp horizontal padding. Allow wrapping. Use the shared
-   outlined member policy selector (with default 24dp trailing `expand_more`)
-   for available accounts and a `TextButton` for accounts needing repair (in
-   service detail, the `TextButton` policy selector uses `ButtonDefaults.IconSize`
-   18dp `expand_more` with `ButtonDefaults.IconSpacing`). Use 48 × 48dp minimum
-   targets. Completing or cancelling repair restores the service and account.
+2. **One service.** Use the service title. The body uses transparent Material 3
+   [list items](../shared/components.md#list-rows) with the account name as
+   the headline. Put a distinct identifier and the effective policy in the
+   supporting slot. Align scope and feedback copy with the row content.
+   Let names, identifiers and policy text wrap. An account needing repair
+   has explanatory supporting text and a navigation chevron. That whole
+   row opens the matching account panel. Completing or cancelling repair
+   restores the service and account.
 
-Show the effective policy and time remaining, with `Expired` on expiry.
+### Access policy row
+
+Use the same Material 3 list geometry in the chat picker and the account panel.
+The whole row opens the existing [anchored menu](../shared/components.md#menus-panels-and-confirmation-dialogs)
+and has a 24dp trailing `expand_more`. Use the native touch and focus treatment
+and return focus to the originating row on selection or dismissal. In the
+account panel the account identity is already above the row. Name the control
+`Access policy` there. If the policy cannot be read, retain the account's
+identity and use the existing read feedback.
+
+Show workspace scope above the rows. Present the effective policy and time
+remaining in the supporting slot. Use `Allow always`, `Deny`,
+`Access expired`, or a localized time summary such as
+`Allowed · 7 days remaining`. For a timed grant, display days and hours or
+hours and minutes, suppress zero parts, and round up to the next minute.
+The expired state can open the same menu without repairing the provider
+connection. Mark a known permanent choice in the menu. For an active or
+expired timed grant, show the effective state on the row and leave the
+menu choices unselected.
+
 Selecting `Allow always`, `Allow for 1h`, `Allow for 24h`, `Allow for 7d`,
-or `Deny` displays the chosen policy immediately (projecting remaining
+or `Deny` applies to this member's chats and drafts throughout the active
+workspace and displays the choice immediately (projecting remaining
 duration from the current time for timed grants until confirmation supplies
 the server's expiration) and shares that optimistic state with service
 detail. Save silently in the background without inline saving text, row
@@ -246,3 +267,9 @@ the panel returns directly to the input, restoring draft, caret and keyboard.
   originating conversation, new-chat draft, or service detail after
   dismissal. Verify position and focus across Back and refresh feedback
   with a visible list.
+- Compare single and multiple accounts in both themes and at 320dp and
+  200% font scale. Verify the entire row opens the menu, long identifiers
+  and policy labels can wrap, and an expired grant is distinguishable from
+  a provider connection needing repair. Verify focus returns on Back from
+  the menu and the account panel. On wide and short windows, verify popup
+  scrolling and reachability of all five choices.
