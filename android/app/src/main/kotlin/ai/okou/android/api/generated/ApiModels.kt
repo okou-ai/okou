@@ -5235,6 +5235,59 @@ data class ArtifactVisibilityUpdate(
 )
 
 @Serializable
+data class ConversationShareCreated(
+    val `id`: String,
+)
+
+@Serializable
+enum class CreateConversationShareRequestAudience {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+    @SerialName("public") PUBLIC,
+}
+
+@Serializable
+data class CreateConversationShareRequest(
+    val `eventIds`: List<String>,
+    val `id`: String? = null,
+    val `audience`: CreateConversationShareRequestAudience,
+)
+
+@Serializable
+enum class ConversationShareVisibilityAudience {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+    @SerialName("public") PUBLIC,
+}
+
+@Serializable
+data class ConversationShareVisibilityOrganization(
+    val `id`: String,
+    val `name`: String,
+)
+
+@Serializable
+data class ConversationShareVisibility(
+    val `id`: String,
+    val `audience`: ConversationShareVisibilityAudience,
+    val `revision`: String?,
+    val `organization`: ConversationShareVisibilityOrganization,
+)
+
+@Serializable
+enum class UpdateConversationShareVisibilityRequestAudience {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+    @SerialName("public") PUBLIC,
+}
+
+@Serializable
+data class UpdateConversationShareVisibilityRequest(
+    val `audience`: UpdateConversationShareVisibilityRequestAudience,
+    val `expectedRevision`: String?,
+)
+
+@Serializable
 data class ArtifactSiteUrl(
     val `siteId`: String,
     val `artifactId`: String? = null,

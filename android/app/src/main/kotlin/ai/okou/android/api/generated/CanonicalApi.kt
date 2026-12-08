@@ -235,6 +235,26 @@ internal interface CanonicalApi {
         @Body body: ArtifactVisibilityUpdate,
     ): Response<ArtifactVisibility>
 
+    @POST("/api/chat-threads/{threadId}/shared-threads/visibility")
+    suspend fun `createConversationShare`(
+        @Header("Authorization") token: String,
+        @Path("threadId") `pathThreadId`: String,
+        @Body body: CreateConversationShareRequest,
+    ): Response<ConversationShareCreated>
+
+    @GET("/api/shared-threads/{id}/visibility")
+    suspend fun `conversationShareVisibility`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<ConversationShareVisibility>
+
+    @PUT("/api/shared-threads/{id}/visibility")
+    suspend fun `updateConversationShareVisibility`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: UpdateConversationShareVisibilityRequest,
+    ): Response<ConversationShareVisibility>
+
     @GET("/api/host/sites/{publicSlug}/url")
     suspend fun `artifactSiteUrl`(
         @Header("Authorization") token: String,

@@ -1,0 +1,225 @@
+package ai.okou.android.chat
+
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.ConversationShareCreated
+import ai.okou.android.api.generated.ConversationShareVisibility
+import ai.okou.android.api.generated.ConversationShareVisibilityAudience
+import ai.okou.android.api.generated.ConversationShareVisibilityOrganization
+import ai.okou.android.api.generated.CreateConversationShareRequest
+import ai.okou.android.api.generated.CreateConversationShareRequestAudience
+import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
+import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
+import java.net.SocketTimeoutException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ConversationSharingTest {
+    @Test
+    fun onlyVisibleSettledEventsEnterTheSelectionAndNewRowsDoNotJoinIt() = runTest {
+        val question = message(1, HistoryRole.User)
+        val work = message(2, HistoryRole.Assistant)
+        val reply = message(3, HistoryRole.Assistant)
+        val unclaimed = message(4, HistoryRole.User).copy(runId = null)
+        val rejected = message(5, HistoryRole.User).copy(rejected = true)
+        val queued = message(6, HistoryRole.User).copy(queued = true)
+        val stream = message(7, HistoryRole.Assistant).copy(streaming = true, runId = "other")
+        val legacy =
+            message(8, HistoryRole.Assistant).copy(status = "run.completed", runId = "other")
+        val activeOutput = message(9, HistoryRole.Assistant).copy(runId = "active")
+        var history =
+            transcript(
+                    question,
+                    work,
+                    reply,
+                    unclaimed,
+                    rejected,
+                    queued,
+                    stream,
+                    legacy,
+                    activeOutput,
+                )
+                .copy(pendingInputIds = setOf(unclaimed.id), liveRunIds = listOf("active"))
+        val service = ShareService()
+        val visit = ConversationShareVisit("chat", service, this, { history }, { true }, {}, {})
+        visit.prepare()
+        assertEquals(listOf(question.id, reply.id), visit.settled().rows.map { it.message.id })
+        visit.toggleAll()
+        visit.review()
+        // A revocation and an arrival while the preview is open cannot change what gets published.
+        history = transcript(reply, message(10, HistoryRole.User).copy(runId = "next"))
+        visit.create()
+        val refreshed = visit.settled()
+        assertEquals(ConversationShareProblem.ChangedSelection, refreshed.problem)
+        assertEquals(setOf(reply.id), refreshed.selected)
+        assertNull(refreshed.panel)
+        assertEquals(emptyList<CreateConversationShareRequest>(), service.attempts)
+        visit.review()
+        visit.create()
+        assertEquals(ConversationSharePanel.Link, visit.settled().panel)
+        assertEquals(listOf(reply.id), service.attempts.single().eventIds)
+    }
+
+    @Test
+    fun aLostCreateReceiptIsReadBackAndAccessUsesTheSameLink() = runTest {
+        val service = ShareService().apply { loseResponse = true }
+        val history = transcript(message(1, HistoryRole.User))
+        val visit = ConversationShareVisit("chat", service, this, { history }, { true }, {}, {})
+        visit.prepare()
+        visit.settled()
+        visit.toggleAll()
+        visit.review()
+        visit.create()
+        val created = checkNotNull(visit.settled().link)
+        val attempt = service.attempts.single()
+        assertEquals(CreateConversationShareRequestAudience.PRIVATE, attempt.audience)
+        assertEquals(attempt.id, created.id)
+        assertEquals(listOf(created.id), service.reads)
+
+        visit.manageAccess()
+        visit.selectAudience(ConversationShareVisibilityAudience.ORGANIZATION)
+        visit.saveAccess()
+        val changed = checkNotNull(visit.settled().link)
+        assertEquals(ConversationShareVisibilityAudience.ORGANIZATION, changed.audience)
+        assertEquals(created.id, changed.id)
+        assertEquals(
+            UpdateConversationShareVisibilityRequest(
+                UpdateConversationShareVisibilityRequestAudience.ORGANIZATION,
+                "revision",
+            ),
+            service.updates.single(),
+        )
+    }
+
+    @Test
+    fun aRetryWithoutAReceiptUsesTheSameRequestAndOversizePreservesSelection() = runTest {
+        val service = ShareService().apply { failBeforeCreate = true }
+        val prompt = message(1, HistoryRole.User)
+        val visit =
+            ConversationShareVisit(
+                "chat",
+                service,
+                this,
+                { transcript(prompt) },
+                { true },
+                {},
+                {},
+            )
+        visit.prepare()
+        visit.settled()
+        visit.toggle(prompt.id)
+        visit.review()
+        visit.create()
+        assertEquals(ConversationShareProblem.Unconfirmed, visit.settled().problem)
+        service.failBeforeCreate = false
+        service.rejectSize = true
+        visit.create()
+        val oversized = visit.settled()
+        assertEquals(ConversationShareProblem.TooLarge, oversized.problem)
+        assertEquals(setOf(prompt.id), oversized.selected)
+        assertEquals(ConversationSharePanel.Review, oversized.panel)
+        assertEquals(2, service.attempts.size)
+        assertEquals(service.attempts[0], service.attempts[1])
+    }
+
+    @Test
+    fun checkingAnUnconfirmedAccessEditDoesNotWriteAgain() = runTest {
+        val service = ShareService().apply { loseAccessResponse = true }
+        val history = transcript(message(1, HistoryRole.User))
+        val visit = ConversationShareVisit("chat", service, this, { history }, { true }, {}, {})
+        visit.prepare()
+        visit.settled()
+        visit.toggleAll()
+        visit.review()
+        visit.create()
+        val id = checkNotNull(visit.settled().link).id
+
+        visit.manageAccess()
+        visit.selectAudience(ConversationShareVisibilityAudience.PUBLIC)
+        visit.saveAccess()
+        assertEquals(ConversationShareProblem.AccessUnconfirmed, visit.settled().problem)
+
+        service.blockReads = false
+        visit.saveAccess()
+        val confirmed = checkNotNull(visit.settled().link)
+        assertEquals(id, confirmed.id)
+        assertEquals(ConversationShareVisibilityAudience.PUBLIC, confirmed.audience)
+        assertEquals(1, service.updates.size)
+    }
+
+    private suspend fun ConversationShareVisit.settled() = state.first { it.progress == null }
+
+    private fun transcript(vararg messages: HistoryMessage) =
+        HistoryTranscript(messages.toList(), HistoryExecution.Completed, workSteps = 0)
+
+    private fun message(sequence: Long, role: HistoryRole) =
+        HistoryMessage(
+            sequence.toString(),
+            "run",
+            role,
+            listOf(HistoryBlock(HistoryBlockKind.Text, "Message $sequence")),
+            sourceSeqId = sequence,
+        )
+
+    private class ShareService : ConversationShareService {
+        val attempts = mutableListOf<CreateConversationShareRequest>()
+        val reads = mutableListOf<String>()
+        val updates = mutableListOf<UpdateConversationShareVisibilityRequest>()
+        var loseResponse = false
+        var failBeforeCreate = false
+        var rejectSize = false
+        var loseAccessResponse = false
+        var blockReads = false
+        private var created: ConversationShareVisibility? = null
+
+        override suspend fun createConversationShare(
+            threadId: String,
+            request: CreateConversationShareRequest,
+        ): ConversationShareCreated {
+            attempts += request
+            if (failBeforeCreate) throw ApiFailure.Network(SocketTimeoutException())
+            if (rejectSize) throw ApiFailure.Http(413, "SHARED_THREAD_TOO_LARGE", null, null)
+            val id = checkNotNull(request.id)
+            created =
+                ConversationShareVisibility(
+                    id,
+                    ConversationShareVisibilityAudience.valueOf(request.audience.name),
+                    "revision",
+                    ConversationShareVisibilityOrganization("org", "Workspace"),
+                )
+            if (loseResponse) throw ApiFailure.Network(SocketTimeoutException())
+            return ConversationShareCreated(id)
+        }
+
+        override suspend fun conversationShareVisibility(id: String): ConversationShareVisibility {
+            reads += id
+            if (blockReads) throw ApiFailure.Network(SocketTimeoutException())
+            return created?.takeIf { it.id == id } ?: throw ApiFailure.Http(404, null, null, null)
+        }
+
+        override suspend fun updateConversationShareVisibility(
+            id: String,
+            request: UpdateConversationShareVisibilityRequest,
+        ): ConversationShareVisibility {
+            updates += request
+            val current = checkNotNull(created)
+            assertEquals(current.id, id)
+            val updated =
+                current
+                    .copy(
+                        audience =
+                            ConversationShareVisibilityAudience.valueOf(request.audience.name),
+                    )
+                    .also { created = it }
+            if (loseAccessResponse) {
+                blockReads = true
+                throw ApiFailure.Network(SocketTimeoutException())
+            }
+            return updated
+        }
+    }
+}
