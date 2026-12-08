@@ -45,6 +45,7 @@ const PAIRED = JSON.stringify({ type: "paired" });
 function testPipeGrant() {
   return {
     pipeId: randomBytes(32).toString("base64url"),
+    sub: "org_test:user_test",
     exp: Math.floor(Date.now() / 1000) + 3600,
     sig: randomBytes(32).toString("base64url"),
   };
@@ -65,6 +66,7 @@ function startRelay(): Promise<Relay> {
     const url = new URL(request.url ?? "/", "http://relay");
     if (
       url.pathname !== `/v1/pipes/${grant.pipeId}` ||
+      url.searchParams.get("sub") !== grant.sub ||
       url.searchParams.get("exp") !== String(grant.exp) ||
       url.searchParams.get("sig") !== grant.sig
     ) {

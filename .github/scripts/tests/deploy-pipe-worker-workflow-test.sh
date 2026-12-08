@@ -64,6 +64,7 @@ assert deploy_step["env"] == {
     "CLOUDFLARE_API_TOKEN": "${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}",
     "CLOUDFLARE_ACCOUNT_ID": "${{ vars.CF_ACCOUNT_ID }}",
     "SECRETS_ENCRYPTION_KEY": "${{ secrets.SECRETS_ENCRYPTION_KEY }}",
+    "CF_PIPE_LOGS_DESTINATION": "${{ vars.CF_PIPE_LOGS_DESTINATION }}",
 }
 assert "https://pipe.okou.site/healthz" in health_step["run"]
 
@@ -90,6 +91,12 @@ args = sys.argv[1:]
 secrets_index = args.index("--secrets-file")
 secrets_path = Path(args[secrets_index + 1])
 mode = stat.S_IMODE(secrets_path.stat().st_mode)
+config_path = None
+config_data = None
+if "--config" in args:
+    config_index = args.index("--config")
+    config_path = Path(args[config_index + 1])
+    config_data = json.loads(config_path.read_text())
 Path(os.environ["CAPTURE_FILE"]).write_text(
     json.dumps(
         {
@@ -99,6 +106,8 @@ Path(os.environ["CAPTURE_FILE"]).write_text(
             "secrets_path": str(secrets_path),
             "secrets_mode": oct(mode),
             "secrets": json.loads(secrets_path.read_text()),
+            "config_path": str(config_path) if config_path else None,
+            "config": config_data,
         }
     )
 )
@@ -114,6 +123,7 @@ Path(os.environ["CAPTURE_FILE"]).write_text(
         "CLOUDFLARE_ACCOUNT_ID": "cf-account",
         "SECRETS_ENCRYPTION_KEY": master_hex,
     }
+    base_env.pop("CF_PIPE_LOGS_DESTINATION", None)
     subprocess.run(["bash", script_path, "production"], env=base_env, check=True)
     captured = json.loads(capture_file.read_text())
     assert captured["args"][:6] == [
@@ -126,10 +136,34 @@ Path(os.environ["CAPTURE_FILE"]).write_text(
     ], captured["args"]
     assert captured["args"][6] == "production"
     assert captured["args"][7] == "--secrets-file"
+    assert "--config" not in captured["args"]
     assert captured["master_in_env"] is False
     assert captured["secrets_mode"] == "0o600", captured["secrets_mode"]
     assert captured["secrets"] == {"PIPE_SIGNING_SECRET": expected_secret}
     assert not Path(captured["secrets_path"]).exists()
+
+    subprocess.run(
+        ["bash", script_path, "production"],
+        env={**base_env, "CF_PIPE_LOGS_DESTINATION": "okou-pipe-prod-logs"},
+        check=True,
+    )
+    captured_with_dest = json.loads(capture_file.read_text())
+    assert "--config" in captured_with_dest["args"]
+    assert captured_with_dest["config"]["observability"]["redact_query_string"] is True
+    assert captured_with_dest["config"]["observability"]["logs"]["destinations"] == [
+        "okou-pipe-prod-logs"
+    ]
+    assert not Path(captured_with_dest["config_path"]).exists()
+    assert not Path(captured_with_dest["secrets_path"]).exists()
+
+    bad_dest = subprocess.run(
+        ["bash", script_path, "production"],
+        env={**base_env, "CF_PIPE_LOGS_DESTINATION": "bad dest/slug"},
+        capture_output=True,
+        text=True,
+    )
+    assert bad_dest.returncode == 2
+    assert "CF_PIPE_LOGS_DESTINATION" in bad_dest.stderr
 
     bad_env = subprocess.run(
         ["bash", script_path, "staging"],

@@ -1461,6 +1461,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           SECRETS_ENCRYPTION_KEY: ${{ secrets.SECRETS_ENCRYPTION_KEY }}
+          CF_PIPE_LOGS_DESTINATION: ${{ vars.CF_PIPE_LOGS_DESTINATION }}
         run: bash .github/scripts/deploy-pipe-worker.sh production
 
       - name: Verify Pipe Worker health

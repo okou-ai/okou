@@ -94,6 +94,7 @@ export const desktopShellContract = initContract().router({
     responses: {
       200: object({
         pipeId: string().regex(/^[A-Za-z0-9_-]{43}$/),
+        sub: string().regex(/^[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/),
         exp: number().int().positive(),
         sig: string().regex(/^[A-Za-z0-9_-]{43}$/),
       }),
