@@ -14243,6 +14243,97 @@ data class RecoveryBilling(
 )
 
 @Serializable
+data class WalletConnectStatusRequest(
+    val `state`: String,
+)
+
+@Serializable(with = WalletConnectStatusSerializer::class) sealed interface WalletConnectStatus
+
+@Serializable
+enum class WalletConnectStatusVariant1Status {
+    @SerialName("authorized") AUTHORIZED,
+}
+
+@Serializable
+data class WalletConnectStatusVariant1(
+    val `status`: WalletConnectStatusVariant1Status,
+    val `authorizationId`: String,
+) : WalletConnectStatus
+
+@Serializable
+enum class WalletConnectStatusVariant2Status {
+    @SerialName("pending") PENDING,
+    @SerialName("expired") EXPIRED,
+    @SerialName("failed") FAILED,
+    @SerialName("unavailable") UNAVAILABLE,
+}
+
+@Serializable
+data class WalletConnectStatusVariant2(
+    val `status`: WalletConnectStatusVariant2Status,
+) : WalletConnectStatus
+
+object WalletConnectStatusSerializer : KSerializer<WalletConnectStatus> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.WalletConnectStatus")
+
+    override fun deserialize(decoder: Decoder): WalletConnectStatus {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException("Expected JSON object for WalletConnectStatus")
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for WalletConnectStatus")
+        val matches =
+            listOf(
+                (value["status"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("authorized")
+                } == true,
+                (value["status"] as? JsonPrimitive)?.let {
+                    it.isString &&
+                        it.content in setOf("pending", "expired", "failed", "unavailable")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException("Unknown or ambiguous WalletConnectStatus variant")
+        return when (matches.indexOf(true)) {
+            0 -> input.json.decodeFromJsonElement(WalletConnectStatusVariant1.serializer(), value)
+            1 -> input.json.decodeFromJsonElement(WalletConnectStatusVariant2.serializer(), value)
+            else -> throw SerializationException("Unknown WalletConnectStatus variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: WalletConnectStatus) {
+        when (value) {
+            is WalletConnectStatusVariant1 ->
+                encoder.encodeSerializableValue(WalletConnectStatusVariant1.serializer(), value)
+            is WalletConnectStatusVariant2 ->
+                encoder.encodeSerializableValue(WalletConnectStatusVariant2.serializer(), value)
+        }
+    }
+}
+
+@Serializable
+data class WalletSpendStatusRequest(
+    val `threadId`: String,
+    val `approvalUrl`: String,
+)
+
+@Serializable
+enum class WalletSpendStatusStatus {
+    @SerialName("pending") PENDING,
+    @SerialName("approved") APPROVED,
+    @SerialName("continued") CONTINUED,
+    @SerialName("stopped") STOPPED,
+    @SerialName("unavailable") UNAVAILABLE,
+}
+
+@Serializable
+data class WalletSpendStatus(
+    val `status`: WalletSpendStatusStatus,
+)
+
+@Serializable
 data class UsagePackCredits(
     val `totalCredits`: Long,
     val `purchasedCredits`: Long,

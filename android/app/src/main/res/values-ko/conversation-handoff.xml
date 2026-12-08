@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="handoff_plan_title">워크스페이스 요금제 업그레이드</string>
+    <string name="handoff_plan_compare">요금제 비교</string>
+    <string name="handoff_plan_current">현재 요금제: %1$s</string>
+    <string name="handoff_wallet_callback">Link 지갑 승인이 완료되었습니다. 이전 작업을 계속하세요.</string>
+    <string name="handoff_wallet_connect_title">Link 지갑 승인</string>
+    <string name="handoff_wallet_spend_title">구매 검토</string>
+    <string name="handoff_wallet_hosted_title">Link에서 계속</string>
+    <string name="handoff_wallet_check_failed">승인 상태를 확인할 수 없습니다.</string>
+    <string name="handoff_wallet_spend_pending">구매 승인 대기 중</string>
+    <string name="handoff_wallet_connect_pending">승인 대기 중</string>
+    <string name="handoff_wallet_authorized">승인됨</string>
+    <string name="handoff_wallet_approved">승인됨, 계속 진행 대기 중</string>
+    <string name="handoff_wallet_spend_continued">구매 요청을 이어서 진행합니다</string>
+    <string name="handoff_wallet_expired">승인 만료</string>
+    <string name="handoff_wallet_failed">승인 미완료</string>
+    <string name="handoff_wallet_stopped">자동 대기가 종료되었습니다.</string>
+    <string name="handoff_wallet_authorize">승인</string>
+    <string name="handoff_wallet_review">검토</string>
+</resources>

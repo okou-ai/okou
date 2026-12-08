@@ -37,6 +37,7 @@ data class ChatChanges(
     val artifactThreads: Set<String> = emptySet(),
     val forYou: Boolean = false,
     val remoteDevices: Boolean = false,
+    val wallet: Boolean = false,
 ) {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
@@ -49,6 +50,7 @@ data class ChatChanges(
             artifactThreads + other.artifactThreads,
             forYou || other.forYou,
             remoteDevices || other.remoteDevices,
+            wallet || other.wallet,
         )
 }
 

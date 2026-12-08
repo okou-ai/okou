@@ -424,6 +424,8 @@ class ChatListModel(
     internal val forYouChanges = feedChanges.asSharedFlow()
     private val deviceChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val remoteDeviceChanges = deviceChanges.asSharedFlow()
+    private val walletChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    internal val walletInvalidations = walletChanges.asSharedFlow()
     private val readMutations =
         ChatReadMutationOwner(
             service,
@@ -668,6 +670,7 @@ class ChatListModel(
             if (current()) {
                 if (changes.resync || changes.forYou) feedChanges.tryEmit(Unit)
                 if (changes.resync || changes.remoteDevices) deviceChanges.tryEmit(Unit)
+                if (changes.resync || changes.wallet) walletChanges.tryEmit(Unit)
                 if (changes.resync || changes.list) {
                     refreshList()
                     projectOwner.invalidate()

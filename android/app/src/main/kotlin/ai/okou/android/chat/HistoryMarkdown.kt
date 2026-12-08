@@ -596,6 +596,11 @@ private fun HistoryMarkdownContent(
                                 insert.block.request,
                                 Modifier.conversationFrame(),
                             )
+                        is ConversationActionBlock.Handoff ->
+                            ConversationHandoffCard(
+                                insert.block.request,
+                                Modifier.conversationFrame(),
+                            )
                     }
                 is MarkdownImage -> {
                     val imagePath = "${imageScope.path}/${insert.ordinal}"

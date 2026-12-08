@@ -202,7 +202,11 @@ internal class AblyRealtimeConnection(
                     }
                 }
                 channel.subscribe { message ->
-                    val changes = chatChanges(message.name) ?: return@subscribe
+                    val changes =
+                        if (message.name == "wallet:changed")
+                            walletChange(message.data, workspaceId)
+                        else chatChanges(message.name)
+                    if (changes == null) return@subscribe
                     synchronized(lock) {
                         if (!closed.get()) {
                             pending += changes
@@ -337,4 +341,20 @@ internal class AblyRealtimeConnection(
             client.close()
         }
     }
+}
+
+internal fun walletChange(data: Any?, workspaceId: String): ChatChanges? {
+    val json =
+        when (data) {
+            is GsonJsonObject -> data.toString()
+            is String -> data
+            else -> return null
+        }
+    val org = runCatching {
+        (outputJson.parseToJsonElement(json).jsonObject["orgId"] as? JsonPrimitive)
+            ?.takeIf { it.isString }
+            ?.content
+    }
+        .getOrNull()
+    return if (org == workspaceId) ChatChanges(wallet = true) else null
 }

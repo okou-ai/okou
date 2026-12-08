@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="handoff_plan_title">Upgrade workspace plan</string>
+    <string name="handoff_plan_compare">Compare plans</string>
+    <string name="handoff_plan_current">Current plan: %1$s</string>
+    <string name="handoff_wallet_callback">Link Wallet authorization is complete. Continue the previous task.</string>
+    <string name="handoff_wallet_connect_title">Authorize Link Wallet</string>
+    <string name="handoff_wallet_spend_title">Review purchase</string>
+    <string name="handoff_wallet_hosted_title">Continue in Link</string>
+    <string name="handoff_wallet_check_failed">Unable to check authorization.</string>
+    <string name="handoff_wallet_spend_pending">Waiting for purchase approval</string>
+    <string name="handoff_wallet_connect_pending">Waiting for authorization</string>
+    <string name="handoff_wallet_authorized">Authorized</string>
+    <string name="handoff_wallet_approved">Approved. waiting to continue</string>
+    <string name="handoff_wallet_spend_continued">Purchase request continued</string>
+    <string name="handoff_wallet_expired">Authorization expired</string>
+    <string name="handoff_wallet_failed">Authorization not completed</string>
+    <string name="handoff_wallet_stopped">Automatic waiting has ended.</string>
+    <string name="handoff_wallet_authorize">Authorize</string>
+    <string name="handoff_wallet_review">Review</string>
+</resources>

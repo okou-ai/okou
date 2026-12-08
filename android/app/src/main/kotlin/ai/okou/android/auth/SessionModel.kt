@@ -907,6 +907,12 @@ class SessionModel(
                                 chats::refreshAfterSend,
                                 { workspaceFailure(ticket, snapshot, it) },
                                 recoveredActions?.workspaceActions.orEmpty(),
+                                walletInvalidations = chats.walletInvalidations,
+                                onPlanChanged = {
+                                    recovery.refresh()
+                                    entries.settings.defaultModel.evictCatalogOptions()
+                                    entries.settings.defaultModel.foreground(foreground.value)
+                                },
                             )
                         }
                     }

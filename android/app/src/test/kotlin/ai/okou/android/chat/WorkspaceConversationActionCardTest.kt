@@ -7,7 +7,9 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.jsonResponse
+import android.content.Intent
 import androidx.activity.ComponentActivity
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -48,6 +50,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -145,6 +148,59 @@ class WorkspaceConversationActionCardTest {
             waitFor("Request canceled")
             compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
             assertEquals(0, writes.get())
+        }
+    }
+
+    @Test
+    fun hostedVerificationOpensTheOriginalSignedUrlInACustomTab() {
+        ChatListApiFixture().use { fixture ->
+            val url = "https://HOOKS.stripe.com/3d_secure_2/hosted/example?signature=a%2Bb_%2f"
+            render(fixture, "[Verify purchase]($url)")
+            tap("Open in browser")
+            val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+            assertEquals(Intent.ACTION_VIEW, intent.action)
+            assertEquals(url, intent.dataString)
+            assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+        }
+    }
+
+    @Test
+    fun walletConsentCanOpenInLinkAfterStatusRetriesAreExhausted() {
+        ChatListApiFixture().use { fixture ->
+            val url = "https://login.link.com/auth?scope=userinfo%3Aread&state=${"a".repeat(43)}"
+            val reads = AtomicInteger()
+            fixture.commandResponse = { request ->
+                if (request.path == "/api/wallet/connect/status") {
+                    reads.incrementAndGet()
+                    MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+                } else null
+            }
+            render(fixture, "[Authorize Link Wallet]($url)")
+            waitFor("Unable to check authorization.")
+            assertEquals(3, reads.get())
+            compose.onNodeWithText("Continue").assertDoesNotExist()
+            tap("Open in browser")
+            val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+            assertEquals(Intent.ACTION_VIEW, intent.action)
+            assertEquals(url, intent.dataString)
+        }
+    }
+
+    @Test
+    fun spendApprovalCanOpenInLinkWhenTheChatHasNoStatus() {
+        ChatListApiFixture().use { fixture ->
+            val url = "https://app.link.com/activity/approve/example?signature=a%2Bb_%2f"
+            fixture.commandResponse = { request ->
+                if (request.path == "/api/wallet/spend/status")
+                    jsonResponse("""{"status":"unavailable"}""")
+                else null
+            }
+            render(fixture, "[Review purchase]($url)")
+            waitFor("Unable to check authorization.")
+            tap("Open in browser")
+            val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+            assertEquals(Intent.ACTION_VIEW, intent.action)
+            assertEquals(url, intent.dataString)
         }
     }
 

@@ -11,8 +11,10 @@ import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.settings.availableResetCredits
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -26,6 +28,8 @@ internal sealed interface ConversationWorkspaceRequest {
 }
 
 class WorkspaceConversationActionService internal constructor(private val api: ApiClient) {
+    internal suspend fun handoff(request: ConversationHandoff) = api.readHandoff(request)
+
     internal suspend fun browserRequest(token: String): BrowserAuthorizationRequest = api.read {
         browserAuthorizationRequest(it, token)
     }
@@ -49,6 +53,8 @@ internal constructor(
     private val onAccepted: (String) -> Unit,
     private val onFailure: (ApiFailure) -> Unit,
     recovered: Map<ConversationWorkspaceRequest, Entry> = emptyMap(),
+    walletInvalidations: Flow<Unit> = emptyFlow(),
+    onPlanChanged: () -> Unit = {},
 ) : ViewModel() {
     internal enum class Phase {
         Reading,
@@ -75,6 +81,20 @@ internal constructor(
     )
 
     private val continuation = ChatActionContinuation(composer)
+    internal val handoffs =
+        ConversationHandoffModel(
+            viewModelScope,
+            service::handoff,
+            continuation,
+            onAccepted,
+            onFailure,
+            onPlanChanged,
+        )
+
+    init {
+        viewModelScope.launch { walletInvalidations.collect { handoffs.refreshWallet() } }
+    }
+
     private val browserInFlight = mutableSetOf<String>()
     private val mutable = MutableStateFlow(recovered)
     internal val state = mutable.asStateFlow()
