@@ -110,16 +110,16 @@ export async function validateHistoricalRunCleanup(databaseUrl: string) {
       [controlId, owner, org, agentId, threadId],
     );
     await client.query(
-      `INSERT INTO agent_run_callbacks (run_id, internal_kind, status, created_at)
-      SELECT id, 'chat', 'pending', timestamp '2026-05-01'
+      `INSERT INTO agent_run_callbacks (run_id, internal_kind, status)
+      SELECT id, 'chat', 'pending'
       FROM unnest($1::uuid[]) AS targets(id)`,
       [[...runIds, controlId]],
     );
     await client.query(
-      `INSERT INTO agent_run_callbacks (run_id, internal_kind, status, delivered_at)
-      VALUES ($1, 'workflow-automation:cron', 'pending', NULL),
-        ($2, 'chat', 'delivered', timestamp '2026-05-02'),
-        ($2, 'chat', 'delivered', timestamp '2026-05-02')`,
+      `INSERT INTO agent_run_callbacks (run_id, internal_kind, status)
+      VALUES ($1, 'workflow-automation:cron', 'pending'),
+        ($2, 'chat', 'delivered'),
+        ($2, 'chat', 'delivered')`,
       [extraBilledId, firstRunId],
     );
     await client.query(

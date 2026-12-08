@@ -3327,7 +3327,6 @@ function appendLaunchCallbackCte(args: {
   readonly ctes: WithSubquery[];
   readonly callbacks: readonly PreparedLaunchCallback[];
   readonly insertedRun: ReturnedIdCte;
-  readonly createdAt: Date;
 }): void {
   if (args.callbacks.length === 0) {
     return;
@@ -3345,7 +3344,7 @@ function appendLaunchCallbackCte(args: {
               payload: callback.payload,
               // The file index is available as soon as the Run is published.
               ...(callback.internalKind === FEISHU_RUN_FILE_INDEX_KIND
-                ? { status: "delivered", deliveredAt: args.createdAt }
+                ? { status: "delivered" }
                 : {}),
             },
             ["runId"],
@@ -3431,7 +3430,6 @@ function buildAtomicLaunchCteContext(args: AtomicLaunchRowsPlanArgs) {
     ctes,
     callbacks: rowsArgs.callbacks,
     insertedRun,
-    createdAt,
   });
   return {
     rowsArgs,
