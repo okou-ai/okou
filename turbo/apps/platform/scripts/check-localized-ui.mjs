@@ -143,6 +143,10 @@ function getInternalAllowedLiterals() {
       "Tiptap extension identifier",
     ],
     [
+      "src/signals/okou-page/tiptap-workflow-composer.ts\u0000landedText",
+      "Tiptap extension identifier",
+    ],
+    [
       "src/views/okou-page/tiptap-instructions-editor.tsx\u0000baselineMarkdown",
       "Tiptap storage plugin identifier",
     ],
