@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -198,9 +199,7 @@ class ChatHistoryWarming(
                     cache.clearWarmedHistory(threadId, baseline, selected)
                     null
                 }
-                error is ApiFailure.Unauthenticated ||
-                    error is ApiFailure.UpdateRequired ||
-                    error is ApiFailure.Http && error.status == 401 -> throw error
+                error.isWorkspaceSessionFailure() -> throw error
                 else -> error
             }
         }

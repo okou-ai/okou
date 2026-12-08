@@ -3,11 +3,7 @@ package ai.okou.android.auth
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.continuousRetryDelayMillis
-import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.generated.Organization
-import ai.okou.android.api.isTransientApiFailure
-import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.api.retryContinuousForegroundRead
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.chat.AssistantRecoveryModel
@@ -61,7 +57,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -1089,20 +1084,13 @@ class SessionModel(
         session: NativeSession,
     ): List<WorkspaceMembership> {
         var failures = 0
-        while (true) {
-            requireCurrent(ticket, snapshot)
-            try {
-                authentication.refresh(session)
-                requireCurrent(ticket, snapshot)
-                return authentication.memberships(session)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                requireCurrent(ticket, snapshot)
-                if (!error.isTransientApiFailure()) throw error
-                val retryDelay = continuousRetryDelayMillis(failures, error.retryAfterSeconds())
-                failures = (failures + 1).coerceAtMost(continuousRetryDelays.size)
-                if (failures == 3) {
+        return retryContinuousForegroundRead(
+            canRead = { current(ticket, snapshot) },
+            foreground =
+                combine(foreground, mutable) { active, state -> active && !state.signingOut },
+            onFailure = { error, retryable ->
+                if (!retryable) throw error
+                if (failures < 3 && ++failures == 3) {
                     setUiState(
                         mutable.value.copy(
                             stage = SessionStage.Unavailable,
@@ -1111,11 +1099,15 @@ class SessionModel(
                         ),
                     )
                 }
-                delay(retryDelay)
-                combine(foreground, mutable) { active, state -> active && !state.signingOut }
-                    .first { it }
-            }
-        }
+                true
+            },
+            read = {
+                requireCurrent(ticket, snapshot)
+                authentication.refresh(session)
+                requireCurrent(ticket, snapshot)
+                authentication.memberships(session)
+            },
+        ) ?: throw CancellationException("Workspace entry retired")
     }
 
     private suspend fun prepareChatList(identity: WorkspaceIdentity) =

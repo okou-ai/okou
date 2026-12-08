@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.api.generated.UsagePackCredits
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.auth.WorkspaceIdentity
@@ -177,7 +178,6 @@ internal constructor(
             defaultModelStore,
             authorized,
             nowMillis = nowMillis,
-            monotonicMillis = monotonicMillis,
         ) {
             reportSessionFailure(it, fromDefaultModel = true)
         }
@@ -805,12 +805,7 @@ internal constructor(
             if (!fromDefaultModel) defaultModel.evictCatalogOptions()
             if (!fromBuiltInTools) builtInTools?.evictCatalog()
         }
-        if (
-            error is ApiFailure.Unauthenticated ||
-                error is ApiFailure.UpdateRequired ||
-                error is ApiFailure.Http && error.status == 401
-        )
-            onSessionFailure(error)
+        if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
         if (!authorized()) {
             synchronizeAfterSessionFailure()
         }

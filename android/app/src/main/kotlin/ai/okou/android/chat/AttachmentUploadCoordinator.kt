@@ -1,13 +1,17 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.AttachmentStorageRejection
 import ai.okou.android.api.MaxChatAttachmentBytes
-import ai.okou.android.api.retryAfterDelayMillis
+import ai.okou.android.api.SignedTransferHttpException
+import ai.okou.android.api.boundedApiRetryDelayMillis
+import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.boundedTransportRetryDelayMillis
 import ai.okou.android.auth.WorkspaceIdentity
 import android.net.Uri
 import java.io.File
-import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketException
+import java.net.UnknownHostException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -192,9 +196,7 @@ internal class AttachmentUploadCoordinator(
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (error: Exception) {
-                                val wait = uploadRetryDelay(error)
-                                if (wait == null || failures == ChatDependencyRetryCount)
-                                    throw error
+                                val wait = uploadRetryDelay(error, failures) ?: throw error
                                 failures++
                                 progress.value = null
                                 delay(wait)
@@ -231,15 +233,21 @@ internal class AttachmentUploadCoordinator(
         job.start()
     }
 
-    private fun uploadRetryDelay(error: Exception): Long? =
-        when (error) {
-            is AttachmentStorageRejection -> uploadRetryDelay(error.response)
-            is IOException,
-            is ApiFailure.Network -> ChatDependencyRetryDelayMillis
-            is ApiFailure.Http ->
-                if (error.status in 500..599 || error.status in setOf(408, 425, 429))
-                    retryAfterDelayMillis(error.retryAfterSeconds) ?: ChatDependencyRetryDelayMillis
-                else null
-            else -> null
+    private fun uploadRetryDelay(error: Exception, retries: Int): Long? {
+        val status =
+            when (error) {
+                is ApiFailure.Http -> error.status
+                is SignedTransferHttpException -> error.status
+                else -> null
+            }
+        // This upload can be repeated if the server refuses to process it as too early.
+        if (status == 425) return boundedRetryDelayMillis(retries, error)
+        return when (error) {
+            is SignedTransferHttpException -> error.boundedTransportRetryDelayMillis(retries)
+            is InterruptedIOException,
+            is SocketException,
+            is UnknownHostException -> boundedRetryDelayMillis(retries, error)
+            else -> error.boundedApiRetryDelayMillis(retries)
         }
+    }
 }

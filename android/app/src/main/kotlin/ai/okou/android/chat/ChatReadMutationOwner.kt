@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.isWorkspaceSessionFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -315,8 +316,7 @@ internal class ChatReadMutationOwner(
             throw cancelled
         } catch (error: Exception) {
             requireCurrent()
-            if (error is ApiFailure.Unauthenticated || error is ApiFailure.UpdateRequired)
-                onFailure(error)
+            if (error.isWorkspaceSessionFailure()) onFailure(error)
             requireCurrent()
             null
         }

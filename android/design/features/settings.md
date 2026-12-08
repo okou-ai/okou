@@ -441,6 +441,10 @@ the catalog during startup. Each toggle submits
 only its target key and value and immediately shows pending feedback. Serialize
 management mutations. Server-confirmed effective states own feature behavior;
 never persist a pending choice as confirmed. Keep search, scroll and Back usable.
+Use the shared bounded retry budget for a write known to have been refused
+before execution, including a failed connection or throttled request. On
+exhaustion restore the confirmed values and re-enable management controls
+with a Save Failed Snackbar.
 Preserve a successful write when a metadata refresh fails. After an uncertain
 write, read back authoritative state before enabling more mutations; if this
 read fails, retain the unresolved state until a normal entry/foreground refresh.

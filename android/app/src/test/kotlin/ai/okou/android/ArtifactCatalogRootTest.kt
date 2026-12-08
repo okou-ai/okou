@@ -13,6 +13,7 @@ import ai.okou.android.artifacts.ConfirmedArtifactCatalog
 import ai.okou.android.artifacts.ConfirmedWorkflowResources
 import ai.okou.android.artifacts.WorkflowResource
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ConversationHistorySync
 import ai.okou.android.state.SavedStatePolicy
@@ -2896,6 +2897,40 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
+    @Test
+    fun signedFile401LeavesTheWorkspaceOpenAndCanonicalCatalog401RetiresIt() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        val rejectCatalog = AtomicBoolean()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/artifact-bytes/summary" -> MockResponse().setResponseCode(401)
+                "/api/artifacts/catalog" ->
+                    if (rejectCatalog.get()) MockResponse().setResponseCode(401)
+                    else respond(request)
+                else -> respond(request)
+            }
+        }
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+        val original = ready
+        openArtifactsHub()
+        awaitText(fixture.summary.title)
+        compose.onNodeWithText(fixture.summary.title).performClick()
+        waitUntilMainIdle(10_000) {
+            original.artifacts.state.value.preview?.problem == ArtifactProblem.Unavailable
+        }
+        assertSame(original, session.uiState.value.ready)
+
+        compose.onNodeWithContentDescription("Back to artifacts").performClick()
+        rejectCatalog.set(true)
+        selectArtifactFilter("Files")
+        waitUntilMainIdle(10_000) { session.uiState.value.stage == SessionStage.Unavailable }
+        assertNull(session.uiState.value.ready)
+    }
+
     @Test
     fun uncachedDocumentKeepsTheSharedDelayBeforeShowingItsPlaceholder() {
         val fixture = ArtifactApiFixture(app.fixture)

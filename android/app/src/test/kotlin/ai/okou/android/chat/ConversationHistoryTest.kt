@@ -314,20 +314,22 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             model.uiState.first { it.consecutiveReadFailures == 1 }
             val round = checkNotNull(model.uiState.value.readRound)
             val start = attempts.single()
-            for (interval in listOf(1_000L, 3_000L, 6_000L, 12_000L, 24_000L, 48_000L, 48_000L)) {
+            val retryWaits =
+                listOf(1_000L, 3_000L, 3_000L, 6_000L, 12_000L, 24_000L, 48_000L, 48_000L)
+            for (interval in retryWaits) {
                 advanceTimeBy(interval)
                 runCurrent()
                 assertTrue(round === model.uiState.value.readRound)
             }
             assertEquals(
-                listOf(0L, 1_000L, 4_000L, 10_000L, 22_000L, 46_000L, 94_000L, 142_000L),
+                listOf(0L, 1_000L, 4_000L, 7_000L, 13_000L, 25_000L, 49_000L, 97_000L, 145_000L),
                 attempts.map { it - start },
             )
             assertEquals(HistoryPhase.Loading, model.uiState.value.phase)
             model.endVisit(visit)
             advanceTimeBy(96_000)
             runCurrent()
-            assertEquals(8, attempts.size)
+            assertEquals(9, attempts.size)
             assertNull(model.uiState.value.readRound)
         } finally {
             model.close()
@@ -406,7 +408,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
                 assertEquals(3, invalidDelay.consecutiveReadFailures)
 
                 fixture.historyArchive = { MockResponse().setBody(archiveBody) }
-                advanceTimeBy(5_999)
+                advanceTimeBy(2_999)
                 assertEquals(listOf(0L, 3_000L, 15_000L), snapshotStarts)
                 advanceTimeBy(1)
                 runCurrent()
@@ -414,7 +416,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
                 assertEquals(HistoryPhase.Ready, loaded.phase)
                 assertEquals(0, loaded.consecutiveReadFailures)
                 assertEquals(HISTORY_LAST_EVENT, loaded.transcript?.messages?.single()?.id)
-                assertEquals(listOf(0L, 3_000L, 15_000L, 21_000L), snapshotStarts)
+                assertEquals(listOf(0L, 3_000L, 15_000L, 18_000L), snapshotStarts)
                 assertEquals(
                     HistoryCursor(HISTORY_LAST_EVENT, 37),
                     lease.loadHistory(CHAT_PERSONAL)?.checkpoint?.cursor,

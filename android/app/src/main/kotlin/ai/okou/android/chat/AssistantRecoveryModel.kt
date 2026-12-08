@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.RecoveryBilling
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
@@ -8,6 +7,7 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFrame
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.UserModelsModelsItem
 import ai.okou.android.api.generated.UserModelsModelsItemProvider
+import ai.okou.android.api.isWorkspaceSessionFailure
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -323,12 +323,7 @@ class AssistantRecoveryModel(
     }
 
     private fun report(error: Exception) {
-        if (
-            error is ApiFailure.Unauthenticated ||
-                error is ApiFailure.UpdateRequired ||
-                error is ApiFailure.Http && error.status == 401
-        )
-            onFailure(error)
+        if (error.isWorkspaceSessionFailure()) onFailure(error)
     }
 
     override fun onCleared() {

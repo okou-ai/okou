@@ -4,6 +4,7 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ResponseLimitExceeded
 import ai.okou.android.api.boundedRetryDelayMillis
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryBoundedReadWithRemaining
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
@@ -753,7 +754,7 @@ internal constructor(
                     return@launch
                 } catch (error: Exception) {
                     handleSessionFailure(error)
-                    if (error is ApiFailure.Http && error.status in 401..404) {
+                    if (error.artifactHttpStatus?.let { it in 401..404 } == true) {
                         ArtifactSaveResult.Denied
                     } else ArtifactSaveResult.Failed
                 }
@@ -794,7 +795,7 @@ internal constructor(
             ArtifactSaveResult.Denied
         } catch (error: Exception) {
             handleSessionFailure(error)
-            if (error is ApiFailure.Http && error.status in 401..404) {
+            if (error.artifactHttpStatus?.let { it in 401..404 } == true) {
                 withdrawExport(id)
                 ArtifactSaveResult.Denied
             } else if (isCurrent()) ArtifactSaveResult.Failed else ArtifactSaveResult.Denied
@@ -983,7 +984,7 @@ internal constructor(
                 throw cancelled
             } catch (error: Exception) {
                 val status = (error as? ApiFailure.Http)?.status
-                if (status == 401) sessionFailure(error) else handleSessionFailure(error)
+                handleSessionFailure(error)
                 if (status == 403)
                     WorkflowResourcesState(
                         ConfirmedWorkflowResources(emptyList(), wallMillis()),
@@ -1709,8 +1710,7 @@ internal constructor(
     }
 
     private fun handleSessionFailure(error: Exception) {
-        if (error is ApiFailure.Unauthenticated || error is ApiFailure.UpdateRequired)
-            sessionFailure(error)
+        if (error.isWorkspaceSessionFailure()) sessionFailure(error)
     }
 
     internal fun linkEditor(source: ArtifactLinkSource) =
@@ -1750,14 +1750,14 @@ private class ResourceRefresh(private val scope: CoroutineScope) {
 }
 
 private fun artifactProblem(error: Exception): ArtifactProblem =
-    when (error) {
-        is ChatAttachmentAccessLost -> artifactHttpProblem(error.rejection.status)
-        is ApiFailure.Http -> artifactHttpProblem(error.status)
-        is ResponseLimitExceeded -> ArtifactProblem.Unsupported
-        is ApiFailure.Network,
-        is IOException -> ArtifactProblem.Temporary
-        else -> ArtifactProblem.Unavailable
-    }
+    error.artifactHttpStatus?.let(::artifactHttpProblem)
+        ?: when (error) {
+            is ChatAttachmentAccessLost -> artifactHttpProblem(error.rejection.status)
+            is ResponseLimitExceeded -> ArtifactProblem.Unsupported
+            is ApiFailure.Network,
+            is IOException -> ArtifactProblem.Temporary
+            else -> ArtifactProblem.Unavailable
+        }
 
 internal fun artifactHttpProblem(status: Int): ArtifactProblem =
     when (status) {

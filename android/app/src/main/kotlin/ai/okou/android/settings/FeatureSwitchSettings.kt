@@ -1,8 +1,12 @@
 package ai.okou.android.settings
 
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.canRetryUnexecutedWrite
+import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.LabFeatureSwitches
 import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
@@ -38,7 +42,7 @@ internal class FeatureSwitchSettings(
     private val onSessionFailure: (Exception) -> Unit,
     private val notice: (SettingsNotice) -> Unit,
     private val onEffective: (Map<String, Boolean>) -> Unit,
-    private val clock: TimeSource = TimeSource.Monotonic,
+    private val clock: TimeSource = MemorySnapshotClock,
 ) {
     private val mutable = MutableStateFlow(FeatureSwitchState())
     val state = mutable.asStateFlow()
@@ -192,37 +196,42 @@ internal class FeatureSwitchSettings(
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    when (change) {
-                        is FeatureSwitchChange.Toggle -> {
-                            val result =
-                                service.updateFeatureSwitches(mapOf(change.key to change.enabled))
-                            currentCoroutineContext().ensureActive()
-                            if (!authorized()) return@launch
-                            confirmedAt = clock.markNow()
-                            mutable.update { current ->
-                                current.copy(
-                                    pending = null,
-                                    catalog =
-                                        current.catalog.copy(
-                                            value =
-                                                current.catalog.value?.let { catalog ->
-                                                    catalog.copy(
-                                                        items =
-                                                            catalog.items.map { item ->
-                                                                result.effectiveSwitches[item.key]
-                                                                    ?.let {
-                                                                        item.copy(enabled = it)
-                                                                    } ?: item
-                                                            },
-                                                    )
-                                                },
-                                        ),
-                                )
+                    val result =
+                        retryUnexecutedWrite(canWrite = authorized) {
+                            when (change) {
+                                is FeatureSwitchChange.Toggle ->
+                                    service.updateFeatureSwitches(
+                                        mapOf(change.key to change.enabled),
+                                    )
+                                FeatureSwitchChange.ResetAll -> {
+                                    service.resetFeatureSwitches()
+                                    null
+                                }
                             }
-                            onEffective(result.effectiveSwitches)
                         }
-                        FeatureSwitchChange.ResetAll -> service.resetFeatureSwitches()
+                    currentCoroutineContext().ensureActive()
+                    if (!authorized() || result == null) return@launch
+                    confirmedAt = clock.markNow()
+                    mutable.update { current ->
+                        current.copy(
+                            pending = null,
+                            catalog =
+                                current.catalog.copy(
+                                    value =
+                                        current.catalog.value?.let { catalog ->
+                                            catalog.copy(
+                                                items =
+                                                    catalog.items.map { item ->
+                                                        result.effectiveSwitches[item.key]?.let {
+                                                            item.copy(enabled = it)
+                                                        } ?: item
+                                                    },
+                                            )
+                                        },
+                                ),
+                        )
                     }
+                    onEffective(result.effectiveSwitches)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -230,7 +239,8 @@ internal class FeatureSwitchSettings(
                     if (!authorized()) return@launch
                     onSessionFailure(error)
                     if (!authorized()) return@launch
-                    val rejected = error is ApiFailure.Http && error.status in setOf(400, 401, 403)
+                    val rejected =
+                        error.definitivelyRejectedWrite() || error.canRetryUnexecutedWrite()
                     if (rejected) mutable.update { it.copy(pending = null) }
                     notice(
                         if (rejected) SettingsNotice.FeatureSwitchSaveFailed

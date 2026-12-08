@@ -17,7 +17,6 @@ import ai.okou.android.nextPaneFeedbackOrder
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -600,10 +599,7 @@ class MemberPreferencesModel(
             repairRequested = false
             return true
         }
-        val wait =
-            if (error is IOException || error is ApiFailure.IncompatibleResponse)
-                boundedRetryDelayMillis(readFailures, error)
-            else error.boundedApiRetryDelayMillis(readFailures)
+        val wait = error.boundedApiRetryDelayMillis(readFailures)
         readFailures = if (wait == null) 0 else readFailures + 1
         if (!readingRepairTimezone) {
             val now = monotonicMillis()

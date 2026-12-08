@@ -70,7 +70,6 @@ class DefaultModelSettingsTest {
             store,
             { true },
             nowMillis,
-            monotonicMillis = { currentTime },
             onFailure = onFailure,
         )
 
@@ -845,7 +844,6 @@ class DefaultModelQueuedSaveTest {
                     store,
                     { true },
                     nowMillis = { currentTime },
-                    monotonicMillis = { currentTime },
                     onFailure = {},
                 )
             model.showSettings(null)
@@ -903,7 +901,6 @@ class DefaultModelQueuedSaveTest {
                     store,
                     { true },
                     nowMillis = { currentTime },
-                    monotonicMillis = { currentTime },
                     onFailure = { throw it },
                 )
             model.showSettings(null)

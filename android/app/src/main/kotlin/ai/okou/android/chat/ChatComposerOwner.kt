@@ -4,7 +4,6 @@ import ai.okou.android.FeedbackReceipt
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.continuousRetryDelayMillis
-import ai.okou.android.api.continuousRetryDelays
 import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.ComposerDraft
@@ -25,6 +24,8 @@ import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2Kind
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3Kind
+import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
@@ -1644,13 +1645,13 @@ internal class ChatComposerOwner(
         op: Operation,
         attempt: (PendingText) -> DeliveryRetry?,
     ) {
-        var failures = 0
+        var retryIndex = 0
         while (true) {
             requireCurrent(op)
             val pending = checkNotNull(mutable.value.journal?.entries?.get(op.key)?.pending)
             val retry = attempt(pending) ?: return
-            delay(continuousRetryDelayMillis(failures, retry.afterSeconds))
-            if (failures < continuousRetryDelays.lastIndex) failures++
+            delay(continuousRetryDelayMillis(retryIndex, retry.afterSeconds))
+            retryIndex = nextContinuousRetryIndex(retryIndex, retry.afterSeconds)
         }
     }
 
@@ -1710,12 +1711,7 @@ internal class ChatComposerOwner(
                     op.inputMayHaveBeenSent = false
                     throw error
                 }
-                if (
-                    error is ApiFailure.Unauthenticated ||
-                        error is ApiFailure.UpdateRequired ||
-                        error is ApiFailure.Http && error.status == 401
-                )
-                    throw error
+                if (error.isWorkspaceSessionFailure()) throw error
                 DeliveryRetry(error.retryAfterSeconds())
             }
         }
@@ -1781,9 +1777,8 @@ internal class ChatComposerOwner(
             } catch (error: ApiFailure) {
                 requireCurrent(op)
                 if (
-                    error is ApiFailure.Unauthenticated ||
-                        error is ApiFailure.UpdateRequired ||
-                        error is ApiFailure.Http && error.status in setOf(401, 403)
+                    error.isWorkspaceSessionFailure() ||
+                        error is ApiFailure.Http && error.status == 403
                 ) {
                     // A read denial leaves earlier delivery unknown.
                     userInitiatedEventIds.remove(sending.eventId)
@@ -1895,11 +1890,7 @@ internal class ChatComposerOwner(
                 throw cancelled
             } catch (error: ApiFailure) {
                 requireCurrent(op)
-                if (
-                    error is ApiFailure.Unauthenticated ||
-                        error is ApiFailure.UpdateRequired ||
-                        error is ApiFailure.Http && error.status == 401
-                ) {
+                if (error.isWorkspaceSessionFailure()) {
                     report(op.connection, error)
                     return@retryDelivery null
                 }
@@ -2261,12 +2252,7 @@ internal class ChatComposerOwner(
     }
 
     private fun report(connection: Connection, error: Exception) {
-        if (
-            error is ApiFailure.Unauthenticated ||
-                error is ApiFailure.UpdateRequired ||
-                error is ApiFailure.Http && error.status == 401
-        )
-            connection.onFailure(error)
+        if (error.isWorkspaceSessionFailure()) connection.onFailure(error)
     }
 
     private fun fail(op: Operation, error: Exception) {
