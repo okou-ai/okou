@@ -24,6 +24,11 @@ internal sealed interface ConversationActionBlock {
 
     data class Unavailable(override val originalUrl: String) : ConversationActionBlock
 
+    data class Connector(
+        override val originalUrl: String,
+        val request: ConnectorConversationRequest,
+    ) : ConversationActionBlock
+
     data class RemoteDevice(
         override val originalUrl: String,
         val request: RemoteDeviceRequest,
@@ -488,9 +493,7 @@ private fun isValidMemberOwner(url: HttpUrl, context: ConversationActionContext)
     if (orgId.isEmpty() || orgId != orgId.trim() || userId.isEmpty() || userId != userId.trim()) {
         return false
     }
-    if (context.orgId != null && orgId != context.orgId) return false
-    if (context.userId != null && userId != context.userId) return false
-    return true
+    return orgId == context.orgId && userId == context.userId
 }
 
 /**
@@ -509,6 +512,15 @@ internal fun classifyConversationActionUrl(
     val searchUrl = url.withFormQuerySpaces()
     val path = url.encodedPath
     val invalid = ConversationActionBlock.Unavailable(value)
+    fun connector(action: ConnectorConversationAction) =
+        ConversationActionBlock.Connector(
+            value,
+            ConnectorConversationRequest(
+                context.threadId.lowercase(Locale.ROOT),
+                searchUrl.queryParameter("callbackPrompt"),
+                action,
+            ),
+        )
 
     subscriptionResetPath.matchEntire(path)?.let { match ->
         val accountId = match.groupValues[1]
@@ -536,7 +548,15 @@ internal fun classifyConversationActionUrl(
                 validTarget &&
                 isStrictUuid(requestId) &&
                 isValidRequiredCallback(searchUrl, context)
-        return if (valid) null else invalid
+        if (!valid) return invalid
+        return connector(
+            ConnectorConversationAction.MemberApproval(
+                checkNotNull(connectorSlug ?: customConnectorId).lowercase(Locale.ROOT),
+                kind == "custom",
+                connectionId.lowercase(Locale.ROOT),
+                checkNotNull(requestId).lowercase(Locale.ROOT),
+            ),
+        )
     }
 
     connectorActionPath.matchEntire(path)?.let { match ->
@@ -560,7 +580,12 @@ internal fun classifyConversationActionUrl(
                 isValidConnectorSlug(slug) ||
                     (action == "connect" && customConnectorSlugPattern.matches(slug))
             }
-        return if (valid) null else invalid
+        if (!valid) return invalid
+        return connector(
+            if (isValidConnectorSlug(slug))
+                ConnectorConversationAction.Authorize(slug, connectionId?.lowercase(Locale.ROOT))
+            else ConnectorConversationAction.Browser,
+        )
     }
 
     if (isRemoteDeviceApprovalUrl(url)) {
@@ -606,7 +631,16 @@ internal fun classifyConversationActionUrl(
         }
 
     if (path == PermissionBatchPath) {
-        return if (isValidPermissionBatchUrl(value, url, searchUrl, context)) null else invalid
+        if (!isValidPermissionBatchUrl(value, url, searchUrl, context)) return invalid
+        val items = permissionBatchItems(searchUrl.queryParameter("items")) ?: return invalid
+        return connector(
+            ConnectorConversationAction.Permissions(
+                items,
+                allow = true,
+                duration = permissionDuration(searchUrl.queryParameter("expiresIn")),
+                batch = true,
+            ),
+        )
     }
 
     if (path == PermissionSinglePath) {
@@ -633,7 +667,18 @@ internal fun classifyConversationActionUrl(
                 permission.length in 1..MaxPermissionLength &&
                 validExpiresIn &&
                 isValidOptionalCallback(searchUrl, context)
-        return if (valid) null else invalid
+        if (!valid) return invalid
+        return connector(
+            ConnectorConversationAction.Permissions(
+                listOf(Permission(checkNotNull(connectorSlug), checkNotNull(permission))),
+                allow = action == "allow",
+                duration = permissionDuration(expiresIn),
+                batch = false,
+                method = searchUrl.queryParameter("method"),
+                path = searchUrl.queryParameter("path"),
+                reason = searchUrl.queryParameter("reason"),
+            ),
+        )
     }
 
     if (path == BankingAccessPath) {
@@ -692,8 +737,11 @@ private fun isValidPermissionBatchUrl(
     val expiresIn = searchUrl.queryParameter("expiresIn")
     if (expiresIn != null && expiresIn !in permissionExpiresInValues) return false
     if (!isValidOptionalCallback(searchUrl, context)) return false
-    return hasValidPermissionBatchItems(searchUrl.queryParameter("items"))
+    return true
 }
+
+private fun permissionDuration(raw: String?) =
+    PermissionDuration.entries.find { it.wireValue == raw } ?: PermissionDuration.Hour
 
 private fun hasValidPercentEncoding(value: String): Boolean {
     if (invalidPercentPattern.containsMatchIn(value)) return false
@@ -717,19 +765,20 @@ private fun hasValidPercentEncoding(value: String): Boolean {
     return true
 }
 
-private fun hasValidPermissionBatchItems(raw: String?): Boolean {
-    if (raw == null) return false
+private fun permissionBatchItems(raw: String?): List<Permission>? {
+    if (raw == null) return null
     val element =
-        runCatching { strictJson.parseToJsonElement(raw) }.getOrNull() as? JsonArray ?: return false
-    if (element.isEmpty() || element.size > MaxPermissionBatchItems) return false
-    for (row in element) {
-        val obj = row as? JsonObject ?: return false
-        if (obj.keys != setOf("connectorSlug", "permission")) return false
+        runCatching { strictJson.parseToJsonElement(raw) }.getOrNull() as? JsonArray ?: return null
+    if (element.isEmpty() || element.size > MaxPermissionBatchItems) return null
+    val items = element.map { row ->
+        val obj = row as? JsonObject ?: return null
+        if (obj.keys != setOf("connectorSlug", "permission")) return null
         val slug = (obj["connectorSlug"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
         val permission =
             (obj["permission"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
-        if (!isValidConnectorSlug(slug)) return false
-        if (permission == null || permission.length !in 1..MaxPermissionLength) return false
+        if (!isValidConnectorSlug(slug)) return null
+        if (permission == null || permission.length !in 1..MaxPermissionLength) return null
+        Permission(checkNotNull(slug), permission)
     }
-    return true
+    return items.takeIf { it.toSet().size == it.size }
 }

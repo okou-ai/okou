@@ -82,6 +82,7 @@ import {
 import { connectorCatalogContract } from "../contracts/connector-catalog";
 import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
+import { connectorPermissionsContract } from "../contracts/connector-permissions";
 import {
   builtinConnectorAutomaticContract,
   builtinConnectorExternalCodeSessionContract,
@@ -210,6 +211,23 @@ const connectorBindings = [
     response: "ConnectorAccountPolicy",
     request: "ConnectorAccountPolicyRequest",
     route: chatConnectorAccessContract.updateAccountPolicy,
+  },
+  {
+    name: "approveConnectorAccount",
+    response: "ConnectorAccountPolicy",
+    request: "ApproveConnectorAccountRequest",
+    route: chatConnectorAccessContract.approveAccount,
+  },
+  {
+    name: "connectorPermissionGrants",
+    response: "ConnectorPermissionGrants",
+    route: connectorPermissionsContract.get,
+  },
+  {
+    name: "patchConnectorPermissionGrants",
+    request: "ConnectorPermissionPatch",
+    response: "ConnectorPermissionGrants",
+    route: connectorPermissionsContract.apply,
   },
   {
     name: "connectorAccounts",

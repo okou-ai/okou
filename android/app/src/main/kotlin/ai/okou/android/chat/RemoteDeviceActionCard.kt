@@ -98,7 +98,7 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
                 color = MaterialTheme.colorScheme.onSurface,
             )
         } else if (loading) {
-            RemoteDeviceNameSkeleton(request.key)
+            ConversationActionSkeleton(request.key, "remote_device_name_skeleton")
         }
         RemoteActionText(request.reason)
         status?.let { id ->
@@ -147,7 +147,7 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
 }
 
 @Composable
-private fun RemoteDeviceNameSkeleton(readScope: Any) {
+internal fun ConversationActionSkeleton(readScope: Any, testTag: String) {
     val lineHeight =
         with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
     val visible = rememberPreparationSkeleton(preparing = true, preparationScope = readScope)
@@ -157,20 +157,20 @@ private fun RemoteDeviceNameSkeleton(readScope: Any) {
     ) {
         if (visible) {
             val label = stringResource(R.string.chat_remote_checking)
-            val transition = rememberInfiniteTransition(label = "device name skeleton")
+            val transition = rememberInfiniteTransition(label = "conversation action skeleton")
             val alpha by
                 transition.animateFloat(
                     initialValue = 1f,
                     targetValue = 0.65f,
                     animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
-                    label = "device name visibility",
+                    label = "conversation action visibility",
                 )
             ChatSkeletonBlock(
                 Modifier.fillMaxWidth(0.48f)
                     .height(14.dp)
                     .graphicsLayer { this.alpha = alpha }
                     .semantics { contentDescription = label }
-                    .testTag("remote_device_name_skeleton"),
+                    .testTag(testTag),
             )
         }
     }

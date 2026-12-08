@@ -678,6 +678,37 @@ Show a short authorization card for Computer Use, Desktop Shell, SSH and VNC
 links. `Open in browser` hands off to the existing authorization page with its
 original parameters. That page owns authorization and its status feedback.
 
+### Connector and permission requests
+
+Show native connect and reconnect cards for builtin connectors. A connect
+card can continue with the healthy default account shown on the card.
+Refresh the card when that default or its connection status changes before
+activation. When a default account needs attention, authorize that account in
+the existing connector panel. Use its verified receipt and check that the same
+account is still the default before continuing a connect request. Open custom
+connect and reconnect in Custom Tabs with the original URL and its parameters.
+
+Show the account and workspace scope before allowing member-wide access.
+Read the current account policy and offer continuation when it already
+allows the account. Keep malformed and out-of-scope claims inert.
+
+Show single permissions with their connector, permission, and any method,
+path and reason. Group a batch review by connector in the adaptive sheet.
+Show existing explicit decisions. Let the user choose one hour, 24 hours,
+seven days or always for an allow request. Deny requests have no duration
+selector. Use the server's active permission snapshot and save only the
+reviewed rules. Use one review and confirmation for the batch and retain
+confirmed groups during retry.
+
+Refresh the policy before acting. If any permission shown as already
+satisfied now needs a write, show the updated review and wait for another
+Allow or Deny confirmation. Apply the same rule when an account that showed
+Continue now needs approval.
+
+After a confirmed connection or policy write, reconcile the follow-up using
+the original chat input ID. Offer a follow-up retry if delivery is uncertain.
+Keep ordinary links inside Markdown tables.
+
 ## Inline images and video
 
 Render complete Markdown image nodes (`![...](...)`) in replies and independent

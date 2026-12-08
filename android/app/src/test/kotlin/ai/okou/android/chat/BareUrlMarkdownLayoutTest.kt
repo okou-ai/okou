@@ -335,14 +335,16 @@ class BareUrlMarkdownLayoutTest {
         val retired =
             "https://app.okou.ai/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
         val crossChat = "/connectors/github/connect?threadId=$otherThreadId&callbackPrompt=Continue"
-        val validAction = "/connectors/github/connect?threadId=$threadId&callbackPrompt=Continue"
+        val validAction =
+            "https://app.okou.ai/connectors/_example/connect?threadId=$threadId&callbackPrompt=Continue"
         val source = "Before\n\n$retired\n\n$crossChat\n\n$validAction"
+        val opened = mutableListOf<ConversationLink>()
         compose.setContent {
             CompositionLocalProvider(
                 LocalDensity provides Density(density = 1f, fontScale = 2.0f),
             ) {
                 OkouTheme(dark = true) {
-                    Box(Modifier.width(320.dp)) {
+                    Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
                         HistoryMarkdown(
                             source = source,
                             style = MaterialTheme.typography.bodyLarge,
@@ -356,7 +358,7 @@ class BareUrlMarkdownLayoutTest {
                             artifactTurnKey = "action-narrow",
                             links =
                                 ConversationLinkActions(
-                                    open = { _, _ -> },
+                                    open = { link, _ -> opened += link },
                                     restoreKey = null,
                                     restored = {},
                                 ),
@@ -368,8 +370,11 @@ class BareUrlMarkdownLayoutTest {
         }
         compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(2)
         compose.onAllNodes(hasText("Action unavailable")).assertCountEquals(2)
-        // Valid Slice 2 action URL remains visible as a clickable link rather than unavailable
-        compose.onNodeWithText(validAction).assertIsDisplayed()
+        compose
+            .onNode(hasText("Open in browser") and hasClickAction())
+            .performScrollTo()
+            .performClick()
+        assertEquals(validAction, (opened.single() as ConversationLink.Web).url.toString())
     }
 
     @Test
