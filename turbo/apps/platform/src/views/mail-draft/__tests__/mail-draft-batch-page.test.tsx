@@ -12,6 +12,7 @@ import {
   batchMailId,
   batchMailPath,
   batchMailPageFixture,
+  batchMailRefPath,
   batchOutlookDraft,
   batchRow,
   expectMailActionBlocked,
@@ -20,6 +21,7 @@ import {
   findBatchStatus,
   findMailButton,
   installBatchMailApi,
+  installBatchRefApi,
   MAIL_BATCH_TIMESTAMP,
   mailButton,
   mailResponse,
@@ -323,6 +325,50 @@ test("Opening a large portable link restores the complete membership from its fr
   await findBatchSendButton(panel, "Send 90 emails");
   expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
   expect(mailbox.sends).toStrictEqual([]);
+});
+
+test("A short link opens the ordered members and title of its stored batch", async () => {
+  const ids = Array.from({ length: 90 }, (_, i) => {
+    return batchMailId(i + 1);
+  });
+  const mailbox = installBatchMailApi(
+    context,
+    ids.map((id, i) => {
+      return [id, batchGmailDraft(i + 1)] as const;
+    }),
+  );
+  const batchId = "b0000000-0000-4000-a000-000000000001";
+  const stored = installBatchRefApi(context, [
+    [batchId, { mailDraftIds: ids, title: "Stored outreach" }],
+  ]);
+
+  const panel = await openPage(batchMailRefPath(batchId.toUpperCase()));
+
+  await findBatchSendButton(panel, "Send 90 emails");
+  expect(panel).toHaveAttribute("aria-label", "Stored outreach");
+  expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
+  expect(stored.reads).toStrictEqual([batchId]);
+  expect(mailbox.sends).toStrictEqual([]);
+});
+
+test("A short link to an unavailable batch exposes no mail actions", async () => {
+  const mailbox = installBatchMailApi(context, [
+    [batchMailId(1), batchGmailDraft(1)],
+  ]);
+  const batchId = "b0000000-0000-4000-a000-000000000002";
+  const stored = installBatchRefApi(context, []);
+
+  await setupPage({
+    context,
+    path: batchMailRefPath(batchId),
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+
+  await expect(screen.findByText(UNAVAILABLE)).resolves.toBeInTheDocument();
+  expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
+  expect(stored.reads).toStrictEqual([batchId]);
+  expect(mailbox.reads).toStrictEqual([]);
 });
 
 test("An absent title uses the Batch email fallback", async () => {

@@ -32,6 +32,7 @@ import {
   batchMailId,
   batchMailPath,
   batchMailPageFixture,
+  batchMailRefUrl,
   batchMailUrl,
   batchOutlookDraft,
   batchRow,
@@ -41,6 +42,7 @@ import {
   findBatchStatus,
   findMailButton,
   installBatchMailApi,
+  installBatchRefApi,
   MAIL_BATCH_OWNER_ID,
   MAIL_BATCH_STAFF_ORG_ID,
   MAIL_BATCH_TIMESTAMP,
@@ -992,6 +994,58 @@ test("A 90-draft chat batch appends rows on scroll and counts selections across 
   click(await findMailButton("Cancel", dialog));
   await closeBatch(panel);
   expect(location.hash).toBe("#inbox");
+  expect(mailbox.sends).toStrictEqual([]);
+});
+
+test("A short batch link reads its stored batch once and becomes the same review card while an unavailable one stays a link", async () => {
+  const first = batchMailId(1);
+  const second = batchMailId(2);
+  const mailbox = installBatchMailApi(context, [
+    [first, batchGmailDraft(1)],
+    [second, batchOutlookDraft(2)],
+  ]);
+  const batchId = "b0000000-0000-4000-a000-000000000001";
+  const missingId = "b0000000-0000-4000-a000-000000000002";
+  const stored = installBatchRefApi(context, [
+    [batchId, { mailDraftIds: [second, first], title: "Stored review" }],
+  ]);
+  const url = batchMailRefUrl(batchId);
+  const missingUrl = batchMailRefUrl(missingId);
+  installCapabilityChat({
+    events: completedConversation(
+      `${url}\n\n[Missing batch](${missingUrl})\n\nBoth links are ready.`,
+    ),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  const transcript = await readyChat();
+  const card = await screen.findByTestId("mail-draft-batch-card-shell");
+  expect(within(card).getByText("Stored review")).toBeInTheDocument();
+  await within(card).findByText("2 emails");
+  expect(screen.getAllByTestId("mail-draft-batch-card-shell")).toHaveLength(1);
+  const missing = queryAllByRoleFast("link", transcript).find((candidate) => {
+    return candidate.textContent?.trim() === "Missing batch";
+  });
+  expect(missing).toHaveAttribute("href", missingUrl);
+
+  const panel = await openBatch(card);
+  expect(panel).toHaveAttribute("aria-label", "Stored review");
+  await findBatchSendButton(panel, "Send 2 emails");
+  expect(
+    within(panel)
+      .getAllByTestId("mail-draft-batch-row")
+      .map((row) => {
+        return row.dataset.mailDraftId;
+      }),
+  ).toStrictEqual([second, first]);
+  await closeBatch(panel);
+  // Re-rendering the transcript reuses each read instead of repeating it.
+  expect(stored.reads).toHaveLength(2);
+  expect(new Set(stored.reads)).toStrictEqual(new Set([batchId, missingId]));
   expect(mailbox.sends).toStrictEqual([]);
 });
 

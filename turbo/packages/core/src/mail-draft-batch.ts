@@ -72,14 +72,24 @@ export function parseMailDraftBatchParams(
   return parsed.success ? parsed.data : null;
 }
 
-export function mailDraftBatchUrl(origin: string, batch: MailDraftBatch): URL {
-  const validated = mailDraftBatchSchema.parse(batch);
+/** A stored batch keeps the review link short enough to be copied exactly. */
+const MAIL_DRAFT_BATCH_ID_PARAM = "batch";
+
+export function mailDraftBatchRefUrl(origin: string, batchId: string): URL {
   const url = new URL(MAIL_DRAFT_BATCH_PATH, origin);
-  url.hash = writeMailDraftBatchIds(
-    url.searchParams,
-    "ids",
-    validated.mailDraftIds,
-  );
-  url.searchParams.set("title", validated.title);
+  url.searchParams.set(MAIL_DRAFT_BATCH_ID_PARAM, uuid().parse(batchId));
   return url;
+}
+
+/** The stored batch, not the link, owns membership and title. */
+export function parseMailDraftBatchRefParams(
+  params: URLSearchParams,
+  hash = "",
+): string | null {
+  const values = params.getAll(MAIL_DRAFT_BATCH_ID_PARAM);
+  if (hash || values.length !== 1 || [...params.keys()].length !== 1) {
+    return null;
+  }
+  const parsed = uuid().safeParse(values[0]);
+  return parsed.success ? parsed.data.toLowerCase() : null;
 }

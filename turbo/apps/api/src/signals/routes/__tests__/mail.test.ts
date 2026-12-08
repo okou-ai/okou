@@ -1201,6 +1201,151 @@ describe("POST /api/mail/drafts/link", () => {
   });
 });
 
+describe("mail draft batches", () => {
+  async function createBatch(
+    actor: ApiTestUser,
+    body: {
+      readonly threadId: string;
+      readonly mailDraftIds: string[];
+      readonly title: string;
+    },
+  ) {
+    return await accept(
+      mail.createBatch({ headers: as(actor), body }),
+      [200, 400, 404],
+    );
+  }
+
+  async function storedBatch(
+    actor: ApiTestUser,
+    body: Parameters<typeof createBatch>[1],
+  ) {
+    const response = await createBatch(actor, body);
+    if (response.status !== 200) {
+      throw new Error(`Expected a stored batch, got ${response.status}`);
+    }
+    return response.body;
+  }
+
+  async function readBatch(actor: ApiTestUser, batchId: string) {
+    return await accept(
+      mail.getBatch({ headers: as(actor), params: { batchId } }),
+      [200, 404],
+    );
+  }
+
+  it("mail-076 stores an ordered, normalized batch behind a short review link", async () => {
+    mockEnv("APP_URL", "https://app.okou.ai");
+    const { actor, gmail, thread } = await gmailMember();
+    mockGmail(gmail.token, {
+      "r-first": gmailJson("r-first"),
+      "r-second": gmailJson("r-second"),
+    });
+    const first = await linked(actor, thread.id, "r-first");
+    const second = await linked(actor, thread.id, "r-second");
+
+    const { batchId, batchUrl } = await storedBatch(actor, {
+      threadId: thread.id,
+      mailDraftIds: [
+        second.mailDraftId.toUpperCase(),
+        first.mailDraftId,
+        second.mailDraftId,
+      ],
+      title: "  Partner review  ",
+    });
+
+    expect(batchUrl).toBe(
+      `https://app.okou.ai/mail/drafts/batch?batch=${batchId}`,
+    );
+    const read = await readBatch(actor, batchId);
+    expect(read.status).toBe(200);
+    expect(read.body).toStrictEqual({
+      mailDraftIds: [second.mailDraftId, first.mailDraftId],
+      title: "Partner review",
+    });
+  });
+
+  it("mail-077 names every member the caller cannot use instead of storing a partial batch", async () => {
+    const { actor, gmail, thread } = await gmailMember();
+    mockGmail(gmail.token, { "r-draft": gmailJson("r-draft") });
+    const { mailDraftId } = await linked(actor, thread.id, "r-draft");
+    const missing = randomUUID();
+
+    const response = await createBatch(actor, {
+      threadId: thread.id,
+      mailDraftIds: [mailDraftId, missing],
+      title: "Review",
+    });
+    expect(response.status).toBe(404);
+    expect(response.body).toMatchObject({
+      error: { message: `Mail drafts not found: ${missing}` },
+    });
+
+    const colleague = bdd.user({ orgId: actor.orgId });
+    const colleagueThread = await chats.createThread(colleague, {
+      model: null,
+    });
+    await expect(
+      createBatch(colleague, {
+        threadId: colleagueThread.id,
+        mailDraftIds: [mailDraftId],
+        title: "Review",
+      }),
+    ).resolves.toMatchObject({
+      status: 404,
+      body: { error: { message: `Mail drafts not found: ${mailDraftId}` } },
+    });
+    await expect(
+      createBatch(colleague, {
+        threadId: thread.id,
+        mailDraftIds: [mailDraftId],
+        title: "Review",
+      }),
+    ).resolves.toMatchObject({
+      status: 404,
+      body: { error: { message: "Chat thread not found" } },
+    });
+    await expect(
+      createBatch(actor, {
+        threadId: thread.id,
+        mailDraftIds: [mailDraftId],
+        title: "   ",
+      }),
+    ).resolves.toMatchObject({ status: 400 });
+  });
+
+  it("mail-078 keeps a stored batch readable only by its owner until its chat is deleted", async () => {
+    const { actor, gmail, thread } = await gmailMember();
+    mockGmail(gmail.token, { "r-draft": gmailJson("r-draft") });
+    const { mailDraftId } = await linked(actor, thread.id, "r-draft");
+    const { batchId } = await storedBatch(actor, {
+      threadId: thread.id,
+      mailDraftIds: [mailDraftId],
+      title: "Review",
+    });
+
+    const colleague = bdd.user({ orgId: actor.orgId });
+    const elsewhere = bdd.user({ userId: actor.userId });
+    await expect(readBatch(colleague, batchId)).resolves.toMatchObject({
+      status: 404,
+    });
+    await expect(readBatch(elsewhere, batchId)).resolves.toMatchObject({
+      status: 404,
+    });
+    await expect(readBatch(actor, randomUUID())).resolves.toMatchObject({
+      status: 404,
+    });
+
+    await accept(
+      threads.delete({ headers: as(actor), params: { id: thread.id } }),
+      [204],
+    );
+    await expect(readBatch(actor, batchId)).resolves.toMatchObject({
+      status: 404,
+    });
+  });
+});
+
 describe("thread email list", () => {
   it("mail-019 does not disclose another user's thread", async () => {
     const { actor } = await gmailMember();

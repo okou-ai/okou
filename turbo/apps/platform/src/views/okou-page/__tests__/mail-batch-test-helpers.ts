@@ -50,6 +50,39 @@ export function batchMailUrl(ids: readonly string[], title?: string): string {
   return `https://app.okou.ai${batchMailPath(ids, title)}`;
 }
 
+export function batchMailRefPath(batchId: string): string {
+  return `/mail/drafts/batch?batch=${batchId}`;
+}
+
+export function batchMailRefUrl(batchId: string): string {
+  return `https://app.okou.ai${batchMailRefPath(batchId)}`;
+}
+
+/** API-owned stored batches; every read recorded here is an HTTP request. */
+export function installBatchRefApi(
+  context: TestContext,
+  initial: Iterable<
+    readonly [
+      string,
+      { readonly mailDraftIds: string[]; readonly title: string },
+    ]
+  >,
+) {
+  const batches = new Map(initial);
+  const reads: string[] = [];
+  context.mocks.api(mailContract.getBatch, ({ params, respond }) => {
+    reads.push(params.batchId);
+    const batch = batches.get(params.batchId);
+    if (!batch) {
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Mail draft batch not found" },
+      });
+    }
+    return respond(200, batch);
+  });
+  return { reads };
+}
+
 export function batchGmailDraft(
   number: number,
   overrides: Partial<MailDraft> = {},

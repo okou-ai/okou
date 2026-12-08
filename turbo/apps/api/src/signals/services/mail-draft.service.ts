@@ -20,7 +20,7 @@ import { connectorAuthMethodHasRequiredScopes } from "@okouai/connectors/connect
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { connectors } from "@okouai/db/runtime/connector";
-import { mailDrafts } from "@okouai/db/schema/mail-draft";
+import { mailDraftBatches, mailDrafts } from "@okouai/db/schema/mail-draft";
 import { command } from "ccstate";
 import { and, desc, eq, exists, inArray, sql } from "drizzle-orm";
 import { convert } from "html-to-text";
@@ -576,6 +576,104 @@ export const listThreadMail$ = command(
         createdAt: row.createdAt.toISOString(),
       });
     });
+  },
+);
+
+export type MailDraftBatchCreateResult =
+  | { readonly kind: "ok"; readonly batchId: string }
+  | { readonly kind: "not_found"; readonly message: string };
+
+/**
+ * Stores a review batch so its link carries one ID instead of every member.
+ * Unknown members are rejected here, where the caller can still correct them;
+ * the review re-authorizes each member when it is read.
+ */
+export const createMailDraftBatch$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly runId?: string;
+      readonly threadId: string;
+      readonly mailDraftIds: readonly string[];
+      readonly title: string;
+    },
+    signal: AbortSignal,
+  ): Promise<MailDraftBatchCreateResult> => {
+    const thread = await set(loadOwnedMailThreadContext$, args);
+    signal.throwIfAborted();
+    if (!thread) {
+      return { kind: "not_found", message: "Chat thread not found" };
+    }
+    const db = set(writeDb$);
+    const owned = await db
+      .select({ id: mailDrafts.id })
+      .from(mailDrafts)
+      .innerJoin(chatThreads, eq(chatThreads.id, mailDrafts.chatThreadId))
+      .where(
+        and(
+          inArray(mailDrafts.id, [...args.mailDraftIds]),
+          eq(chatThreads.userId, args.userId),
+          eq(chatThreads.orgId, args.orgId),
+        ),
+      );
+    signal.throwIfAborted();
+    const found = new Set(
+      owned.map((row) => {
+        return row.id;
+      }),
+    );
+    const missing = args.mailDraftIds.filter((id) => {
+      return !found.has(id);
+    });
+    if (missing.length > 0) {
+      return {
+        kind: "not_found",
+        message: `Mail drafts not found: ${missing.join(", ")}`,
+      };
+    }
+    const batchId = randomUUID();
+    await db.insert(mailDraftBatches).values({
+      id: batchId,
+      chatThreadId: thread.id,
+      title: args.title,
+      mailDraftIds: [...args.mailDraftIds],
+      createdAt: nowDate(),
+    });
+    signal.throwIfAborted();
+    return { kind: "ok", batchId };
+  },
+);
+
+export const getMailDraftBatch$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly batchId: string;
+    },
+  ): Promise<{
+    readonly mailDraftIds: string[];
+    readonly title: string;
+  } | null> => {
+    const [row] = await set(writeDb$)
+      .select({
+        mailDraftIds: mailDraftBatches.mailDraftIds,
+        title: mailDraftBatches.title,
+      })
+      .from(mailDraftBatches)
+      .innerJoin(chatThreads, eq(chatThreads.id, mailDraftBatches.chatThreadId))
+      .where(
+        and(
+          eq(mailDraftBatches.id, args.batchId),
+          eq(chatThreads.userId, args.userId),
+          eq(chatThreads.orgId, args.orgId),
+        ),
+      )
+      .limit(1);
+    return row ?? null;
   },
 );
 

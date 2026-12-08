@@ -61,6 +61,7 @@ import { parseMailDraftUrl, type MailDraftDescriptor } from "./mail-draft.ts";
 import {
   parseMailDraftBatchUrl,
   type MailDraftBatchDescriptor,
+  type MailDraftBatchRefs,
 } from "./mail-draft-batch-url.ts";
 import {
   parseBrowserSessionUrl,
@@ -221,6 +222,8 @@ interface ParseBodyBlocksOptions {
   readonly requireUrlTerminator?: boolean;
   readonly chatActionContext?: ChatActionContext;
   readonly mailDraftBatchEnabled?: boolean;
+  /** Stored batches already read for this body's short review links. */
+  readonly mailDraftBatchRefs?: MailDraftBatchRefs;
 }
 
 // ---------------------------------------------------------------------------
@@ -794,8 +797,11 @@ function createRemoteDeviceApprovalBlock(
   return null;
 }
 
-function createMailDraftActionBlock(url: string): CardDescriptorBlock | null {
-  const mailDraftBatch = parseMailDraftBatchUrl(url);
+function createMailDraftActionBlock(
+  url: string,
+  mailDraftBatchRefs: MailDraftBatchRefs | undefined,
+): CardDescriptorBlock | null {
+  const mailDraftBatch = parseMailDraftBatchUrl(url, mailDraftBatchRefs);
   if (mailDraftBatch) {
     return {
       type: "mail-draft-batch",
@@ -821,6 +827,7 @@ function createMailDraftActionBlock(url: string): CardDescriptorBlock | null {
 function createActionBlockFromUrl(
   url: string,
   chatActionContext: ChatActionContext | undefined,
+  mailDraftBatchRefs: MailDraftBatchRefs | undefined,
 ): CardDescriptorBlock | null {
   const subscriptionReset = parseSubscriptionResetUrl(url);
   if (subscriptionReset.status === "valid") {
@@ -933,7 +940,7 @@ function createActionBlockFromUrl(
     };
   }
 
-  const mailDraft = createMailDraftActionBlock(url);
+  const mailDraft = createMailDraftActionBlock(url, mailDraftBatchRefs);
   if (mailDraft) {
     return mailDraft;
   }
@@ -1038,13 +1045,15 @@ export interface MarkdownMailDraftBatchLink {
 function isStandaloneBatchLink(
   tokens: readonly Token[],
   text: string,
+  mailDraftBatchRefs: MailDraftBatchRefs | undefined,
 ): boolean {
   const meaningful = tokens.filter((token) => {
     return token.type !== "text" || token.raw.trim() !== "";
   });
   return (
     (meaningful.length === 1 && meaningful[0]?.type === "link") ||
-    (/^\S+$/u.test(text.trim()) && parseMailDraftBatchUrl(text.trim()) !== null)
+    (/^\S+$/u.test(text.trim()) &&
+      parseMailDraftBatchUrl(text.trim(), mailDraftBatchRefs) !== null)
   );
 }
 
@@ -1052,6 +1061,7 @@ function isStandaloneBatchLink(
 export function markdownMailDraftBatchLinks(
   content: string,
   requireUrlTerminator: boolean,
+  mailDraftBatchRefs?: MailDraftBatchRefs,
 ): readonly MarkdownMailDraftBatchLink[] {
   const links: MarkdownMailDraftBatchLink[] = [];
   if (!content.includes("/mail/drafts/batch")) {
@@ -1076,7 +1086,7 @@ export function markdownMailDraftBatchLinks(
             descriptor:
               candidate !== undefined &&
               isTerminatedActionLink(token, source, offset, requireTerminator)
-                ? parseMailDraftBatchUrl(candidate)
+                ? parseMailDraftBatchUrl(candidate, mailDraftBatchRefs)
                 : null,
             standalone,
           });
@@ -1103,7 +1113,7 @@ export function markdownMailDraftBatchLinks(
         const standalone =
           top &&
           token.type === "paragraph" &&
-          isStandaloneBatchLink(token.tokens, token.text);
+          isStandaloneBatchLink(token.tokens, token.text, mailDraftBatchRefs);
         inline(token.text, token.tokens, tail, standalone);
       } else if (isMarkdownContainer(token)) {
         if (token.type === "list") {
@@ -1167,6 +1177,7 @@ interface ActionLinkOptions {
   readonly requireUrlTerminator: boolean;
   readonly allowMailDraftCard: boolean;
   readonly mailDraftBatchEnabled: boolean;
+  readonly mailDraftBatchRefs: MailDraftBatchRefs | undefined;
 }
 
 function terminatedActionLinkUrl(
@@ -1193,12 +1204,12 @@ function terminatedActionLinkUrl(
   if (
     fullCandidate?.includes("/mail/drafts/batch") &&
     (!options.mailDraftBatchEnabled ||
-      !parseMailDraftBatchUrl(fullCandidate) ||
+      !parseMailDraftBatchUrl(fullCandidate, options.mailDraftBatchRefs) ||
       fullCandidate !== candidate)
   ) {
     return null;
   }
-  return parseMailDraftBatchUrl(candidate)
+  return parseMailDraftBatchUrl(candidate, options.mailDraftBatchRefs)
     ? candidate
     : trimPreviewUrl(candidate);
 }
@@ -1216,7 +1227,11 @@ function actionLinkFromToken(
     return unchanged;
   }
   const isBareLink = !token.raw.startsWith("[") && !token.raw.startsWith("<");
-  const block = createActionBlockFromUrl(url, chatActionContext);
+  const block = createActionBlockFromUrl(
+    url,
+    chatActionContext,
+    options.mailDraftBatchRefs,
+  );
   if (block?.type === "mail-draft-batch" && !options.mailDraftBatchEnabled) {
     return unchanged;
   }
@@ -1270,14 +1285,16 @@ function actionLinksFromText(
       ) {
         return match;
       }
-      if (
-        match.includes("/mail/drafts/batch") &&
-        !parseMailDraftBatchUrl(match)
-      ) {
+      const batch = parseMailDraftBatchUrl(match, options.mailDraftBatchRefs);
+      if (match.includes("/mail/drafts/batch") && !batch) {
         return match;
       }
-      const url = parseMailDraftBatchUrl(match) ? match : trimPreviewUrl(match);
-      const block = createActionBlockFromUrl(url, chatActionContext);
+      const url = batch ? match : trimPreviewUrl(match);
+      const block = createActionBlockFromUrl(
+        url,
+        chatActionContext,
+        options.mailDraftBatchRefs,
+      );
       if (
         !block ||
         (block.type === "mail-draft-batch" && !options.mailDraftBatchEnabled)
@@ -1331,10 +1348,10 @@ function actionLinksFromTokens(
         token.tokens,
         chatActionContext,
         {
+          ...options,
           // A complete emphasis token closes the contained URL.
           requireUrlTerminator: false,
           allowMailDraftCard: false,
-          mailDraftBatchEnabled: options.mailDraftBatchEnabled,
         },
       );
       matches.push(...inner.matches);
@@ -1359,9 +1376,7 @@ function actionLinksFromTokens(
 function actionLinksFromMarkdown(
   source: string,
   chatActionContext: ChatActionContext | undefined,
-  requireUrlTerminator: boolean,
-  allowMailDraftCard: boolean,
-  mailDraftBatchEnabled: boolean,
+  options: ActionLinkOptions,
 ): ActionText {
   if (!new RegExp(URL_TOKEN_PATTERN).test(source)) {
     return { markdown: source, matches: [] };
@@ -1374,12 +1389,15 @@ function actionLinksFromMarkdown(
       tokenizer: new WalletActionTokenizer(),
     }),
     chatActionContext,
-    { requireUrlTerminator, allowMailDraftCard, mailDraftBatchEnabled },
+    options,
   );
 }
 
 /** Only a complete top-level paragraph can promote a mail link to a card. */
-function standaloneMailDraftRows(content: string): ReadonlySet<number> {
+function standaloneMailDraftRows(
+  content: string,
+  mailDraftBatchRefs: MailDraftBatchRefs | undefined,
+): ReadonlySet<number> {
   const rows = new Set<number>();
   if (!content.includes("/mail/drafts/")) {
     return rows;
@@ -1397,7 +1415,11 @@ function standaloneMailDraftRows(content: string): ReadonlySet<number> {
           : child?.type === "text"
             ? child.text.trim()
             : undefined;
-      if (url && (parseMailDraftBatchUrl(url) || parseMailDraftUrl(url))) {
+      if (
+        url &&
+        (parseMailDraftBatchUrl(url, mailDraftBatchRefs) ||
+          parseMailDraftUrl(url))
+      ) {
         rows.add(row);
       }
     }
@@ -1607,7 +1629,10 @@ function parseBodyBlocks(
   const lines = content.split("\n");
   const tableRowIndexes = markdownTableRowIndexes(lines);
   const codeBoundaries = markdownCodeBoundaries(content);
-  const mailDraftRows = standaloneMailDraftRows(content);
+  const mailDraftRows = standaloneMailDraftRows(
+    content,
+    options.mailDraftBatchRefs,
+  );
   const keptLines: string[] = [];
   const markdownBuffer: string[] = [];
   let firstMarkdownLineIsCode: boolean | null = null;
@@ -1676,14 +1701,14 @@ function parseBodyBlocks(
       lineIndex = inlineBlockEnd;
     }
     const actionLine = previews
-      ? actionLinksFromMarkdown(
-          actionSource,
-          options.chatActionContext,
-          options.requireUrlTerminator === true &&
+      ? actionLinksFromMarkdown(actionSource, options.chatActionContext, {
+          requireUrlTerminator:
+            options.requireUrlTerminator === true &&
             lineIndex === lines.length - 1,
-          mailDraftRows.has(lineIndex),
-          options.mailDraftBatchEnabled === true,
-        )
+          allowMailDraftCard: mailDraftRows.has(lineIndex),
+          mailDraftBatchEnabled: options.mailDraftBatchEnabled === true,
+          mailDraftBatchRefs: options.mailDraftBatchRefs,
+        })
       : null;
     if (actionLine && actionLine.matches.length > 0) {
       const retainedMarkdown = retainedActionMarkdown(actionSource, actionLine);

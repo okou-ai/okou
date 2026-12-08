@@ -115,6 +115,18 @@ const mailDraftPathParamsSchema = object({
   mailDraftId: uuid(),
 });
 
+/** Order and duplicates are normalized by the shared batch schema. */
+const createMailDraftBatchInputSchema = object({
+  threadId: uuid(),
+  mailDraftIds: array(uuid()).min(1),
+  title: string(),
+});
+
+const mailDraftBatchSchema = object({
+  mailDraftIds: array(uuid()).min(1),
+  title: string(),
+});
+
 const mailDraftAttachmentPathParamsSchema = mailDraftPathParamsSchema.extend({
   partId: string().min(1),
 });
@@ -202,6 +214,33 @@ export const mailContract = c.router({
     },
     summary: "Delete an email draft",
   },
+  createBatch: {
+    method: "POST",
+    path: "/api/mail/batches",
+    headers: authHeadersSchema,
+    body: createMailDraftBatchInputSchema,
+    responses: {
+      200: object({ batchId: uuid(), batchUrl: url() }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Store an ordered email review batch and return its short link",
+  },
+  getBatch: {
+    method: "GET",
+    path: "/api/mail/batches/:batchId",
+    headers: authHeadersSchema,
+    pathParams: object({ batchId: uuid() }),
+    responses: {
+      200: mailDraftBatchSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Get the ordered drafts and title of an email review batch",
+  },
   sendDraft: {
     method: "POST",
     path: "/api/mail/drafts/:mailDraftId/send",
@@ -229,3 +268,6 @@ export type ThreadMailSummary = zInfer<typeof threadMailSummarySchema>;
 export type MailContract = typeof mailContract;
 
 export type LinkMailDraftInput = zInfer<typeof linkMailDraftInputSchema>;
+export type CreateMailDraftBatchInput = zInfer<
+  typeof createMailDraftBatchInputSchema
+>;
