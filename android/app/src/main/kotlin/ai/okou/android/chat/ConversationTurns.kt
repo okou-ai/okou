@@ -97,13 +97,13 @@ internal fun conversationContent(
                 messages += message.copy(rejected = true)
                 continue
             }
-            promptWaiting = promptWaiting || disposition.awaitsRun
+            promptWaiting = promptWaiting || disposition.keepsWaitingActivity
         }
         messages += message
     }
     for (preview in local.values) {
-        val awaitingRun = preview.disposition.awaitsRun
-        promptWaiting = promptWaiting || (preview.disposition != null && awaitingRun)
+        val disposition = preview.disposition
+        promptWaiting = promptWaiting || (disposition != null && disposition.keepsWaitingActivity)
         messages +=
             HistoryMessage(
                 preview.eventId,
@@ -132,8 +132,16 @@ internal fun conversationContent(
     )
 }
 
-private val TextDisposition?.awaitsRun: Boolean
-    get() = this == null || this == TextDisposition.Accepted || this == TextDisposition.Queued
+// The receipt can report consumption before history can place the Run's activity.
+private val TextDisposition?.keepsWaitingActivity: Boolean
+    get() =
+        when (this) {
+            null,
+            TextDisposition.Accepted,
+            TextDisposition.Queued,
+            TextDisposition.Consumed -> true
+            else -> false
+        }
 
 internal fun HistoryMessage.isOutputReply() = status == null && hasReplyBody()
 
