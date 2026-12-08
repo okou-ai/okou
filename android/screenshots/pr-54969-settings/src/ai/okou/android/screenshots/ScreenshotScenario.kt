@@ -4,6 +4,7 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.MainActivity
 import ai.okou.android.R
 import ai.okou.android.ScreenshotCapture
+import ai.okou.android.ScreenshotNavigation
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
@@ -18,8 +19,6 @@ import ai.okou.android.push.PushRegistrationState
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testPreferences
 import android.app.LocaleManager
-import android.util.Log
-import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -27,10 +26,7 @@ import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Condition
-import androidx.test.uiautomator.Direction
-import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.UiObject2
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import kotlin.time.Clock
@@ -243,92 +239,26 @@ class ScreenshotScenario {
         }
     }
 
-    private fun reveal(selector: BySelector, requireFullAction: Boolean = false): UiObject2 {
-        val ready = nativeObject(selector, requireFullAction)
-        device.wait(ready, 600)?.let {
-            return it
-        }
-        repeat(10) {
-            // UiObject2.scroll owns the container gesture and waits for scroll events. A raw
-            // display swipe can leave a fling whose next tap only stops the scroll.
-            val more = scrollForward(0.5f)
-            device.wait(ready, 600)?.let {
-                return it
-            }
-            // At the boundary, data may still be arriving. Wait without injecting more input,
-            // retaining the same visibility/actionability predicate and readiness budget.
-            if (!more) return await(selector, requireFullAction)
-        }
-        error("Native Settings control is not visible within 10 scrolls: $selector")
-    }
-
     private fun label(id: Int) = By.pkg(app.packageName).text(app.getString(id))
-
-    private fun scrollToEnd() {
-        repeat(10) {
-            if (!scrollForward(1f)) return
-        }
-        error("The native Settings scroll did not reach its end")
-    }
-
-    private fun scrollForward(amount: Float): Boolean {
-        val scroll = await(By.pkg(app.packageName).scrollable(true))
-        val canScroll =
-            scroll.accessibilityNodeInfo.actionList.any {
-                it.id == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-            }
-        if (!canScroll) return false
-        // Compose on API 35 can scroll without sending the event UiObject2 expects. Its false
-        // result then means "no event", not "at end". Use the fresh native action list for that.
-        val eventAllowsMore = scroll.scroll(Direction.DOWN, amount)
-        Log.i(
-            "ScreenshotScenario",
-            "Settings scroll: forward=$canScroll, eventAllowsMore=$eventAllowsMore",
-        )
-        return true
-    }
 
     private fun row(id: Int) =
         By.pkg(app.packageName).clickable(true).enabled(true).hasDescendant(label(id))
 
     private fun detail(id: Int) = By.pkg(app.packageName).textContains(app.getString(id))
 
-    private fun await(selector: BySelector, requireFullAction: Boolean = false) =
-        checkNotNull(device.wait(nativeObject(selector, requireFullAction), 10_000)) {
-            "Expected visible native control (fullAction=$requireFullAction): $selector"
-        }
+    private val navigation = ScreenshotNavigation(instrumentation)
+    private val container = By.pkg(app.packageName).scrollable(true)
+
+    private fun reveal(selector: BySelector, requireFullAction: Boolean = false) =
+        navigation.reveal(container, selector, requireFullAction)
+
+    private fun scrollToEnd() = navigation.scrollToEnd(container)
+
+    private fun await(selector: BySelector) = navigation.await(selector)
 
     private fun awaitPage(title: Int) =
-        checkNotNull(device.wait(nativeObject(label(title), toolbarOnly = true), 10_000)) {
-            "Expected native Settings destination toolbar: ${app.getString(title)}"
-        }
-
-    private fun nativeObject(
-        selector: BySelector,
-        requireFullAction: Boolean = false,
-        toolbarOnly: Boolean = false,
-    ) =
-        object : Condition<UiDevice, UiObject2?> {
-            override fun apply(value: UiDevice): UiObject2? =
-                try {
-                    // API 35 may retain stale Compose bounds after scrolling. Re-query every time,
-                    // including after a node is replaced by navigation or configuration changes.
-                    check(instrumentation.uiAutomation.clearCache())
-                    val minimumActionHeight = (48 * app.resources.displayMetrics.density).toInt()
-                    value.findObjects(selector).firstOrNull { item ->
-                        val bounds = item.visibleBounds
-                        !bounds.isEmpty &&
-                            (!requireFullAction ||
-                                (item.isClickable &&
-                                    item.isEnabled &&
-                                    bounds.height() >= minimumActionHeight)) &&
-                            (!toolbarOnly ||
-                                generateSequence(item.parent) { it.parent }
-                                    .none { it.isScrollable || it.isClickable })
-                    }
-                } catch (_: StaleObjectException) {
-                    null
-                }
+        navigation.await(label(title)) { item ->
+            generateSequence(item.parent) { it.parent }.none { it.isScrollable || it.isClickable }
         }
 
     private fun overrideValue(command: String) =
