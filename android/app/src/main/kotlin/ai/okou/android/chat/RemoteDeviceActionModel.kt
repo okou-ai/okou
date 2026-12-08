@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.canRetryUnexecutedWrite
+import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.RemoteDevice
 import ai.okou.android.api.generated.RemoteDeviceDirectory
 import ai.okou.android.api.readWithBoundedRetry
@@ -37,12 +39,14 @@ internal constructor(
     directoryChanges: Flow<Unit>,
     private val onContinuationAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
+    recoveredEntries: List<Entry> = emptyList(),
 ) : ViewModel() {
     internal enum class Phase {
         Initial,
         Checking,
         CheckFailed,
         Ready,
+        CheckingBeforeApproval,
         Approving,
         ApprovalFailed,
         ApprovalUnconfirmed,
@@ -56,6 +60,9 @@ internal constructor(
 
         val canRequestGrant: Boolean
             get() = this == Ready || this == ApprovalFailed
+
+        val isSubmittingApproval: Boolean
+            get() = this == CheckingBeforeApproval || this == Approving
     }
 
     internal enum class DirectoryStatus {
@@ -79,9 +86,25 @@ internal constructor(
     }
 
     private val continuation = ChatActionContinuation(composer)
-    private val mutable = MutableStateFlow(Snapshot())
+    private val mutable =
+        MutableStateFlow(Snapshot(entries = recoveredEntries.associateBy { it.request.key }))
     private var directoryInvalidated = false
     internal val state = mutable.asStateFlow()
+
+    internal fun recoveryEntries(): List<Entry> =
+        mutable.value.entries.values.mapNotNull { entry ->
+            when (entry.phase) {
+                Phase.Approving -> entry.copy(phase = Phase.ApprovalUnconfirmed)
+                Phase.Continuing,
+                Phase.CheckingFollowup -> entry.copy(phase = Phase.ContinuationFailed)
+                Phase.ApprovalUnconfirmed,
+                Phase.Allowed,
+                Phase.ContinuationFailed,
+                Phase.Continued,
+                Phase.Cancelled -> entry
+                else -> null
+            }
+        }
 
     init {
         viewModelScope.launch {
@@ -165,7 +188,7 @@ internal constructor(
         val snapshot = mutable.value
         if (!snapshot.phase(request).canRequestGrant || snapshot.devices[request.deviceId] == null)
             return
-        setPhase(request, Phase.Approving)
+        setPhase(request, Phase.CheckingBeforeApproval)
         viewModelScope.launch {
             if (request.callbackPrompt != null) {
                 try {
@@ -174,11 +197,12 @@ internal constructor(
                         return@launch
                     }
                 } catch (failure: ApiFailure) {
-                    reportSessionFailure(failure)
                     setPhase(request, Phase.CheckFailed)
+                    reportSessionFailure(failure)
                     return@launch
                 }
             }
+            setPhase(request, Phase.Approving)
             try {
                 val confirmed =
                     remoteDevices.approveRemoteDevice(request.threadId, request.deviceId)
@@ -186,16 +210,16 @@ internal constructor(
                     throw ApiFailure.IncompatibleResponse()
                 }
             } catch (failure: ApiFailure) {
-                reportSessionFailure(failure)
                 val phase =
                     when {
                         failure is ApiFailure.Http && failure.status in setOf(400, 403, 404) ->
                             Phase.Unavailable
-                        failure is ApiFailure.Network && failure.connectionFailed ->
+                        failure.canRetryUnexecutedWrite() || failure.definitivelyRejectedWrite() ->
                             Phase.ApprovalFailed
                         else -> Phase.ApprovalUnconfirmed
                     }
                 setPhase(request, phase)
+                reportSessionFailure(failure)
                 return@launch
             }
             if (request.callbackPrompt == null) {
@@ -226,8 +250,9 @@ internal constructor(
             try {
                 continuation.send(request.threadId, request.actionId, prompt)
             } catch (failure: ApiFailure) {
+                setPhase(request, Phase.ContinuationFailed)
                 reportSessionFailure(failure)
-                false
+                return
             }
         setPhase(request, if (accepted) Phase.Continued else Phase.ContinuationFailed)
         if (accepted) onContinuationAccepted(request.threadId)

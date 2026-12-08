@@ -73,6 +73,7 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         when (phase) {
             Phase.CheckFailed -> R.string.chat_remote_check_failed
             Phase.ApprovalFailed -> R.string.chat_remote_approval_failed
+            Phase.CheckingBeforeApproval,
             Phase.Approving -> R.string.chat_remote_approving
             Phase.ApprovalUnconfirmed -> R.string.chat_remote_approval_unconfirmed
             Phase.Allowed -> R.string.chat_remote_allowed
@@ -108,7 +109,7 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         }
 
         val showCheckRetry = phase == Phase.CheckFailed || directoryFailed
-        val approvalControls = checking || phase.canRequestGrant || phase == Phase.Approving
+        val approvalControls = checking || phase.canRequestGrant || phase.isSubmittingApproval
         val canAllow = deviceName != null && phase.canRequestGrant
         val showFollowupRetry = phase == Phase.ContinuationFailed
         if (showCheckRetry || approvalControls || showFollowupRetry) {

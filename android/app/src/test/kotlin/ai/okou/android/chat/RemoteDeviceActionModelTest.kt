@@ -255,9 +255,13 @@ class RemoteDeviceActionModelTest {
         val model = newOwner()
 
         fun newOwner() =
-            RemoteDeviceActionModel(this, this, directoryChanges, { refreshedChats += it }) {
-                    onSessionFailure(it)
-                }
+            RemoteDeviceActionModel(
+                    this,
+                    this,
+                    directoryChanges,
+                    { refreshedChats += it },
+                    { onSessionFailure(it) },
+                )
                 .also { owners.put("owner-${ownerCount++}", it) }
 
         fun phase(request: RemoteDeviceRequest) = model.state.value.phase(request)

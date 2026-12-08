@@ -640,9 +640,11 @@ Disable actions while submitting. `Cancel` ends this request in the current
 workspace session. Show `Access allowed` after the server confirms the grant.
 Send the optional follow-up in the same chat. If delivery cannot be confirmed,
 retain the confirmed grant and offer `Retry follow-up`. On reopening, show
-`Follow-up sent` if the original input has a retained receipt. If the grant
-result itself is uncertain, show that it could not be confirmed and ask for a
-new request. Preserve valid action links as browser links inside tables.
+`Follow-up sent` if the original input has a retained receipt. Keep the card's
+outcome when the app reauthorizes the same workspace and membership scope, and
+recheck a pending follow-up there. If the grant result itself is uncertain, show
+that it could not be confirmed and ask for a new request. Preserve valid action
+links as browser links inside tables.
 
 Show a short authorization card for Computer Use, Desktop Shell, SSH and VNC
 links. `Open in browser` hands off to the existing authorization page with its
