@@ -104,18 +104,31 @@ export function RemoteNetworkConnections({
   return (
     <section className="grid gap-3">
       {showHeading && (
-        <h3
-          className={
-            standard ? "text-sm font-medium" : "text-base font-semibold"
-          }
-        >
-          {t(($) => {
-            return $.remoteControlSetup.linkedConnections;
-          })}
-        </h3>
+        <div className="flex items-center gap-2">
+          <h3
+            className={
+              standard ? "text-sm font-medium" : "text-base font-semibold"
+            }
+          >
+            {t(($) => {
+              return $.remoteControlSetup.linkedConnections;
+            })}
+          </h3>
+          {standard && hosts.length > 0 && (
+            <span className="rounded-full border border-divider bg-gray-50 px-2 text-xs font-medium tabular-nums text-muted-foreground">
+              {hosts.length}
+            </span>
+          )}
+        </div>
       )}
       {hosts.length === 0 && !config.customConnectors?.length && (
-        <p className="text-sm text-muted-foreground">
+        <p
+          className={
+            standard
+              ? "rounded-xl border border-dashed border-control-border/80 bg-gray-50 px-4 py-6 text-center text-sm text-muted-foreground"
+              : "text-sm text-muted-foreground"
+          }
+        >
           {t(($) => {
             return standard
               ? $.privateNetworkSettings.noConnections
@@ -128,7 +141,11 @@ export function RemoteNetworkConnections({
           aria-label={t(($) => {
             return $.remoteControlSetup.linkedConnections;
           })}
-          className="divide-y divide-divider rounded-lg border border-divider"
+          className={
+            standard
+              ? "divide-y divide-divider overflow-hidden rounded-xl border border-divider bg-card"
+              : "divide-y divide-divider rounded-lg border border-divider"
+          }
         >
           {hosts.map((host) => {
             const owned = host.protocol === "ssh" ? ssh : vnc;
@@ -139,12 +156,20 @@ export function RemoteNetworkConnections({
               });
             const row = (
               <>
-                {host.protocol === "ssh" ? (
-                  <Terminal size={16} aria-hidden />
-                ) : (
-                  <Monitor size={16} aria-hidden />
-                )}
-                <span className="min-w-0 flex-1 truncate">
+                <span
+                  className={
+                    standard
+                      ? "flex size-8 shrink-0 items-center justify-center rounded-lg border border-divider bg-gray-50 text-foreground"
+                      : "contents"
+                  }
+                >
+                  {host.protocol === "ssh" ? (
+                    <Terminal size={16} aria-hidden />
+                  ) : (
+                    <Monitor size={16} aria-hidden />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1 truncate font-medium">
                   {host.displayName}
                 </span>
                 <span className="text-xs text-muted-foreground">
@@ -154,8 +179,9 @@ export function RemoteNetworkConnections({
                 </span>
               </>
             );
-            const rowClass =
-              "flex min-w-0 items-center gap-3 rounded-lg px-3 py-2 text-sm";
+            const rowClass = standard
+              ? "flex min-w-0 items-center gap-3 px-3.5 py-2.5 text-sm"
+              : "flex min-w-0 items-center gap-3 rounded-lg px-3 py-2 text-sm";
             return (
               <li
                 key={`${host.protocol}:${host.id}`}

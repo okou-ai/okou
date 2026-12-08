@@ -74,7 +74,6 @@ export function CreateRemoteCredentialDialog({
     >
       <DialogContent
         maxWidth="lg"
-        height={720}
         scrollable={false}
         contentClassName="flex flex-col"
       >

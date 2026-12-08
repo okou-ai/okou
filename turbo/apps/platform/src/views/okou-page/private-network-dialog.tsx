@@ -1,7 +1,7 @@
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, Check, CircleHelp } from "lucide-react";
+import { ArrowRight, Check, ChevronRight, CircleHelp } from "lucide-react";
 import {
   Button,
   Dialog,
@@ -189,18 +189,28 @@ function PrivateNetworkFields({ disabled }: { readonly disabled: boolean }) {
         }}
       >
         <details
+          className="group overflow-hidden rounded-xl border border-divider bg-gray-50"
           onInvalidCapture={(event) => {
             // Reveal the field before native validation focuses and reports it.
             event.currentTarget.open = true;
           }}
         >
-          <summary className="cursor-default rounded-lg py-1 text-sm text-muted-foreground hover:bg-gray-50">
-            {t(($) => {
-              return $.remoteControlSetup.allowedTags;
-            })}{" "}
-            <span className="ml-2 text-xs">{help.tags}</span>
+          <summary className="flex cursor-default list-none items-center justify-between gap-2 px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-nested-fill [&::-webkit-details-marker]:hidden">
+            <span>
+              {t(($) => {
+                return $.remoteControlSetup.allowedTags;
+              })}{" "}
+              <span className="ml-2 font-mono text-xs font-normal text-muted-foreground">
+                {help.tags}
+              </span>
+            </span>
+            <ChevronRight
+              size={14}
+              className="shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
+              aria-hidden
+            />
           </summary>
-          <div className="pt-3">
+          <div className="border-t border-divider bg-card p-3.5">
             <TailscaleTags
               config={null}
               disabled={disabled || provider !== "tailscale"}
@@ -346,7 +356,7 @@ function PrivateNetworkSaved() {
   return (
     <>
       <DialogBody className="grid gap-4">
-        <div className="grid gap-1 rounded-lg bg-gray-50 p-4 text-sm">
+        <div className="grid gap-1 rounded-xl border border-divider bg-gray-50 p-4 text-sm">
           <strong className="font-medium">{saved.name}</strong>
           <span className="text-xs text-muted-foreground">
             {t(($) => {
