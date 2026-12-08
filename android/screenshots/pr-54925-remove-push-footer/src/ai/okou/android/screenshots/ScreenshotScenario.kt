@@ -110,8 +110,6 @@ class ScreenshotScenario {
                             session,
                             NotificationPostResult.ForegroundSuppressed,
                         )
-                        await(detail(R.string.settings_push_diagnostics_registered))
-                        await(detail(R.string.settings_push_diagnostics_foreground))
                         check(
                             device.wait(
                                 object : Condition<UiDevice, Boolean> {
@@ -126,8 +124,11 @@ class ScreenshotScenario {
                         if (large) {
                             ScreenshotCapture.capture("developer-large-top.png")
                             reveal(detail(R.string.settings_push_diagnostics_foreground))
+                            await(detail(R.string.settings_push_diagnostics_registered))
                             ScreenshotCapture.capture("developer-large-records.png")
                         } else {
+                            await(detail(R.string.settings_push_diagnostics_registered))
+                            await(detail(R.string.settings_push_diagnostics_foreground))
                             ScreenshotCapture.capture(
                                 "developer-${if (dark) "dark" else "light"}.png",
                             )
