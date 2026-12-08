@@ -126,12 +126,8 @@ final class WorkspaceStore {
     if listSyncError != nil || selected?.error != nil {
       return .updateFailed
     }
-    guard realtime != nil else { return nil }
-    switch connectionStatus {
-    case .connecting: return .connecting
-    case .unavailable, .disconnected: return .liveUpdatesUnavailable
-    case .connected: return nil
-    }
+    // Realtime only invalidates durable reads and recovers silently, as on Web and Android.
+    return nil
   }
 
   func retrySynchronization() async {

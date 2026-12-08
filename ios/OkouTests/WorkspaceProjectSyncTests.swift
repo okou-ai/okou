@@ -68,11 +68,14 @@ final class WorkspaceProjectSyncTests: XCTestCase {
     fixture.workspace.setPhase(.background)
     try fixture.realtime.disconnectTransport(observed: disconnected)
     await fulfillment(of: [disconnected], timeout: 3)
+    let refused = expectation(description: "The foreground reconnection was refused")
+    try fixture.realtime.expectRetryTimer(refused)
     fixture.workspace.setPhase(.active)
     let refresh = try XCTUnwrap(fixture.workspace.resumePendingRefresh())
     fixture.allowHTTP()
     await refresh.value
     XCTAssertEqual(fixture.reads, 2)
+    await fulfillment(of: [refused], timeout: 3)
 
     fixture.setRemoteVersion(1)
     try fixture.realtime.reconnectTransport()
@@ -104,8 +107,11 @@ final class WorkspaceProjectSyncTests: XCTestCase {
     try fixture.realtime.disconnectTransport(observed: disconnected)
     await fulfillment(of: [disconnected], timeout: 3)
     try await waitForBusinessResult { fixture.workspace.connectionStatus == .unavailable }
+    let refused = expectation(description: "The foreground reconnection was refused")
+    try fixture.realtime.expectRetryTimer(refused)
     fixture.workspace.setPhase(.active)
     let refresh = try XCTUnwrap(fixture.workspace.resumePendingRefresh())
+    await fulfillment(of: [refused], timeout: 3)
 
     fixture.server.attachAutomatically(resumed: true)
     try fixture.realtime.reconnectTransport()
@@ -115,6 +121,27 @@ final class WorkspaceProjectSyncTests: XCTestCase {
 
     XCTAssertEqual(fixture.workspace.projects.projects.first?.name, "Launch")
     XCTAssertEqual(fixture.reads, 1)
+  }
+
+  func testForegroundReconnectsWithoutWaitingForTheSDKRetryTimer() async throws {
+    let fixture = try makeFixture()
+    try await fixture.start()
+    let disconnected = expectation(description: "The SDK waits for its own retry timer")
+    fixture.workspace.setPhase(.background)
+    try fixture.realtime.disconnectTransport(observed: disconnected)
+    await fulfillment(of: [disconnected], timeout: 3)
+    try await waitForBusinessResult { fixture.workspace.connectionStatus == .unavailable }
+
+    fixture.setRemoteVersion(1)
+    fixture.server.acceptConnections()
+    fixture.workspace.setPhase(.active)
+
+    try await waitForBusinessResult(
+      watching: fixture.workspace.projects.confirmedValue, in: fixture.workspace.graph
+    ) { fixture.workspace.projects.projects.first?.name == "Release" }
+    try await waitForBusinessResult { fixture.workspace.connectionStatus == .connected }
+    await fixture.workspace.resumePendingRefresh()?.value
+    XCTAssertEqual(fixture.reads, 2)
   }
 
   func testFirstSubscriptionWhileBackgroundedRetainsTheEarlyHTTPReadDebt() async throws {

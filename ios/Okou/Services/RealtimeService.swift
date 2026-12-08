@@ -1,6 +1,7 @@
 import Ably
 import ChatData
 import Foundation
+import OSLog
 
 /// Notifications invalidate durable API reads. The one transient exception is a running
 /// run's text output, which streams on its own channel until the durable event replaces it.
@@ -33,6 +34,13 @@ final class RealtimeService {
   private var catchUpPending = false
   private var transportRecoveryPending = false
   private var initialSubscriptionsReported = false
+  private let retrySleep: @Sendable (Duration) async throws -> Void
+  private var failureRetry: Task<Void, Never>?
+  private var failureRetries = 0
+  /// The SDK never leaves FAILED by itself, so a foreground client retries on Android's schedule.
+  private static let failureRetryDelays: [Duration] = [
+    .seconds(3), .seconds(3), .seconds(6), .seconds(12), .seconds(24), .seconds(48)
+  ]
 
   var hasContinuousSubscription: Bool {
     guard let realtime, initialSubscriptionsReported, !catchUpPending else { return false }
@@ -44,9 +52,43 @@ final class RealtimeService {
     case connecting, connected, unavailable, disconnected
   }
 
+  /// An SDK FAILED state, read on the SDK's queue.
+  private struct Failure: Sendable {
+    /// The failed channel, or nil when the connection failed.
+    let channel: String?
+    let code: Int
+    let statusCode: Int
+
+    var scope: String { channel == nil ? "connection" : "channel" }
+
+    init?(connection change: ARTConnectionStateChange) {
+      guard change.current == .failed else { return nil }
+      self.init(channel: nil, reason: change.reason)
+    }
+
+    init?(channel name: String, change: ARTChannelStateChange) {
+      guard change.current == .failed else { return nil }
+      self.init(channel: name, reason: change.reason)
+    }
+
+    private init(channel: String?, reason: ARTErrorInfo?) {
+      self.channel = channel
+      code = reason?.code ?? 0
+      statusCode = reason?.statusCode ?? 0
+    }
+
+    /// Credential and capability errors repeat with the same token. Like Android, they wait for
+    /// the next foreground activation or a manual retry instead of retrying on a timer.
+    var isAuthorization: Bool {
+      [401, 403].contains(statusCode) || [401, 403].contains(code / 100)
+    }
+  }
+
   private var channelNames: [String] {
     ["user-org:\(userID):\(workspaceID)", "user:\(userID)"]
   }
+
+  private var presenceChannel: String { "user-org-foreground:\(userID):\(workspaceID)" }
 
   init(
     userID: String, workspaceID: String,
@@ -54,7 +96,10 @@ final class RealtimeService {
     onChange: @escaping @MainActor (ChatInvalidation) -> Void,
     onConnection: @escaping @MainActor (RealtimeConnectionStatus) -> Void,
     createRealtime: ClientFactory? = nil,
-    lifecycleTasks: LifecycleTasks? = nil
+    lifecycleTasks: LifecycleTasks? = nil,
+    retrySleep: @escaping @Sendable (Duration) async throws -> Void = {
+      try await Task.sleep(for: $0)
+    }
   ) {
     self.lifecycleTasks = lifecycleTasks ?? LifecycleTasks()
     self.userID = userID
@@ -63,6 +108,7 @@ final class RealtimeService {
     self.onChange = onChange
     self.onConnection = onConnection
     self.createRealtime = createRealtime ?? { ARTRealtime(options: $0) }
+    self.retrySleep = retrySleep
   }
 
   func start() {
@@ -77,6 +123,7 @@ final class RealtimeService {
     realtime.connection.on { [weak self] change in
       let state = change.current
       let restored = state == .connected && change.previous != .connected
+      let failure = Failure(connection: change)
       Task { @MainActor [weak self] in
         guard let self, self.generation == generation else { return }
         switch state {
@@ -92,6 +139,7 @@ final class RealtimeService {
           reconcilePresence()
         }
         reportAvailability()
+        recover(from: failure)
       }
     }
     for name in channelNames {
@@ -106,6 +154,7 @@ final class RealtimeService {
       channel.on { [weak self] change in
         let state = change.current
         let continuityLost = state == .attached && !change.resumed
+        let failure = Failure(channel: name, change: change)
         Task { @MainActor [weak self] in
           guard let self, self.generation == generation else { return }
           switch state {
@@ -118,6 +167,7 @@ final class RealtimeService {
           // This also covers SDK updates when an attached channel loses continuity.
           if continuityLost { catchUpPending = true }
           reportAvailability()
+          recover(from: failure)
         }
       }
     }
@@ -162,7 +212,8 @@ final class RealtimeService {
       realtime.connect()
     default: break
     }
-    for name in channelNames {
+    // A FAILED connection also fails foreground presence, which cannot be entered until attached.
+    for name in channelNames + [presenceChannel] {
       let channel = realtime.channels.get(name)
       switch channel.state {
       case .detached, .suspended, .failed:
@@ -200,6 +251,8 @@ final class RealtimeService {
       onConnection(.connecting)
     case .connected:
       if channelNames.allSatisfy({ channelAvailability[$0] == .connected }) {
+        cancelFailureRetry()
+        failureRetries = 0
         onConnection(.connected)
       } else if channelAvailability.values.contains(.unavailable) {
         onConnection(.unavailable)
@@ -211,12 +264,55 @@ final class RealtimeService {
 
   func setForeground(_ active: Bool) {
     isForeground = active
+    if active {
+      // A returning user should not wait for an SDK retry timer or a FAILED state.
+      retry()
+    } else {
+      cancelFailureRetry()
+    }
     reconcilePresence()
+  }
+
+  private func recover(from failure: Failure?) {
+    guard let failure, let realtime else { return }
+    // A queued change can arrive after a foreground retry has already left FAILED.
+    let failed =
+      if let channel = failure.channel {
+        realtime.channels.get(channel).state == .failed
+      } else {
+        realtime.connection.state == .failed
+      }
+    let automatic = failed && isForeground && !failure.isAuthorization
+    Logger(subsystem: "ai.okou.ios", category: "ChatSync")
+      .warning(
+        "event=chat.realtime.failed scope=\(failure.scope, privacy: .public) error_code=\(failure.code) status_code=\(failure.statusCode) automatic_retry=\(automatic)"
+      )
+    if automatic { scheduleFailureRetry() }
+  }
+
+  private func scheduleFailureRetry() {
+    guard failureRetry == nil, realtime != nil else { return }
+    let delay = Self.failureRetryDelays[min(failureRetries, Self.failureRetryDelays.count - 1)]
+    failureRetries += 1
+    let generation = generation
+    let task = Task { [weak self, retrySleep] in
+      do { try await retrySleep(delay) } catch { return }
+      guard let self, self.generation == generation, !Task.isCancelled else { return }
+      failureRetry = nil
+      if isForeground { retry() }
+    }
+    failureRetry = task
+    lifecycleTasks.track(task)
+  }
+
+  private func cancelFailureRetry() {
+    failureRetry?.cancel()
+    failureRetry = nil
   }
 
   private func reconcilePresence() {
     guard let realtime, realtime.connection.state == .connected else { return }
-    let presence = realtime.channels.get("user-org-foreground:\(userID):\(workspaceID)").presence
+    let presence = realtime.channels.get(presenceChannel).presence
     if isForeground { presence.enter(nil) } else { presence.leave(nil) }
   }
 
@@ -265,6 +361,8 @@ final class RealtimeService {
     reconcilePresence()
     generation = UUID()
     for task in tokenRequests.values { task.cancel() }
+    cancelFailureRetry()
+    failureRetries = 0
     catchUpPending = false
     transportRecoveryPending = false
     initialSubscriptionsReported = false
