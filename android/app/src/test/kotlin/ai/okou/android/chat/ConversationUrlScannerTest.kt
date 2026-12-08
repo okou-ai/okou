@@ -271,7 +271,7 @@ class ConversationUrlScannerTest {
     }
 
     @Test
-    fun validFutureSliceActionUrlsRemainPortableLinksInSliceOne() {
+    fun validFutureActionUrlsRemainPortableLinks() {
         val validBatchItems = """[{"connectorSlug":"github","permission":"repo:read"}]"""
         val validToken = "vm0_browser_user_action_${"A".repeat(43)}"
         val validUrls =
@@ -284,12 +284,9 @@ class ConversationUrlScannerTest {
                 "/connectors/permissions?ref=github&permission=read&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Check+tax+%2B+fees",
                 "/connectors/permissions/batch?items=${java.net.URLEncoder.encode(validBatchItems, "UTF-8")}&action=allow&expiresIn=24h&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Continue",
                 "/connectors/permissions/batch?items=%5B%7B%22connectorSlug%22:%22github%22,+%22permission%22:%22repo:read%22%7D%5D&action=allow&orgId=org_1&userId=user_1",
-                "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=SSH+access",
                 "/subscriptions/$accountId/reset?idempotencyKey=$requestId",
                 "/banking/access?reason=Check+balances&threadId=$threadId&callbackPrompt=Continue",
                 "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue",
-                "/ssh/authorize/$requestId",
-                "/vnc/authorize/$requestId",
                 // Non-app service origins stay ordinary links on /connectors/:slug/connect
                 "https://api.okou.ai/connectors/github/connect",
                 "https://www.okou.ai/connectors/github/connect",
@@ -308,6 +305,69 @@ class ConversationUrlScannerTest {
         )
         assertTrue(bareLinks("Path /banking/access-denied").isEmpty())
         assertEquals("/banking/access", bareLinks("Go to /banking/access.").single().destination)
+    }
+
+    @Test
+    fun remoteDeviceApprovalCarriesOnlyTheValidatedSameChatRequest() {
+        val query = "remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Diagnose+SSH"
+        val source = "/chats/$threadId?$query&threadId=$threadId&callbackPrompt=Use+SSH+%2B+VNC"
+        assertEquals(
+            ConversationActionBlock.RemoteDevice(
+                source,
+                RemoteDeviceRequest(threadId, deviceId, actionId, "Diagnose SSH", "Use SSH + VNC"),
+            ),
+            classifyConversationActionUrl(source, context),
+        )
+        val withoutCallback = "/chats/$threadId?$query"
+        assertEquals(
+            ConversationActionBlock.RemoteDevice(
+                withoutCallback,
+                RemoteDeviceRequest(threadId, deviceId, actionId, "Diagnose SSH", null),
+            ),
+            classifyConversationActionUrl(withoutCallback, context),
+        )
+        assertTrue(conversationLink(source) is ConversationLink.Web)
+        assertNull(classifyConversationActionUrl("https://example.org$source", context))
+        for (invalid in
+            listOf(
+                "$source&actionId=$requestId",
+                "$source&%74hreadId=$threadId",
+                "$withoutCallback&callbackPrompt",
+                "$withoutCallback&callbackPrompt=Continue",
+                "$withoutCallback&threadId=$otherThreadId&callbackPrompt=Continue",
+                "/chats/$otherThreadId?$query",
+            )) {
+            assertEquals(
+                ConversationActionBlock.Unavailable(invalid),
+                classifyConversationActionUrl(invalid, context),
+            )
+        }
+    }
+
+    @Test
+    fun remoteAuthorizationCardsMatchTrustedRoutesAndKeepTheirHandoffParameters() {
+        val token = "vm0_computer_use_authorization_request_${"A".repeat(43)}"
+        for (kind in RemoteAuthorizationKind.entries) {
+            val id = if (kind == RemoteAuthorizationKind.ComputerUse) token else requestId
+            val path = "${kind.pathPrefix}$id"
+            val source =
+                "https://app.okou.ai$path?threadId=$threadId&callbackPrompt=Resume+%2B+check"
+            assertEquals(
+                ConversationActionBlock.RemoteAuthorization(source, kind),
+                classifyConversationActionUrl(source, context),
+            )
+            assertNull(classifyConversationActionUrl("https://example.org$path", context))
+            val crossChat = "$path?threadId=$otherThreadId&callbackPrompt=Resume"
+            assertEquals(
+                ConversationActionBlock.Unavailable(crossChat),
+                classifyConversationActionUrl(crossChat, context),
+            )
+            val malformed = "${kind.pathPrefix}invalid-authorization"
+            assertEquals(
+                ConversationActionBlock.Unavailable(malformed),
+                classifyConversationActionUrl(malformed, context),
+            )
+        }
     }
 
     @Test

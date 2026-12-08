@@ -1,0 +1,215 @@
+package ai.okou.android.auth
+
+import ai.okou.android.TestAuthentication
+import ai.okou.android.TestChatComposerService
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.api.generated.RemoteDevice
+import ai.okou.android.api.generated.RemoteDeviceDirectory
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem
+import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.chat.ChatComposerService
+import ai.okou.android.chat.InputObservation
+import ai.okou.android.chat.RemoteDeviceActionModel.Phase
+import ai.okou.android.chat.RemoteDeviceActionService
+import ai.okou.android.chat.RemoteDeviceRequest
+import ai.okou.android.chat.TextDisposition
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
+    private val request =
+        RemoteDeviceRequest(
+            "11111111-1111-4111-8111-111111111111",
+            "22222222-2222-4222-8222-222222222222",
+            "33333333-3333-4333-8333-333333333333",
+            "Check the desktop",
+            "Continue checking the desktop",
+        )
+
+    @Test
+    fun retryingWorkspaceAuthorizationResumesTheConfirmedGrant() {
+        val auth = TestAuthentication()
+        val backend = DeviceBackend(request.deviceId)
+        check(auth, configure = { it.remoteDevices = backend }, composerService = backend) {
+            model,
+            resources ->
+            val original = confirmGrantAndLoseSession(model)
+            assertTrue(resources.single().closed)
+            assertEquals(listOf(request.deviceId), backend.grants)
+
+            auth.refreshAction = { throw ApiFailure.Http(503, null, null, null) }
+            model.retry(model.uiState.value.generation)
+            runCurrent()
+            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
+
+            auth.refreshAction = {}
+            backend.recoverAuthorization()
+            model.retry(model.uiState.value.generation)
+            runCurrent()
+            val ready = requireNotNull(model.uiState.value.ready)
+            val actions = requireNotNull(ready.remoteDeviceActions)
+            assertEquals(original.identity, ready.identity)
+            assertNotSame(original.remoteDeviceActions, actions)
+
+            actions.prepare(request)
+            runCurrent()
+            assertEquals(Phase.ContinuationFailed, actions.state.value.phase(request))
+            actions.allow(request)
+            actions.retryFollowup(request)
+            runCurrent()
+
+            assertEquals(Phase.Continued, actions.state.value.phase(request))
+            assertEquals(listOf(request.deviceId), backend.grants)
+            assertEquals(listOf(request.actionId, request.actionId), backend.sends)
+        }
+    }
+
+    @Test
+    fun reauthorizationKeepsAnInterruptedGrantUnconfirmed() {
+        val grantResponse = CompletableDeferred<Unit>()
+        val backend =
+            DeviceBackend(request.deviceId).apply {
+                beforeGrantResponse = { grantResponse.await() }
+            }
+        check(
+            configure = {
+                it.remoteDevices = backend
+                it.update = { throw ApiFailure.Http(401, null, null, null) }
+            },
+            composerService = backend,
+        ) { model, resources ->
+            runCurrent()
+            val original = requireNotNull(model.uiState.value.ready)
+            val actions = requireNotNull(original.remoteDeviceActions)
+            actions.prepare(request)
+            runCurrent()
+            actions.allow(request)
+            runCurrent()
+            assertEquals(Phase.Approving, actions.state.value.phase(request))
+
+            original.preferences.selectColorTheme(UserPreferencesColorTheme.BLUE_HORIZON)
+            runCurrent()
+            assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
+            assertTrue(resources.single().closed)
+            grantResponse.complete(Unit)
+            model.retry(model.uiState.value.generation)
+            runCurrent()
+
+            val ready = requireNotNull(model.uiState.value.ready)
+            val recovered = requireNotNull(ready.remoteDeviceActions)
+            assertEquals(original.identity, ready.identity)
+            recovered.prepare(request)
+            recovered.allow(request)
+            recovered.retryFollowup(request)
+            runCurrent()
+            assertEquals(Phase.ApprovalUnconfirmed, recovered.state.value.phase(request))
+            assertEquals(listOf(request.deviceId), backend.grants)
+            assertTrue(backend.sends.isEmpty())
+        }
+    }
+
+    @Test
+    fun authorizationScopeChangeDiscardsTheOldGrantOutcome() {
+        val auth = TestAuthentication()
+        val backend = DeviceBackend(request.deviceId)
+        check(auth, configure = { it.remoteDevices = backend }, composerService = backend) {
+            model,
+            _ ->
+            val original = confirmGrantAndLoseSession(model)
+            backend.recoverAuthorization()
+            auth.state.value =
+                auth.state.value.copy(
+                    membershipAccess = listOf(MembershipAccess("org-a", "org:member", emptyList())),
+                )
+            runCurrent()
+
+            val ready = requireNotNull(model.uiState.value.ready)
+            val actions = requireNotNull(ready.remoteDeviceActions)
+            assertNotEquals(original.identity.authorizationScope, ready.identity.authorizationScope)
+            actions.prepare(request)
+            runCurrent()
+            actions.retryFollowup(request)
+            runCurrent()
+
+            assertEquals(Phase.Ready, actions.state.value.phase(request))
+            assertEquals(listOf(request.actionId), backend.sends)
+        }
+    }
+
+    private fun TestScope.confirmGrantAndLoseSession(model: SessionModel): ReadyWorkspace {
+        runCurrent()
+        val ready = requireNotNull(model.uiState.value.ready)
+        val actions = requireNotNull(ready.remoteDeviceActions)
+        actions.prepare(request)
+        runCurrent()
+        actions.allow(request)
+        runCurrent()
+        assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
+        return ready
+    }
+
+    private class DeviceBackend(private val deviceId: String) :
+        RemoteDeviceActionService, ChatComposerService by TestChatComposerService() {
+        val grants = mutableListOf<String>()
+        val sends = mutableListOf<String>()
+        var beforeGrantResponse: suspend () -> Unit = {}
+        private var rejectsStatus = false
+        private var acceptsFollowup = false
+        private var recordedEvent: String? = null
+
+        override suspend fun remoteDeviceDirectory() =
+            RemoteDeviceDirectory(
+                listOf(
+                    RemoteDeviceDirectoryDevicesItem(deviceId, "Desktop", false, null, emptyList()),
+                ),
+            )
+
+        override suspend fun approveRemoteDevice(threadId: String, deviceId: String): RemoteDevice {
+            grants += deviceId
+            beforeGrantResponse()
+            return RemoteDevice(deviceId, "Desktop", true, "2026-12-08T04:00:00Z")
+        }
+
+        override suspend fun observeInput(threadId: String, eventId: String): InputObservation {
+            if (rejectsStatus) throw ApiFailure.Http(401, null, null, null)
+            return InputObservation(
+                threadId,
+                eventId,
+                TextDisposition.Queued.takeIf { eventId == recordedEvent },
+            )
+        }
+
+        override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+            val eventId = requireNotNull(request.clientEventId)
+            sends += eventId
+            if (!acceptsFollowup) {
+                rejectsStatus = true
+                throw ApiFailure.Network(IOException("Follow-up transport interrupted"))
+            }
+            recordedEvent = eventId
+            return AcceptedInput(requireNotNull(request.threadId))
+        }
+
+        fun recoverAuthorization() {
+            rejectsStatus = false
+            acceptsFollowup = true
+        }
+    }
+}

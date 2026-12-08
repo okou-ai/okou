@@ -58,6 +58,7 @@ import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.RealtimeService
 import ai.okou.android.chat.RealtimeSnapshot
+import ai.okou.android.chat.RemoteDeviceActionService
 import ai.okou.android.chat.RunControlService
 import ai.okou.android.chat.RunOutputSignal
 import ai.okou.android.chat.RunOutputTarget
@@ -129,6 +130,9 @@ interface WorkspaceSession :
     val builtInTools: BuiltInToolsService?
         get() = null
 
+    val remoteDevices: RemoteDeviceActionService?
+        get() = null
+
     suspend fun usagePackCredits(): ai.okou.android.api.generated.UsagePackCredits
 
     suspend fun activateModelAccount(
@@ -169,7 +173,12 @@ class CanonicalWorkspaceSession(
     private val locale: InitializePreferencesRequestLocale = initialLocale(Locale.getDefault()),
     private val timezone: String? = initialTimezone(),
     onUpdateRequired: (RequiredUpdate) -> Unit = {},
-) : WorkspaceSession, WorkflowService, ChatAttachmentService, ComposerWorkflowService {
+) :
+    WorkspaceSession,
+    WorkflowService,
+    ChatAttachmentService,
+    ComposerWorkflowService,
+    RemoteDeviceActionService {
     override val forYou: ai.okou.android.foryou.ForYouService by lazy {
         ai.okou.android.foryou.CanonicalForYouService(api)
     }
@@ -199,6 +208,14 @@ class CanonicalWorkspaceSession(
         get() = builtInToolsService
 
     override val connectors = ConnectorService(api)
+    override val remoteDevices: RemoteDeviceActionService
+        get() = this
+
+    override suspend fun remoteDeviceDirectory() = api.remoteDeviceDirectory()
+
+    override suspend fun approveRemoteDevice(threadId: String, deviceId: String) =
+        api.approveRemoteDevice(threadId, deviceId)
+
     private val transfers = SignedTransferClient()
     override val artifacts = ArtifactService(api, transfers, identity.apiOrigin, imageContext)
     private val archiveJson = Json {

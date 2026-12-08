@@ -139,4 +139,19 @@
     <string name="push_channel_chat_runs_description">पूर्ण और विफल उत्तर</string>
     <string name="conversation_action_unavailable_title">कार्रवाई उपलब्ध नहीं है</string>
     <string name="conversation_action_unavailable_description">यह कार्रवाई इस चैट से संबंधित नहीं है या अब मान्य नहीं है।</string>
+    <string name="chat_remote_access">रिमोट डिवाइस का ऐक्सेस</string>
+    <string name="chat_remote_allow">1 घंटे के लिए अनुमति दें</string>
+    <string name="chat_remote_checking">अनुरोध की जाँच हो रही है…</string>
+    <string name="chat_remote_check_failed">इस अनुरोध की जाँच नहीं हो सकी।</string>
+    <string name="chat_remote_approving">ऐक्सेस की अनुमति दी जा रही है…</string>
+    <string name="chat_remote_approval_failed">Okou से कनेक्ट नहीं हो सका।</string>
+    <string name="chat_remote_approval_unconfirmed">ऐक्सेस की पुष्टि नहीं हो सकी। नया अनुरोध करने को कहें।</string>
+    <string name="chat_remote_allowed">ऐक्सेस की अनुमति दी गई</string>
+    <string name="chat_remote_sending_followup">ऐक्सेस की अनुमति दी गई। फ़ॉलो-अप संदेश भेजा जा रहा है…</string>
+    <string name="chat_remote_followup_unconfirmed">ऐक्सेस की अनुमति दी गई। फ़ॉलो-अप संदेश की पुष्टि नहीं हो सकी।</string>
+    <string name="chat_remote_retry_followup">फ़ॉलो-अप फिर भेजें</string>
+    <string name="chat_remote_followup_sent">फ़ॉलो-अप संदेश भेजा गया</string>
+    <string name="chat_remote_cancelled">अनुरोध रद्द किया गया</string>
+    <string name="chat_remote_browser_handoff">अपने ब्राउज़र में %1$s को अनुमति दें।</string>
+    <string name="chat_remote_open_in_browser">ब्राउज़र में खोलें</string>
 </resources>

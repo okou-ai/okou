@@ -139,4 +139,19 @@
     <string name="push_channel_chat_runs_description">Abgeschlossene und fehlgeschlagene Antworten</string>
     <string name="conversation_action_unavailable_title">Aktion nicht verfügbar</string>
     <string name="conversation_action_unavailable_description">Diese Aktion gehört nicht zu diesem Chat oder ist nicht mehr gültig.</string>
+    <string name="chat_remote_access">Fernzugriff auf Geräte</string>
+    <string name="chat_remote_allow">Für 1 Stunde erlauben</string>
+    <string name="chat_remote_checking">Anfrage wird geprüft…</string>
+    <string name="chat_remote_check_failed">Diese Anfrage konnte nicht geprüft werden.</string>
+    <string name="chat_remote_approving">Zugriff wird erlaubt…</string>
+    <string name="chat_remote_approval_failed">Okou konnte nicht erreicht werden.</string>
+    <string name="chat_remote_approval_unconfirmed">Der Zugriff konnte nicht bestätigt werden. Bitte um eine neue Anfrage.</string>
+    <string name="chat_remote_allowed">Zugriff erlaubt</string>
+    <string name="chat_remote_sending_followup">Zugriff erlaubt. Folgenachricht wird gesendet…</string>
+    <string name="chat_remote_followup_unconfirmed">Zugriff erlaubt. Die Folgenachricht konnte nicht bestätigt werden.</string>
+    <string name="chat_remote_retry_followup">Folgenachricht erneut senden</string>
+    <string name="chat_remote_followup_sent">Folgenachricht gesendet</string>
+    <string name="chat_remote_cancelled">Anfrage abgebrochen</string>
+    <string name="chat_remote_browser_handoff">Autorisiere %1$s in deinem Browser.</string>
+    <string name="chat_remote_open_in_browser">Im Browser öffnen</string>
 </resources>
