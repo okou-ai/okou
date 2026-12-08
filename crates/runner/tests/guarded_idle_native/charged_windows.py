@@ -193,6 +193,13 @@ class ChargeWindows:
                 ) from error
             raise
 
+    def _is_owner(self):
+        return os.getpid() == self.owner_pid and threading.get_ident() == self.owner_thread
+
+    def _require_active_owner(self):
+        if self.closed or self.failed or not self._is_owner():
+            raise ValueError("inactive or foreign charge-window owner")
+
     def enter_new_child(self):
         if os.getpid() == self.owner_pid or os.getppid() != self.owner_pid:
             raise ValueError("only a new direct child may seed the owned leaf")
@@ -205,13 +212,7 @@ class ChargeWindows:
         The helper's Python bootstrap is outside the measured charge scope.
         Membership is established before the actual workload exec.
         """
-        if (
-            self.closed
-            or self.failed
-            or os.getpid() != self.owner_pid
-            or threading.get_ident() != self.owner_thread
-        ):
-            raise ValueError("inactive or foreign charge-window owner")
+        self._require_active_owner()
         self.leaf.verify()
         return [
             sys.executable,
@@ -226,13 +227,7 @@ class ChargeWindows:
         ]
 
     def _record(self, name, operation):
-        if (
-            self.closed
-            or self.failed
-            or os.getpid() != self.owner_pid
-            or threading.get_ident() != self.owner_thread
-        ):
-            raise ValueError("inactive or foreign charge-window owner")
+        self._require_active_owner()
         group, fd, counter = self.counters[name]
         started = time.monotonic_ns()
         try:
@@ -300,7 +295,7 @@ class ChargeWindows:
 
     def cleanup(self):
         """Never kill a process or remove a populated/replaced cgroup."""
-        if os.getpid() != self.owner_pid or threading.get_ident() != self.owner_thread:
+        if not self._is_owner():
             raise ValueError("foreign charge-window cleanup owner")
         if self.closed:
             raise ValueError("charge-window owner already closed")
