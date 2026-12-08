@@ -6013,7 +6013,6 @@
     "deleteConnection": "Verbindung löschen",
     "deleteNetwork": "Netzwerk löschen",
     "deviceAddress": "Geräteadresse",
-    "deviceHeading": "Gerät",
     "direct": "Direkte Verbindung",
     "directDescription": "Gib die Geräteadresse und die Anmeldedaten ein.",
     "directHelp": "Verwende die Internetadresse deines Serveranbieters oder Administrators.",

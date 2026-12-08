@@ -93,8 +93,7 @@ test("The VNC picker searches compatible logins by connection or credential name
     context,
     path: "/connectors?scope=remote-control&remoteResource=vnc:" + host.id,
   });
-  await press("Edit connection", await dialog("Connection details"));
-  const editor = await dialog("Edit connection");
+  const editor = await dialog(host.displayName);
   await fill(field(editor, /Connection name/), "Unsaved screen name");
   await press(pickerName, editor);
   let picker = await dialog(pickerName);
@@ -125,10 +124,9 @@ test("The VNC picker searches compatible logins by connection or credential name
   expect(field(editor, /Connection name/)).toHaveValue("Unsaved screen name");
   expect(within(editor).getByText(spare.name)).toBeVisible();
   await press("Cancel", editor);
-  const details = await dialog("Connection details");
-  expect(
-    within(details).getByRole("heading", { name: host.displayName }),
-  ).toBeVisible();
+  await waitFor(() => {
+    expect(editor).not.toBeInTheDocument();
+  });
 });
 
 test("A credential bound elsewhere during deletion is retained and its refreshed menu prevents another delete", async () => {

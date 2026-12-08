@@ -5984,7 +5984,6 @@
     "deleteConnection": "Hapus koneksi",
     "deleteNetwork": "Hapus jaringan",
     "deviceAddress": "Alamat perangkat",
-    "deviceHeading": "Perangkat",
     "direct": "Koneksi langsung",
     "directDescription": "Masukkan alamat perangkat dan informasi login.",
     "directHelp": "Gunakan alamat internet dari penyedia server atau administrator.",

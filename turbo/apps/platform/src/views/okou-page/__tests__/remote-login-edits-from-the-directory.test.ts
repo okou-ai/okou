@@ -155,11 +155,8 @@ test("remote-control-guided-setup-085 The saved-login bookmark still explains di
     const hostName = record.hosts[0]!.displayName;
     click(await findFastControl("link", hostName, details));
     const connection = await screen.findByRole("dialog", {
-      name: "Connection details",
+      name: hostName,
     });
-    await expect(
-      within(connection).findByText(hostName),
-    ).resolves.toBeVisible();
     expect(queryFastControl("button", "Back", connection)).toBeNull();
     click(await findFastControl("button", "Close", connection));
     const returned = await screen.findByRole("dialog", { name: record.name });

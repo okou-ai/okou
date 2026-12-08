@@ -22,7 +22,7 @@ import {
 } from "@okouai/ui";
 import { useGet, useSet, useLoadable, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { ArrowRightLeft, Pencil } from "lucide-react";
+import { ArrowRightLeft, Pencil, Trash2 } from "lucide-react";
 import type { FormEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -331,6 +331,129 @@ export function RemoteDeviceConnectionActions(props: ConnectionDeviceProps) {
           }
         : undefined}
     </ConnectionMenu>
+  );
+}
+
+function MoveConnectionButton({
+  moveFrom,
+  disabled,
+}: {
+  readonly moveFrom: ConnectionDeviceProps;
+  readonly disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  const signal = useGet(pageSignal$);
+  const [moving, move] = useLoadableSet(moveRemoteDeviceConnection$);
+  const busy = moving.state === "loading";
+  if (moveFrom.destinations.length === 0) {
+    return null;
+  }
+  return (
+    <Dialog
+      onOpenChange={(open, details) => {
+        if (!open && busy) {
+          details.cancel();
+        }
+      }}
+    >
+      <DialogTrigger
+        disabled={disabled}
+        render={
+          <Button
+            type="button"
+            variant="quiet"
+            size="sm"
+            className="px-2 text-muted-foreground hover:text-foreground"
+            disabled={disabled}
+          />
+        }
+      >
+        <ArrowRightLeft size={14} aria-hidden />
+        {t(($) => {
+          return $.remoteDevices.moveToDevice;
+        })}
+        …
+      </DialogTrigger>
+      <DialogContent
+        maxWidth="md"
+        scrollable={false}
+        contentClassName="flex flex-col"
+      >
+        <MoveConnectionForm
+          {...moveFrom}
+          busy={busy}
+          failed={moving.state === "hasError"}
+          onMove={(target) => {
+            return move(
+              moveFrom.connection,
+              moveFrom.device.id,
+              target,
+              signal,
+            );
+          }}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function RemoteConnectionFooterActions({
+  resource,
+  disabled = false,
+}: {
+  readonly resource: RemoteConnectionEditor;
+  readonly disabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  const devices = useLastResolved(remoteDeviceDirectory$);
+  const ssh = useSet(openSshDialog$);
+  const vnc = useSet(openVncDialog$);
+  const signal = useGet(pageSignal$);
+  const { kind, connection } = resource;
+  const owner = devices?.find((d) => {
+    return d.connections.some((c) => {
+      return c.kind === kind && c.id === connection.id;
+    });
+  });
+  const deviceConnection = owner?.connections.find((c) => {
+    return c.kind === kind && c.id === connection.id;
+  });
+  const moveFrom =
+    owner && devices && deviceConnection
+      ? {
+          device: owner,
+          connection: deviceConnection,
+          destinations: devices.filter((d) => {
+            return d.id !== owner.id;
+          }),
+        }
+      : undefined;
+  return (
+    <div className="mr-auto -ml-2 flex flex-wrap items-center gap-1">
+      <Button
+        type="button"
+        variant="quiet"
+        size="sm"
+        disabled={disabled}
+        className="px-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+        onClick={() => {
+          detach(
+            resource.kind === "ssh"
+              ? ssh("delete", resource.connection, signal)
+              : vnc("delete", resource.connection, signal),
+            Reason.DomCallback,
+          );
+        }}
+      >
+        <Trash2 size={14} aria-hidden />
+        {t(($) => {
+          return $.remoteControlSetup.deleteConnection;
+        })}
+      </Button>
+      {moveFrom && (
+        <MoveConnectionButton moveFrom={moveFrom} disabled={disabled} />
+      )}
+    </div>
   );
 }
 

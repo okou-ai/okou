@@ -6085,7 +6085,6 @@
     "deleteConnection": "Excluir conexão",
     "deleteNetwork": "Excluir rede",
     "deviceAddress": "Endereço do dispositivo",
-    "deviceHeading": "Dispositivo",
     "direct": "Conexão direta",
     "directDescription": "Informe o endereço do dispositivo e os dados de login.",
     "directHelp": "Use o endereço de Internet fornecido pelo provedor do servidor ou administrador.",

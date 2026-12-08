@@ -18,9 +18,15 @@ import {
   useLoadable,
   useSet,
 } from "ccstate-react";
-import { RemoteResourceConnectionMenu } from "./remote-device-connection-actions.tsx";
+import {
+  RemoteConnectionFooterActions,
+  RemoteResourceConnectionMenu,
+} from "./remote-device-connection-actions.tsx";
 import { RemoteFormFooter } from "./remote-form-footer.tsx";
-import { selectedRemoteDeviceId$ } from "../../signals/remote-devices.ts";
+import {
+  remoteDeviceDirectory$,
+  selectedRemoteDeviceId$,
+} from "../../signals/remote-devices.ts";
 import {
   RemoteLoginPicker,
   RemoteSelectedLogin,
@@ -56,6 +62,7 @@ import {
   updateRemoteSetup$,
 } from "../../signals/remote-control-setup.ts";
 import {
+  RemoteDisclosure,
   RemoteEditorFrame,
   type RemoteSetupEntry,
   RemoteUsernameHelp,
@@ -212,34 +219,32 @@ function GuidedSshEndpointFields({
   const setup = useGet(remoteSetup$);
   const updateSetup = useSet(updateRemoteSetup$);
   return (
-    <div className="grid gap-3">
-      <div className="grid gap-2">
-        <div className="flex items-center gap-1">
-          <label
-            htmlFor="guided-ssh-host"
-            className="text-sm font-medium text-foreground"
-          >
-            {t(($) => {
-              return $.remoteControlSetup.address;
-            })}
-          </label>
-          <RemoteAddressHelp route={editor.mode} />
-        </div>
-        <Input
-          id="guided-ssh-host"
-          aria-describedby={
-            editor.mode === "direct" ? "guided-ssh-host-help" : undefined
-          }
-          name="host"
-          value={setup?.address ?? initialHost ?? ""}
-          onChange={(event) => {
-            updateSetup({ address: event.currentTarget.value });
-          }}
-          required
-          pattern=".*\S.*"
-          maxLength={SSH_HOST_MAX_LENGTH}
-        />
+    <div className="grid gap-2">
+      <div className="flex min-h-7 items-center gap-1">
+        <label
+          htmlFor="guided-ssh-host"
+          className="text-sm font-medium text-foreground"
+        >
+          {t(($) => {
+            return $.remoteControlSetup.address;
+          })}
+        </label>
+        <RemoteAddressHelp route={editor.mode} />
       </div>
+      <Input
+        id="guided-ssh-host"
+        aria-describedby={
+          editor.mode === "direct" ? "guided-ssh-host-help" : undefined
+        }
+        name="host"
+        value={setup?.address ?? initialHost ?? ""}
+        onChange={(event) => {
+          updateSetup({ address: event.currentTarget.value });
+        }}
+        required
+        pattern=".*\S.*"
+        maxLength={SSH_HOST_MAX_LENGTH}
+      />
       {editor.mode === "direct" && (
         <p id="guided-ssh-host-help" className="text-xs text-muted-foreground">
           {t(($) => {
@@ -255,39 +260,37 @@ function GuidedSshConnectionName() {
   const { t } = useTranslation();
   const setup = useGet(remoteSetup$);
   return (
-    <details className="text-sm">
-      <summary className="w-fit cursor-default rounded-md py-1 text-muted-foreground hover:text-foreground">
-        {t(($) => {
-          return $.remoteControlSetup.optionalName;
+    <RemoteDisclosure
+      summary={t(($) => {
+        return $.remoteControlSetup.optionalName;
+      })}
+      bodyClassName="gap-2"
+    >
+      <input type="hidden" name="displayName" />
+      <Input
+        name="connectionLabel"
+        aria-label={t(($) => {
+          return $.remoteControlSetup.name;
         })}
-      </summary>
-      <div className="mt-3 grid gap-2">
-        <input type="hidden" name="displayName" />
-        <Input
-          name="connectionLabel"
-          aria-label={t(($) => {
-            return $.remoteControlSetup.name;
-          })}
-          aria-describedby="ssh-connection-name-help"
-          placeholder={
-            setup?.address ||
-            t(($) => {
-              return $.remoteControlSetup.namePlaceholder;
-            })
-          }
-          pattern=".*\S.*"
-          maxLength={SSH_DISPLAY_NAME_MAX_LENGTH}
-        />
-        <p
-          id="ssh-connection-name-help"
-          className="text-xs text-muted-foreground"
-        >
-          {t(($) => {
-            return $.remoteControlSetup.automaticNameHelp;
-          })}
-        </p>
-      </div>
-    </details>
+        aria-describedby="ssh-connection-name-help"
+        placeholder={
+          setup?.address ||
+          t(($) => {
+            return $.remoteControlSetup.namePlaceholder;
+          })
+        }
+        pattern=".*\S.*"
+        maxLength={SSH_DISPLAY_NAME_MAX_LENGTH}
+      />
+      <p
+        id="ssh-connection-name-help"
+        className="text-xs text-muted-foreground"
+      >
+        {t(($) => {
+          return $.remoteControlSetup.automaticNameHelp;
+        })}
+      </p>
+    </RemoteDisclosure>
   );
 }
 
@@ -303,31 +306,28 @@ function GuidedSshAdvancedFields({
   const fixedPort =
     editor.mode === "cloudflare_access" || editor.mode === "tailscale_ssh";
   return (
-    <details>
-      <summary className="w-fit cursor-default rounded-md py-1 text-sm text-muted-foreground hover:text-foreground">
-        {t(($) => {
-          return $.remoteControlSetup.more;
-        })}
-      </summary>
-      <div className="mt-4 grid gap-4">
-        <label className="grid gap-2">
+    <RemoteDisclosure
+      summary={t(($) => {
+        return $.remoteControlSetup.more;
+      })}
+    >
+      <label className="grid gap-2">
           <span className="text-sm font-medium text-foreground">
             {t(($) => {
               return $.ssh.port;
             })}
           </span>
-          <Input
-            name="port"
-            type="number"
-            min={1}
-            max={65_535}
-            required
-            disabled={disabled || fixedPort}
-            defaultValue={initialPort ?? "22"}
-          />
-        </label>
-      </div>
-    </details>
+        <Input
+          name="port"
+          type="number"
+          min={1}
+          max={65_535}
+          required
+          disabled={disabled || fixedPort}
+          defaultValue={initialPort ?? "22"}
+        />
+      </label>
+    </RemoteDisclosure>
   );
 }
 
@@ -892,20 +892,20 @@ function CredentialSelection({ disabled }: { readonly disabled: boolean }) {
   const { credentials, editor, login } = useSshCredentialSelection();
   return (
     <fieldset
-      className="grid min-w-0 gap-5"
+      className="grid min-w-0 gap-4"
       aria-labelledby="ssh-login-heading"
     >
-      <h3 id="ssh-login-heading" className="text-base font-semibold">
-        {t(($) => {
-          return $.remoteControlSetup.loginHeading;
-        })}
-      </h3>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        {(login || editor.selection === "new") && (
-          <GuidedSshAuthenticationMethod disabled={disabled} />
-        )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="ssh-login-heading" className="text-sm font-semibold text-foreground">
+          {t(($) => {
+            return $.remoteControlSetup.loginHeading;
+          })}
+        </h3>
         <SshSavedLoginPicker disabled={disabled} />
       </div>
+      {(login || editor.selection === "new") && (
+        <GuidedSshAuthenticationMethod disabled={disabled} />
+      )}
       <div
         hidden={
           credentials.state === "loading" ||
@@ -1029,14 +1029,19 @@ function useCreateDialogCopy() {
 function useDialogCopy(dialog: SshDialogState | null, inline: boolean) {
   const { t } = useTranslation();
   const createCopy = useCreateDialogCopy();
-  if (inline && dialog?.kind === "edit") {
+  const devices = useLastResolved(remoteDeviceDirectory$);
+  if (inline && dialog?.kind === "edit" && dialog.connection) {
+    const owner = devices?.find((device) => {
+      return device.connections.some((connection) => {
+        return connection.kind === "ssh" && connection.id === dialog.connection?.id;
+      });
+    });
+    const label = t(($) => {
+      return $.ssh.label;
+    });
     return {
-      title: t(($) => {
-        return $.remoteControlSetup.editConnection;
-      }),
-      description: `${dialog.connection?.displayName ?? ""} · ${t(($) => {
-        return $.ssh.label;
-      })}`,
+      title: dialog.connection.displayName,
+      description: owner ? `${label} · ${owner.displayName}` : label,
     };
   }
   if (inline && dialog?.kind === "create") {
@@ -1230,7 +1235,7 @@ function TailscaleSshLogin({
       className={active ? "grid gap-2" : "hidden"}
     >
       <div className="grid gap-2">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex min-h-7 items-center gap-1">
           <label
             htmlFor="tailscale-ssh-login-username"
             className="text-sm font-medium text-foreground"
@@ -1309,13 +1314,54 @@ function SshSetupNetwork({ disabled }: { readonly disabled: boolean }) {
   );
 }
 
+function SshEditExtras({
+  connection,
+}: {
+  readonly connection: SshConnectionResponse;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="border-t border-divider pt-4">
+      <RemoteDisclosure
+        summary={t(($) => {
+          return $.remoteControlSetup.securityAndPermissions;
+        })}
+      >
+        <HostKeyIdentity connection={connection} />
+        <RemoteHostDefaultToggle protocol="ssh" connectionId={connection.id} />
+      </RemoteDisclosure>
+    </div>
+  );
+}
+
+function SshInlineEditWarning({
+  connection,
+}: {
+  readonly connection: SshConnectionResponse;
+}) {
+  const transport = "transport" in connection ? connection.transport : null;
+  if (transport && "needsRebind" in transport) {
+    return null;
+  }
+  return (
+    <SshHostWarning
+      connectionId={connection.id}
+      generation={connection.generation}
+      createdAt={connection.createdAt}
+      tailscaleSsh={transport?.type === "tailscale_ssh"}
+    />
+  );
+}
+
 function SshHostFields({
   dialog,
+  inline = false,
   initialHost,
   initialPort,
   fieldsDisabled,
 }: {
   readonly dialog: SshDialogState;
+  readonly inline?: boolean;
   readonly initialHost?: string;
   readonly initialPort?: string;
   readonly fieldsDisabled: boolean;
@@ -1328,28 +1374,29 @@ function SshHostFields({
   return (
     <>
       <SshRebindNotice connection={dialog.connection} />
+      {inline && dialog.kind === "edit" && dialog.connection && (
+        <SshInlineEditWarning connection={dialog.connection} />
+      )}
       {dialog.kind === "edit" ? (
         <>
           <SshConnectionName connection={dialog.connection} />
-          <details>
-            <summary className="cursor-default text-sm font-medium">
-              {t(($) => {
-                return $.remoteControlSetup.connectionSettings;
-              })}
-            </summary>
-            <div className="mt-4 grid gap-4">
-              <EndpointFields
-                connection={dialog.connection}
-                disabled={fieldsDisabled}
-              />
-              {connectionEditor.mode === "cloudflare_access" && (
-                <AccessSelection disabled={fieldsDisabled} />
-              )}
-              {tailscale && <TailscaleSelection disabled={fieldsDisabled} />}
-            </div>
-          </details>
+          <RemoteDisclosure
+            summary={t(($) => {
+              return $.remoteControlSetup.connectionSettings;
+            })}
+            summaryClassName="text-foreground"
+          >
+            <EndpointFields
+              connection={dialog.connection}
+              disabled={fieldsDisabled}
+            />
+            {connectionEditor.mode === "cloudflare_access" && (
+              <AccessSelection disabled={fieldsDisabled} />
+            )}
+            {tailscale && <TailscaleSelection disabled={fieldsDisabled} />}
+          </RemoteDisclosure>
           {connectionEditor.mode === "tailscale_ssh" && (
-            <h2 className="text-base font-medium">
+            <h2 className="border-t border-divider pt-4 text-sm font-semibold text-foreground">
               {t(($) => {
                 return $.remoteControlSetup.loginHeading;
               })}
@@ -1357,12 +1404,7 @@ function SshHostFields({
           )}
         </>
       ) : (
-        <div className="grid min-w-0 gap-5">
-          <h3 className="text-base font-semibold">
-            {t(($) => {
-              return $.remoteControlSetup.deviceHeading;
-            })}
-          </h3>
+        <div className="grid min-w-0 gap-4">
           <SshSetupNetwork disabled={fieldsDisabled} />
           <GuidedSshEndpointFields initialHost={initialHost} />
           <GuidedSshConnectionName />
@@ -1379,7 +1421,7 @@ function SshHostFields({
         className={
           connectionEditor.mode === "tailscale_ssh"
             ? "hidden"
-            : "grid min-w-0 gap-4"
+            : "grid min-w-0 gap-4 border-t border-divider pt-5"
         }
       >
         <CredentialSelection
@@ -1391,6 +1433,9 @@ function SshHostFields({
           initialPort={initialPort}
           disabled={fieldsDisabled}
         />
+      )}
+      {inline && dialog.kind === "edit" && dialog.connection && (
+        <SshEditExtras connection={dialog.connection} />
       )}
     </>
   );
@@ -1469,6 +1514,31 @@ function useSshWizardBack(dialog: SshDialogState, inline: boolean) {
   return inline && dialog.kind === "create" && !directDeviceCreate;
 }
 
+function SshFormLeadingAction({
+  showWizardBack,
+  inline,
+  dialog,
+  isSaving,
+}: {
+  readonly showWizardBack: boolean;
+  readonly inline: boolean;
+  readonly dialog: SshDialogState;
+  readonly isSaving: boolean;
+}) {
+  if (showWizardBack) {
+    return <RemoteSetupNavigation saving={isSaving} />;
+  }
+  if (inline && dialog.kind === "edit" && dialog.connection) {
+    return (
+      <RemoteConnectionFooterActions
+        resource={{ kind: "ssh", connection: dialog.connection }}
+        disabled={isSaving}
+      />
+    );
+  }
+  return null;
+}
+
 function SshHostForm({
   dialog,
   saveAction,
@@ -1540,6 +1610,7 @@ function SshHostForm({
               {hostEditor ? (
                 <SshHostFields
                   dialog={dialog}
+                  inline={inline}
                   initialHost={initialHost}
                   initialPort={initialPort}
                   fieldsDisabled={fieldsDisabled}
@@ -1567,9 +1638,12 @@ function SshHostForm({
         </DialogBody>
         <RemoteFormFooter
           leading={
-            showWizardBack ? (
-              <RemoteSetupNavigation saving={isSaving} />
-            ) : undefined
+            <SshFormLeadingAction
+              showWizardBack={showWizardBack}
+              inline={inline}
+              dialog={dialog}
+              isSaving={isSaving}
+            />
           }
           onCancel={showWizardBack ? undefined : dismiss}
           rememberDraftOnCancel={rememberDraftOnCancel}
@@ -1650,6 +1724,7 @@ function HostKeyIdentity({
       </p>
       {connection.learnedHostKey && (
         <Button
+          type="button"
           size="sm"
           variant="outline"
           disabled={unavailable}
@@ -1792,20 +1867,14 @@ export function SshHostCard({
   return (
     <article className="grid gap-4">
       <SshHostOverview connection={connection} />
-      <details>
-        <summary className="cursor-default rounded-md text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          {t(($) => {
-            return $.remoteControlSetup.securityAndPermissions;
-          })}
-        </summary>
-        <div className="mt-3 grid gap-3">
-          <HostKeyIdentity connection={connection} />
-          <RemoteHostDefaultToggle
-            protocol="ssh"
-            connectionId={connection.id}
-          />
-        </div>
-      </details>
+      <RemoteDisclosure
+        summary={t(($) => {
+          return $.remoteControlSetup.securityAndPermissions;
+        })}
+      >
+        <HostKeyIdentity connection={connection} />
+        <RemoteHostDefaultToggle protocol="ssh" connectionId={connection.id} />
+      </RemoteDisclosure>
     </article>
   );
 }

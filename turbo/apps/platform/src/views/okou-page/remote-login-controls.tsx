@@ -113,9 +113,9 @@ export function RemoteLoginPicker({
         render={
           <Button
             type="button"
-            variant="link"
+            variant="quiet"
             size="sm"
-            className="h-auto px-0 text-sm"
+            className="h-auto px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:text-foreground"
             disabled={disabled}
           />
         }

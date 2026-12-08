@@ -6,6 +6,7 @@ import type {
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import {
+  Badge,
   IconButton,
   Button,
   Dialog,
@@ -409,12 +410,12 @@ function RemoteDeviceConnectionRow({
         </span>
       </span>
       {highlighted && (
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
+        <Badge className="shrink-0 bg-gray-50 text-xs font-medium text-muted-foreground">
           <CheckCircle2 size={12} aria-hidden />
           {t(($) => {
             return $.remoteDevices.connectionAddedBadge;
           })}
-        </span>
+        </Badge>
       )}
       <ChevronRight
         size={14}
@@ -426,12 +427,7 @@ function RemoteDeviceConnectionRow({
   const rowClass =
     "flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2.5 py-2 text-left hover:bg-state-hover";
   return (
-    <li
-      className={cn(
-        "flex items-center gap-1 px-1.5 py-1",
-        highlighted && "bg-amber-50/50 dark:bg-amber-950/20",
-      )}
-    >
+    <li className="flex items-center gap-1 px-1.5 py-1">
       <Link
         pathname="/connectors"
         options={{ searchParams: details }}
@@ -925,7 +921,7 @@ function RemoteDeviceDetails({
           {addedHere && !allowed && (
             <div
               role="status"
-              className="flex items-start gap-2 rounded-xl border border-amber-300/70 bg-amber-50/70 px-3 py-2.5 text-xs leading-5 text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/30 dark:text-amber-200"
+              className="flex items-start gap-2.5 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5 text-xs leading-5 text-muted-foreground"
             >
               <Info size={14} className="mt-0.5 shrink-0" aria-hidden />
               <span>

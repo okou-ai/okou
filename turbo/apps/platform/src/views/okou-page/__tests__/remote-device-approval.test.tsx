@@ -411,7 +411,7 @@ test("deletes a device from the detail footer only after confirming", async () =
 
   const detail = await screen.findByRole("dialog", { name: "Build Mac" });
   await expect(
-    findFastControl("button", /Build Mac access, Deny/, detail),
+    within(detail).findByRole("combobox", { name: /Build Mac access, Deny/ }),
   ).resolves.toBeVisible();
   const deleteTrigger = await findFastControl(
     "button",
@@ -479,14 +479,12 @@ test("device access changes after choosing a duration and can be denied in devic
   await setupPage({ context, path: "/connectors?scope=remote-control" });
   click(await findFastControl("link", "Build Mac"));
   const detail = await screen.findByRole("dialog", { name: "Build Mac" });
-  const allow = await findFastControl(
-    "button",
-    /Build Mac access, Deny/,
-    detail,
-  );
+  const allow = await within(detail).findByRole("combobox", {
+    name: /Build Mac access, Deny/,
+  });
   const user = userEvent.setup({ delay: null });
   await user.click(allow);
-  await screen.findByRole("menu");
+  await screen.findByRole("listbox");
   expect(policies).toStrictEqual([]);
   await user.keyboard("{Escape}");
   await waitFor(() => {
@@ -494,18 +492,16 @@ test("device access changes after choosing a duration and can be denied in devic
   });
   await user.click(allow);
   await user.click(
-    await within(await screen.findByRole("menu")).findByText("Allow for 1h"),
+    await screen.findByRole("option", { name: "Allow for 1h" }),
   );
-  const granted = await findFastControl(
-    "button",
-    /Build Mac access, Allow/,
-    detail,
-  );
+  const granted = await within(detail).findByRole("combobox", {
+    name: /Build Mac access, Allow/,
+  });
   await user.click(granted);
-  await user.click(
-    await within(await screen.findByRole("menu")).findByText("Deny"),
-  );
-  await findFastControl("button", /Build Mac access, Deny/, detail);
+  await user.click(await screen.findByRole("option", { name: "Deny" }));
+  await within(detail).findByRole("combobox", {
+    name: /Build Mac access, Deny/,
+  });
   click(await findFastControl("button", "Close", detail));
   await expect(
     screen.findByLabelText("Access for Build Mac, Off"),

@@ -5984,7 +5984,6 @@
     "deleteConnection": "刪除連線",
     "deleteNetwork": "刪除網路",
     "deviceAddress": "裝置位址",
-    "deviceHeading": "裝置",
     "direct": "直接連線",
     "directDescription": "輸入裝置位址和登入資訊。",
     "directHelp": "填寫伺服器供應商或管理員提供的外網連線位址。",

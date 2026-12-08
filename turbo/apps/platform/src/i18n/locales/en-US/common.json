@@ -6011,7 +6011,6 @@
     "deleteConnection": "Delete connection",
     "deleteNetwork": "Delete network",
     "deviceAddress": "Device address",
-    "deviceHeading": "Device",
     "direct": "Direct connection",
     "directDescription": "Enter the device address and login information.",
     "directHelp": "Use the internet connection address provided by your server provider or administrator.",

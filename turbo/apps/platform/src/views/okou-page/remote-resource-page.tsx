@@ -16,15 +16,21 @@ import { DialogBody, LoadErrorRow } from "@okouai/ui";
 import {
   remoteResource$,
   closeRemoteResource$,
+  directConnectionEditorStatus$,
   mountDeviceConnectionAction$,
+  mountDirectConnectionEditor$,
+  saveRemoteSshConnection$,
+  saveRemoteVncConnection$,
   remoteNetworkPage$,
   closeRemoteNetworkPage$,
   backRemoteNetworkPage$,
   saveRemoteTailscale$,
   saveRemoteCloudflare$,
 } from "../../signals/remote-resource-detail.ts";
-import { sshConnections$, sshDialog$ } from "../../signals/ssh.ts";
+import { openSshDialog$, sshConnections$, sshDialog$ } from "../../signals/ssh.ts";
 import { vncConnections$, vncDialog$ } from "../../signals/vnc.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
 import { tailscaleConfigs$ } from "../../signals/tailscale.ts";
 import { cloudflareAccessConfigs$ } from "../../signals/cloudflare-access.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
@@ -93,15 +99,14 @@ function useRemoteResourceRecords() {
   return { resource, state, sshHost, vncHost, network };
 }
 
-function useRemoteResourceEditing() {
+function useRemoteResourceDialog() {
   const sessionKey = useGet(authenticatedSessionKey$);
   const sshDialog = useLastResolved(sshDialog$);
   const vncDialog = useLastResolved(vncDialog$);
-  const sshEdit =
-    sshDialog?.sessionKey === sessionKey && sshDialog?.kind === "edit";
-  const vncEdit =
-    vncDialog?.sessionKey === sessionKey && vncDialog?.kind === "edit";
-  return { sshEdit, vncEdit };
+  return {
+    sshDialog: sshDialog?.sessionKey === sessionKey ? sshDialog : null,
+    vncDialog: vncDialog?.sessionKey === sessionKey ? vncDialog : null,
+  };
 }
 
 function RemoteResourceLoadError() {
@@ -215,13 +220,160 @@ function RemoteResourceSummary() {
   );
 }
 
+function DirectConnectionFallback({
+  state,
+  hasHost,
+  onClose,
+}: {
+  readonly state: string;
+  readonly hasHost: boolean;
+  readonly onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <RemoteEditorFrame
+      formLayout
+      title={t(($) => {
+        return $.remoteControlSetup.connectionDetails;
+      })}
+      onClose={onClose}
+    >
+      <DialogBody>
+        {state === "hasError" ? (
+          <RemoteResourceLoadError />
+        ) : state !== "hasData" || hasHost ? (
+          <LoadingSkeleton
+            label={t(($) => {
+              return $.remoteControlSetup.loading;
+            })}
+            variant="fields"
+            count={3}
+          />
+        ) : (
+          <p role="status">
+            {t(($) => {
+              return $.remoteControlSetup.resourceUnavailable;
+            })}
+          </p>
+        )}
+      </DialogBody>
+    </RemoteEditorFrame>
+  );
+}
+
+function DirectConnectionDialog({
+  isSsh,
+  resetHost,
+  onClose,
+}: {
+  readonly isSsh: boolean;
+  readonly resetHost: ReturnType<typeof useRemoteResourceRecords>["sshHost"];
+  readonly onClose: () => void;
+}) {
+  const openSsh = useSet(openSshDialog$);
+  const signal = useGet(pageSignal$);
+  if (isSsh) {
+    return (
+      <SshDialog
+        inline
+        saveAction={saveRemoteSshConnection$}
+        onCancel={() => {
+          if (resetHost) {
+            detach(openSsh("edit", resetHost, signal), Reason.DomCallback);
+          } else {
+            onClose();
+          }
+        }}
+      />
+    );
+  }
+  return (
+    <>
+      <VncDialog
+        inline
+        saveAction={saveRemoteVncConnection$}
+        onCancel={onClose}
+      />
+      <SshDialog />
+    </>
+  );
+}
+
+function useDirectConnectionState() {
+  const { resource, state, sshHost, vncHost } = useRemoteResourceRecords();
+  const editorStatus = useLoadable(directConnectionEditorStatus$);
+  const { sshDialog, vncDialog } = useRemoteResourceDialog();
+  if (!resource || (resource.kind !== "ssh" && resource.kind !== "vnc")) {
+    return null;
+  }
+  const isSsh = resource.kind === "ssh";
+  const host = isSsh ? sshHost : vncHost;
+  const candidate = isSsh ? sshDialog : vncDialog;
+  const activeDialog =
+    candidate?.connection?.id === resource.id ? candidate : null;
+  const editorFailed = editorStatus.state === "hasError";
+  return {
+    resource,
+    isSsh,
+    sshHost,
+    host,
+    activeDialog,
+    editorFailed,
+    state,
+    ready: state === "hasData" && Boolean(host),
+  };
+}
+
+function DirectConnectionPage() {
+  const close = useSet(closeRemoteResource$);
+  const mountEditor = useSet(mountDirectConnectionEditor$);
+  const view = useDirectConnectionState();
+  if (!view) {
+    return null;
+  }
+  const {
+    resource,
+    isSsh,
+    sshHost,
+    host,
+    activeDialog,
+    editorFailed,
+    state,
+    ready,
+  } = view;
+  const mountKey =
+    ready && host
+      ? `${resource.kind}:${host.id}:${activeDialog ? "open" : "idle"}`
+      : `${resource.kind}:${resource.id}:loading`;
+  return (
+    <div
+      className="contents"
+      key={mountKey}
+      ref={ready && !activeDialog && !editorFailed ? mountEditor : undefined}
+    >
+      {activeDialog ? (
+        <DirectConnectionDialog
+          isSsh={isSsh}
+          resetHost={activeDialog.kind === "reset" ? sshHost : null}
+          onClose={close}
+        />
+      ) : (
+        <DirectConnectionFallback
+          state={editorFailed ? "hasError" : state}
+          hasHost={Boolean(host)}
+          onClose={close}
+        />
+      )}
+    </div>
+  );
+}
+
 export function RemoteResourcePage() {
   const resource = useGet(remoteResource$);
   const sessionKey = useGet(authenticatedSessionKey$);
   const devicesEnabled = useLastResolved(remoteDevicesEnabled$);
   const mountRemote = useSet(mountRemoteControlPanel$);
   const mountAction = useSet(mountDeviceConnectionAction$);
-  const { sshEdit, vncEdit } = useRemoteResourceEditing();
   if (!sessionKey || !resource) {
     return null;
   }
@@ -239,13 +391,7 @@ export function RemoteResourcePage() {
       ref={devicesEnabled && connection ? mountRemote : undefined}
     >
       <div className="contents" ref={mountAction}>
-        {kind === "ssh" && sshEdit ? (
-          <SshDialog inline />
-        ) : kind === "vnc" && vncEdit ? (
-          <VncDialog inline />
-        ) : (
-          <RemoteResourceSummary />
-        )}
+        {connection ? <DirectConnectionPage /> : <RemoteResourceSummary />}
       </div>
     </div>
   );

@@ -6085,7 +6085,6 @@
     "deleteConnection": "Supprimer la connexion",
     "deleteNetwork": "Supprimer le réseau",
     "deviceAddress": "Adresse de l’appareil",
-    "deviceHeading": "Appareil",
     "direct": "Connexion directe",
     "directDescription": "Saisissez l’adresse de l’appareil et les informations de connexion.",
     "directHelp": "Utilisez l’adresse Internet fournie par votre hébergeur ou administrateur.",

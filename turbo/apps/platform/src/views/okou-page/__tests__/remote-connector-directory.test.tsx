@@ -146,7 +146,7 @@ test("A host detail can read diagnostics while its saved entry remains available
   expect(within(archived).queryByRole("status")).toBeNull();
   click(await findFastControl("link", "Archive gateway", archived));
   await rejected.promise;
-  await findFastControl("button", "Edit connection");
+  await screen.findByRole("dialog", { name: "Archive gateway" });
   expect(screen.queryByText("Private upstream diagnostic service")).toBeNull();
   window.history.back();
   await expect(
@@ -207,10 +207,7 @@ test("connectors-remote-control-001 the connection inventory links to type-speci
   }
   expect(queryFastControl("link", "Manage credentials")).toBeNull();
   click(await findFastControl("link", "Deployment", list));
-  const details = await screen.findByRole("dialog", {
-    name: "Connection details",
-  });
-  click(await findFastControl("button", "Edit connection", details));
+  await screen.findByRole("dialog", { name: "Deployment" });
   click(await findFastControl("button", "Choose saved login details"));
   const picker = await screen.findByRole("dialog", {
     name: "Choose saved login details",

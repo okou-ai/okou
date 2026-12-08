@@ -12,6 +12,11 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectSeparator,
+  SelectTrigger,
 } from "@okouai/ui";
 
 import { durationUnitFormats$ } from "../../../../signals/locale-formatters.ts";
@@ -104,6 +109,67 @@ function useAccessPolicyOptions(): readonly (readonly [
   ];
 }
 
+function FullWidthAccessSelect({
+  ariaLabel,
+  status,
+  visibleDuration,
+  selectedValue,
+  options,
+  deny,
+  pending,
+  onChange,
+}: {
+  readonly ariaLabel: string;
+  readonly status: string;
+  readonly visibleDuration: string | null;
+  readonly selectedValue: ConnectorAccountPolicyChoice | null;
+  readonly options: readonly (readonly [ConnectorAccountPolicyChoice, string])[];
+  readonly deny: string;
+  readonly pending: boolean;
+  readonly onChange: (choice: ConnectorAccountPolicyChoice) => void;
+}) {
+  const items = [
+    ...options.map(([value, label]) => {
+      return { value, label };
+    }),
+    { value: "deny" as const, label: deny },
+  ];
+  return (
+    <Select
+      items={items}
+      value={selectedValue}
+      disabled={pending}
+      onValueChange={(value) => {
+        if (value) {
+          onChange(value);
+        }
+      }}
+    >
+      <SelectTrigger aria-label={ariaLabel}>
+        <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          <span className="truncate">{status}</span>
+          {visibleDuration && (
+            <span className="min-w-0 max-w-28 truncate text-xs text-muted-foreground">
+              {visibleDuration}
+            </span>
+          )}
+        </span>
+      </SelectTrigger>
+      <SelectContent align="start" className="w-(--anchor-width)">
+        {options.map(([value, text]) => {
+          return (
+            <SelectItem key={value} value={value}>
+              {text}
+            </SelectItem>
+          );
+        })}
+        <SelectSeparator />
+        <SelectItem value="deny">{deny}</SelectItem>
+      </SelectContent>
+    </Select>
+  );
+}
+
 export function AccessPolicyDropdown({
   policy,
   accessLabel,
@@ -140,6 +206,12 @@ export function AccessPolicyDropdown({
   const visibleDuration = policy.expiresAt
     ? permissionGrantExpiryText(policy.expiresAt, nowMs, durationUnits)
     : duration;
+  const ariaLabel = [accessLabel, status, duration].filter(Boolean).join(", ");
+  const selectedValue: ConnectorAccountPolicyChoice | null = !policy.enabled
+    ? "deny"
+    : policy.expiresAt
+      ? null
+      : "allow-always";
   return (
     <div
       className={
@@ -148,63 +220,66 @@ export function AccessPolicyDropdown({
           : "flex min-w-0 flex-col items-end gap-1"
       }
     >
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          aria-label={[accessLabel, status, duration]
-            .filter(Boolean)
-            .join(", ")}
-          disabled={pending}
-          render={
-            <Button
-              type="button"
-              size={fullWidth ? "default" : "xs"}
-              variant="neutral"
-              className={
-                fullWidth
-                  ? "w-full justify-between border-[hsl(var(--gray-400))] bg-input px-3 font-normal"
-                  : "max-w-full"
-              }
-              pending={pending}
-            />
-          }
-        >
-          <span className="flex min-w-0 items-center gap-2">
-            <span>{status}</span>
-            {visibleDuration && (
-              <span className="min-w-0 max-w-28 truncate text-xs text-muted-foreground">
-                {visibleDuration}
-              </span>
-            )}
-          </span>
-          <ChevronDown
-            size={fullWidth ? 16 : 14}
-            className={fullWidth ? "shrink-0 opacity-50" : undefined}
-            aria-hidden
-          />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {options.map(([value, text]) => {
-            return (
-              <DropdownMenuItem
-                key={value}
-                onClick={() => {
-                  onChange(value);
-                }}
-              >
-                {text}
-              </DropdownMenuItem>
-            );
-          })}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onClick={() => {
-              onChange("deny");
-            }}
+      {fullWidth ? (
+        <FullWidthAccessSelect
+          ariaLabel={ariaLabel}
+          status={status}
+          visibleDuration={visibleDuration}
+          selectedValue={selectedValue}
+          options={options}
+          deny={deny}
+          pending={pending}
+          onChange={onChange}
+        />
+      ) : (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            aria-label={ariaLabel}
+            disabled={pending}
+            render={
+              <Button
+                type="button"
+                size="xs"
+                variant="neutral"
+                className="max-w-full"
+                pending={pending}
+              />
+            }
           >
-            {deny}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+            <span className="flex min-w-0 items-center gap-2">
+              <span>{status}</span>
+              {visibleDuration && (
+                <span className="min-w-0 max-w-28 truncate text-xs text-muted-foreground">
+                  {visibleDuration}
+                </span>
+              )}
+            </span>
+            <ChevronDown size={14} aria-hidden />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {options.map(([value, text]) => {
+              return (
+                <DropdownMenuItem
+                  key={value}
+                  onClick={() => {
+                    onChange(value);
+                  }}
+                >
+                  {text}
+                </DropdownMenuItem>
+              );
+            })}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={() => {
+                onChange("deny");
+              }}
+            >
+              {deny}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       {error && (
         <span role="alert" className="text-xs text-destructive">
           {error}

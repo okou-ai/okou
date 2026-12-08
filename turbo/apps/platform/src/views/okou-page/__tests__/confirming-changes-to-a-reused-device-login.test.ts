@@ -89,7 +89,6 @@ async function edit(protocol: "vnc" | "ssh", conflict: boolean) {
       ":" +
       host.id,
   });
-  await press("Edit connection");
   const secret = await screen.findByLabelText(/^(?:VNC )?Password$/i, {
     selector: "input",
   });

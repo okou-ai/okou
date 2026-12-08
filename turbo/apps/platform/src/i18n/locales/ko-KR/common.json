@@ -5984,7 +5984,6 @@
     "deleteConnection": "연결 삭제",
     "deleteNetwork": "네트워크 삭제",
     "deviceAddress": "기기 주소",
-    "deviceHeading": "기기",
     "direct": "직접 연결",
     "directDescription": "기기 주소와 로그인 정보를 입력하세요.",
     "directHelp": "서버 제공업체나 관리자가 제공한 인터넷 연결 주소를 사용하세요.",

@@ -20,6 +20,7 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { getConnectorAction } from "./connector-page-test-helpers.ts";
 import {
   mockRemoteInventory,
@@ -133,10 +134,6 @@ async function openHostEditor(
     path: resourcePath("ssh", connection.id),
     featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
-  await waitFor(() => {
-    expect(getConnectorAction("button", "Edit connection")).toBeEnabled();
-  });
-  click(getConnectorAction("button", "Edit connection"));
   return await screen.findByLabelText(/^Connection name/);
 }
 
@@ -334,12 +331,11 @@ test("Back keeps the connection name without applying another network's address 
     "100.64.0.9",
   );
   await fill(screen.getByLabelText("Port"), "3022");
-  click(getConnectorAction("button", "Back"));
-  await screen.findByRole("heading", { name: "Connection details" });
+  click(getConnectorAction("button", "Cancel"));
   await waitFor(() => {
-    expect(getConnectorAction("button", "Edit connection")).toBeEnabled();
+    expect(screen.queryByLabelText(/^Connection name/)).not.toBeInTheDocument();
   });
-  click(getConnectorAction("button", "Edit connection"));
+  click(await findFastControl("link", new RegExp(saved.displayName)));
   await expect(screen.findByLabelText(/^Connection name/)).resolves.toHaveValue(
     "Draft box",
   );

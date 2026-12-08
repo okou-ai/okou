@@ -284,16 +284,16 @@ async function choose(combobox: string, option: string): Promise<void> {
 }
 
 const REBIND_GUIDANCE =
-  "This host needs a new Cloudflare Access configuration. Edit it to rebind or choose Direct. It will not connect until you do.";
+  "Choose a permitted Cloudflare Access configuration or Direct to restore this host. Nothing will change until you save.";
 
 async function openHost(host: SshConnectionResponse): Promise<void> {
   await setupPage({
     context,
     path: `/connectors?scope=remote-control&remoteResource=ssh:${host.id}`,
   });
-  await waitFor(() => {
-    expect(getConnectorAction("button", "Edit connection")).toBeEnabled();
-  });
+  await expect(
+    screen.findByRole("dialog", { name: host.displayName }),
+  ).resolves.toBeInTheDocument();
 }
 
 async function openEditor(host: SshConnectionResponse): Promise<void> {
@@ -302,17 +302,13 @@ async function openEditor(host: SshConnectionResponse): Promise<void> {
 }
 
 async function editOpenHost(): Promise<void> {
-  click(getConnectorAction("button", "Edit connection"));
-  await expect(
-    screen.findByRole("heading", { name: "Edit connection" }),
-  ).resolves.toBeInTheDocument();
-  click(screen.getByText("Connection settings"));
+  click(await screen.findByText("Connection settings"));
 }
 
 async function saveAndReturn(): Promise<void> {
   click(getConnectorAction("button", "Save"));
   await waitFor(() => {
-    expect(getConnectorAction("button", "Edit connection")).toBeEnabled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 }
 

@@ -1,4 +1,3 @@
-import { remoteMenuItem } from "./connector-page-test-helpers.ts";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
@@ -29,7 +28,7 @@ async function openDevice() {
     featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
   click(await findFastControl("link", /Illustration desk/u));
-  return screen.findByRole("dialog", { name: "Connection details" });
+  return screen.findByRole("dialog", { name: subject });
 }
 test("vnc-settings-047 A saved connection is deleted only after confirming its displayed host, using the current generation", async () => {
   const device = vncHost(71, subject, { generation: 4 });
@@ -52,7 +51,7 @@ test("vnc-settings-047 A saved connection is deleted only after confirming its d
     },
   );
   const details = await openDevice();
-  click(await remoteMenuItem(subject, "Delete connection", details));
+  click(await findFastControl("button", "Delete connection", details));
   const dialog = await screen.findByRole("dialog", {
     name: "Delete connection",
   });

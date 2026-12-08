@@ -269,12 +269,12 @@ test("remote-control-guided-setup-039 A direct SSH device keeps its name, passwo
   click(await findFastControl("button", "Add connection"));
   await screen.findByText("Connection added");
   click(await findFastControl("link", "View connection"));
-  await screen.findByRole("heading", { name: "Editing station" });
-  const details = within(
-    await screen.findByRole("dialog", { name: "Connection details" }),
-  );
-  await details.findByText(/studio\.example\.test/);
-  await details.findByText(/\b22\b/);
+  const editor = await screen.findByRole("dialog", { name: "Editing station" });
+  click(within(editor).getByText("Connection settings"));
+  await expect(
+    within(editor).findByLabelText(/Device address|Host/),
+  ).resolves.toHaveValue("studio.example.test");
+  expect(within(editor).getByLabelText("Port")).toHaveValue(22);
 });
 
 test("an SSH connection added inside a device saves to that device and opens its management actions", async () => {
@@ -343,12 +343,8 @@ test("an SSH connection added inside a device saves to that device and opens its
     expect(edit).not.toHaveAttribute("aria-disabled", "true");
   });
   await user.click(edit);
-  const editor = await screen.findByRole("dialog", { name: "Edit connection" });
+  const editor = await screen.findByRole("dialog", { name: "Editing station" });
   await user.click(await findFastControl("button", "Cancel", editor));
-  const details = await screen.findByRole("dialog", {
-    name: "Connection details",
-  });
-  click(await findFastControl("button", "Close", details));
   const owner = await screen.findByRole("dialog", { name: "Studio Mac" });
   await user.click(
     await findFastControl("button", "More options for Editing station", owner),

@@ -2,6 +2,8 @@ import { remoteFormVersion } from "../../signals/remote-form-draft.ts";
 import {
   RemoteSetupCaption,
   RemoteSetupNavigation,
+  RemoteVncStepCounter,
+  RemoteVncStepProgress,
 } from "./remote-setup-navigation.tsx";
 import type { ReactNode } from "react";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
@@ -20,6 +22,7 @@ import { RemoteLoginConfirmation } from "./remote-login-controls.tsx";
 import { RemoteVncProtectionNotice } from "./remote-vnc-dependencies.tsx";
 import { ComputerNetworkSummary } from "./remote-computer-setup.tsx";
 import {
+  RemoteDisclosure,
   RemoteEditorFrame,
   type RemoteSetupEntry,
 } from "./remote-editor-frame.tsx";
@@ -30,7 +33,15 @@ import {
   RemoteDialogFooter,
   RemoteFormFooter,
 } from "./remote-form-footer.tsx";
-import { selectedRemoteDeviceId$ } from "../../signals/remote-devices.ts";
+import { RemoteConnectionFooterActions } from "./remote-device-connection-actions.tsx";
+import {
+  remoteDeviceDirectory$,
+  selectedRemoteDeviceId$,
+} from "../../signals/remote-devices.ts";
+import {
+  VncHostEditNotices,
+  VncHostEditSecurity,
+} from "./vnc-management.tsx";
 import { useTranslation } from "react-i18next";
 import { Button, DialogBody } from "@okouai/ui";
 import {
@@ -515,27 +526,33 @@ function VncHostFields({
   const guided = inline && dialog.kind === "create" && vncSetup;
   if (dialog.kind === "edit") {
     return (
-      <div className="grid gap-6">
+      <div className="grid gap-5">
+        {inline && dialog.connection && (
+          <VncHostEditNotices connection={dialog.connection} />
+        )}
         <VncDisplayNameField connection={dialog.connection} />
-        <details>
-          <summary className="cursor-default rounded-md text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            {t(($) => {
-              return $.remoteControlSetup.connectionSettings;
-            })}
-          </summary>
-          <div className="mt-5 grid gap-5">
-            <VncSecurityProfileField disabled={disabled} compact />
-            <VncTransportFields disabled={disabled} />
-            <RemoteVncProtectionNotice />
-            <VncEndpointFields connection={dialog.connection} />
-            <KerberosConnectionFields
-              connection={dialog.connection}
-              disabled={disabled}
-            />
-            <VncTlsFields disabled={disabled} />
-          </div>
-        </details>
-        <VncHostCredentialSelection disabled={disabled} />
+        <RemoteDisclosure
+          summary={t(($) => {
+            return $.remoteControlSetup.connectionSettings;
+          })}
+          summaryClassName="text-foreground"
+        >
+          <VncSecurityProfileField disabled={disabled} compact />
+          <VncTransportFields disabled={disabled} />
+          <RemoteVncProtectionNotice />
+          <VncEndpointFields connection={dialog.connection} />
+          <KerberosConnectionFields
+            connection={dialog.connection}
+            disabled={disabled}
+          />
+          <VncTlsFields disabled={disabled} />
+        </RemoteDisclosure>
+        <div className="border-t border-divider pt-5">
+          <VncHostCredentialSelection disabled={disabled} />
+        </div>
+        {inline && dialog.connection && (
+          <VncHostEditSecurity connection={dialog.connection} />
+        )}
       </div>
     );
   }
@@ -720,7 +737,7 @@ function VncFormFooter({
   ) : undefined;
   if (inlineCreate && setup?.vncStep !== "trust") {
     return (
-      <RemoteDialogFooter>
+      <RemoteDialogFooter bordered>
         {back ?? <RemoteCancelButton onClick={dismiss} disabled={saving} />}
         <fieldset disabled={saving} className="min-w-0">
           <VncGuidedNextAction />
@@ -728,9 +745,17 @@ function VncFormFooter({
       </RemoteDialogFooter>
     );
   }
+  const leading =
+    back ??
+    (inline && dialog.kind === "edit" && dialog.connection ? (
+      <RemoteConnectionFooterActions
+        resource={{ kind: "vnc", connection: dialog.connection }}
+        disabled={saving}
+      />
+    ) : undefined);
   return (
     <RemoteFormFooter
-      leading={back}
+      leading={leading}
       onCancel={showWizardBack ? undefined : dismiss}
       rememberDraftOnCancel={
         inline && (dialog.kind === "edit" || dialog.kind === "edit-credential")
@@ -779,6 +804,8 @@ function VncForm({
       formLayout
       entry={entry}
       title={title}
+      actions={inlineCreate ? <RemoteVncStepCounter /> : undefined}
+      progress={inlineCreate ? <RemoteVncStepProgress /> : undefined}
       description={
         inline && dialog.kind === "create" ? (
           <RemoteSetupCaption description={description} />
@@ -855,14 +882,21 @@ function useVncPresentation(dialog: VncDialogState | null, inline: boolean) {
   const { t } = useTranslation();
   const base = useDialogCopy(dialog?.kind);
   const setup = useGet(remoteSetup$);
-  if (inline && dialog?.kind === "edit") {
+  const devices = useLastResolved(remoteDeviceDirectory$);
+  if (inline && dialog?.kind === "edit" && dialog.connection) {
+    const owner = devices?.find((device) => {
+      return device.connections.some((connection) => {
+        return (
+          connection.kind === "vnc" && connection.id === dialog.connection?.id
+        );
+      });
+    });
+    const label = t(($) => {
+      return $.vnc.label;
+    });
     return {
-      title: t(($) => {
-        return $.remoteControlSetup.editConnection;
-      }),
-      description: `${dialog.connection?.displayName ?? ""} · ${t(($) => {
-        return $.vnc.label;
-      })}`,
+      title: dialog.connection.displayName,
+      description: owner ? `${label} · ${owner.displayName}` : label,
     };
   }
   if (!inline || dialog?.kind !== "create" || setup?.protocol !== "vnc") {

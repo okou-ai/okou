@@ -5984,7 +5984,6 @@
     "deleteConnection": "删除连接",
     "deleteNetwork": "删除网络",
     "deviceAddress": "设备地址",
-    "deviceHeading": "设备",
     "direct": "直接连接",
     "directDescription": "填写设备地址和登录信息。",
     "directHelp": "填写服务器提供商或管理员给你的外网连接地址。",
