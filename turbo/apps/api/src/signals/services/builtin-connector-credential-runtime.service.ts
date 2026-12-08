@@ -1,8 +1,14 @@
-import { isTransientOAuthRefreshFailure } from "./oauth-refresh-failure.service";
+import {
+  isFetchNetworkError,
+  isTransientOAuthRefreshFailure,
+} from "./oauth-refresh-failure.service";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import type { ConnectorCredentialReconnectReason } from "@okouai/api-contracts/contracts/connector-schemas";
 import { refreshConnectorAuthProviderAccessTokenWithMethod } from "@okouai/connectors/auth-providers";
-import { isOAuthProviderHttpError } from "@okouai/connectors/auth-providers/oauth/error";
+import {
+  isOAuthProviderHttpError,
+  oauthFailureDiagnostics,
+} from "@okouai/connectors/auth-providers/oauth/error";
 import { resolveConnectorAuthClient } from "@okouai/connectors/connector-auth-method";
 import { connectors } from "@okouai/db/runtime/connector";
 import { secrets } from "@okouai/db/schema/secret";
@@ -944,6 +950,9 @@ export const refreshBuiltinConnectorCredentialAccess$ = command(
         authMethodId: args.connection.runtimeMethod.authMethodId,
         orgId: args.orgId,
         userId: args.userId,
+        ...(isFetchNetworkError(refreshed.error)
+          ? { failureKind: "network" }
+          : oauthFailureDiagnostics(refreshed.error)),
       });
       if (isTransientOAuthRefreshFailure(refreshed.error)) {
         return { kind: "provider-failed" };
