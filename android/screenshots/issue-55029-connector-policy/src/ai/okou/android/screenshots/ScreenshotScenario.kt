@@ -15,6 +15,7 @@ import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.api.generated.UserPreferencesTheme
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testPreferences
+import android.graphics.Rect
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -58,8 +59,11 @@ class ScreenshotScenario {
             await("failed policy write") {
                 fixture.policyWriteChoices.lastOrNull() == (base44Account to "deny")
             }
-            text("暂时无法保存访问策略。")
+            val snackbar = text("暂时无法保存访问策略。").visibleBounds
             text("允许 · 剩余")
+            check(!Rect.intersects(snackbar, action(demoAddress).visibleBounds)) {
+                "The status should remain visible while feedback is present"
+            }
             capture("base44-rollback.png")
         }
 
@@ -78,7 +82,7 @@ class ScreenshotScenario {
 
     @Test
     fun directoryUsesTheSamePolicyAndSeparatesDisconnect() =
-        onDevice("wide", 820, 880) { _ ->
+        onDevice("wide", 960, 880) { _ ->
             openOverview()
             action("管理连接器").click()
             describedAction("筛选连接器")
@@ -86,7 +90,10 @@ class ScreenshotScenario {
             text("服务可申请的权限")
             action(demoAddress).click()
             text("访问策略适用于你在此工作区的所有对话。")
-            action("访问策略")
+            val policy = action("访问策略").visibleBounds
+            check(policy.width() == 428) {
+                "Expected the policy row within the 460dp centered panel: $policy"
+            }
             text("允许 · 剩余")
             action("重命名")
             action("断开账号")
