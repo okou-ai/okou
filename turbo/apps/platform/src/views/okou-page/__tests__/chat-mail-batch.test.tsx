@@ -204,6 +204,52 @@ test("One batch card opens the existing sidebar, expands without sending, and se
   expect(location.pathname).toBe(RUN_PATH);
 });
 
+test("A batch card stays reviewable while a member draft is still loading", async () => {
+  const first = batchMailId(1);
+  const second = batchMailId(2);
+  const mailbox = installBatchMailApi(context, [
+    [first, batchGmailDraft(1)],
+    [second, batchGmailDraft(2)],
+  ]);
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(mailContract.getDraft, async ({ params, respond }) => {
+    const id = params.mailDraftId.toLowerCase();
+    if (id === second) {
+      await release.promise;
+    }
+    return respond(200, mailResponse(id, mailbox.drafts.get(id)!));
+  });
+  installCapabilityChat({
+    events: completedConversation(
+      batchMailUrl([first, second], "Partner review"),
+    ),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  await readyChat();
+  const card = await screen.findByTestId("mail-draft-batch-card-shell");
+  try {
+    expect(
+      within(card).getByTestId("mail-draft-batch-card-loading"),
+    ).toBeInTheDocument();
+    expect(within(card).getByText("Partner review")).toBeInTheDocument();
+    expect(within(card).getByText("2 emails")).toBeInTheDocument();
+    const panel = await openBatch(card);
+    expect(panel).toBeInTheDocument();
+  } finally {
+    release.resolve();
+  }
+  await within(card).findByText("Draft");
+  expect(
+    within(card).queryByTestId("mail-draft-batch-card-loading"),
+  ).not.toBeInTheDocument();
+  expect(mailbox.sends).toStrictEqual([]);
+});
+
 test("CC-only and BCC-only drafts are ready and sendable in the same batch", async () => {
   const first = batchMailId(1);
   const second = batchMailId(2);

@@ -599,6 +599,36 @@ test("Per-row Send and Discard both require human confirmation; opening and canc
   expect(mailbox.discards).toStrictEqual([]);
 });
 
+test("A confirmed per-row Discard keeps naming the email it removed", async () => {
+  const discardedId = batchMailId(1);
+  const keptId = batchMailId(2);
+  const mailbox = installBatchMailApi(context, [
+    [discardedId, batchGmailDraft(1, { to: ["ana@example.com"] })],
+    [keptId, batchGmailDraft(2)],
+  ]);
+  const panel = await openPage(
+    batchMailPath([discardedId, keptId], "Discard review"),
+  );
+  await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
+  const row = batchRow(panel, discardedId);
+  click(await findMailButton("Expand ana@example.com · Proposal 1", row));
+  click(await findMailButton("Discard", row));
+  const confirmation = await screen.findByRole("dialog", {
+    name: "Discard this draft?",
+  });
+  expect(mailbox.discards).toStrictEqual([]);
+  click(await findMailButton("Discard", confirmation));
+
+  await findBatchStatus(panel, discardedId, "Discarded");
+  expect(mailbox.discards).toStrictEqual([discardedId]);
+  const discarded = batchRow(panel, discardedId);
+  expect(
+    mailButton("Expand ana@example.com · Proposal 1", discarded),
+  ).toHaveAttribute("aria-disabled", "true");
+  expect(within(discarded).queryByText("(No subject)")).not.toBeInTheDocument();
+  expect(mailbox.sends).toStrictEqual([]);
+});
+
 test("A known 400 failure can be retried only after another human confirmation while a 200 sending result remains blocked", async () => {
   const sentId = batchMailId(1);
   const failedId = batchMailId(2);

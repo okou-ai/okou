@@ -15,11 +15,13 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
-import {
-  MailDraftCardSkeleton,
-  MailDraftStatusBadge,
-} from "./mail-draft-card.tsx";
+import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
 import { useMailConnector } from "./use-mail-reconnect.ts";
+
+// The shared Skeleton is a div; inside the card's button the placeholders stay
+// phrasing content with the same token and pulse.
+const BATCH_CARD_SKELETON_CLASS_NAME =
+  "block rounded-lg bg-skeleton motion-safe:animate-skeleton-pulse";
 
 interface BatchProps {
   readonly signals: MailDraftBatchSignals;
@@ -55,11 +57,10 @@ function MailDraftBatchCardContent({ signals }: BatchProps) {
   const open = useSet(openThreadMailBatch$);
   const signal = useGet(pageSignal$);
   const selected = useGet(activeSidebarMailDraftBatch$) === signals;
-  if (rows.state === "loading") {
-    // Wait in the card's own layout, like a single email card, so the provider
-    // mark and status never swap in after a placeholder glyph.
-    return <MailDraftCardSkeleton />;
-  }
+  // The title, count and action are known up front, so the card stays
+  // actionable while every draft loads. Only the provider mark and status wait,
+  // so neither swaps in after a placeholder glyph.
+  const loading = rows.state === "loading";
   const values = rows.state === "hasData" ? rows.data : [];
   const count = signals.mailDraftIds.length;
   const provider = values[0]?.draft?.provider;
@@ -128,13 +129,21 @@ function MailDraftBatchCardContent({ signals }: BatchProps) {
         selected ? "border-ring/60 bg-muted/20" : "border-border/70",
       )}
     >
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background">
-        {sharedProvider ? (
-          <BatchProviderIcon provider={sharedProvider} />
-        ) : (
-          <Mail size={23} />
-        )}
-      </span>
+      {loading ? (
+        <span
+          aria-hidden="true"
+          data-testid="mail-draft-batch-card-loading"
+          className={cn(BATCH_CARD_SKELETON_CLASS_NAME, "size-10 shrink-0")}
+        />
+      ) : (
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background">
+          {sharedProvider ? (
+            <BatchProviderIcon provider={sharedProvider} />
+          ) : (
+            <Mail size={23} />
+          )}
+        </span>
+      )}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium leading-5 text-foreground">
           {signals.title}
@@ -144,7 +153,15 @@ function MailDraftBatchCardContent({ signals }: BatchProps) {
         </span>
       </span>
       <span className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1.5 self-center">
-        {badge ? (
+        {loading ? (
+          <span
+            aria-hidden="true"
+            className={cn(
+              BATCH_CARD_SKELETON_CLASS_NAME,
+              "h-5 w-12 rounded-full",
+            )}
+          />
+        ) : badge ? (
           <MailDraftStatusBadge status={allSent ? "sent" : "draft"}>
             {badge}
           </MailDraftStatusBadge>

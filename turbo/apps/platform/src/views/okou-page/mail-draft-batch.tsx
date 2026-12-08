@@ -456,7 +456,7 @@ function MailDraftBatchEmailStatus({
         {busy ? (
           <Loader2
             aria-hidden="true"
-            className="size-3 shrink-0 animate-spin motion-reduce:animate-none"
+            className="size-3 shrink-0 motion-safe:animate-spin"
           />
         ) : null}
         <span className="truncate" title={label}>
@@ -589,7 +589,7 @@ function MailDraftBatchEmailHeader({
         <ChevronRight
           aria-hidden="true"
           className={cn(
-            "size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-out motion-reduce:transition-none",
+            "size-4 shrink-0 text-muted-foreground motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out",
             expanded && "rotate-90",
           )}
         />
@@ -974,10 +974,7 @@ function MailDraftBatchFooter({
           }}
         >
           {progress ? (
-            <Loader2
-              size={15}
-              className="animate-spin motion-reduce:animate-none"
-            />
+            <Loader2 size={15} className="motion-safe:animate-spin" />
           ) : (
             <Send size={15} />
           )}
@@ -1168,9 +1165,8 @@ function MailDraftBatchConfirmation({ signals }: BatchProps) {
         finalFocus={() => {
           // A confirmed queue disables the control that opened the dialog, so
           // focus moves to the batch panel instead of falling to the page.
-          return confirmed
-            ? (mailDraftBatchPanelElement(signals.href) ?? true)
-            : true;
+          // The dialog renders inside that panel, so it is mounted here.
+          return confirmed ? mailDraftBatchPanelElement(signals.href) : true;
         }}
       >
         <BatchConfirmationHeading

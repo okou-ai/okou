@@ -62,7 +62,7 @@ function statusLabel(status: MailDraftStatus): string {
 
 // The card's own layout drawn with the shared Skeleton, the way the other chat
 // cards wait, rather than a spinner standing in for the provider mark.
-export function MailDraftCardSkeleton() {
+function MailDraftCardSkeleton() {
   return (
     <div
       data-testid="mail-draft-card-loading"
