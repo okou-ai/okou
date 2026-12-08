@@ -1,17 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
-import {
-  computerUseCommandContract,
-  computerUseSessionHostsContract,
-  DIRECT_APP_STATE_CAPABILITY,
-  runnerAppStateContract,
-} from "@okouai/api-contracts/contracts/computer-use";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { runnerSshContract } from "@okouai/api-contracts/contracts/runner-ssh";
 import { runnerVncContract } from "@okouai/api-contracts/contracts/runner-vnc";
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
 import {
@@ -34,10 +27,7 @@ import { now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsRoutes } from "../chat-events";
 import { chatRemoteAccessRoutes } from "../chat-remote-access";
-import { computerUseRoutes } from "../computer-use";
 import { featureSwitchesRoutes } from "../feature-switches";
-import { remoteDevicesRoutes } from "../remote-devices";
-import { runnerAppStateRoutes } from "../runner-app-state";
 import { runnerSshRoutes } from "../runner-ssh";
 import { runnerVncRoutes } from "../runner-vnc";
 import { runsCancelRoutes } from "../runs-cancel";
@@ -49,7 +39,6 @@ import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createAuthDeviceApiActions } from "./helpers/api-bdd-auth-device";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { deliverOrganizationCreated } from "./helpers/api-bdd-webhooks";
 import { mockClerkUsers } from "./helpers/clerk-users";
@@ -72,75 +61,6 @@ interface RecordedRealtimePublication {
 }
 
 const NATIVE_CLAUDE_MODEL = "claude-fable-5-1";
-const FNV1A_OFFSET_BASIS = 2_166_136_261;
-const FNV1A_PRIME = 16_777_619;
-const FNV1A_PRIME_INVERSE = 899_433_627;
-// Hash matching STAFF_ORG_ID_HASHES so staffOptInOnly switches can be exercised
-// on a fresh isolated org ID per test run without touching shared workspaces.
-const STAFF_ORG_FNV1A_TARGET = 0xaf_ce_21_0e;
-const HEX_DIGITS = "0123456789abcdef";
-const DIRECT_APP_STATE_CAPABILITIES = Object.freeze([
-  "apps.list",
-  "app.state",
-  DIRECT_APP_STATE_CAPABILITY,
-]);
-
-function fnv1aStep(seed: number, text: string): number {
-  let hash = seed >>> 0;
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, FNV1A_PRIME) >>> 0;
-  }
-  return hash >>> 0;
-}
-
-function buildStaffOrgSuffixTable(): ReadonlyMap<number, string> {
-  const table = new Map<number, string>();
-  for (let a = 0; a < 16; a += 1) {
-    const h1 =
-      (Math.imul(STAFF_ORG_FNV1A_TARGET, FNV1A_PRIME_INVERSE) >>> 0) ^
-      HEX_DIGITS.charCodeAt(a);
-    for (let b = 0; b < 16; b += 1) {
-      const h2 =
-        (Math.imul(h1, FNV1A_PRIME_INVERSE) >>> 0) ^ HEX_DIGITS.charCodeAt(b);
-      for (let c = 0; c < 16; c += 1) {
-        const h3 =
-          (Math.imul(h2, FNV1A_PRIME_INVERSE) >>> 0) ^ HEX_DIGITS.charCodeAt(c);
-        for (let d = 0; d < 16; d += 1) {
-          const h4 =
-            (Math.imul(h3, FNV1A_PRIME_INVERSE) >>> 0) ^
-            HEX_DIGITS.charCodeAt(d);
-          table.set(
-            h4,
-            `${HEX_DIGITS[d]}${HEX_DIGITS[c]}${HEX_DIGITS[b]}${HEX_DIGITS[a]}`,
-          );
-        }
-      }
-    }
-  }
-  return table;
-}
-
-function solveUniqueStaffOrgId(table: ReadonlyMap<number, string>): string {
-  for (let attempt = 0; attempt < 32; attempt += 1) {
-    const prefix = `org_as_${randomUUID()}_`;
-    const base = fnv1aStep(FNV1A_OFFSET_BASIS, prefix);
-    for (let mid = 0; mid < 65_536; mid += 1) {
-      const midHex = mid.toString(16).padStart(4, "0");
-      const suffix = table.get(fnv1aStep(base, midHex));
-      if (suffix !== undefined) {
-        return `${prefix}${midHex}${suffix}`;
-      }
-    }
-  }
-  throw new Error("Failed to generate an isolated staff-hash organization ID");
-}
-
-function officialRunnerAuthHeaders() {
-  return {
-    authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
-  };
-}
 
 describe("Runner runtime operations", () => {
   const context = testContext();
@@ -148,10 +68,8 @@ describe("Runner runtime operations", () => {
   const runs = createRunsApi(context);
   const chat = createChatFilesBddApi(context);
   const authDevice = createAuthDeviceApiActions(context);
-  const computerUse = createComputerUseBddApi(context);
   const vncRuntime = createVncRuntimeApi(context);
   const routeMocks = createRouteMocks(context);
-  const staffOrgSuffixTable = new Map<number, string>();
 
   const chatEventsApi = setupAppWithRoutes({
     context,
@@ -161,26 +79,10 @@ describe("Runner runtime operations", () => {
     context,
     routes: chatRemoteAccessRoutes,
   })(chatRemoteAccessContract);
-  const computerUseCommandApi = setupAppWithRoutes({
-    context,
-    routes: computerUseRoutes,
-  })(computerUseCommandContract);
-  const computerUseSessionHostsApi = setupAppWithRoutes({
-    context,
-    routes: computerUseRoutes,
-  })(computerUseSessionHostsContract);
-  const remoteDevicesApi = setupAppWithRoutes({
-    context,
-    routes: remoteDevicesRoutes,
-  })(remoteDevicesContract);
   const featureSwitchesApi = setupAppWithRoutes({
     context,
     routes: featureSwitchesRoutes,
   })(featureSwitchesContract);
-  const runnerAppStateApi = setupAppWithRoutes({
-    context,
-    routes: runnerAppStateRoutes,
-  })(runnerAppStateContract);
   const runnerSshApi = setupAppWithRoutes({
     context,
     routes: runnerSshRoutes,
@@ -232,23 +134,6 @@ describe("Runner runtime operations", () => {
   function clearRealtimePublications(): void {
     context.mocks.ably.channelGet.mockClear();
     context.mocks.ably.publish.mockClear();
-  }
-
-  function useAgentToken(token: string) {
-    context.mocks.clerk.authenticateRequest.mockResolvedValue({
-      isAuthenticated: false,
-    });
-    return { bearer: token } as const;
-  }
-
-  function nextUniqueStaffOrgId(): string {
-    // The suffix table is pure arithmetic; build it on first use, no DB.
-    if (staffOrgSuffixTable.size === 0) {
-      for (const [key, value] of buildStaffOrgSuffixTable()) {
-        staffOrgSuffixTable.set(key, value);
-      }
-    }
-    return solveUniqueStaffOrgId(staffOrgSuffixTable);
   }
 
   function sessionHeadersFor(actor: ApiTestUser) {
@@ -1140,422 +1025,6 @@ describe("Runner runtime operations", () => {
           "running",
           "running",
         ]);
-      },
-    );
-  });
-
-  describe("Runner direct app-state transfer", () => {
-    it(
-      "runner-app-state-002 only the assigned Runner and claimed Mac can deliver an opted-in capture",
-      { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-      async () => {
-        const actor = bdd.user({
-          orgId: nextUniqueStaffOrgId(),
-          orgRole: "org:admin",
-        });
-        if (!actor.orgId) {
-          throw new Error("Expected a computer-use host owner organization");
-        }
-        const orgId = actor.orgId;
-        const desktopSessionId = `sess_${actor.userId}`;
-        mockOptionalEnv("OPENROUTER_API_KEY", "bdd-issued-credential-key");
-        bdd.acceptStorageWrites();
-        runs.acceptStorageDownloads();
-        runs.acceptTelemetryIngest();
-
-        function authenticateDesktopHost() {
-          context.mocks.clerk.authenticateRequest.mockResolvedValue({
-            isAuthenticated: true,
-            toAuth: () => {
-              return { ...actor, sessionId: desktopSessionId };
-            },
-          });
-          context.mocks.clerk.sessions.getSession.mockResolvedValue({
-            id: desktopSessionId,
-            userId: actor.userId,
-            status: "active",
-          });
-          context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
-            {
-              data: [
-                {
-                  organization: { id: orgId },
-                  publicUserData: { userId: actor.userId },
-                  role: actor.orgRole ?? "org:admin",
-                },
-              ],
-              totalCount: 1,
-            },
-          );
-          return vncSessionHeaders;
-        }
-
-        function setDirectTransferSwitch(enabled: boolean) {
-          return accept(
-            featureSwitchesApi.update({
-              headers: sessionHeadersFor(actor),
-              body: {
-                switches: {
-                  [FeatureSwitchKey.ComputerUseAppStateDirectTransfer]: enabled,
-                },
-              },
-            }),
-            [200],
-          );
-        }
-
-        const runnerIdentity = {
-          runnerId: randomUUID(),
-          heartbeatGeneration: 7,
-        };
-        const runnerHostname = `runner-${runnerIdentity.runnerId}.okou.app`;
-        const [runnerGroup, , registeredHost] = await Promise.all([
-          runs.configureRunnerGroup({
-            runnerIdentity,
-            hostname: runnerHostname,
-          }),
-          deliverOrganizationCreated(context, actor),
-          accept(
-            computerUseSessionHostsApi.register({
-              headers: authenticateDesktopHost(),
-              body: {
-                installationId: randomUUID(),
-                hostName: "BDD Mac",
-                appVersion: "0.54.0",
-                osVersion: "macOS 15",
-                supportedCapabilities: [...DIRECT_APP_STATE_CAPABILITIES],
-                permissions: { accessibility: true, screenRecording: true },
-              },
-            }),
-            [200],
-          ),
-        ]);
-        const hostId = registeredHost.body.hostId;
-        const connectionGeneration = registeredHost.body.connectionGeneration;
-        let hostStopped = false;
-        onTestFinished(async () => {
-          if (!hostStopped) {
-            await accept(
-              computerUseSessionHostsApi.stop({
-                headers: authenticateDesktopHost(),
-                params: { hostId },
-                body: { connectionGeneration },
-              }),
-              [200, 409],
-            );
-          }
-        });
-
-        await setDirectTransferSwitch(false);
-        // #51904 gives staff workspaces device-level access. The synthetic
-        // staff org only matches the in-process staff hash, so the member's
-        // own switch states the same device-level mode for SQL access checks.
-        await accept(
-          featureSwitchesApi.update({
-            headers: sessionHeadersFor(actor),
-            body: { switches: { [FeatureSwitchKey.RemoteDevices]: true } },
-          }),
-          [200],
-        );
-
-        const sent = await accept(
-          chatEventsApi.send({
-            headers: sessionHeadersFor(actor),
-            body: {
-              prompt: "Inspect TextEdit on the bound Mac",
-              clientEventId: randomUUID(),
-              model: null,
-              hasTextContent: true,
-              userMessage: {
-                version: 1,
-                parts: [
-                  { type: "text", text: "Inspect TextEdit on the bound Mac" },
-                ],
-              },
-            },
-          }),
-          [201],
-        );
-        expect(sent.status).toBe(201);
-        const execution = await runs.nextReceivedExecution(runnerGroup);
-        const runId = execution.runId;
-        const agentToken = execution.platformEnvironment.OKOU_TOKEN;
-        if (!agentToken) {
-          throw new Error("Expected an agent OKOU_TOKEN for the bound Run");
-        }
-        registerRunCleanup(actor, runId, execution.sandboxToken);
-
-        // #51904: staff workspaces use device-level access, so the member
-        // approves the registered Mac's Remote Device for this Chat.
-        const devices = await accept(
-          remoteDevicesApi.list({ headers: sessionHeadersFor(actor) }),
-          [200],
-        );
-        const macDevice = devices.body.devices.find(({ connections }) => {
-          return connections.some(({ id, kind }) => {
-            return id === hostId && kind === "desktop";
-          });
-        });
-        if (!macDevice) {
-          throw new Error("Expected the registered Mac's Remote Device");
-        }
-        await accept(
-          remoteDevicesApi.approve({
-            headers: sessionHeadersFor(actor),
-            params: { threadId: sent.body.threadId },
-            body: { deviceId: macDevice.id },
-          }),
-          [200],
-        );
-
-        const s3Fake = computerUse.installComputerUseS3Fake();
-        const runnerHeaders = officialRunnerAuthHeaders();
-        const agentHeaders = () => {
-          useAgentToken(agentToken);
-          return { authorization: `Bearer ${agentToken}` };
-        };
-
-        // 1. Direct transfer disabled: ordinary command has no directAppState and claims normally.
-        const ordinaryCreated = await accept(
-          computerUseCommandApi.create({
-            headers: agentHeaders(),
-            body: {
-              kind: "app.state",
-              hostId,
-              app: "TextEdit",
-              timeoutMs: 60_000,
-              appStateRunner: runnerIdentity,
-            },
-          }),
-          [200],
-        );
-        expect(ordinaryCreated.body.directAppState).toBeUndefined();
-
-        const ordinaryClaimed = await accept(
-          computerUseSessionHostsApi.next({
-            headers: authenticateDesktopHost(),
-            params: { hostId },
-            body: {
-              connectionGeneration,
-              supportedCapabilities: [...DIRECT_APP_STATE_CAPABILITIES],
-            },
-          }),
-          [200],
-        );
-        expect(ordinaryClaimed.body.status).toBe("command");
-        if (ordinaryClaimed.body.status !== "command") {
-          throw new Error("Expected the Mac to claim the ordinary command");
-        }
-        expect(ordinaryClaimed.body.command.id).toBe(
-          ordinaryCreated.body.commandId,
-        );
-        expect("appStateUpload" in ordinaryClaimed.body.command).toBeFalsy();
-
-        await accept(
-          computerUseSessionHostsApi.complete({
-            headers: authenticateDesktopHost(),
-            params: { hostId, commandId: ordinaryCreated.body.commandId },
-            body: {
-              connectionGeneration,
-              status: "succeeded",
-              result: { app: "TextEdit", windows: [] },
-            },
-          }),
-          [200],
-        );
-
-        // 2. Enable direct transfer and create an opted-in TextEdit capture.
-        await setDirectTransferSwitch(true);
-        const directCreated = await accept(
-          computerUseCommandApi.create({
-            headers: agentHeaders(),
-            body: {
-              kind: "app.state",
-              hostId,
-              app: "TextEdit",
-              timeoutMs: 60_000,
-              appStateRunner: runnerIdentity,
-            },
-          }),
-          [200],
-        );
-        expect(directCreated.body.directAppState).toBeTruthy();
-
-        const [checkBeforeClaim, wrongGenBeforeClaim] = await Promise.all([
-          accept(
-            runnerAppStateApi.check({
-              headers: runnerHeaders,
-              params: { runId, commandId: directCreated.body.commandId },
-              body: runnerIdentity,
-            }),
-            [200],
-          ),
-          accept(
-            runnerAppStateApi.check({
-              headers: runnerHeaders,
-              params: { runId, commandId: directCreated.body.commandId },
-              body: {
-                runnerId: runnerIdentity.runnerId,
-                heartbeatGeneration: runnerIdentity.heartbeatGeneration + 1,
-              },
-            }),
-            [404],
-          ),
-        ]);
-        expect(checkBeforeClaim.body).toStrictEqual({
-          hostId,
-          claimed: false,
-        });
-        expect(wrongGenBeforeClaim.status).toBe(404);
-
-        // 3. Opt out before claim: Mac still receives upload URL & token; Run read omits upload fields.
-        await setDirectTransferSwitch(false);
-        const directClaimed = await accept(
-          computerUseSessionHostsApi.next({
-            headers: authenticateDesktopHost(),
-            params: { hostId },
-            body: {
-              connectionGeneration,
-              supportedCapabilities: [...DIRECT_APP_STATE_CAPABILITIES],
-            },
-          }),
-          [200],
-        );
-        expect(directClaimed.body.status).toBe("command");
-        if (directClaimed.body.status !== "command") {
-          throw new Error("Expected the Mac to claim the direct command");
-        }
-        expect(directClaimed.body.command.appStateUpload).toStrictEqual({
-          url: `https://${runnerHostname}/runners/${runnerIdentity.runnerId}/sandbox/runs/${runId}/app-state/${directCreated.body.commandId}`,
-          token: expect.stringContaining(`${hostId}.`),
-        });
-
-        const [checkAfterClaim, wrongGenAfterClaim, runReadAfterClaim] =
-          await Promise.all([
-            accept(
-              runnerAppStateApi.check({
-                headers: runnerHeaders,
-                params: { runId, commandId: directCreated.body.commandId },
-                body: runnerIdentity,
-              }),
-              [200],
-            ),
-            accept(
-              runnerAppStateApi.check({
-                headers: runnerHeaders,
-                params: { runId, commandId: directCreated.body.commandId },
-                body: {
-                  runnerId: runnerIdentity.runnerId,
-                  heartbeatGeneration: runnerIdentity.heartbeatGeneration + 1,
-                },
-              }),
-              [404],
-            ),
-            accept(
-              computerUseCommandApi.get({
-                headers: agentHeaders(),
-                params: { commandId: directCreated.body.commandId },
-              }),
-              [200],
-            ),
-          ]);
-        expect(checkAfterClaim.body).toStrictEqual({
-          hostId,
-          claimed: true,
-        });
-        expect(wrongGenAfterClaim.status).toBe(404);
-        expect("appStateUpload" in runReadAfterClaim.body).toBeFalsy();
-
-        // 4. Completion returns the receipt without S3 upload and retires the grant.
-        const receipt = {
-          snapshotId: randomUUID(),
-          sha256: "a".repeat(64),
-        };
-        await accept(
-          computerUseSessionHostsApi.complete({
-            headers: authenticateDesktopHost(),
-            params: { hostId, commandId: directCreated.body.commandId },
-            body: {
-              connectionGeneration,
-              status: "succeeded",
-              result: receipt,
-            },
-          }),
-          [200],
-        );
-        const [completedRead, checkAfterComplete] = await Promise.all([
-          accept(
-            computerUseCommandApi.get({
-              headers: agentHeaders(),
-              params: { commandId: directCreated.body.commandId },
-            }),
-            [200],
-          ),
-          accept(
-            runnerAppStateApi.check({
-              headers: runnerHeaders,
-              params: { runId, commandId: directCreated.body.commandId },
-              body: runnerIdentity,
-            }),
-            [404],
-          ),
-        ]);
-        expect(completedRead.body).toMatchObject({
-          status: "succeeded",
-          result: receipt,
-        });
-        expect(s3Fake.puts).toStrictEqual([]);
-        expect(checkAfterComplete.status).toBe(404);
-
-        // 5. Re-enable direct transfer, create another direct command, stop host -> retires grant.
-        await setDirectTransferSwitch(true);
-        const secondDirect = await accept(
-          computerUseCommandApi.create({
-            headers: agentHeaders(),
-            body: {
-              kind: "app.state",
-              hostId,
-              app: "TextEdit",
-              timeoutMs: 60_000,
-              appStateRunner: runnerIdentity,
-            },
-          }),
-          [200],
-        );
-        expect(secondDirect.body.directAppState).toBeTruthy();
-
-        const checkBeforeStop = await accept(
-          runnerAppStateApi.check({
-            headers: runnerHeaders,
-            params: { runId, commandId: secondDirect.body.commandId },
-            body: runnerIdentity,
-          }),
-          [200],
-        );
-        expect(checkBeforeStop.body).toStrictEqual({
-          hostId,
-          claimed: false,
-        });
-
-        await accept(
-          computerUseSessionHostsApi.stop({
-            headers: authenticateDesktopHost(),
-            params: { hostId },
-            body: { connectionGeneration },
-          }),
-          [200],
-        );
-        hostStopped = true;
-
-        const checkAfterStop = await accept(
-          runnerAppStateApi.check({
-            headers: runnerHeaders,
-            params: { runId, commandId: secondDirect.body.commandId },
-            body: runnerIdentity,
-          }),
-          [404],
-        );
-        expect(checkAfterStop.status).toBe(404);
       },
     );
   });

@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import {
   accept,
   desktopCompatibility,
+  shippedDesktopMinimumVersion,
   testContext,
 } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -19,7 +20,7 @@ test("desktop-updates-001 exposes the Desktop version floor without signing in a
     return accept(updates.compatibility(), [200]);
   };
 
-  desktopCompatibility.minimumSupportedVersion = "0.54.0";
+  desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
   const committed = await readFloor();
   desktopCompatibility.minimumSupportedVersion = null;
   const disabled = await readFloor();
@@ -32,7 +33,7 @@ test("desktop-updates-001 exposes the Desktop version floor without signing in a
     [committed, disabled, lowered, disabledAgain].map((response) => {
       return response.body.minimumSupportedVersion;
     }),
-  ).toStrictEqual(["0.54.0", null, "0.51.0", null]);
+  ).toStrictEqual([shippedDesktopMinimumVersion, null, "0.51.0", null]);
   for (const response of [committed, disabled]) {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");

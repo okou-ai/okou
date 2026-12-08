@@ -111,6 +111,10 @@ private struct RemoteDevicePolicyMenu: View {
   let device: ChatRemoteDevice
   let resources: RemoteDeviceResources
   @ResolvedValue private var write: RemoteDeviceResources.WriteState?
+  /// When the row last checked its grant. An explicit TimelineView schedule cannot supply this:
+  /// SwiftUI renders a schedule whose only date is in the future with that future date, so every
+  /// timed grant read as expired. As on the Web, the row re-checks the time when a grant lapses.
+  @State private var now = Date.now
 
   init(device: ChatRemoteDevice, resources: RemoteDeviceResources) {
     self.device = device
@@ -119,7 +123,7 @@ private struct RemoteDevicePolicyMenu: View {
   }
 
   var body: some View {
-    let label = status(at: .now)
+    let label = status(at: now)
     Menu {
       ForEach(ChatRemoteDevices.Policy.allCases, id: \.self) { policy in
         Button(policyTitle(policy)) { Task { await resources.apply(.policy(policy, device.id)) } }
@@ -131,6 +135,12 @@ private struct RemoteDevicePolicyMenu: View {
     .disabled(write?.saving == true)
     .accessibilityLabel("Access for \(device.displayName)")
     .accessibilityValue(label)
+    .task(id: device.accessExpiresAt) {
+      guard device.accessAllowed, let expiry = device.accessExpiresAt else { return }
+      let remaining = expiry.timeIntervalSinceNow
+      if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
+      if !Task.isCancelled { now = .now }
+    }
   }
 
   private func status(at date: Date) -> Text {
