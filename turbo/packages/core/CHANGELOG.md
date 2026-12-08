@@ -1,5 +1,14 @@
 # Changelog
 
+## [8.923.1](https://github.com/okou-ai/okou/compare/core-v8.923.0...core-v8.923.1) (2026-12-08)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.178.0
+
 ## [8.923.0](https://github.com/okou-ai/okou/compare/core-v8.922.6...core-v8.923.0) (2026-12-08)
 
 
