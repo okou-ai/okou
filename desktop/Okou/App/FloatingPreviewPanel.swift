@@ -77,10 +77,18 @@ final class FloatingPreviewPanel {
   private var showingCompletionForId: String?
 
   var cardSize: CGSize {
-    let clampedWidth = max(Self.minWidth, min(Self.maxWidth, preferredWidth))
-    let rawHeight = clampedWidth / max(0.5, min(2.6, contentAspect))
-    let clampedHeight = max(148, min(380, rawHeight))
-    return CGSize(width: clampedWidth.rounded(), height: clampedHeight.rounded())
+    let maxW = max(Self.minWidth, min(Self.maxWidth, preferredWidth))
+    let maxH = max(220, min(380, maxW))
+    let aspect = max(0.35, min(2.8, contentAspect))
+    var width = maxW
+    var height = width / aspect
+    if height > maxH {
+      height = maxH
+      width = height * aspect
+    }
+    width = max(168, min(maxW, width))
+    height = max(136, min(maxH, height))
+    return CGSize(width: width.rounded(), height: height.rounded())
   }
 
   var backingScale: CGFloat {
@@ -140,7 +148,7 @@ final class FloatingPreviewPanel {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     surfaceLayer.contents = surface.surface
-    surfaceLayer.contentsGravity = .resizeAspectFill
+    surfaceLayer.contentsGravity = .resizeAspect
     placeholderLayer.opacity = 0
     CATransaction.commit()
 
@@ -155,7 +163,7 @@ final class FloatingPreviewPanel {
 
   func updateContentAspect(windowSize: CGSize) {
     guard windowSize.width > 0, windowSize.height > 0 else { return }
-    let nextAspect = max(0.55, min(2.5, windowSize.width / windowSize.height))
+    let nextAspect = max(0.35, min(2.8, windowSize.width / windowSize.height))
     guard abs(nextAspect - contentAspect) > 0.02 else { return }
     contentAspect = nextAspect
     if isShown { layoutPanel(animated: true) }
@@ -230,7 +238,7 @@ final class FloatingPreviewPanel {
     placeholderLayer.backgroundColor = NSColor(white: 0.12, alpha: 1.0).cgColor
     mediaClipLayer.addSublayer(placeholderLayer)
 
-    surfaceLayer.contentsGravity = .resizeAspectFill
+    surfaceLayer.contentsGravity = .resizeAspect
     mediaClipLayer.addSublayer(surfaceLayer)
 
     controlFogLayer.colors = [
@@ -281,12 +289,15 @@ final class FloatingPreviewPanel {
     rootView.addSubview(statusPill)
 
     // Completion app icon + checkmark overlay.
-    completionIconView.imageScaling = .scaleProportionallyDown
+    completionIconView.imageScaling = .scaleProportionallyUpOrDown
     completionIconView.alphaValue = 0
     completionBadgeView.image = NSImage(
       systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "Completed")
     completionBadgeView.contentTintColor = .systemGreen
     completionBadgeView.symbolConfiguration = .init(pointSize: 22, weight: .semibold)
+    completionBadgeView.wantsLayer = true
+    completionBadgeView.layer?.backgroundColor = NSColor.white.cgColor
+    completionBadgeView.layer?.cornerRadius = 11
     completionBadgeView.alphaValue = 0
     rootView.addSubview(completionIconView)
     rootView.addSubview(completionBadgeView)
@@ -477,7 +488,7 @@ final class FloatingPreviewPanel {
       cardFrame.width - 20, 10 + 7 + 6 + (hasIcon ? 14 + 5 : 0) + labelSize.width + 10)
     let pillHeight: CGFloat = 22
     statusPill.frame = CGRect(
-      x: cardFrame.minX + 10, y: cardFrame.minY + 10, width: max(80, pillWidth), height: pillHeight)
+      x: cardFrame.minX + 10, y: cardFrame.minY + 10, width: max(64, pillWidth), height: pillHeight)
     statusDot.frame = CGRect(x: 8, y: (pillHeight - 7) / 2, width: 7, height: 7)
     var textX: CGFloat = 21
     if hasIcon {
@@ -489,13 +500,13 @@ final class FloatingPreviewPanel {
       width: max(20, statusPill.bounds.width - textX - 8), height: labelSize.height)
 
     // Centered completion icon + checkmark badge.
-    let iconSize: CGFloat = 52
+    let iconSize: CGFloat = 64
     completionIconView.frame = CGRect(
       x: cardFrame.midX - iconSize / 2, y: cardFrame.midY - iconSize / 2, width: iconSize,
       height: iconSize)
     completionBadgeView.frame = CGRect(
-      x: completionIconView.frame.maxX - 18, y: completionIconView.frame.minY - 4, width: 24,
-      height: 24)
+      x: completionIconView.frame.maxX - 20, y: completionIconView.frame.minY + 2, width: 22,
+      height: 22)
   }
 
   private func showCompletionEffect(for presentation: AgentDesktopPresentation) {

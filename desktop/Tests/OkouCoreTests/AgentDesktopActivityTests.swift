@@ -51,8 +51,10 @@ final class AgentDesktopActivityTests: XCTestCase {
     appName: String,
     title: String
   ) throws {
-    let snapshotsDir = baseDir.appendingPathComponent("snapshots", isDirectory: true)
-    try FileManager.default.createDirectory(at: snapshotsDir, withIntermediateDirectories: true)
+    let snapshotDir = baseDir
+      .appendingPathComponent("snapshots", isDirectory: true)
+      .appendingPathComponent(snapshotId, isDirectory: true)
+    try FileManager.default.createDirectory(at: snapshotDir, withIntermediateDirectories: true)
     try snapshotId.write(
       to: baseDir.appendingPathComponent("latest_snapshot_id"), atomically: true, encoding: .utf8)
 
@@ -63,12 +65,12 @@ final class AgentDesktopActivityTests: XCTestCase {
     ]
     if let windowId { entry["source_window_id"] = windowId }
     let wire: [String: Any] = [
-      "inner": ["e1": entry],
+      "inner": ["@e1": entry],
       "counter": 1,
     ]
     let wireData = try JSONSerialization.data(withJSONObject: wire)
     try wireData.write(
-      to: snapshotsDir.appendingPathComponent("\(snapshotId).json"), options: .atomic)
+      to: snapshotDir.appendingPathComponent("refmap.json"), options: .atomic)
   }
 
   func testStateReaderParsesSessionManifestAndSnapshotTarget() throws {

@@ -198,7 +198,8 @@ public enum AgentDesktopStateReader {
     let latestDate = modificationDate(latestURL) ?? Date.distantPast
     let snapshotURL = baseDir
       .appendingPathComponent("snapshots", isDirectory: true)
-      .appendingPathComponent("\(snapshotId).json")
+      .appendingPathComponent(snapshotId, isDirectory: true)
+      .appendingPathComponent("refmap.json")
     let snapshotDate = modificationDate(snapshotURL) ?? Date.distantPast
     let lastModified = max(latestDate, snapshotDate)
 
