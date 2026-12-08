@@ -53,8 +53,10 @@ Use `DropdownMenu`. Put `Mark all as read` first, followed by a divider
 and the four filter choices. Put `New Project` last, below a divider after
 `Muted`. The filter choices use the shared 24dp icons, 12dp gap and trailing
 check for current selection. Align the action labels with the filter labels.
-After filter selection return focus to Filter or
-More, whichever opened the menu. System Back in the Filter submenu returns
+During workspace preparation, allow opening the menu when New Project is
+available and keep the filter choices disabled until the list is ready.
+After filter selection return focus to Filter or More, whichever opened the
+menu. System Back in the Filter submenu returns
 to its item in More. Tap outside or press Tab to close the entire menu.
 Toolbar actions have identical chrome across filters.
 

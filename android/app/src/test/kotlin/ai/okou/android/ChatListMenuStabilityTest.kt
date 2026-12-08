@@ -265,7 +265,7 @@ class ChatListMenuStabilityTest {
                         filterFocus = filterFocus,
                         settingsFocus = settingsFocus,
                         openSettings = {},
-                        openProjectCreation = {},
+                        openProjectCreation = if (filterEnabled.value) ({}) else null,
                     )
                 }
             }
@@ -289,7 +289,7 @@ class ChatListMenuStabilityTest {
         compose.runOnIdle { update.value = UpdateToolbarAction("Update available", activate = {}) }
         compose.onNodeWithText("Mark all as read").assertIsDisplayed()
 
-        // Losing selectFilter closes Filter and does not reopen it when selectFilter returns.
+        // Losing both actions closes Filter without reopening when they return.
         compose.runOnIdle { filterEnabled.value = false }
         compose.onNodeWithText("Mark all as read").assertDoesNotExist()
 

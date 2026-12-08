@@ -166,7 +166,8 @@ class ColdStartEntryRootTest {
 
     @Test
     fun projectFormKeepsFocusedInputAndSelectionUntilCreationIsReady() {
-        compose.onNodeWithContentDescription("Filter").performClick()
+        compose.onNodeWithContentDescription("Filter").assertIsEnabled().performClick()
+        compose.onNodeWithText("Inbox").assertIsNotEnabled()
         compose.onNodeWithText("New Project").assertIsEnabled().performClick()
         val name = compose.onNodeWithContentDescription("Project name")
         name.performClick().performTextInput("Startup project")

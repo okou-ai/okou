@@ -285,6 +285,7 @@ internal fun WorkspaceToolbarActions(
     openProjectCreation: ((restoreFocus: Boolean) -> Unit)?,
 ) {
     val hasUpdate = update != null
+    val canOpenFilter = selectFilter != null || openProjectCreation != null
     var menu by remember { mutableStateOf<WorkspaceMenuPage?>(null) }
     var restoreMenuFocus by remember { mutableStateOf<FocusRequester?>(null) }
     var filterFocused by remember { mutableStateOf(false) }
@@ -298,7 +299,7 @@ internal fun WorkspaceToolbarActions(
     val currentFilter = stringResource(list.filter.label())
     val activeMenu = menu?.takeIf {
         when (it) {
-            WorkspaceMenuPage.Filter -> showFilter && selectFilter != null
+            WorkspaceMenuPage.Filter -> showFilter && canOpenFilter
             WorkspaceMenuPage.Overflow ->
                 (showFilter || hasUpdate) && (hasUpdate || openSettings != null)
         }
@@ -332,7 +333,7 @@ internal fun WorkspaceToolbarActions(
                                 WorkspaceMenuItem(
                                     stringResource(R.string.chat_filter),
                                     R.drawable.ic_filter_list,
-                                    enabled = selectFilter != null,
+                                    enabled = canOpenFilter,
                                 ) {
                                     menu = WorkspaceMenuPage.Filter
                                 },
@@ -366,6 +367,7 @@ internal fun WorkspaceToolbarActions(
                                     stringResource(choice.label()),
                                     icon = choice.icon(),
                                     selected = list.filter == choice,
+                                    enabled = selectFilter != null,
                                 ) {
                                     selectFilter?.invoke(choice)
                                     closeMenu()
@@ -407,7 +409,7 @@ internal fun WorkspaceToolbarActions(
                             restoreMenuAnchor = filterFocused
                             menu = WorkspaceMenuPage.Filter
                         },
-                        enabled = selectFilter != null,
+                        enabled = canOpenFilter,
                         colors =
                             IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
                         modifier =
