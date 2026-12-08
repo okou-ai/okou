@@ -156,6 +156,28 @@ test("chat-message-structured-content-004 keeps both attributed quotations betwe
   );
 });
 
+test("a saved quote renders inline math and preserves surrounding text", async () => {
+  const tex = String.raw`x_1`;
+  await openReview([
+    entry([
+      {
+        type: "feedback",
+        quote: String.raw`**Given** \(x_1\) < value`,
+        note: [{ type: "text", text: "Explain the subscript" }],
+      },
+    ]),
+  ]);
+  const turn = await messageAt("Explain the subscript");
+  const formula = await within(turn).findByText(tex, {
+    selector: "blockquote annotation",
+  });
+  expect(formula.closest("math")?.querySelector("msub")?.textContent).toBe(
+    "x1",
+  );
+  const quote = formula.closest("blockquote");
+  expect(quote).toHaveTextContent(/^\*\*Given\*\* .* < value$/);
+});
+
 test("history displays artifact-only messages and nested catalog references by title without inventing file links", async () => {
   const artifact = {
     type: "artifact",

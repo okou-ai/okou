@@ -180,6 +180,7 @@ import {
 } from "./chat-thread-header-actions.tsx";
 import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
 import { Markdown, MarkdownEventBody } from "../components/markdown.tsx";
+import { QuotedMathText } from "../components/math-formula.tsx";
 import { hasChatEventBodyContent } from "../../signals/chat-page/chat-event-body-blocks.ts";
 import { i18n } from "../../i18n/index.ts";
 import { artifactFallbackSubtitle } from "./artifact-display.ts";
@@ -7315,9 +7316,11 @@ function UserMessageFeedbackGroup({
               data-structured-feedback-quote=""
               className="border-l-2 border-border-on-fill pl-3 text-muted-foreground"
             >
-              {renderPart.suggestionContext
-                ? `${renderPart.suggestionContext.titleSnapshot}\n${renderPart.suggestionContext.rationaleSnapshot}`
-                : renderPart.part.quote}
+              {renderPart.suggestionContext ? (
+                `${renderPart.suggestionContext.titleSnapshot}\n${renderPart.suggestionContext.rationaleSnapshot}`
+              ) : (
+                <QuotedMathText text={renderPart.part.quote} />
+              )}
             </blockquote>
             <UserMessageFeedbackNote note={renderPart.note} />
           </div>
