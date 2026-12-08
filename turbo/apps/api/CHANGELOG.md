@@ -11,6 +11,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.190.0](https://github.com/okou-ai/okou/compare/api-v2.189.3...api-v2.190.0) (2026-12-08)
+
+
+### Features
+
+* add okou-gateway device host for linux and macos ([#55073](https://github.com/okou-ai/okou/issues/55073)) ([d0aa00b](https://github.com/okou-ai/okou/commit/d0aa00b012b53e26f9f98652c16e271785f6f38f))
+* **pipe-worker:** add subject-bound grants and observability summary logs ([#55100](https://github.com/okou-ai/okou/issues/55100)) ([b8e855f](https://github.com/okou-ai/okou/commit/b8e855f9d502f189e42db023d7cf5e817ad7b50b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.180.0
+    * @okouai/core bumped to 8.925.2
+    * @okouai/db bumped to 2.87.4
+    * @okouai/pi-agent-runtime bumped to 1.53.20
+
 ## [2.189.3](https://github.com/okou-ai/okou/compare/api-v2.189.2...api-v2.189.3) (2026-12-08)
 
 

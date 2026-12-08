@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.259.18](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.17...runner-rs-v0.259.18) (2026-12-08)
+
+
+### Refactoring
+
+* **python:** share usage flush retry preparation ([#55097](https://github.com/okou-ai/okou/issues/55097)) ([b648d26](https://github.com/okou-ai/okou/commit/b648d26bd7508a2608b12889b73f25620e6e1455))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.259.17](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.16...runner-rs-v0.259.17) (2026-12-08)
 
 ### Release Dependencies
