@@ -206,6 +206,11 @@ test("shows only the resolved actions after inspection", async () => {
   await screen.findByText(/Keep going/);
   await expect(findLink("Download presentation")).resolves.toBeInTheDocument();
   expect(screen.queryByRole("group", { name: "Keep going" })).toBeNull();
+  // While the inspection runs, the full default set holds the row's frame.
+  const reserved = (await screen.findByText(labels[0])).closest(
+    '[aria-hidden="true"]',
+  );
+  expect(reserved?.textContent).toBe(labels.join(""));
 
   inspection.resolve();
   const footer = await screen.findByRole("group", { name: "Keep going" });
@@ -214,6 +219,8 @@ test("shows only the resolved actions after inspection", async () => {
       return button.textContent?.trim();
     }),
   ).toStrictEqual([labels[2]]);
+  // The reservation stays mounted, so the row keeps the height it opened with.
+  expect(reserved).toBeInTheDocument();
 });
 
 test("keeps advisory requests editable when the inspection read fails", async () => {

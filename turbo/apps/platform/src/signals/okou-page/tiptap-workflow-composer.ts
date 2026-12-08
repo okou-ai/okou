@@ -277,7 +277,7 @@ export interface WorkflowComposerSignals {
   >;
   readonly insertText$: Command<void, [string]>;
   readonly readVoiceContext$: Command<VoiceIoEditorContext, []>;
-  readonly selectOrAppendText$: Command<void, [string]>;
+  readonly selectOrAppendText$: Command<void, [string, PromptTextOptions?]>;
   /** Rewrites the prompt this composer inserted last instead of stacking. */
   readonly replacePromptText$: Command<void, [string]>;
   /** Restores the draft before injection only while it remains unchanged. */
@@ -1539,6 +1539,80 @@ function buildUrlDecorations(doc: ProseMirrorNode): DecorationSet {
   return DecorationSet.create(doc, decorations);
 }
 
+export interface PromptTextOptions {
+  /** Mark the appended text once so the person sees where the chip put it. */
+  readonly landed?: boolean;
+}
+
+/** Transaction meta carrying the range to mark, or `null` to clear it. */
+const LANDED_TEXT_META = "landedText";
+interface LandedTextRange {
+  readonly from: number;
+  readonly to: number;
+}
+
+/**
+ * Text a chip just appended plays one highlight. The mark leaves when the
+ * animation ends or as soon as the draft is edited, so a later keystroke never
+ * replays it. Under reduced motion the class has no effect.
+ */
+const LandedText = Extension.create({
+  name: "landedText",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<DecorationSet>({
+        key: new PluginKey("landedText"),
+        state: {
+          init() {
+            return DecorationSet.empty;
+          },
+          apply(transaction, decorations) {
+            const meta: unknown = transaction.getMeta(LANDED_TEXT_META);
+            if (meta === null || transaction.docChanged) {
+              return DecorationSet.empty;
+            }
+            if (isLandedTextRange(meta)) {
+              return DecorationSet.create(transaction.doc, [
+                Decoration.inline(meta.from, meta.to, {
+                  class: "rounded-[3px] motion-safe:animate-text-landed",
+                }),
+              ]);
+            }
+            return decorations;
+          },
+        },
+        props: {
+          decorations(state) {
+            return this.getState(state);
+          },
+          handleDOMEvents: {
+            animationend(view, event) {
+              if (
+                event.animationName === "okou-text-landed" &&
+                this.getState(view.state) !== DecorationSet.empty
+              ) {
+                view.dispatch(view.state.tr.setMeta(LANDED_TEXT_META, null));
+              }
+              return false;
+            },
+          },
+        },
+      }),
+    ];
+  },
+});
+
+function isLandedTextRange(value: unknown): value is LandedTextRange {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "from" in value &&
+    "to" in value &&
+    typeof value.from === "number" &&
+    typeof value.to === "number"
+  );
+}
+
 // Decorations keep URLs editable as literal text in drafts and sent messages.
 const UrlHighlight = Extension.create({
   name: "urlHighlight",
@@ -1776,6 +1850,7 @@ function createWorkflowEditor(runtime: WorkflowComposerRuntime): Editor {
       ChatThreadMentionNode,
       WorkflowHighlight,
       UrlHighlight,
+      LandedText,
     ],
     content: valueToWorkflowComposerDoc(""),
     editorProps: {
@@ -2759,7 +2834,7 @@ function createPromptTextCommands(editor: Editor) {
     return true;
   };
 
-  const appendText = (value: string) => {
+  const appendText = (value: string, options?: PromptTextOptions) => {
     const text = value.trim();
     if (!text) {
       return;
@@ -2768,13 +2843,23 @@ function createPromptTextCommands(editor: Editor) {
     const textblock = activeTextblock(editor);
     const content = textblock?.value.trimEnd() ? `\n${text}` : text;
     editor.commands.insertContent(content);
+    if (options?.landed) {
+      const to = editor.state.selection.from;
+      const range: LandedTextRange = { from: to - text.length, to };
+      editor.commands.command(({ tr }) => {
+        tr.setMeta(LANDED_TEXT_META, range);
+        return true;
+      });
+    }
   };
 
-  const selectOrAppendText$ = command((_context, value: string) => {
-    if (!selectText(value)) {
-      appendText(value);
-    }
-  });
+  const selectOrAppendText$ = command(
+    (_context, value: string, options?: PromptTextOptions) => {
+      if (!selectText(value)) {
+        appendText(value, options);
+      }
+    },
+  );
 
   /**
    * A suggestion row owns one prompt inside the draft, so the prompt it wrote
