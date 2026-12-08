@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.187.3](https://github.com/okou-ai/okou/compare/api-v2.187.2...api-v2.187.3) (2026-12-08)
+
+
+### Refactoring
+
+* **api,app,db:** retire activity debug views and add last_thread_run_meta ([#54976](https://github.com/okou-ai/okou/issues/54976)) ([b19d80c](https://github.com/okou-ai/okou/commit/b19d80ca752a6dac89cb0c8721c2b95b0441bd63))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.176.1
+    * @okouai/core bumped to 8.922.5
+    * @okouai/db bumped to 2.86.2
+    * @okouai/pi-agent-runtime bumped to 1.53.13
+
 ## [2.187.2](https://github.com/okou-ai/okou/compare/api-v2.187.1...api-v2.187.2) (2026-12-08)
 
 

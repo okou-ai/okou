@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.922.5](https://github.com/okou-ai/okou/compare/core-v8.922.4...core-v8.922.5) (2026-12-08)
+
+
+### Refactoring
+
+* **api,app,db:** retire activity debug views and add last_thread_run_meta ([#54976](https://github.com/okou-ai/okou/issues/54976)) ([b19d80c](https://github.com/okou-ai/okou/commit/b19d80ca752a6dac89cb0c8721c2b95b0441bd63))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.176.1
+
 ## [8.922.4](https://github.com/okou-ai/okou/compare/core-v8.922.3...core-v8.922.4) (2026-12-08)
 
 
