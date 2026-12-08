@@ -205,6 +205,8 @@ internal sealed interface ConnectorDeviceResult {
 }
 
 class ConnectorService(private val api: ApiClient) {
+    internal val conversation = ConnectorConversationService(api)
+
     internal suspend fun discover(keyword: String?, category: String?): ConnectorBrowse {
         val response = api.read { connectorDiscovery(it, keyword, category) }
         return ConnectorBrowse(
@@ -764,7 +766,11 @@ private fun ConnectorDiscoveryConnectorsItem.entry() =
         brandIcon(icon.url, icon.invertInDarkMode, icon.scale),
     )
 
-private fun brandIcon(url: String, invertInDarkMode: Boolean, scale: Double?): ConnectorBrandIcon? =
+internal fun brandIcon(
+    url: String,
+    invertInDarkMode: Boolean,
+    scale: Double?,
+): ConnectorBrandIcon? =
     url.toHttpUrlOrNull()
         ?.takeIf { it.isHttps && it.username.isEmpty() && it.password.isEmpty() }
         ?.let { ConnectorBrandIcon(it, invertInDarkMode, scale?.toFloat() ?: 1f) }

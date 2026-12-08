@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_connector_service">커넥터</string>
+    <string name="chat_connector_member_approval">커넥터 계정 승인</string>
+    <string name="chat_connector_member_scope">이 승인은 이 워크스페이스에서 이 계정을 사용하는 모든 채팅에 적용됩니다.</string>
+    <string name="chat_connector_review_permissions">커넥터 권한 검토</string>
+    <string name="chat_connector_permission_count">요청된 권한: %1$d개</string>
+    <string name="chat_connector_review">검토</string>
+    <string name="chat_connector_continue">계속</string>
+    <string name="chat_connector_allow">허용</string>
+    <string name="chat_connector_deny">거부</string>
+    <string name="chat_connector_currently_allowed">현재 허용됨</string>
+    <string name="chat_connector_currently_denied">현재 거부됨</string>
+    <string name="chat_connector_duration_hour">1시간</string>
+    <string name="chat_connector_duration_day">24시간</string>
+    <string name="chat_connector_duration_week">7일</string>
+    <string name="chat_connector_duration_always">항상</string>
+    <string name="chat_connector_other_endpoints">기타 엔드포인트</string>
+    <string name="chat_connector_apply_failed">요청을 저장하지 못했습니다.</string>
+    <string name="chat_connector_saved">요청이 저장되었습니다</string>
+    <string name="chat_connector_saving">요청 저장 중…</string>
+    <string name="chat_connector_sending">후속 메시지 전송 중…</string>
+    <string name="chat_connector_followup_failed">후속 메시지 전송을 확인하지 못했습니다.</string>
+</resources>

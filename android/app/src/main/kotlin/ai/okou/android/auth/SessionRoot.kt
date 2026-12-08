@@ -15,6 +15,8 @@ import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.chat.ConnectorConversationAuthorizationHost
+import ai.okou.android.chat.LocalConnectorConversation
 import ai.okou.android.chat.LocalRemoteDeviceActions
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
 import ai.okou.android.currentWindowSizeDp
@@ -270,11 +272,17 @@ internal fun SessionRoot(
                     )
                 }
                 if (!state.signingOut) {
+                    val connectorConversation =
+                        ready?.connectorConversation ?: opened?.connectorConversation
                     CompositionLocalProvider(
                         LocalRemoteDeviceActions provides
                             (ready?.remoteDeviceActions ?: opened?.remoteDeviceActions),
+                        LocalConnectorConversation provides connectorConversation,
                     ) {
                         presentation.SaveableStateProvider("workspace", workspaceContent)
+                        if (connectorConversation != null) {
+                            ConnectorConversationAuthorizationHost(connectorConversation)
+                        }
                     }
                 }
             }

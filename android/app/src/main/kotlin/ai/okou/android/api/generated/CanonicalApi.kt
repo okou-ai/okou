@@ -57,6 +57,25 @@ internal interface CanonicalApi {
         @Body body: ConnectorAccountPolicyRequest,
     ): Response<ConnectorAccountPolicy>
 
+    @POST("/api/connector-account-access/{connectionId}/approve")
+    suspend fun `approveConnectorAccount`(
+        @Header("Authorization") token: String,
+        @Path("connectionId") `pathConnectionId`: String,
+        @Body body: ApproveConnectorAccountRequest,
+    ): Response<ConnectorAccountPolicy>
+
+    @GET("/api/connector-permissions")
+    suspend fun `connectorPermissionGrantsWire`(
+        @Header("Authorization") token: String,
+        @QueryMap parameters: Map<String, String>,
+    ): Response<ConnectorPermissionGrants>
+
+    @PUT("/api/connector-permissions")
+    suspend fun `patchConnectorPermissionGrants`(
+        @Header("Authorization") token: String,
+        @Body body: ConnectorPermissionPatch,
+    ): Response<ConnectorPermissionGrants>
+
     @GET("/api/connector-accounts/connections")
     suspend fun `connectorAccountsWire`(
         @Header("Authorization") token: String,
@@ -838,6 +857,48 @@ internal fun ConnectorAccountPoliciesQuery.toQueryParameters(): Map<String, Stri
             .count { it } == 1,
     ) {
         "Invalid ConnectorAccountPoliciesQuery"
+    }
+    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
+}
+
+internal suspend fun CanonicalApi.`connectorPermissionGrants`(
+    token: String,
+    query: ConnectorPermissionGrantsQuery,
+): Response<ConnectorPermissionGrants> =
+    `connectorPermissionGrantsWire`(token, query.toQueryParameters())
+
+internal fun ConnectorPermissionGrantsQuery.toQueryParameters(): Map<String, String> {
+    val value =
+        Json.encodeToJsonElement(ConnectorPermissionGrantsQuery.serializer(), this) as JsonObject
+    require(
+        listOf(
+                (value.keys.all { it in setOf("kind", "connectorSlug") } &&
+                    value["kind"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "builtin")
+                    } &&
+                    value["connectorSlug"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            field.content.length >= 1 &&
+                            field.content.length <= 64 &&
+                            Regex("^[a-z0-9][a-z0-9-]*\$").containsMatchIn(field.content))
+                    }),
+                (value.keys.all { it in setOf("kind", "customConnectorId") } &&
+                    value["kind"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "custom")
+                    } &&
+                    value["customConnectorId"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            Regex(
+                                    "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
+                                )
+                                .containsMatchIn(field.content))
+                    }),
+            )
+            .count { it } == 1,
+    ) {
+        "Invalid ConnectorPermissionGrantsQuery"
     }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }

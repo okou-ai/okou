@@ -271,19 +271,85 @@ class ConversationUrlScannerTest {
     }
 
     @Test
-    fun validFutureActionUrlsRemainPortableLinks() {
+    fun connectorActionsKeepTheirValidatedTargetsAndOptions() {
         val validBatchItems = """[{"connectorSlug":"github","permission":"repo:read"}]"""
+        fun classify(url: String) =
+            (classifyConversationActionUrl(url, context) as ConversationActionBlock.Connector)
+                .also {
+                    assertEquals(url, it.originalUrl)
+                    assertEquals(threadId, it.request.threadId)
+                }
+                .request
+        assertEquals(
+            ConnectorConversationRequest(
+                threadId,
+                "Continue",
+                ConnectorConversationAction.Authorize("github", null),
+            ),
+            classify("/connectors/github/connect?threadId=$threadId&callbackPrompt=Continue"),
+        )
+        assertEquals(
+            ConnectorConversationAction.Browser,
+            classify("/connectors/_my-conn/connect?threadId=$threadId").action,
+        )
+        assertEquals(
+            ConnectorConversationAction.Browser,
+            classify("/connectors/custom:$accountId/reconnect/$deviceId?threadId=$threadId").action,
+        )
+        assertEquals(
+            ConnectorConversationAction.MemberApproval("github", false, accountId, requestId),
+            classify(
+                    "/connectors/accounts/$accountId/member-approval?kind=builtin&connectorSlug=github&requestId=$requestId&threadId=$threadId&callbackPrompt=Continue",
+                )
+                .action,
+        )
+        val single =
+            classify(
+                "/connectors/permissions?ref=github&permission=read&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Check+tax+%2B+fees&method=GET&path=%2Ffiles&reason=Review",
+            )
+        assertEquals("Check tax + fees", single.prompt)
+        assertEquals(
+            ConnectorConversationAction.Permissions(
+                listOf(Permission("github", "read")),
+                true,
+                PermissionDuration.Hour,
+                false,
+                "GET",
+                "/files",
+                "Review",
+            ),
+            single.action,
+        )
+        val batch =
+            "/connectors/permissions/batch?items=${java.net.URLEncoder.encode(validBatchItems, "UTF-8")}&action=allow&expiresIn=24h&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Continue"
+        assertEquals(
+            ConnectorConversationAction.Permissions(
+                listOf(Permission("github", "repo:read")),
+                true,
+                PermissionDuration.Day,
+                true,
+            ),
+            classify(batch).action,
+        )
+        assertEquals(
+            ConnectorConversationAction.Permissions(
+                listOf(Permission("github", "repo:read")),
+                true,
+                PermissionDuration.Hour,
+                true,
+            ),
+            classify(
+                    "/connectors/permissions/batch?items=%5B%7B%22connectorSlug%22:%22github%22,+%22permission%22:%22repo:read%22%7D%5D&action=allow&orgId=org_1&userId=user_1",
+                )
+                .action,
+        )
+    }
+
+    @Test
+    fun validFutureActionUrlsRemainPortableLinks() {
         val validToken = "vm0_browser_user_action_${"A".repeat(43)}"
         val validUrls =
             listOf(
-                "/connectors/github/connect?threadId=$threadId&callbackPrompt=Continue",
-                "/connectors/_my-conn/connect?threadId=$threadId",
-                "/connectors/custom:$accountId/reconnect/$deviceId?threadId=$threadId",
-                "/connectors/accounts/$accountId/member-approval?kind=builtin&connectorSlug=github&requestId=$requestId&threadId=$threadId&callbackPrompt=Continue",
-                "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Continue",
-                "/connectors/permissions?ref=github&permission=read&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Check+tax+%2B+fees",
-                "/connectors/permissions/batch?items=${java.net.URLEncoder.encode(validBatchItems, "UTF-8")}&action=allow&expiresIn=24h&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Continue",
-                "/connectors/permissions/batch?items=%5B%7B%22connectorSlug%22:%22github%22,+%22permission%22:%22repo:read%22%7D%5D&action=allow&orgId=org_1&userId=user_1",
                 "/subscriptions/$accountId/reset?idempotencyKey=$requestId",
                 "/banking/access?reason=Check+balances&threadId=$threadId&callbackPrompt=Continue",
                 "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue",

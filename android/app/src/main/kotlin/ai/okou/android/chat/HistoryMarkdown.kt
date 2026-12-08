@@ -583,6 +583,14 @@ private fun HistoryMarkdownContent(
                                 "$focusPrefix/${insert.start}",
                                 Modifier.conversationFrame(),
                             )
+                        is ConversationActionBlock.Connector ->
+                            ConnectorConversationCard(
+                                insert.block,
+                                imageScope.messageBlock,
+                                "$focusPrefix/${insert.start}",
+                                links,
+                                Modifier.conversationFrame(),
+                            )
                     }
                 is MarkdownImage -> {
                     val imagePath = "${imageScope.path}/${insert.ordinal}"
