@@ -123,6 +123,26 @@ private data class AttachmentSendConfirmation(
     val restoreKeyboard: Boolean,
 )
 
+internal object FollowupInputProbe {
+    @Volatile var active = false
+    @Volatile var pending: TextFieldValue? = null
+    @Volatile var delivered = false
+    var releaseOnInsert = false
+    var deliver: ((TextFieldValue) -> Unit)? = null
+
+    fun release(deliverNow: ((TextFieldValue) -> Unit)? = null) {
+        val value = checkNotNull(pending)
+        active = false
+        pending = null
+        checkNotNull(deliverNow ?: deliver)(value)
+        delivered = true
+        android.util.Log.i(
+            "FollowupProbe",
+            "released real IME composing callback; length=${value.text.length}",
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChatComposerField(
@@ -481,6 +501,13 @@ internal fun ChatComposerField(
             restoreKeyboard = false
         }
     }
+    fun nativeEdit(value: TextFieldValue) {
+        if (editingEnabled && shortWindow == currentShortWindow) {
+            if (input.edit(value)) model.edit(target, value.text)
+            if (!value.sameDraftPosition(dismissedWorkflowInput)) dismissedWorkflowInput = null
+        }
+    }
+    androidx.compose.runtime.SideEffect { FollowupInputProbe.deliver = ::nativeEdit }
     LaunchedEffect(target, followup, hasDraft) {
         android.util.Log.i(
             "FollowupProbe",
@@ -495,6 +522,13 @@ internal fun ChatComposerField(
             "FollowupProbe",
             "inserted modelLength=${model.uiState.value.entry(target).text.length}",
         )
+        if (FollowupInputProbe.releaseOnInsert && FollowupInputProbe.pending != null) {
+            FollowupInputProbe.release(::nativeEdit)
+            android.util.Log.i(
+                "FollowupProbe",
+                "after pending IME modelLength=${model.uiState.value.entry(target).text.length}",
+            )
+        }
         onFollowupInserted()
         editorFocus.requestFocus()
     }
@@ -669,12 +703,18 @@ internal fun ChatComposerField(
                                     "FollowupProbe",
                                     "native edit length=${it.text.length}; composition=${it.composition}; previousLength=${input.value.text.length}",
                                 )
-                                // A retiring field can clear its selection while focus moves.
-                                if (editingEnabled && shortWindow == currentShortWindow) {
-                                    if (input.edit(it)) model.edit(target, it.text)
-                                    if (!it.sameDraftPosition(dismissedWorkflowInput))
-                                        dismissedWorkflowInput = null
-                                }
+                                if (
+                                    FollowupInputProbe.active &&
+                                        it.composition != null &&
+                                        it.text.isNotEmpty() &&
+                                        it.text == input.value.text
+                                ) {
+                                    FollowupInputProbe.pending = it
+                                    android.util.Log.i(
+                                        "FollowupProbe",
+                                        "held real IME composing callback; length=${it.text.length}",
+                                    )
+                                } else nativeEdit(it)
                             },
                             modifier =
                                 Modifier.weight(1f)

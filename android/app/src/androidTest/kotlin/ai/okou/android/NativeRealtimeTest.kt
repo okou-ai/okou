@@ -9,6 +9,7 @@ import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerPersistence
 import ai.okou.android.chat.ComposerSync
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.FollowupInputProbe
 import ai.okou.android.chat.RealtimePhase
 import ai.okou.android.chat.RealtimeSnapshot
 import ai.okou.android.chat.RunControlPhase
@@ -79,7 +80,7 @@ class NativeRealtimeTest {
         val journal = ComposerJournalStore(app, directory)
         val fixture = ChatListApiFixture()
         val followupPrompt = "Review the release."
-        val followupRelease = CountDownLatch(if (probeAttempt >= 10) 1 else 0)
+        val followupRelease = CountDownLatch(if (probeAttempt in 10..29) 1 else 0)
         fixture.followup = { request ->
             check(followupRelease.await(10, java.util.concurrent.TimeUnit.SECONDS))
             val key =
@@ -100,6 +101,10 @@ class NativeRealtimeTest {
         app.recoveryService = fixture.service
         authentication.state.value = testAuthenticationState()
         val device = UiDevice.getInstance(instrumentation)
+        FollowupInputProbe.active = probeAttempt in 40..49
+        FollowupInputProbe.pending = null
+        FollowupInputProbe.delivered = false
+        FollowupInputProbe.releaseOnInsert = probeAttempt in 40..44
         var scenario: ActivityScenario<MainActivity>? = null
         var composerJob: Job? = null
         var chatJob: Job? = null
@@ -273,68 +278,98 @@ class NativeRealtimeTest {
                     ),
                 )
             editor.click()
-            ime(true)
             val expectedDraft = "Keep this draft\n$followupPrompt"
-            followupRelease.countDown()
-            fun drawnFrame() {
-                val drawn = CountDownLatch(1)
-                scenario.onActivity {
-                    val decor = it.window.decorView
-                    decor.viewTreeObserver.addOnDrawListener(
-                        object : android.view.ViewTreeObserver.OnDrawListener {
-                            override fun onDraw() {
-                                drawn.countDown()
-                            }
-                        },
-                    )
-                    decor.invalidate()
-                }
-                check(drawn.await(10, java.util.concurrent.TimeUnit.SECONDS))
-                instrumentation.waitForIdleSync()
-            }
-            val chip = text(followupPrompt)
-            drawnFrame()
-            val bounds = chip.visibleBounds
-            step = "Tap the follow-up in the reply footer"
-            android.util.Log.i(
-                "FollowupProbe",
-                "attempt=$probeAttempt; keyboard and row drawn; before label=$bounds",
-            )
-            if (probeAttempt < 20) {
+            if (probeAttempt >= 30) {
                 editor.text = "Keep this draft"
-                if (probeAttempt >= 10) drawnFrame()
-                chip.click()
-            } else {
-                val downTime = android.os.SystemClock.uptimeMillis()
-                fun inject(action: Int) {
-                    val event =
-                        android.view.MotionEvent.obtain(
-                            downTime,
-                            android.os.SystemClock.uptimeMillis(),
-                            action,
-                            bounds.exactCenterX(),
-                            bounds.exactCenterY(),
-                            0,
-                        )
-                    event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
-                    try {
-                        check(instrumentation.uiAutomation.injectInputEvent(event, true))
-                    } finally {
-                        event.recycle()
+                ime(true)
+                if (probeAttempt >= 40) {
+                    condition("Hold the real IME composing callback before the native tap") {
+                        FollowupInputProbe.pending != null
                     }
+                    val drawn = CountDownLatch(1)
+                    scenario.onActivity {
+                        it.window.decorView.viewTreeObserver.addOnDrawListener(
+                            object : android.view.ViewTreeObserver.OnDrawListener {
+                                override fun onDraw() {
+                                    drawn.countDown()
+                                }
+                            },
+                        )
+                        it.window.decorView.invalidate()
+                    }
+                    check(drawn.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                    instrumentation.waitForIdleSync()
+                    val chip = text(followupPrompt)
+                    android.util.Log.i(
+                        "FollowupProbe",
+                        "attempt=$probeAttempt; IME and chip drawn before tap; labelBounds=${chip.visibleBounds}",
+                    )
+                    if (probeAttempt >= 45) scenario.onActivity { FollowupInputProbe.release() }
+                    chip.click()
+                } else text(followupPrompt).click()
+            } else {
+                ime(true)
+                followupRelease.countDown()
+                fun drawnFrame() {
+                    val drawn = CountDownLatch(1)
+                    scenario.onActivity {
+                        val decor = it.window.decorView
+                        decor.viewTreeObserver.addOnDrawListener(
+                            object : android.view.ViewTreeObserver.OnDrawListener {
+                                override fun onDraw() {
+                                    drawn.countDown()
+                                }
+                            },
+                        )
+                        decor.invalidate()
+                    }
+                    check(drawn.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                    instrumentation.waitForIdleSync()
                 }
-                if (probeAttempt >= 25) {
+                val chip = text(followupPrompt)
+                drawnFrame()
+                val bounds = chip.visibleBounds
+                step = "Tap the follow-up in the reply footer"
+                android.util.Log.i(
+                    "FollowupProbe",
+                    "attempt=$probeAttempt; keyboard and row drawn; before label=$bounds",
+                )
+                if (probeAttempt < 20) {
                     editor.text = "Keep this draft"
-                    drawnFrame()
-                }
-                inject(android.view.MotionEvent.ACTION_DOWN)
-                try {
-                    if (probeAttempt < 25) {
+                    if (probeAttempt >= 10) drawnFrame()
+                    chip.click()
+                } else {
+                    val downTime = android.os.SystemClock.uptimeMillis()
+                    fun inject(action: Int) {
+                        val event =
+                            android.view.MotionEvent.obtain(
+                                downTime,
+                                android.os.SystemClock.uptimeMillis(),
+                                action,
+                                bounds.exactCenterX(),
+                                bounds.exactCenterY(),
+                                0,
+                            )
+                        event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                        try {
+                            check(instrumentation.uiAutomation.injectInputEvent(event, true))
+                        } finally {
+                            event.recycle()
+                        }
+                    }
+                    if (probeAttempt >= 25) {
                         editor.text = "Keep this draft"
                         drawnFrame()
                     }
-                } finally {
-                    inject(android.view.MotionEvent.ACTION_UP)
+                    inject(android.view.MotionEvent.ACTION_DOWN)
+                    try {
+                        if (probeAttempt < 25) {
+                            editor.text = "Keep this draft"
+                            drawnFrame()
+                        }
+                    } finally {
+                        inject(android.view.MotionEvent.ACTION_UP)
+                    }
                 }
             }
             condition("The suggestion fills a new line and focuses the draft") {
@@ -347,7 +382,7 @@ class NativeRealtimeTest {
                     "FollowupProbe",
                     "attempt=$probeAttempt; native success; modelLength=${composer?.uiState?.value?.entry(target)?.text?.length}",
                 )
-                if (probeAttempt == 29) ScreenshotCapture.capture("followup-probe.png")
+                if (probeAttempt == 49) ScreenshotCapture.capture("followup-probe.png")
                 return
             }
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
@@ -781,6 +816,10 @@ class NativeRealtimeTest {
                 error.addSuppressed(diagnostic)
             }
         } finally {
+            FollowupInputProbe.active = false
+            FollowupInputProbe.releaseOnInsert = false
+            FollowupInputProbe.pending = null
+            FollowupInputProbe.deliver = null
             followupRelease.countDown()
             controlResponse.countDown()
             for (cleanup in

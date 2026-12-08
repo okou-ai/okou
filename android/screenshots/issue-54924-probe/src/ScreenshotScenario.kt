@@ -11,8 +11,8 @@ class ScreenshotScenario {
     @Test
     fun compareInputAfterImeVisibilityAndAfterLayout() {
         val results = StringBuilder()
-        repeat(30) { attempt ->
-            NativeRealtimeTest.probeAttempt = attempt
+        repeat(10) { attempt ->
+            NativeRealtimeTest.probeAttempt = 40 + attempt
             try {
                 NativeRealtimeTest()
                     .foregroundReconnectRefreshesCanonicalConversationWithoutLosingNativeDraft()
