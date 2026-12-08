@@ -331,36 +331,34 @@ jobs:
               }
 
               try {
-                // Check for open PRs with this branch as head
-                const openPRs = await retryRead(() => github.rest.pulls.list({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  head: `${context.repo.owner}:${branchName}`,
-                  state: 'open',
-                  per_page: 1
-                }));
+                // Refresh both checks on retry: an open PR may appear during backoff.
+                const closedPR = await retryRead(async () => {
+                  const openPRs = await github.rest.pulls.list({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    head: `${context.repo.owner}:${branchName}`,
+                    state: 'open',
+                    per_page: 1
+                  });
 
-                if (openPRs.data.length > 0) {
+                  if (openPRs.data.length > 0) return;
+
+                  // Only delete if a closed PR exists and no open PR does.
+                  const closedPRs = await github.rest.pulls.list({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    head: `${context.repo.owner}:${branchName}`,
+                    state: 'closed',
+                    per_page: 1
+                  });
+                  return closedPRs.data[0];
+                });
+
+                if (!closedPR) {
+                  // An open PR exists, or no PR exists (might be a direct push).
                   skipped++;
                   continue;
                 }
-
-                // Check for closed PRs (only delete if a closed PR exists)
-                const closedPRs = await retryRead(() => github.rest.pulls.list({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  head: `${context.repo.owner}:${branchName}`,
-                  state: 'closed',
-                  per_page: 1
-                }));
-
-                if (closedPRs.data.length === 0) {
-                  // No PR exists - skip (might be a direct push)
-                  skipped++;
-                  continue;
-                }
-
-                const closedPR = closedPRs.data[0];
 
                 if (dryRun) {
                   console.log(`[DRY-RUN] Would delete branch ${branchName} (closed PR #${closedPR.number})`);
