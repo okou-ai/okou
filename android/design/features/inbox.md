@@ -9,9 +9,9 @@ using the remaining width, then two separate action slots. Use the [app bar
 insets and icon targets](../shared/layout-and-navigation.md#app-bars).
 
 - The avatar and first action slot are each 8dp from search. Actions are
-  4dp apart. Without an update, show Filter then More. More lists Settings.
-  With an update, show Update then More, listing Filter then Settings. Keep the search width
-  stable. The update's [visual states](app-updates.md#entry-and-presentation)
+  4dp apart. Without an update, show Filter and a direct Settings button.
+  With an update, show Update then More, listing Filter then Settings.
+  Keep the search width stable. The update's [visual states](app-updates.md#entry-and-presentation)
   fit the first action slot.
 - The entire search pill opens the unified workspace search and tool hub,
   with its own focus and accessible name `Search workspace`. Use one line.
@@ -222,7 +222,7 @@ Use the latest toggle if recovery finishes after the user has changed it.
   submission and one organization operation at a time. A rejected operation
   restores only its own unconfirmed change and reports its own failure.
 - The Filter menu opens New Project even when the list is empty. Use
-  `create_new_folder` at 18dp in the 14/20sp menu item. Use the shared
+  `create_new_folder` in the standard 24dp leading icon slot. Use the shared
   adaptive panel, an outlined field labelled `Project name`, and the
   `Cancel` / `Create` action pair. Focus the field on open. Trim ends,
   require nonblank input, and validate the 120-character limit at
@@ -424,8 +424,11 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   status priority, persisted expansion, leading draft icon, and selection.
 - Open Filter directly and through More when an update is available. Verify
   New Project appears last, with a divider after Muted and another divider
-  between Mark all as read and Inbox. Open New Project and cancel with the keyboard.
-  Verify focus returns to the toolbar anchor.
+  between Mark all as read and Inbox. Check that its icon aligns with the
+  other 24dp icons. Open New Project and cancel with the keyboard. Verify
+  focus returns to the toolbar anchor.
+- Verify Settings opens directly when no update action is visible, and
+  remains reachable from More when Update takes the first slot.
 - Start a Run in a chat with an unread result. Verify the running chat
   leaves Unread and can reappear when the next eligible result arrives.
 - Use Mark all read with an eligible unread chat in a collapsed Project.

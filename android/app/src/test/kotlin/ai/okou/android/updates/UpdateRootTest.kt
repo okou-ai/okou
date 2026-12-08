@@ -880,12 +880,18 @@ class UpdateRootTest {
         compose.runOnIdle {
             (app.authentication as TestAuthentication).state.value = testAuthenticationState()
         }
-        val entry = app.getString(R.string.chat_more_actions)
+        val settings = app.getString(R.string.settings)
+        val more = app.getString(R.string.chat_more_actions)
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithContentDescription(entry).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription(settings).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithContentDescription(more).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithContentDescription(entry).performClick()
-        compose.onNodeWithText(app.getString(R.string.settings)).performClick()
+        if (compose.onAllNodesWithContentDescription(settings).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithContentDescription(settings).performClick()
+        } else {
+            compose.onNodeWithContentDescription(more).performClick()
+            compose.onNodeWithText(settings).performClick()
+        }
     }
 
     private fun updateSettingsRow() =

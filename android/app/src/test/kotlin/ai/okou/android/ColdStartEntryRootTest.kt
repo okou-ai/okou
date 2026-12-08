@@ -206,8 +206,7 @@ class ColdStartEntryRootTest {
         val session = compose.runOnIdle {
             ViewModelProvider(compose.activity)[SessionModel::class.java]
         }
-        compose.onNodeWithContentDescription("More actions").performClick()
-        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithContentDescription("Settings").performClick()
         compose.onNodeWithText(app.getString(R.string.instructions_title)).performClick()
         val skeleton =
             compose.onNodeWithContentDescription(app.getString(R.string.instructions_loading))
@@ -255,8 +254,7 @@ class ColdStartEntryRootTest {
     @Config(application = FreshWorkspaceAccessApplication::class)
     fun cachedSettingsOpensInstructionsBeforeAccessLoss() {
         compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
-        compose.onNodeWithContentDescription("More actions").performClick()
-        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithContentDescription("Settings").performClick()
         compose
             .onNodeWithText(app.getString(R.string.settings_model_accounts))
             .assertIsEnabled()
@@ -282,8 +280,7 @@ class ColdStartEntryRootTest {
     @Config(application = ScopedSettingsColdStartEntryApplication::class)
     fun creditPageShowsOnlyTheCachedBalanceForThisWorkspaceAndScope() {
         compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
-        compose.onNodeWithContentDescription("More actions").performClick()
-        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithContentDescription("Settings").performClick()
         compose.onNodeWithText("Credit balance").assertIsEnabled().performClick()
         compose.waitUntilAtLeastOneExists(hasText("117"), 10_000)
         compose.onNodeWithText("239").assertDoesNotExist()
@@ -295,8 +292,7 @@ class ColdStartEntryRootTest {
     @Config(application = FreshWorkspaceAccessApplication::class)
     fun uncachedCreditPageShowsReadFailureWhenAccessCheckStops() {
         compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
-        compose.onNodeWithContentDescription("More actions").performClick()
-        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithContentDescription("Settings").performClick()
         compose.onNodeWithText("Credit balance").performClick()
         compose.runOnIdle {
             app.authorizationResponse.completeExceptionally(
@@ -350,8 +346,7 @@ class ColdStartEntryRootTest {
                 state.opening is OpeningWorkspace.CheckingAccess
         }
 
-        compose.onNodeWithContentDescription("More actions").performClick()
-        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithContentDescription("Settings").performClick()
         val failure = app.getString(R.string.chat_list_first_load_failed)
         val workspaceStatus = app.getString(R.string.auth_unavailable)
         compose.onNodeWithText(workspaceStatus).performScrollTo().assertIsDisplayed()

@@ -39,8 +39,8 @@ at large scale, 12dp radius and 24dp glyph. Use `download` for a
 downloadable update and `update` for install stages or system
 incompatibility. Use localized, weight-700 tabular 12sp percent during
 download, with scaled visual size capped at 16dp. Announce phase and
-action. Clip hover and ripple to the visible shape. Keep the search
-field and More stable.
+action. Clip hover and ripple to the visible shape. Keep the search width
+and second action slot stable as Settings switches to More.
 
 The Settings row uses the shared geometry and 20dp `update` icon.
 Its 14/20sp supporting state uses the same slot. For group width
@@ -100,7 +100,7 @@ errors.
 
 | Phase                                                | Home and Settings                                                                                                                                             | Update detail                                                                                                                                                                                 |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Initial, no result or known update                   | Normal Home Filter and More, Settings entry without status                                                                                                    | Installed version, `Check for updates`                                                                                                                                                        |
+| Initial, no result or known update                   | Normal Home Filter and Settings, Settings entry without status                                                                                                | Installed version, `Check for updates`                                                                                                                                                        |
 | Checking                                             | Settings `Checking…`, retain confirmed version state                                                                                                          | Installed version and in-place `Checking…`. Reopening joins the same round.                                                                                                                   |
 | No update confirmed                                  | Settings `Up to date`                                                                                                                                         | Installed version and `You are up to date`                                                                                                                                                    |
 | Check failed                                         | Settings `Check failed`                                                                                                                                       | Last confirmed version and failure reason, `Retry check` in main action                                                                                                                       |
@@ -110,7 +110,7 @@ errors.
 | Download failed or interrupted                       | Download icon opens detail. Settings still shows new version.                                                                                                 | `Download failed` or `The download was interrupted.` and `Retry download`. Keep version and size.                                                                                             |
 | Verified package, waiting for install                | Update icon with `Waiting to install` semantics                                                                                                               | `Waiting to install` until Android handoff can proceed automatically.                                                                                                                         |
 | User deferred, denied source permission or cancelled | Update icon continues install                                                                                                                                 | `Continue installation`, with verified package retained                                                                                                                                       |
-| Install failed                                       | Update icon opens continuation                                                                                                                                | `Android couldn’t install the update.`. Use `Continue installation` if package remains valid, otherwise clear corrupt package and explain in download area.                                  |
+| Install failed                                       | Update icon opens continuation                                                                                                                                | `Android couldn’t install the update.`. Use `Continue installation` if package remains valid, otherwise clear corrupt package and explain in download area.                                   |
 
 `Retry check` and `Retry download` are immediate manual attempts from the
 original action. Automatic wait times apply only to automatic

@@ -452,14 +452,13 @@ class OkouAppTest {
     fun chatFilterSurvivesSettingsAndBack() {
         render()
         compose.onNodeWithContentDescription("Chats").assertExists()
-        compose.onNodeWithContentDescription("More actions").assertIsDisplayed()
+        compose.onNodeWithContentDescription("More actions").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
         compose.onNodeWithContentDescription("Filter").performClick()
         compose.onNodeWithText("Inbox").assertIsSelected().assertHeightIsEqualTo(48.dp)
         assertProjectFilterMenu()
         compose.onNodeWithText("Archived").performClick()
-        compose.onNodeWithContentDescription("More actions").performClick()
-        compose.onNodeWithText("New Project").assertDoesNotExist()
-        compose.onNodeWithText("Settings").performClick()
+        compose.openChatListSettings()
         compose.onNodeWithText("Display mode").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
         compose
@@ -548,15 +547,15 @@ class OkouAppTest {
         val projectIcon =
             compose
                 .onAllNodesWithTag("workspace_menu_leading_icon", useUnmergedTree = true)[5]
-                .assertWidthIsEqualTo(18.dp)
-                .assertHeightIsEqualTo(18.dp)
+                .assertWidthIsEqualTo(24.dp)
+                .assertHeightIsEqualTo(24.dp)
         val projectText = compose.onNodeWithText("New Project", useUnmergedTree = true)
         val labelStart = projectText.getUnclippedBoundsInRoot().left
         for (label in listOf("Mark all as read", "Inbox", "Unread", "Archived", "Muted")) {
             val option = compose.onNodeWithText(label, useUnmergedTree = true)
             assertEquals(labelStart, option.getUnclippedBoundsInRoot().left)
         }
-        assertEquals(15.dp, labelStart - projectIcon.getUnclippedBoundsInRoot().right)
+        assertEquals(12.dp, labelStart - projectIcon.getUnclippedBoundsInRoot().right)
     }
 
     @Test
@@ -896,7 +895,7 @@ class OkouAppTest {
                 }
             }
         render(fontScale = 2f, chatService = chatService)
-        compose.openChatListSettings(more = "Weitere Aktionen", settings = "Einstellungen")
+        compose.openChatListSettings(settings = "Einstellungen")
         selectAppearance("Dunkel", row = "Anzeigemodus")
         compose.onNodeWithText("Dunkel").assertIsDisplayed()
         compose.onNodeWithText("Region").performScrollTo().assertIsDisplayed()

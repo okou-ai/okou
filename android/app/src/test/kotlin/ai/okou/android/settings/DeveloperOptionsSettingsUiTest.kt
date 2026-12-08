@@ -92,7 +92,7 @@ class DeveloperOptionsSettingsUiTest {
     fun debugSwitchDisabledHidesDeveloperOptionsInSettings() {
         val app = compose.activity.application as DeveloperOptionsApplication
         app.settings.enabledFeatureSwitches = emptyList()
-        compose.waitUntilExactlyOneExists(hasContentDescription("More actions"), 10_000)
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
         compose.openChatListSettings()
         val model = compose.runOnIdle {
             checkNotNull(
@@ -124,7 +124,7 @@ class DeveloperOptionsSettingsUiTest {
         instrumentation.setInTouchMode(false)
         try {
             compose.activityRule.scenario.recreate()
-            compose.waitUntilExactlyOneExists(hasContentDescription("More actions"), 10_000)
+            compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
             compose.openChatListSettings()
             val model = compose.runOnIdle {
                 checkNotNull(

@@ -206,12 +206,11 @@ class MainActivityShareTest {
             }
             waitUntilIdle {
                 compose
-                    .onAllNodes(hasContentDescription("More actions"))
+                    .onAllNodes(hasContentDescription("Settings"))
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
-            compose.onNodeWithContentDescription("More actions").performClick()
-            compose.onNodeWithText("Settings").performClick()
+            compose.onNodeWithContentDescription("Settings").performClick()
             compose.onNodeWithText("Display mode").assertExists()
 
             val share = IncomingShare(text = "Shared while in Settings")

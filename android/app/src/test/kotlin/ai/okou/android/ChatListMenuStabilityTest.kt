@@ -271,15 +271,25 @@ class ChatListMenuStabilityTest {
             }
         }
 
-        compose.onNodeWithContentDescription("More actions").performClick()
-        compose.onNodeWithText("Settings").assertIsDisplayed()
+        val more = compose.onNodeWithContentDescription("More actions")
+        val settings = compose.onNodeWithContentDescription("Settings")
+        settings.assertIsDisplayed()
+        more.assertDoesNotExist()
 
-        // Background update discovery adds Filter to Overflow without dismissing Overflow.
         compose.runOnIdle { update.value = UpdateToolbarAction("Update available", activate = {}) }
+        settings.assertDoesNotExist()
+        more.performClick()
         compose.onNodeWithText("Settings").assertIsDisplayed()
         compose.onNodeWithText("Filter").assertIsDisplayed()
 
+        // Losing the update replaces Overflow with direct Settings and closes its popup.
+        compose.runOnIdle { update.value = null }
+        compose.onNodeWithText("Settings").assertDoesNotExist()
+        settings.assertIsDisplayed()
+
         // Opening Filter inside Overflow stays open if update clears and returns.
+        compose.runOnIdle { update.value = UpdateToolbarAction("Update available", activate = {}) }
+        more.performClick()
         compose.onNodeWithText("Filter").performClick()
         compose.onNodeWithText("Mark all as read").assertIsDisplayed()
 
