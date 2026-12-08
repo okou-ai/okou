@@ -9,8 +9,17 @@ final class RealtimeHTTPFixture: Sendable {
   private let clientID: String
   private let queue = DispatchQueue(label: "ai.okou.tests.realtime-http")
   private let onProtocol: @Sendable (Int, String) -> Void
+  /// How the fixture answers a transport once its WebSocket upgrade completes.
+  private enum Admission: Equatable {
+    case accept
+    /// Going Away before CONNECTED, as when the service cannot be reached.
+    case refuse
+    /// A connection ERROR instead of CONNECTED, which the SDK treats as FAILED.
+    case fail(statusCode: Int)
+  }
   private struct State {
     var closed = false
+    var admission = Admission.accept
     var connections: [NWConnection] = []
     var sockets: [NWConnection] = []
     var channels: [String: NWConnection] = [:]
@@ -118,14 +127,73 @@ final class RealtimeHTTPFixture: Sendable {
   func disconnect() throws {
     let sockets = state.withLock { $0.sockets }
     guard !sockets.isEmpty else { throw URLError(.notConnectedToInternet) }
-    for connection in sockets {
-      // RFC 6455 Going Away closes this fixture transport, not the SDK client.
-      connection.send(
-        content: Data([0x88, 2, 0x03, 0xE9]),
-        completion: .contentProcessed { _ in
-          connection.cancel()
-        })
+    for connection in sockets { goAway(connection) }
+  }
+
+  /// Closes each new transport before CONNECTED, so the SDK waits for its own retry timer.
+  func refuseConnections() {
+    state.withLock { $0.admission = .refuse }
+  }
+
+  /// Fails the current transport and each new one with a connection ERROR. The SDK never
+  /// leaves FAILED by itself.
+  func failConnections(statusCode: Int) throws {
+    let sockets = state.withLock { value in
+      value.admission = .fail(statusCode: statusCode)
+      return value.sockets
     }
+    guard !sockets.isEmpty else { throw URLError(.notConnectedToInternet) }
+    for connection in sockets {
+      try send(Self.connectionError(statusCode), connection: connection)
+    }
+  }
+
+  func acceptConnections() {
+    state.withLock { $0.admission = .accept }
+  }
+
+  /// RFC 6455 Going Away closes this fixture transport, not the SDK client.
+  private func goAway(_ connection: NWConnection) {
+    connection.send(
+      content: Data([0x88, 2, 0x03, 0xE9]),
+      completion: .contentProcessed { _ in
+        connection.cancel()
+      })
+  }
+
+  private static func connectionError(_ statusCode: Int) -> [String: Any] {
+    [
+      "action": 9,
+      "error": [
+        "code": statusCode * 100, "statusCode": statusCode,
+        "message": "Fixture connection failed"
+      ]
+    ]
+  }
+
+  /// Answers an upgraded transport; false means it was closed and needs no further reads.
+  private func admit(_ connection: NWConnection) throws -> Bool {
+    let admission = state.withLock { value in
+      if value.admission == .accept { value.sockets.append(connection) }
+      return value.admission
+    }
+    switch admission {
+    case .accept:
+      try send(
+        [
+          "action": 4, "connectionId": "fixture-connection", "connectionKey": "fixture-key",
+          "connectionDetails": [
+            "clientId": clientID, "connectionStateTtl": 120_000,
+            "maxIdleInterval": 120_000, "maxMessageSize": 65_536
+          ]
+        ], connection: connection)
+    case .refuse:
+      goAway(connection)
+      return false
+    case .fail(let statusCode):
+      try send(Self.connectionError(statusCode), connection: connection)
+    }
+    return true
   }
 
   private func send(_ message: [String: Any], channel: String) throws {
@@ -190,16 +258,9 @@ final class RealtimeHTTPFixture: Sendable {
             let response =
               "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(accept)\r\n\r\n"
             connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in })
-            state.withLock { $0.sockets.append(connection) }
-            try send(
-              [
-                "action": 4, "connectionId": "fixture-connection", "connectionKey": "fixture-key",
-                "connectionDetails": [
-                  "clientId": clientID, "connectionStateTtl": 120_000,
-                  "maxIdleInterval": 120_000, "maxMessageSize": 65_536
-                ]
-              ], connection: connection)
-            receive(connection, buffer: Data(bytes[end.upperBound...]), websocket: true)
+            if try admit(connection) {
+              receive(connection, buffer: Data(bytes[end.upperBound...]), websocket: true)
+            }
             return
           }
           let lines = header.components(separatedBy: "\r\n")
@@ -254,6 +315,7 @@ final class RealtimeHTTPFixture: Sendable {
       } else if action == 14 {
         try send(
           ["action": 1, "msgSerial": message["msgSerial"] ?? 0, "count": 1], connection: connection)
+        onProtocol(action, channel)
       }
     }
   }

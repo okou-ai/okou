@@ -5506,43 +5506,6 @@
         }
       }
     },
-    "Live updates unavailable": {
-      "localizations": {
-        "de": {
-          "stringUnit": {"state": "translated", "value": "Live-Updates nicht verfügbar"}
-        },
-        "es": {
-          "stringUnit": {"state": "translated", "value": "Actualizaciones en tiempo real no disponibles"}
-        },
-        "fr": {
-          "stringUnit": {"state": "translated", "value": "Mises à jour en direct indisponibles"}
-        },
-        "hi": {
-          "stringUnit": {"state": "translated", "value": "लाइव अपडेट उपलब्ध नहीं हैं"}
-        },
-        "id": {
-          "stringUnit": {"state": "translated", "value": "Pembaruan langsung tidak tersedia"}
-        },
-        "it": {
-          "stringUnit": {"state": "translated", "value": "Aggiornamenti in tempo reale non disponibili"}
-        },
-        "ja": {
-          "stringUnit": {"state": "translated", "value": "リアルタイム更新を利用できません"}
-        },
-        "ko": {
-          "stringUnit": {"state": "translated", "value": "실시간 업데이트를 사용할 수 없음"}
-        },
-        "pt-BR": {
-          "stringUnit": {"state": "translated", "value": "Atualizações em tempo real indisponíveis"}
-        },
-        "zh-Hans": {
-          "stringUnit": {"state": "translated", "value": "实时更新不可用"}
-        },
-        "zh-Hant": {
-          "stringUnit": {"state": "translated", "value": "即時更新無法使用"}
-        }
-      }
-    },
     "Unable to update chats": {
       "localizations": {
         "de": {
