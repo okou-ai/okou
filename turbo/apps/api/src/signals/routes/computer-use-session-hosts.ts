@@ -2,7 +2,6 @@ import { trace } from "@opentelemetry/api";
 import { desktopUpgradeRequired } from "../../lib/desktop-compatibility";
 import { logger } from "../../lib/log";
 import { command, computed, type Command } from "ccstate";
-import { desktopDirectoryCommandTransforms } from "@okouai/api-contracts/client-transforms/desktop-directories";
 import { computerUseSessionHostsContract as contract } from "@okouai/api-contracts/contracts/computer-use";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import {
@@ -412,7 +411,6 @@ export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   {
     route: contract.next,
     handler: sessionRoute(next$),
-    responseTransforms: desktopDirectoryCommandTransforms,
   },
   { route: contract.complete, handler: sessionRoute(complete$) },
 ];

@@ -191,13 +191,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ComputerUseAppStateDirectTransfer]: {
-    maintainer: "lancy@okou.ai",
-    description:
-      "Deliver the current Mac window state and PNG directly to the Run through its Runner.",
-    enabled: false,
-    staffOptInOnly: true,
-  },
   [FeatureSwitchKey.ArtifactLibrary]: {
     maintainer: "bingjie@okou.ai",
     description:

@@ -178,39 +178,29 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it.each([
-    FeatureSwitchKey.GeminiAntigravity,
-    FeatureSwitchKey.ComputerUseAppStateDirectTransfer,
-  ])(
-    "allows staff to opt into %s individually, with no default access",
-    (key) => {
-      const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
-      expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
-      expect(isFeatureSwitchAvailable(key, staff)).toBe(true);
-      expect(getAllFeatureStates(staff)[key]).toBe(false);
-      expect(isFeatureEnabled(key, staff)).toBe(false);
-      for (const enabled of [true, false]) {
-        const context = { ...staff, overrides: { [key]: enabled } };
-        expect(isFeatureEnabled(key, context)).toBe(enabled);
-        expect(getAllFeatureStates(context)[key]).toBe(enabled);
-      }
-    },
-  );
+  it("allows staff to opt into Gemini Antigravity individually, with no default access", () => {
+    const key = FeatureSwitchKey.GeminiAntigravity;
+    const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
+    expect(isFeatureSwitchAvailable(key, staff)).toBe(true);
+    expect(getAllFeatureStates(staff)[key]).toBe(false);
+    expect(isFeatureEnabled(key, staff)).toBe(false);
+    for (const enabled of [true, false]) {
+      const context = { ...staff, overrides: { [key]: enabled } };
+      expect(isFeatureEnabled(key, context)).toBe(enabled);
+      expect(getAllFeatureStates(context)[key]).toBe(enabled);
+    }
+  });
 
-  it.each([
-    FeatureSwitchKey.GeminiAntigravity,
-    FeatureSwitchKey.ComputerUseAppStateDirectTransfer,
-  ])(
-    "ignores %s overrides outside staff workspaces, including stale opt-ins",
-    (key) => {
-      for (const identity of [{}, { orgId: "external-org" }]) {
-        const context = { ...identity, overrides: { [key]: true } };
-        expect(isFeatureSwitchAvailable(key, context)).toBe(false);
-        expect(isFeatureEnabled(key, context)).toBe(false);
-        expect(getAllFeatureStates(context)[key]).toBe(false);
-      }
-    },
-  );
+  it("ignores Gemini Antigravity overrides outside staff workspaces, including stale opt-ins", () => {
+    const key = FeatureSwitchKey.GeminiAntigravity;
+    for (const identity of [{}, { orgId: "external-org" }]) {
+      const context = { ...identity, overrides: { [key]: true } };
+      expect(isFeatureSwitchAvailable(key, context)).toBe(false);
+      expect(isFeatureEnabled(key, context)).toBe(false);
+      expect(getAllFeatureStates(context)[key]).toBe(false);
+    }
+  });
 
   it("should return true for globally enabled switch", () => {
     expect(isFeatureEnabled(FeatureSwitchKey.Dummy, {})).toBe(true);
