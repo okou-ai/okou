@@ -50,8 +50,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
@@ -87,6 +89,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -825,14 +828,22 @@ private fun ChatConnectorRow(
                 modifier = modifier,
                 identity = identity,
             )
-        else ->
+        else -> {
+            val supportingLine = MaterialTheme.typography.bodyMedium.lineHeight
+            val policySpace = with(LocalDensity.current) { supportingLine.toDp() }
             ListItem(
                 modifier = if (modifier == Modifier) modifier else modifier.focusable(),
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                supportingContent = identity?.let { value -> { Text(value) } },
+                supportingContent = {
+                    Column {
+                        if (identity != null) Text(identity)
+                        Spacer(Modifier.height(policySpace))
+                    }
+                },
             ) {
                 Text(label)
             }
+        }
     }
 }
 

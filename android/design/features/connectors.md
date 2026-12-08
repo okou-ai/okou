@@ -167,7 +167,8 @@ The whole row opens the existing [anchored menu](../shared/components.md#menus-p
 and has a 24dp trailing `expand_more`. Use the native touch and focus treatment
 and return focus to the originating row on selection or dismissal. In the
 account panel the account identity is already above the row. Name the control
-`Access policy` there. If the policy cannot be read, retain the account's
+`Access policy` there. Reserve the supporting policy line while the chat
+picker reads a policy. If the policy cannot be read, retain the account's
 identity and use the existing read feedback.
 
 Show workspace scope above the rows. Present the effective policy and time

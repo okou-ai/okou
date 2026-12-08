@@ -965,15 +965,28 @@ class ChatConnectorOptionsTest {
 
         compose.onNodeWithTag("chat-options-connectors").performClick()
         waitTag(calendarTag)
-        compose.onNodeWithTag(calendarTag).performClick()
+        val accountHeading = compose.onNodeWithText("工作日历", useUnmergedTree = true)
+        val repairRow = compose.onNodeWithTag(repairTag)
+        val policyReply = CountDownLatch(1)
+        app.connectors.policyReadReplyGate = policyReply
+        val repairOffset =
+            try {
+                compose.onNodeWithTag(calendarTag).performClick()
+                compose.waitUntil(10_000) { app.connectors.policyReadReplyStarted.count == 0L }
+                waitTag(repairTag)
+                repairRow.getUnclippedBoundsInRoot().top -
+                    accountHeading.getUnclippedBoundsInRoot().top
+            } finally {
+                policyReply.countDown()
+            }
         waitPolicy(primaryPolicy)
 
-        val accountRowHeading =
-            compose.onNodeWithText("工作日历", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val accountRowHeading = accountHeading.getUnclippedBoundsInRoot()
         val scopeNote = compose.activity.getString(R.string.connector_access_scope)
         val scopeFeedback =
             compose.onNodeWithText(scopeNote, useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertEquals(scopeFeedback.left, accountRowHeading.left)
+        assertEquals(repairOffset, repairRow.getUnclippedBoundsInRoot().top - accountRowHeading.top)
     }
 
     private fun openOverview(waitForRows: Boolean = true) {
