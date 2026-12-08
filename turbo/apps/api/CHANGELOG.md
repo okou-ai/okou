@@ -11,6 +11,30 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.187.0](https://github.com/okou-ai/okou/compare/api-v2.186.1...api-v2.187.0) (2026-12-08)
+
+
+### Features
+
+* **chat-events:** add v9 expand columns, retire followup writes, and backfill cron ([#54953](https://github.com/okou-ai/okou/issues/54953)) ([7bed221](https://github.com/okou-ai/okou/commit/7bed2219c7836ac8d7080307cb9eb3c5fe0288ce))
+
+
+### Refactoring
+
+* **api:** read terminal chat events for incomplete round recovery ([#54949](https://github.com/okou-ai/okou/issues/54949)) ([06b837d](https://github.com/okou-ai/okou/commit/06b837d79b3dbddd3d3d7a5b87cd94408966546e))
+* **db:** drop retired callback and billing attribution columns ([#54944](https://github.com/okou-ai/okou/issues/54944)) ([226bdab](https://github.com/okou-ai/okou/commit/226bdab99c6c6343fe634221f7bccbdae54d8448))
+* remove expired deployment compatibility ([#54937](https://github.com/okou-ai/okou/issues/54937)) ([3be1599](https://github.com/okou-ai/okou/commit/3be159977e9afe21ae14bfa4f937f8dc60a2401f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.175.0
+    * @okouai/core bumped to 8.922.3
+    * @okouai/db bumped to 2.86.0
+    * @okouai/pi-agent-runtime bumped to 1.53.11
+
 ## [2.186.1](https://github.com/okou-ai/okou/compare/api-v2.186.0...api-v2.186.1) (2026-12-07)
 
 

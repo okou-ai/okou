@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1238.0](https://github.com/okou-ai/okou/compare/app-v0.1237.2...app-v0.1238.0) (2026-12-08)
+
+
+### Features
+
+* **app:** render unbound workspace button as icon without divider ([#54948](https://github.com/okou-ai/okou/issues/54948)) ([00108fd](https://github.com/okou-ai/okou/commit/00108fdf949b79aa4036232438562a613cabc2fa))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.175.0
+    * @okouai/core bumped to 8.922.3
+    * @okouai/ui bumped to 1.27.3
+
 ## [0.1237.2](https://github.com/okou-ai/okou/compare/app-v0.1237.1...app-v0.1237.2) (2026-12-07)
 
 
