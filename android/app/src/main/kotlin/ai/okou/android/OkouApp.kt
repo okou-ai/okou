@@ -905,6 +905,7 @@ internal fun OkouApp(
         }
     }
 
+    val chatFilterFocus = remember { FocusRequester() }
     val settingsFocus = remember { FocusRequester() }
     val searchEntryFocus = remember { FocusRequester() }
     var handoff by remember { mutableStateOf<Job?>(null) }
@@ -2763,6 +2764,7 @@ internal fun OkouApp(
                         selectFilter = listOwner?.let { it::selectFilter },
                         markAllRead = chats?.let { it::markAllRead },
                         update = updateToolbarAction.takeIf { showList },
+                        filterFocus = chatFilterFocus,
                         settingsFocus = settingsFocus,
                         openSettings = { restore ->
                             cancelNotificationRouting()
@@ -2781,7 +2783,10 @@ internal fun OkouApp(
                 }
                 if (namePresentation?.restoreCreationFocus == true) {
                     LaunchedEffect(namePresentation) {
-                        settingsFocus.requestFocus()
+                        val anchor =
+                            if (showList && updateToolbarAction == null) chatFilterFocus
+                            else settingsFocus
+                        anchor.requestFocus()
                         namePresentation.finishCreationFocus()
                     }
                 }

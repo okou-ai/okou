@@ -253,6 +253,7 @@ class ChatListMenuStabilityTest {
             )
         compose.setContent {
             OkouTheme {
+                val filterFocus = remember { FocusRequester() }
                 val settingsFocus = remember { FocusRequester() }
                 Row {
                     WorkspaceToolbarActions(
@@ -261,6 +262,7 @@ class ChatListMenuStabilityTest {
                         selectFilter = if (filterEnabled.value) ({}) else null,
                         markAllRead = {},
                         update = update.value,
+                        filterFocus = filterFocus,
                         settingsFocus = settingsFocus,
                         openSettings = {},
                         openProjectCreation = {},

@@ -451,20 +451,10 @@ class OkouAppTest {
         compose.onNodeWithContentDescription("More actions").assertIsDisplayed()
         compose.onNodeWithContentDescription("Filter").performClick()
         compose.onNodeWithText("Inbox").assertIsSelected().assertHeightIsEqualTo(48.dp)
-        compose
-            .onNodeWithTag("workspace_popup")
-            .assertWidthIsEqualTo(244.dp)
-            .assertHeightIsEqualTo(267.dp)
-        compose.onNodeWithText("Mark all as read").assertIsNotEnabled()
-        val bulkActionLabel = compose.onNodeWithText("Mark all as read", useUnmergedTree = true)
-        val labelStart = bulkActionLabel.getUnclippedBoundsInRoot().left
-        for (label in listOf("Inbox", "Unread", "Archived", "Muted")) {
-            val option = compose.onNodeWithText(label, useUnmergedTree = true)
-            assertEquals(labelStart, option.getUnclippedBoundsInRoot().left)
-        }
+        assertProjectFilterMenu()
         compose.onNodeWithText("Archived").performClick()
         compose.onNodeWithContentDescription("More actions").performClick()
-        assertNewProjectMenuAlignment(iconIndex = 0)
+        compose.onNodeWithText("New Project").assertDoesNotExist()
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Display mode").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
@@ -489,16 +479,24 @@ class OkouAppTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun updateOverflowOpensTheSameFilterMenu() {
         render(updateState = { availableUpdate })
-        compose.onNodeWithContentDescription("More actions").performClick()
+        val more = compose.onNodeWithContentDescription("More actions")
+        more.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        more.performClick()
         compose
             .onNodeWithTag("workspace_popup")
             .assertWidthIsEqualTo(244.dp)
-            .assertHeightIsEqualTo(160.dp)
+            .assertHeightIsEqualTo(112.dp)
         val filter = compose.onNodeWithText("Filter").getUnclippedBoundsInRoot()
-        val project = compose.onNodeWithText("New Project").getUnclippedBoundsInRoot()
         val settings = compose.onNodeWithText("Settings").getUnclippedBoundsInRoot()
-        assertTrue(filter.top < project.top && project.top < settings.top)
-        assertNewProjectMenuAlignment(iconIndex = 1)
+        assertTrue(filter.top < settings.top)
+        compose.onNodeWithText("New Project").assertDoesNotExist()
+        compose.onNodeWithText("Filter").performClick()
+        assertProjectFilterMenu()
+        compose.onNodeWithText("New Project").performClick()
+        compose.onNodeWithContentDescription("Project name").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        more.assertIsFocused()
+        more.performClick()
         compose.onNodeWithText("Filter").performClick()
         compose.onNodeWithText("Inbox").assertIsSelected()
         compose.onNodeWithText("Mark all as read").assertIsNotEnabled()
@@ -514,15 +512,32 @@ class OkouAppTest {
         compose.onNodeWithTag("chat_filter_heading").assertDoesNotExist()
     }
 
-    private fun assertNewProjectMenuAlignment(iconIndex: Int) {
-        val leadingIcons =
-            compose.onAllNodesWithTag("workspace_menu_leading_icon", useUnmergedTree = true)
+    private fun assertProjectFilterMenu() {
+        compose
+            .onNodeWithTag("workspace_popup")
+            .assertWidthIsEqualTo(244.dp)
+            .assertHeightIsEqualTo(326.dp)
+        val project = compose.onNodeWithText("New Project").getUnclippedBoundsInRoot()
+        val bulk =
+            compose
+                .onNodeWithText("Mark all as read")
+                .assertIsNotEnabled()
+                .getUnclippedBoundsInRoot()
+        val inbox = compose.onNodeWithText("Inbox").getUnclippedBoundsInRoot()
+        assertEquals(11.dp, inbox.top - bulk.bottom)
+        val muted = compose.onNodeWithText("Muted").getUnclippedBoundsInRoot()
+        assertEquals(11.dp, project.top - muted.bottom)
         val projectIcon =
-            leadingIcons[iconIndex].assertWidthIsEqualTo(18.dp).assertHeightIsEqualTo(18.dp)
+            compose
+                .onAllNodesWithTag("workspace_menu_leading_icon", useUnmergedTree = true)[5]
+                .assertWidthIsEqualTo(18.dp)
+                .assertHeightIsEqualTo(18.dp)
         val projectText = compose.onNodeWithText("New Project", useUnmergedTree = true)
-        val settingsText = compose.onNodeWithText("Settings", useUnmergedTree = true)
         val labelStart = projectText.getUnclippedBoundsInRoot().left
-        assertEquals(settingsText.getUnclippedBoundsInRoot().left, labelStart)
+        for (label in listOf("Mark all as read", "Inbox", "Unread", "Archived", "Muted")) {
+            val option = compose.onNodeWithText(label, useUnmergedTree = true)
+            assertEquals(labelStart, option.getUnclippedBoundsInRoot().left)
+        }
         assertEquals(15.dp, labelStart - projectIcon.getUnclippedBoundsInRoot().right)
     }
 

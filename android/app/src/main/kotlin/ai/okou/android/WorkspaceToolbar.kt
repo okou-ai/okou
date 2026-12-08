@@ -279,16 +279,17 @@ internal fun WorkspaceToolbarActions(
     selectFilter: ((ChatListFilter) -> Unit)?,
     markAllRead: (() -> Unit)?,
     update: UpdateToolbarAction?,
+    filterFocus: FocusRequester,
     settingsFocus: FocusRequester,
     openSettings: ((restoreFocus: Boolean) -> Unit)?,
     openProjectCreation: ((restoreFocus: Boolean) -> Unit)?,
 ) {
     val hasUpdate = update != null
     var menu by remember { mutableStateOf<WorkspaceMenuPage?>(null) }
-    val filterFocus = remember { FocusRequester() }
     var restoreMenuFocus by remember { mutableStateOf<FocusRequester?>(null) }
+    var filterFocused by remember { mutableStateOf(false) }
     var anchorFocused by remember { mutableStateOf(false) }
-    var restoreSettingsAnchor by remember { mutableStateOf(false) }
+    var restoreMenuAnchor by remember { mutableStateOf(false) }
     val settingsAnchor =
         Modifier.size(48.dp).focusRequester(settingsFocus).onFocusChanged {
             anchorFocused = it.isFocused
@@ -299,8 +300,7 @@ internal fun WorkspaceToolbarActions(
         when (it) {
             WorkspaceMenuPage.Filter -> showFilter && selectFilter != null
             WorkspaceMenuPage.Overflow ->
-                (showFilter || hasUpdate) &&
-                    (hasUpdate || openSettings != null || openProjectCreation != null)
+                (showFilter || hasUpdate) && (hasUpdate || openSettings != null)
         }
     }
 
@@ -338,19 +338,6 @@ internal fun WorkspaceToolbarActions(
                                 },
                             )
                         }
-                        if (showFilter) {
-                            add(
-                                WorkspaceMenuItem(
-                                    stringResource(R.string.chat_project_create),
-                                    R.drawable.ic_create_new_folder,
-                                    enabled = openProjectCreation != null,
-                                    iconSize = 18.dp,
-                                ) {
-                                    menu = null
-                                    openProjectCreation?.invoke(restoreSettingsAnchor)
-                                },
-                            )
-                        }
                         add(
                             WorkspaceMenuItem(
                                 stringResource(R.string.settings),
@@ -358,7 +345,7 @@ internal fun WorkspaceToolbarActions(
                                 enabled = openSettings != null,
                             ) {
                                 menu = null
-                                openSettings?.invoke(restoreSettingsAnchor)
+                                openSettings?.invoke(restoreMenuAnchor)
                             },
                         )
                     } else {
@@ -385,6 +372,17 @@ internal fun WorkspaceToolbarActions(
                                 },
                             )
                         }
+                        add(
+                            WorkspaceMenuItem(
+                                stringResource(R.string.chat_project_create),
+                                R.drawable.ic_create_new_folder,
+                                enabled = openProjectCreation != null,
+                                iconSize = 18.dp,
+                            ) {
+                                menu = null
+                                openProjectCreation?.invoke(restoreMenuAnchor)
+                            },
+                        )
                     }
                 }
                 WorkspaceMenu(
@@ -405,14 +403,18 @@ internal fun WorkspaceToolbarActions(
             Box {
                 WithButtonFocusOutline(colors.onSurface) {
                     IconButton(
-                        onClick = { menu = WorkspaceMenuPage.Filter },
+                        onClick = {
+                            restoreMenuAnchor = filterFocused
+                            menu = WorkspaceMenuPage.Filter
+                        },
                         enabled = selectFilter != null,
                         colors =
                             IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
                         modifier =
-                            Modifier.size(48.dp).focusRequester(filterFocus).semantics {
-                                stateDescription = currentFilter
-                            },
+                            Modifier.size(48.dp)
+                                .focusRequester(filterFocus)
+                                .onFocusChanged { filterFocused = it.isFocused }
+                                .semantics { stateDescription = currentFilter },
                     ) {
                         Icon(
                             painterResource(R.drawable.ic_filter_list),
@@ -435,9 +437,9 @@ internal fun WorkspaceToolbarActions(
                             if (hasUpdate && showFilter) stateDescription = currentFilter
                         },
                     colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
-                    enabled = hasUpdate || openSettings != null || openProjectCreation != null,
+                    enabled = hasUpdate || openSettings != null,
                     onClick = {
-                        restoreSettingsAnchor = anchorFocused
+                        restoreMenuAnchor = anchorFocused
                         menu = WorkspaceMenuPage.Overflow
                     },
                 ) {
@@ -717,8 +719,10 @@ private fun WorkspaceMenuItems(
             key(itemKeys[0]) { row(0) }
             HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
             Column(Modifier.selectableGroup()) {
-                for (index in 1..items.lastIndex) key(itemKeys[index]) { row(index) }
+                for (index in 1 until items.lastIndex) key(itemKeys[index]) { row(index) }
             }
+            HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
+            key(itemKeys.last()) { row(items.lastIndex) }
         } else {
             for (index in items.indices) {
                 if (index == separatorBefore)
