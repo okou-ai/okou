@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.99.1](https://github.com/okou-ai/okou/compare/android-v0.99.0...android-v0.99.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **android:** preserve drafts across pending ime updates ([#54981](https://github.com/okou-ai/okou/issues/54981)) ([3c747a5](https://github.com/okou-ai/okou/commit/3c747a53938cc78be9944f7290712b773d2f053f))
+
 ## [0.99.0](https://github.com/okou-ai/okou/compare/android-v0.98.1...android-v0.99.0) (2026-12-08)
 
 
