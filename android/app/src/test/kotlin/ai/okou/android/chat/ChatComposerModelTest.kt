@@ -1476,6 +1476,43 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
     }
 
     @Test
+    fun retiredWorkspaceAndStaleChildCannotAcknowledgeAProjectIntent() =
+        check { service, store, create ->
+            val target = ComposerTarget()
+            val original = create(false, identity)
+            original.open(target)
+            runCurrent()
+            original.edit(target, "First message")
+            original.selectDestination(target, DraftSendDestination(projectName = "Interviews"))
+            original.send(target)
+            runCurrent()
+            val request = service.firstInputs.single()
+            val project = request.destination as SendRequestVariant4DestinationVariant3
+            val child = NewProjectChild(request.clientThreadId, project.name)
+            val intent = mapOf(project.projectId to child)
+            assertEquals(intent, store.load(identity).journal.awaitingProjectChildren)
+
+            original.acknowledgeProjectChildren(
+                mapOf(project.projectId to child.copy(threadId = CHAT_PERSONAL)),
+            )
+            assertEquals(intent, store.load(identity).journal.awaitingProjectChildren)
+
+            val replacementIdentity = identity.copy(workspaceId = "org-b")
+            val replacement = create(true, replacementIdentity)
+            replacement.open(target)
+            runCurrent()
+            original.acknowledgeProjectChildren(intent)
+            assertEquals(intent, store.load(identity).journal.awaitingProjectChildren)
+            assertTrue(store.load(replacementIdentity).journal.awaitingProjectChildren.isEmpty())
+
+            val reopened = create(true, identity)
+            reopened.open(target)
+            runCurrent()
+            reopened.acknowledgeProjectChildren(intent)
+            assertTrue(store.load(identity).journal.awaitingProjectChildren.isEmpty())
+        }
+
+    @Test
     fun ambiguousReplayConflictKeepsCheckingTheOriginalFirstInputAutomatically() =
         check { service, _, create ->
             val target = ComposerTarget()

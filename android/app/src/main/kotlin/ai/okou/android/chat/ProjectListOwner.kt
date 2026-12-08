@@ -564,7 +564,7 @@ internal class ProjectListOwner(
         hasProjectReceipt(eventId) ||
             (state.source == ChatListSource.Network && confirmedRows().none { it.id == id })
 
-    fun deleteProject(id: String) {
+    fun deleteProject(id: String, onDeleting: () -> Unit) {
         val snapshot = state
         if (
             !current() ||
@@ -574,6 +574,7 @@ internal class ProjectListOwner(
         )
             return
         val eventId = newProjectOperationId(wallMillis())
+        onDeleting()
         publishProjects(
             snapshot.copy(
                 deletingId = id,

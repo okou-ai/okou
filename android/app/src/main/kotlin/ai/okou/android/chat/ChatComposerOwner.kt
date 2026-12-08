@@ -1058,28 +1058,42 @@ internal class ChatComposerOwner(
     fun recoverDeletedProjectNewChat(
         connection: Connection,
         target: ComposerTarget,
-        deletedProjectId: String,
-    ) {
-        if (!connection.current() || target.threadId != null || target.suggestionId != null) return
+        list: ChatListUiState,
+        deletingProjectId: String?,
+    ): Boolean {
+        if (!connection.current() || target.threadId != null || target.suggestionId != null)
+            return false
         val state = mutable.value
-        val journal = state.journal ?: return
-        if (state.firstInputPending) return
-        val current = state.entry(target)
+        val journal = state.journal ?: return false
+        val current = journal.entries[target.key] ?: ComposerEntry()
         if (
             current.pending != null ||
                 current.createdThreadId != null ||
                 current.destinationUnavailable
         )
-            return
+            return false
         val selected = current.sendDestination
         val effectiveProjectId = if (selected != null) selected.projectId else target.projectId
+        fun isDeleted(id: String): Boolean =
+            id !in journal.awaitingProjectChildren &&
+                if (deletingProjectId != null) id == deletingProjectId
+                else
+                    list.projectList.isDeleting(id) ||
+                        (list.projectsSource == ChatListSource.Network &&
+                            list.projectsPhase == ChatReadPhase.Ready &&
+                            list.projects.none { it.id == id })
+        val deletedProjectId =
+            effectiveProjectId?.takeIf(::isDeleted)
+                ?: target.projectId?.takeIf(::isDeleted)
+                ?: return false
+        if (state.firstInputPending) return false
         val workspaceKey = ComposerTarget().key
         val migratedDestination =
             when {
                 effectiveProjectId == deletedProjectId -> null
                 target.projectId == deletedProjectId && selected != null ->
                     selected.takeIf { it.projectId != null || it.projectName != null }
-                else -> return
+                else -> return false
             }
         var updated = journal
         if (target.key != workspaceKey && current.sendDestination != null) {
@@ -1099,12 +1113,15 @@ internal class ChatComposerOwner(
                 )
         }
         if (updated !== journal) replace(updated)
+        return true
     }
 
-    fun acknowledgeProjectChildren(connection: Connection, ids: Set<String>) {
+    fun acknowledgeProjectChildren(connection: Connection, children: Map<String, NewProjectChild>) {
         if (!connection.current()) return
         val journal = mutable.value.journal ?: return
-        if (ids.any(journal.awaitingProjectChildren::containsKey))
+        val ids =
+            children.filter { (id, child) -> journal.awaitingProjectChildren[id] == child }.keys
+        if (ids.isNotEmpty())
             replace(journal.copy(awaitingProjectChildren = journal.awaitingProjectChildren - ids))
     }
 

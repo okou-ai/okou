@@ -229,7 +229,7 @@ internal fun ConversationRoute(
     val summarizeRun = activeRun.takeIf {
         execution == HistoryExecution.Running && !missing
     }
-    SideEffect { visit?.showRunActivity(summarizeRun) }
+    LaunchedEffect(visit, summarizeRun) { visit?.showRunActivity(summarizeRun) }
     val activityText =
         visit?.activityText?.collectAsStateWithLifecycle()?.value?.takeIf {
             it.runId == summarizeRun
@@ -248,7 +248,7 @@ internal fun ConversationRoute(
     val completion = presentation.completion.takeIf { !missing && activity == null }
     // Request a follow-up only where it can be inserted, and show it only for the current key.
     val followupKey = completion?.followupKey?.takeIf { onFollowup != null }
-    SideEffect { visit?.showFollowup(followupKey) }
+    LaunchedEffect(visit, followupKey) { visit?.showFollowup(followupKey) }
     // A cached transcript can be laid out before the foreground read visit attaches.
     val followupResult =
         visit?.followup?.collectAsStateWithLifecycle()?.value?.takeIf { it.key == followupKey }

@@ -22,13 +22,10 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerTopInset
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ChatListScreen
-import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ComposerPrefillResult
-import ai.okou.android.chat.ComposerState
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConfirmedProject
@@ -51,14 +48,11 @@ import ai.okou.android.chat.ConversationStopButton
 import ai.okou.android.chat.ConversationStopPlacement
 import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationUiState
-import ai.okou.android.chat.CreateProjectSheet
-import ai.okou.android.chat.ForYouEntry
 import ai.okou.android.chat.ForYouRowKey
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.MessageLinkAnchor
 import ai.okou.android.chat.NewConversationWelcome
-import ai.okou.android.chat.NewProjectChild
 import ai.okou.android.chat.ProjectCreatePhase
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectMoveFocus
@@ -75,13 +69,13 @@ import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.attachmentFocusMessage
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.conversationRunControls
+import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.openConversationWebLink
 import ai.okou.android.chat.projectDestinations
 import ai.okou.android.chat.rememberChatAttachmentPicker
 import ai.okou.android.chat.rememberConversationReadVisit
 import ai.okou.android.chat.rowActions
 import ai.okou.android.chat.triggerFocusMessage
-import ai.okou.android.chat.unconfirmedProjectChildren
 import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.connectors.ConnectorDetailHost
@@ -91,7 +85,6 @@ import ai.okou.android.connectors.DirectConnectorDetailScreen
 import ai.okou.android.foryou.ForYouDirectionMinHeight
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouScreen
-import ai.okou.android.foryou.ForYouState
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.push.NotificationDestination
 import ai.okou.android.push.NotificationTapInbox
@@ -159,7 +152,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -170,7 +162,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -378,7 +369,7 @@ internal fun OkouApp(
     val artifactSource = navigation.artifacts?.sourceId
     val composerInput = composer?.uiState?.collectAsStateWithLifecycle()
     val settings = navigation.settings
-    SideEffect {
+    LaunchedEffect(defaultModel, memberPreferences, settings) {
         defaultModel?.showSettings(settings)
         memberPreferences?.showSettings(settings != null)
     }
@@ -1345,10 +1336,6 @@ internal fun OkouApp(
     var confirmingProjectDelete by remember(chats) { mutableStateOf<String?>(null) }
     val renameEditor = namePresentation?.editor
     val projectCreationEditor = namePresentation?.projectCreation
-    val projectCreation by
-        remember(listState) {
-            derivedStateOf { listState.value.projectList.creation }
-        }
     val renameFocus = namePresentation?.focusReturn
     fun finishRenameFocus(request: WorkspaceRenameTarget) {
         namePresentation?.finishFocus(request)
@@ -2307,8 +2294,9 @@ internal fun OkouApp(
                 runActions?.confirmed?.generation ?: checkNotNull(historyState).value.generation
             rememberConversationReadVisit(listOwner.history, codeThread, generation, visible = true)
         } else null
-    if (codeVisit != null) {
-        SideEffect { conversationReadVisit?.value?.showRunActivity(null) }
+    val suspendedReadVisit = if (codeVisit != null) conversationReadVisit?.value else null
+    LaunchedEffect(suspendedReadVisit) {
+        suspendedReadVisit?.showRunActivity(null)
     }
     if (visibleConversationId != null) {
         DisposableEffect(codeReading, visibleConversationId) {
@@ -2334,22 +2322,13 @@ internal fun OkouApp(
             }
         if (!originVisible) LaunchedEffect(renameFocus) { finishRenameFocus(renameFocus) }
     }
-    if (projectCreationEditor != null) {
-        CreateProjectSheet(
-            projectCreationEditor,
-            projectCreation?.phase,
-            canSubmit = workspaceReady && chats != null,
-            create = { name -> chats?.createProject(name) },
-            dismiss = {
-                val phase = chats?.uiState?.value?.projectList?.creation?.phase
-                if (phase?.inProgress != true && phase != ProjectCreatePhase.Confirmed) {
-                    val retain = phase == ProjectCreatePhase.Unconfirmed
-                    namePresentation.closeProjectCreation(projectCreationEditor, retain)
-                    if (!retain) chats?.dismissProjectCreation()
-                }
-            },
-        )
-    }
+    WorkspaceProjectCreationHost(
+        chats,
+        namePresentation,
+        projectExpansion,
+        listState,
+        workspaceReady,
+    )
     val selectedDestination by
         remember(composerInput, newTarget) {
             derivedStateOf(structuralEqualityPolicy()) {
@@ -2362,85 +2341,32 @@ internal fun OkouApp(
                 composerInput?.value?.journal?.awaitingProjectChildren.orEmpty()
             }
         }
-    val composerJournalReady by
-        remember(composerInput) { derivedStateOf { composerInput?.value?.journal != null } }
-    val newTargetDestinationUnavailable by
-        remember(composerInput, newTarget) {
-            derivedStateOf(structuralEqualityPolicy()) {
-                newTarget?.let { composerInput?.value?.entry(it)?.destinationUnavailable } == true
-            }
-        }
-    fun isDeletedNewChatProject(id: String): Boolean =
-        id !in awaitingProjectChildren &&
-            (id in list.deletingProjectIds ||
-                (list.projectsSource == ChatListSource.Network &&
-                    list.projectsPhase == ChatReadPhase.Ready &&
-                    list.projects.none { it.id == id }))
-    val unsentRouteProjectId = newChat?.projectId
-    val unsentEffectiveProjectId =
-        if (selectedDestination != null) selectedDestination?.projectId else unsentRouteProjectId
-    fun recoverUnsentProjectNewChat(deletedId: String) {
+    fun handOffRecoveredProjectDraft(recovered: ComposerTarget) {
         if (
-            hasPendingNotification ||
-                !composerJournalReady ||
-                newTarget == null ||
-                provisionalId != null ||
-                newTargetDestinationUnavailable ||
-                deletedId in awaitingProjectChildren ||
-                (unsentEffectiveProjectId != deletedId && unsentRouteProjectId != deletedId)
-        )
-            return
-        composer?.recoverDeletedProjectNewChat(newTarget, deletedId)
-        if (newChat?.projectId != null && navigation.target == newChat) {
-            conversations.handOffNewChat(newTarget.key)
+            newChat?.projectId != null &&
+                newChat.projectId == recovered.projectId &&
+                navigation.target == newChat
+        ) {
+            conversations.handOffNewChat(recovered.key)
             navigation = navigation.copy(target = WorkspaceTarget.NewChat(null))
         }
     }
-    val deletedUnsentProjectId =
-        if (
-            !composerJournalReady ||
-                newTarget == null ||
-                provisionalId != null ||
-                newTargetDestinationUnavailable
-        )
-            null
-        else
-            unsentEffectiveProjectId?.takeIf(::isDeletedNewChatProject)
-                ?: unsentRouteProjectId?.takeIf(::isDeletedNewChatProject)
-    LaunchedEffect(composer, newTarget, newChat, deletedUnsentProjectId, hasPendingNotification) {
-        deletedUnsentProjectId?.let(::recoverUnsentProjectNewChat)
-    }
+    WorkspaceProjectDraftRecovery(
+        composer,
+        listOwner,
+        newTarget,
+        hasPendingNotification,
+        isActive = { draft ->
+            when (val route = navigation.target) {
+                is WorkspaceTarget.NewChat -> route.projectId == draft.projectId
+                WorkspaceTarget.List -> wideWelcome && draft.projectId == null
+                else -> false
+            }
+        },
+        onRecovered = ::handOffRecoveredProjectDraft,
+    )
     // Workflow pages also show feedback from chat operations.
     if (chats != null) {
-        val creation = projectCreation
-        if (creation?.phase == ProjectCreatePhase.Confirmed) {
-            val filter = listState.value.filter
-            LaunchedEffect(creation, filter, projectCreationEditor) {
-                if (
-                    projectCreationEditor != null &&
-                        normalizedRenameName(projectCreationEditor.field.input.text) !=
-                            creation.name
-                ) {
-                    chats.dismissProjectCreation()
-                    return@LaunchedEffect
-                }
-                val projectId =
-                    creation.id.takeIf { id ->
-                        projectCreationEditor != null &&
-                            listState.value.projects.any { it.id == id }
-                    }
-                if (projectId != null) {
-                    if (filter != ChatListFilter.Inbox) {
-                        chats.selectFilter(ChatListFilter.Inbox)
-                        return@LaunchedEffect
-                    }
-                    keyboard?.hide()
-                    projectExpansion?.setExpanded(projectId, true)
-                }
-                namePresentation?.finishProjectCreation(projectId)
-                chats.dismissProjectCreation()
-            }
-        }
         WorkspaceChatFeedback(
             chats,
             listState,
@@ -2473,10 +2399,8 @@ internal fun OkouApp(
             dismissProjectDelete = { confirmingProjectDelete = null },
             confirmProjectDelete = { id ->
                 confirmingProjectDelete = null
-                chats.deleteProject(id)
-                if (id in chats.uiState.value.projectList.deletingProjectIds) {
-                    recoverUnsentProjectNewChat(id)
-                }
+                val draft = newTarget.takeUnless { hasPendingNotification }
+                deleteWorkspaceProject(chats, composer, id, draft, ::handOffRecoveredProjectDraft)
             },
             renameEditor = renameEditor,
             dismissRename = { namePresentation?.dismiss(it) },
@@ -4023,175 +3947,11 @@ internal fun OkouApp(
     }
 }
 
-@Composable
-private fun WorkspaceChatListPane(
-    listState: State<ChatListUiState>,
-    listOwner: ChatListModel?,
-    chats: ChatListModel?,
-    cachedStartupChats: ChatListModel?,
-    composer: ChatComposerModel?,
-    composerInput: State<ComposerState>?,
-    projectExpansion: ProjectExpansionModel?,
-    namePresentation: WorkspaceNamePresentation?,
-    forYouState: State<ForYouState>?,
-    awaitingProjectChildren: Map<String, NewProjectChild>,
-    provisionalChats: List<ProvisionalChat>,
-    listPositions: List<LazyListState>,
-    listUndoFocus: DirectoryReturnFocus,
-    moveFocus: ProjectMoveFocus?,
-    confirmingProjectDelete: String?,
-    selectedChatId: String?,
-    wide: Boolean,
-    forYouVisible: Boolean,
-    shareEpoch: Int,
-    startupRecovery: (@Composable () -> Unit)?,
-    snackbar: SnackbarHostState,
-    listToolbar: @Composable () -> Unit,
-    onOpenChat: (ConfirmedChat) -> Unit,
-    onOpenProvisionalChat: (ProvisionalChat) -> Unit,
-    onRowAction: (String, ChatRowAction) -> Unit,
-    onRequestMove: (String) -> Unit,
-    onMoveFocusFinished: (ProjectMoveFocus) -> Unit,
-    onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
-    onConfirmProjectDelete: (String) -> Unit,
-    onNewChat: (String?) -> Unit,
-    onOpenForYou: () -> Unit,
-) {
-    if (wide) listToolbar()
-    val observed = listState.value
-    val pendingProjectChildren by
-        remember(composerInput) {
-            derivedStateOf(structuralEqualityPolicy()) {
-                composerInput?.value?.journal?.unconfirmedProjectChildren().orEmpty()
-            }
-        }
-    val confirmedChildren =
-        awaitingProjectChildren
-            .mapNotNull { (id, child) ->
-                observed.confirmedThreads.firstOrNull { it.id == child.threadId }?.let { id to it }
-            }
-            .toMap()
-    val expandProjects =
-        confirmedChildren
-            .filter { (id, child) ->
-                child.hidden != true &&
-                    child.projectId == id &&
-                    observed.projects.any { it.id == id }
-            }
-            .keys
-    val retiredChildren =
-        confirmedChildren
-            .filter { (id, child) -> child.hidden == true || child.projectId != id }
-            .keys
-    val settledProjects = expandProjects + retiredChildren
-    LaunchedEffect(composer, settledProjects, expandProjects) {
-        if (settledProjects.isNotEmpty()) {
-            expandProjects.forEach { projectExpansion?.setExpanded(it, true) }
-            composer?.acknowledgeProjectChildren(settledProjects)
-        }
-    }
-    val missingChildren =
-        if (observed.listPhase == ChatReadPhase.Ready)
-            awaitingProjectChildren - confirmedChildren.keys
-        else emptyMap()
-    if (chats != null && composer != null && missingChildren.isNotEmpty()) {
-        LaunchedEffect(chats, composer, missingChildren, observed.confirmedAt) {
-            for ((id, child) in missingChildren) {
-                if (chats.acceptedChatIsMissing(child.threadId) == true)
-                    composer.acknowledgeProjectChildren(setOf(id))
-            }
-        }
-    }
-    val hiddenGroups = (awaitingProjectChildren - settledProjects) + pendingProjectChildren
-    val list =
-        if (hiddenGroups.isEmpty()) observed
-        else
-            observed.copy(
-                threads =
-                    observed.threads.filterNot {
-                        hiddenGroups.values.any { child -> child.threadId == it.id }
-                    },
-                projectList =
-                    observed.projectList.copy(
-                        rows = observed.projects.filterNot { it.id in hiddenGroups },
-                    ),
-            )
-    val forYouUnreadCount by
-        remember(forYouState) {
-            derivedStateOf(structuralEqualityPolicy()) { forYouState?.value?.unreadCount }
-        }
-    key(shareEpoch) {
-        ChatListScreen(
-            list,
-            composerInput,
-            onOpenChat,
-            provisionalChats,
-            onOpenProvisionalChat,
-            onRowAction,
-            onRequestMove,
-            moveFocus = moveFocus,
-            onMoveFocusFinished = onMoveFocusFinished,
-            renameThread = { id, restore ->
-                namePresentation?.openChat(
-                    id,
-                    fromConversation = false,
-                    restoreFocus = restore,
-                    list = listState.value,
-                )
-            },
-            renameProject = { id, restore ->
-                namePresentation?.openProject(id, restore, listState.value)
-            },
-            setProjectArchived = { id, archived ->
-                chats?.setProjectArchived(id, archived) == true
-            },
-            stepProject = { id, up -> chats?.stepProject(id, up) == true },
-            renamingProjectId =
-                (namePresentation?.editor?.target as? WorkspaceRenameTarget.Project)?.id,
-            renameFocus = namePresentation?.focusReturn,
-            onRenameFocusFinished = onRenameFocusFinished,
-            requestDeleteProject = onConfirmProjectDelete,
-            confirmingProjectDelete = confirmingProjectDelete,
-            projectExpansion = projectExpansion,
-            listState = listPositions[list.filter.ordinal],
-            expandProjects = expandProjects,
-            undoReturnFocus = listUndoFocus,
-            newChat = onNewChat,
-            showInbox = { listOwner?.selectFilter(ChatListFilter.Inbox) },
-            selectedChatId = selectedChatId,
-            wide = wide,
-            newChatEnabled = composer != null,
-            chatActionsEnabled = chats != null,
-            cachedRowsOpen = cachedStartupChats != null,
-            startupSyncPending = cachedStartupChats != null && startupRecovery == null,
-            startupPending = chats == null && startupRecovery == null,
-            startupRecovery = startupRecovery,
-            dismissProjectRenameRejection = { chats?.dismissProjectRenameRejection(it) },
-            forYou =
-                forYouUnreadCount?.let { unreadCount ->
-                    ForYouEntry(unreadCount, wide && forYouVisible, onOpenForYou)
-                },
-            feedback = {
-                WorkspaceFeedbackHost(
-                    snackbar,
-                    Modifier.testTag("chat_list_feedback"),
-                    restorePaneFocus = { threadId ->
-                        listUndoFocus.returningFrom(threadId.orEmpty(), InputMode.Keyboard)
-                    },
-                )
-            },
-        )
-    }
-}
-
 internal data class WorkspaceChatNavigation(
     val threads: List<ConfirmedChat>,
     val projects: List<ConfirmedProject>,
-    val deletingProjectIds: Set<String>,
     val acceptedNewChats: List<ProvisionalChat>,
     val listPhase: ChatReadPhase,
-    val projectsPhase: ChatReadPhase,
-    val projectsSource: ChatListSource?,
 )
 
 @Composable
@@ -4204,11 +3964,8 @@ internal fun rememberWorkspaceChatNavigation(
             WorkspaceChatNavigation(
                 list.threads,
                 list.projects,
-                list.projectList.deletingProjectIds,
                 list.acceptedNewChats,
                 list.listPhase,
-                list.projectsPhase,
-                list.projectsSource,
             )
         }
     }

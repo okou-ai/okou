@@ -830,6 +830,7 @@ class SessionModel(
                         chats.history,
                         chats,
                         onMessageAccepted = { mutableMessageAccepted.tryEmit(Unit) },
+                        projectExpansion = projectExpansion,
                     )
                 }
                 val forYou =
