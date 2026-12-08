@@ -1182,6 +1182,22 @@ async function readCapturedComputerAccess(
   return result.value;
 }
 
+/**
+ * The speculative host lookup runs before the thread is read, so it cannot
+ * recognize an echo of the stored binding. Drop it for that echo so the send
+ * resolves against the thread. Remove with the echo fallback in
+ * requestedThreadComputerAccess$.
+ */
+function speculativeHostAccessFor(
+  current: ThreadComputerAccess,
+  body: NormalSendBody,
+  host: Parameters<typeof readCapturedComputerAccess>[0] | undefined,
+) {
+  return body.computerUseHostId === current.computerUseHostId
+    ? undefined
+    : host;
+}
+
 const resolveSendThread$ = command(
   async (
     { get, set },
@@ -1217,18 +1233,14 @@ const resolveSendThread$ = command(
       if ("status" in runSettings) {
         return runSettings;
       }
-      // The speculative host lookup runs before the thread is read, so it
-      // cannot recognize an echo of the stored binding. Resolve that echo
-      // against the thread; remove with the echo fallback in
-      // requestedThreadComputerAccess$.
-      const computerAccess =
-        args.host && args.body.computerUseHostId !== current.computerUseHostId
-          ? await readCapturedComputerAccess(args.host, signal)
-          : await set(
-              requestedThreadComputerAccess$,
-              { ...member, body: args.body, current },
-              signal,
-            );
+      const host = speculativeHostAccessFor(current, args.body, args.host);
+      const computerAccess = host
+        ? await readCapturedComputerAccess(host, signal)
+        : await set(
+            requestedThreadComputerAccess$,
+            { ...member, body: args.body, current },
+            signal,
+          );
       if ("status" in computerAccess) {
         return computerAccess;
       }
