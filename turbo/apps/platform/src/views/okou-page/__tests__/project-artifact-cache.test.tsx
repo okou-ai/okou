@@ -173,9 +173,9 @@ async function dismissMentions(text: string) {
   });
 }
 
-test("complete Project directories load on first mention and survive typing, Chat switches, and A to B to A", async () => {
-  const workspace = artifactWorkspace(950);
-  const { atlas, beacon, first, sibling, other } = workspace;
+async function openProjectArtifactPage(caseId: number) {
+  const workspace = artifactWorkspace(caseId);
+  const { atlas, first, sibling, other } = workspace;
   const atlasPlan = artifact("Atlas launch plan", sibling),
     atlasMetrics = artifact("Atlas metrics", first),
     beaconPlan = artifact("Beacon launch plan", other);
@@ -198,7 +198,13 @@ test("complete Project directories load on first mention and survive typing, Cha
     first.title!,
   );
   expect(requests).toHaveLength(0);
+  return { workspace, editor, atlasPlan, atlasMetrics, beaconPlan, requests };
+}
 
+test("loads a complete Project directory on first mention and reuses it while typing and switching Chats", async () => {
+  const { workspace, editor, atlasPlan, atlasMetrics, requests } =
+    await openProjectArtifactPage(950);
+  const { atlas, sibling } = workspace;
   await fill(editor, "Review @");
   let panel = await findArtifactMenu(atlasPlan.title);
   expect(within(panel).getByText(atlasMetrics.title)).toBeInTheDocument();
@@ -220,13 +226,23 @@ test("complete Project directories load on first mention and survive typing, Cha
   await findArtifactMenu(atlasPlan.title);
   expect(requests).toHaveLength(1);
 
-  // The first chat restores its draft when we return to it.
-  await dismissMentions("Atlas draft");
   const siblingEditor = await openChat(sibling, atlas.name);
   await fill(siblingEditor, "@");
   panel = await findArtifactMenu(atlasPlan.title);
   expect(within(panel).getByText(atlasMetrics.title)).toBeInTheDocument();
   expect(requests).toHaveLength(1);
+});
+
+test("reuses the first Project directory after switching to another Project and back", async () => {
+  const { workspace, editor, atlasPlan, atlasMetrics, beaconPlan, requests } =
+    await openProjectArtifactPage(955);
+  const { atlas, beacon, first, other } = workspace;
+  await fill(editor, "@");
+  let panel = await findArtifactMenu(atlasPlan.title);
+  expect(within(panel).getByText(atlasMetrics.title)).toBeInTheDocument();
+  expect(requests).toHaveLength(1);
+  // Keep the restored draft from opening a mention on return.
+  await dismissMentions("Atlas draft");
 
   const otherEditor = await openChat(other, beacon.name);
   expect(requests).toHaveLength(1);
