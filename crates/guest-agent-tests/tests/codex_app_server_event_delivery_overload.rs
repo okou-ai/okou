@@ -13,7 +13,7 @@ async fn codex_app_server_event_delivery_count_overload_keeps_recent_events()
 -> Result<(), Box<dyn std::error::Error>> {
     let mock = common::build_and_locate_mock_codex()?;
     let tmp = tempfile::tempdir()?;
-    let mut server = common::ControlledHttpServer::start().await?;
+    let mut server = common::ControlledHttpServer::start_without_recording().await?;
 
     unsafe {
         common::setup_codex_app_server_env(
