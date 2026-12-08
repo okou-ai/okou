@@ -387,6 +387,21 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             hint.assertDoesNotExist()
             compose.onNodeWithText("Interviews").assertIsDisplayed()
             messageDelivery(eventId, "Sending…").assertDoesNotExist()
+            compose.onNodeWithTag("chat_list").assertDoesNotExist()
+            val workspace = compose.runOnIdle {
+                checkNotNull(
+                    ViewModelProvider(compose.activity)[SessionModel::class.java]
+                        .uiState
+                        .value
+                        .ready,
+                )
+            }
+            awaitConversation {
+                workspace.projectExpansion.state.value.expandedIds?.contains(projectId) == true &&
+                    workspace.composer.uiState.value.journal
+                        ?.awaitingProjectChildren
+                        ?.containsKey(projectId) == false
+            }
             compose.onNodeWithContentDescription("Back").performClick()
             compose.waitUntilExactlyOneExists(hasText("Interviews"), 10_000)
             compose.onNodeWithTag("chat_$threadId").assertIsDisplayed()
@@ -396,6 +411,55 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             releaseList.countDown()
             releaseRetryCheck.countDown()
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
+    fun anAcceptedProjectChildSettlesWhileWideSearchReplacesTheList() {
+        val app = compose.activity.application as ProjectComposerRootApplication
+        app.contextGate.countDown()
+        captureOwners()
+        awaitConversation { editor?.uiState?.value?.journal != null }
+        hint.performTouchInput { click() }
+        compose.onNodeWithText("New project", ignoreCase = true).performClick()
+        compose
+            .onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("create_project_sheet")))
+            .performTextInput("Interviews")
+        compose.onNodeWithText("Use this name").performClick()
+        input.performTextInput("First message for Interviews")
+        compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
+        awaitConversation { app.fixture.created.size == 1 }
+        val projectId = app.fixture.created.single().getValue("projectId").jsonPrimitive.content
+        app.sendGate.countDown()
+        val workspace = compose.runOnIdle {
+            checkNotNull(
+                ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
+            )
+        }
+        awaitConversation {
+            workspace.composer.uiState.value.journal
+                ?.awaitingProjectChildren
+                ?.containsKey(projectId) == true
+        }
+
+        compose.onNodeWithTag("workspace_search_entry").performClick()
+        compose.onNodeWithTag("chat_search_query").assertIsDisplayed()
+        compose.onNodeWithTag("chat_list").assertDoesNotExist()
+        app.fixture.chats.projectEvents = { request ->
+            val event =
+                if (request.requestUrl?.queryParameter("sinceSeqId") == "0")
+                    """{"id":"$projectId","seqId":1,"projectId":"$projectId","kind":"created","name":"Interviews","createdAt":"$CHAT_DATE"}"""
+                else ""
+            jsonResponse("""{"events":[$event],"hasMore":false}""")
+        }
+        compose.runOnIdle { workspace.chats.invalidateProjectMetadata() }
+        awaitConversation {
+            workspace.projectExpansion.state.value.expandedIds?.contains(projectId) == true &&
+                workspace.composer.uiState.value.journal
+                    ?.awaitingProjectChildren
+                    ?.containsKey(projectId) == false
+        }
+        compose.onNodeWithTag("chat_search_query").assertIsDisplayed()
     }
 
     @Test

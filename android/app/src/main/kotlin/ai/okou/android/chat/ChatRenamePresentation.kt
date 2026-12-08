@@ -93,7 +93,25 @@ class WorkspaceNamePresentation : ViewModel() {
         restoreCreationFocus = editor.restoreFocus
     }
 
-    internal fun finishProjectCreation(createdId: String?) {
+    internal fun settleProjectCreation(
+        chats: ChatListModel,
+        creation: ProjectCreation,
+        expansion: ProjectExpansionModel?,
+    ): Boolean {
+        val editor = projectCreation
+        val matches =
+            editor != null && normalizedRenameName(editor.field.input.text) == creation.name
+        val projectId =
+            creation.id.takeIf { id ->
+                matches && chats.uiState.value.projects.any { it.id == id }
+            }
+        if (!chats.settleProjectCreation(creation, expand = projectId != null, expansion))
+            return false
+        if (editor == null || matches) finishProjectCreation(projectId)
+        return projectId != null
+    }
+
+    private fun finishProjectCreation(createdId: String?) {
         projectCreation?.let { editor ->
             if (createdId == null) restoreCreationFocus = editor.restoreFocus
             else focusReturn = WorkspaceRenameTarget.Project(createdId, newlyCreated = true)

@@ -2344,11 +2344,31 @@ class ChatListModel(
 
     internal fun dismissProjectCreation() = projectOwner.dismissProjectCreation()
 
+    internal fun settleProjectCreation(
+        creation: ProjectCreation,
+        expand: Boolean,
+        expansion: ProjectExpansionModel?,
+    ): Boolean {
+        val state = mutable.value
+        if (
+            !current() ||
+                creation.phase != ProjectCreatePhase.Confirmed ||
+                state.projectList.creation != creation
+        )
+            return false
+        if (expand && state.projects.any { it.id == creation.id }) {
+            selectFilter(ChatListFilter.Inbox)
+            expansion?.setExpanded(creation.id, true)
+        }
+        projectOwner.dismissProjectCreation()
+        return true
+    }
+
     internal fun dismissProjectRenameRejection(rejection: ProjectRenameRejection) =
         projectOwner.dismissProjectRenameRejection(rejection)
 
-    internal fun deleteProject(id: String) {
-        if (mutable.value.canDeleteProject(id)) projectOwner.deleteProject(id)
+    internal fun deleteProject(id: String, onDeleting: () -> Unit = {}) {
+        if (mutable.value.canDeleteProject(id)) projectOwner.deleteProject(id, onDeleting)
     }
 
     internal fun dismissProjectDeleteFeedback(feedback: ProjectDeleteFeedback) =
