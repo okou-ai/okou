@@ -718,6 +718,33 @@ class PromotionTest(unittest.TestCase):
             ).is_file()
         )
 
+    def test_publication_waits_for_pending_step_results_on_completed_jobs(self):
+        record = self.records["123"]
+        record["nextJobs"] = json.loads(json.dumps(record["jobs"]))
+        record["jobs"][0]["status"] = "completed"
+        record["jobs"][0]["conclusion"] = "success"
+        record["jobs"][0]["steps"][0]["status"] = "pending"
+        record["jobs"][0]["steps"][0]["conclusion"] = None
+        record["jobs"][2]["status"] = "completed"
+        record["jobs"][2]["conclusion"] = "success"
+        record["jobs"][2]["steps"][0]["status"] = "queued"
+        record["jobs"][2]["steps"][0]["conclusion"] = None
+        self.save_records()
+        self.cli("publish", self.work)
+        self.assertTrue(self.ready().is_file())
+
+    def test_pending_step_that_settles_to_skipped_cannot_publish(self):
+        record = self.records["123"]
+        record["nextJobs"] = json.loads(json.dumps(record["jobs"]))
+        record["nextJobs"][0]["steps"][0]["conclusion"] = "skipped"
+        record["jobs"][0]["status"] = "completed"
+        record["jobs"][0]["conclusion"] = "success"
+        record["jobs"][0]["steps"][0]["status"] = "in_progress"
+        record["jobs"][0]["steps"][0]["conclusion"] = None
+        self.save_records()
+        self.cli("publish", self.work, error="did not pass")
+        self.assertFalse(self.ready().exists())
+
     def test_release_rerun_preserves_test_evidence_from_another_attempt(self):
         # Reruns keep the same commit. The release-only first attempt runs tests;
         # the second can reuse its proof while rerunning the native archive jobs.

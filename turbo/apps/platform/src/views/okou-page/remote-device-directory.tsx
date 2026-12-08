@@ -29,10 +29,8 @@ import {
 } from "@okouai/ui";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   CheckCircle2,
-  ChevronDown,
   Info,
   MoreHorizontal,
   ChevronRight,
@@ -47,24 +45,22 @@ import {
 import type { FormEvent } from "react";
 import { i18n } from "../../i18n/index.ts";
 import { useTranslation } from "react-i18next";
-import { formatRelativeTimestamp } from "../../i18n/format.ts";
 import {
-  durationUnitFormats$,
+  formatLocalDateTime,
+  formatRelativeTimestamp,
+} from "../../i18n/format.ts";
+import {
   monthDayTimeFormat$,
   relativeTimeFormat$,
 } from "../../signals/locale-formatters.ts";
 import { now } from "../../lib/time.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { permissionGrantExpiryText } from "../../signals/permission-allow/permission-grant-expiration.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { openDeviceConnectionSetup$ } from "../../signals/remote-control-setup.ts";
 import {
   closeDeviceDetails$,
   deviceAccessAllowed,
-  composerRemoteDeviceClock$,
   inlineDeviceRenameDraft$,
   lastAddedDeviceConnection$,
-  mountComposerRemoteDeviceExpiry$,
   closeRemoteDeviceRename$,
   createRemoteDevice$,
   deleteRemoteDevice$,
@@ -179,6 +175,15 @@ const devicePolicies: Record<ConnectorAccountPolicyChoice, RemoteDeviceAccess> =
     deny: { mode: "denied" },
   });
 
+function remoteDeviceAccessUntilText(expiresAt: string): string {
+  return i18n.t(
+    ($) => {
+      return $.remoteDevices.accessUntil;
+    },
+    { time: formatLocalDateTime(expiresAt) },
+  );
+}
+
 export function RemoteDevicePolicyControl({
   device,
   enabled,
@@ -203,6 +208,7 @@ export function RemoteDevicePolicyControl({
       )}
       pending={pending}
       fullWidth={fullWidth}
+      formatExpiry={remoteDeviceAccessUntilText}
       error={
         saving.state === "hasError"
           ? t(($) => {
@@ -356,14 +362,10 @@ export function CreateRemoteDeviceDialog() {
 }
 
 function RemoteDeviceConnectionRow({
-  device,
   connection,
-  destinations,
   highlighted = false,
 }: {
-  readonly device: RemoteDeviceDirectoryItem;
   readonly connection: RemoteDeviceConnection;
-  readonly destinations: readonly RemoteDeviceDirectoryItem[];
   readonly highlighted?: boolean;
 }) {
   const { t } = useTranslation();
@@ -442,11 +444,7 @@ function RemoteDeviceConnectionRow({
       >
         {content}
       </Link>
-      <RemoteDeviceConnectionActions
-        device={device}
-        connection={connection}
-        destinations={destinations}
-      />
+      <RemoteDeviceConnectionActions connection={connection} />
     </li>
   );
 }
@@ -722,78 +720,45 @@ function InlineDeviceNameForm({
   );
 }
 
-function AddDeviceConnectionMenu() {
+function AddDeviceConnectionActions() {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
-  const phoneEnabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.PhoneUse];
   const [opening, openSetup] = useLoadableSet(openDeviceConnectionSetup$);
   const pending = opening.state === "loading";
   const items = [
     {
-      kind: "desktop" as const,
-      icon: Laptop,
-      label: t(($) => {
-        return $.remoteControlSetup.computerUse;
-      }),
-    },
-    ...(phoneEnabled
-      ? [
-          {
-            kind: "ios" as const,
-            icon: Smartphone,
-            label: t(($) => {
-              return $.remoteDevices.ios;
-            }),
-          },
-        ]
-      : []),
-    {
       kind: "ssh" as const,
-      icon: Terminal,
       label: t(($) => {
         return $.ssh.label;
       }),
     },
     {
       kind: "vnc" as const,
-      icon: Monitor,
       label: t(($) => {
         return $.vnc.label;
       }),
     },
   ];
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        disabled={pending}
-        render={
-          <Button type="button" variant="outline" size="sm" pending={pending} />
-        }
-      >
-        <Plus size={15} aria-hidden />
-        {t(($) => {
-          return $.remoteDevices.addConnection;
-        })}
-        <ChevronDown size={14} className="opacity-60" aria-hidden />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
-        {items.map((item) => {
-          const Icon = item.icon;
-          return (
-            <DropdownMenuItem
-              key={item.kind}
-              onClick={() => {
-                detach(openSetup(item.kind, signal), Reason.DomCallback);
-              }}
-            >
-              <Icon size={14} aria-hidden />
-              <span>{item.label}</span>
-            </DropdownMenuItem>
-          );
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <div className="flex items-center gap-1.5">
+      {items.map((item) => {
+        return (
+          <Button
+            key={item.kind}
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={pending}
+            onClick={() => {
+              detach(openSetup(item.kind, signal), Reason.DomCallback);
+            }}
+          >
+            <Plus size={14} aria-hidden />
+            {item.label}
+          </Button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -867,11 +832,9 @@ function DeleteDeviceButton({
 
 function RemoteDeviceDetails({
   device,
-  devices,
   time,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
-  readonly devices: readonly RemoteDeviceDirectoryItem[];
   readonly time: number;
 }) {
   const { t } = useTranslation();
@@ -879,9 +842,6 @@ function RemoteDeviceDetails({
   const lastAdded = useGet(lastAddedDeviceConnection$);
   const allowed = deviceAccessAllowed(device, time);
   const addedHere = lastAdded?.deviceId === device.id ? lastAdded : null;
-  const destinations = devices.filter((d) => {
-    return d.id !== device.id;
-  });
   return (
     <DialogStep
       maxWidth="lg"
@@ -937,17 +897,12 @@ function RemoteDeviceDetails({
         </div>
         <section className="grid gap-3 border-t border-divider pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="inline-flex items-center gap-2 text-sm font-medium">
+            <h3 className="text-sm font-medium">
               {t(($) => {
                 return $.remoteDevices.connections;
               })}
-              {device.connections.length > 0 && (
-                <span className="rounded-full border border-divider bg-gray-50 px-2 text-xs font-normal tabular-nums text-muted-foreground">
-                  {device.connections.length}
-                </span>
-              )}
             </h3>
-            <AddDeviceConnectionMenu />
+            <AddDeviceConnectionActions />
           </div>
           {device.connections.length ? (
             <ul className="divide-y divide-divider overflow-hidden rounded-xl border border-divider bg-card">
@@ -955,9 +910,7 @@ function RemoteDeviceDetails({
                 return (
                   <RemoteDeviceConnectionRow
                     key={`${connection.kind}:${connection.id}`}
-                    device={device}
                     connection={connection}
-                    destinations={destinations}
                     highlighted={
                       addedHere?.kind === connection.kind &&
                       addedHere.id === connection.id
@@ -1004,7 +957,6 @@ function DeviceCard({
   readonly time: number;
 }) {
   const { t } = useTranslation();
-  const durationUnits = useGet(durationUnitFormats$);
   const paired = device.connections.find(({ kind }) => {
     return kind === "desktop" || kind === "ios";
   });
@@ -1019,10 +971,11 @@ function DeviceCard({
     ),
   ];
   const summary = allowed
-    ? (permissionGrantExpiryText(device.accessExpiresAt, time, durationUnits) ??
-      t(($) => {
-        return $.connectors.permissions.always;
-      }))
+    ? device.accessExpiresAt
+      ? remoteDeviceAccessUntilText(device.accessExpiresAt)
+      : t(($) => {
+          return $.connectors.permissions.always;
+        })
     : t(($) => {
         return $.remoteDevices.off;
       });
@@ -1034,25 +987,15 @@ function DeviceCard({
       params={deviceLink(device.id, search).searchParams}
       icon={<Icon size={18} aria-hidden />}
       description={
-        kinds.length ? (
-          <>
-            {t(
-              ($) => {
-                return $.remoteDevices.connectionCount;
-              },
-              { count: device.connections.length },
-            )}{" "}
-            · {kinds.join(" · ")}
-          </>
-        ) : (
-          t(($) => {
-            return $.remoteDevices.noConnections;
-          })
-        )
+        kinds.length
+          ? kinds.join(" · ")
+          : t(($) => {
+              return $.remoteDevices.noConnections;
+            })
       }
       summary={
         <span
-          className="flex min-w-0 items-center gap-1.5"
+          className="flex min-w-0 items-center gap-1.5 tabular-nums"
           aria-label={t(
             ($) => {
               return $.remoteDevices.policy;
@@ -1088,16 +1031,7 @@ export function RemoteDeviceDirectory() {
   const visible = devices?.filter((d) => {
     return matchesRemoteDevice(d, term);
   });
-  const mountExpiry = useSet(mountComposerRemoteDeviceExpiry$);
-  useGet(composerRemoteDeviceClock$);
   const time = now();
-  const nextExpiry = devices
-    ?.flatMap((d) => {
-      return d.accessExpiresAt && deviceAccessAllowed(d, time)
-        ? [d.accessExpiresAt]
-        : [];
-    })
-    .sort()[0];
   const loading = load.state === "loading" && !devices;
   return (
     <section
@@ -1106,9 +1040,6 @@ export function RemoteDeviceDirectory() {
         return $.remoteDevices.title;
       })}
     >
-      {nextExpiry && (
-        <time key={nextExpiry} dateTime={nextExpiry} ref={mountExpiry} hidden />
-      )}
       {loading ? (
         <Skeleton className="h-28 w-full" />
       ) : load.state === "hasError" ? (
@@ -1150,11 +1081,9 @@ type PairedConnection = {
 
 function PairedConnectionDetails({
   device,
-  devices,
   selected,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
-  readonly devices: readonly RemoteDeviceDirectoryItem[];
   readonly selected: PairedConnection;
 }) {
   const { t } = useTranslation();
@@ -1169,17 +1098,6 @@ function PairedConnectionDetails({
       formLayout
       title={connection?.displayName ?? connectionKindLabel(selected.kind)}
       description={`${device.displayName} · ${connectionKindLabel(selected.kind)}`}
-      actions={
-        connection && (
-          <RemoteDeviceConnectionActions
-            device={device}
-            connection={connection}
-            destinations={devices.filter((item) => {
-              return item.id !== device.id;
-            })}
-          />
-        )
-      }
       onClose={close}
     >
       <DialogBody>
@@ -1226,25 +1144,11 @@ export function SelectedRemoteDevice({
   const device = devices?.find((item) => {
     return item.id === id;
   });
-  useGet(composerRemoteDeviceClock$);
   if (device && devices && load.state !== "hasError") {
     if (connection) {
-      return (
-        <PairedConnectionDetails
-          device={device}
-          devices={devices}
-          selected={connection}
-        />
-      );
+      return <PairedConnectionDetails device={device} selected={connection} />;
     }
-    return (
-      <RemoteDeviceDetails
-        key={device.id}
-        device={device}
-        devices={devices}
-        time={now()}
-      />
-    );
+    return <RemoteDeviceDetails key={device.id} device={device} time={now()} />;
   }
   return (
     <RemoteEditorFrame

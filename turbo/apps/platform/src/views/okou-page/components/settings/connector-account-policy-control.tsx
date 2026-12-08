@@ -152,7 +152,7 @@ function FullWidthAccessSelect({
         <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
           <span className="truncate">{status}</span>
           {visibleDuration && (
-            <span className="min-w-0 max-w-28 truncate text-xs text-muted-foreground">
+            <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">
               {visibleDuration}
             </span>
           )}
@@ -179,6 +179,7 @@ export function AccessPolicyDropdown({
   pending,
   error,
   fullWidth = false,
+  formatExpiry,
   onChange,
 }: {
   readonly policy: NonNullable<AccountPolicyControlProps["policy"]>;
@@ -186,6 +187,7 @@ export function AccessPolicyDropdown({
   readonly pending: boolean;
   readonly error?: string;
   readonly fullWidth?: boolean;
+  readonly formatExpiry?: (expiresAt: string, nowMs: number) => string | null;
   readonly onChange: (choice: ConnectorAccountPolicyChoice) => void;
 }) {
   const { t } = useTranslation();
@@ -200,14 +202,18 @@ export function AccessPolicyDropdown({
   const status = policy.enabled ? allow : deny;
   const nowMs = now();
   const duration = policy.expiresAt
-    ? permissionGrantExpiryText(policy.expiresAt, nowMs)
+    ? formatExpiry
+      ? formatExpiry(policy.expiresAt, nowMs)
+      : permissionGrantExpiryText(policy.expiresAt, nowMs)
     : policy.enabled
       ? t(($) => {
           return $.connectors.permissions.always;
         })
       : null;
   const visibleDuration = policy.expiresAt
-    ? permissionGrantExpiryText(policy.expiresAt, nowMs, durationUnits)
+    ? formatExpiry
+      ? formatExpiry(policy.expiresAt, nowMs)
+      : permissionGrantExpiryText(policy.expiresAt, nowMs, durationUnits)
     : duration;
   const ariaLabel = [accessLabel, status, duration].filter(Boolean).join(", ");
   const selectedValue: ConnectorAccountPolicyChoice | null = !policy.enabled
@@ -252,7 +258,7 @@ export function AccessPolicyDropdown({
             <span className="flex min-w-0 items-center gap-2">
               <span>{status}</span>
               {visibleDuration && (
-                <span className="min-w-0 max-w-28 truncate text-xs text-muted-foreground">
+                <span className="min-w-0 max-w-44 truncate text-xs tabular-nums text-muted-foreground">
                   {visibleDuration}
                 </span>
               )}

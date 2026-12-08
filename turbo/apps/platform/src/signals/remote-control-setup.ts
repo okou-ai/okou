@@ -1,9 +1,7 @@
 import { openRemoteNetworkGuide$ } from "./remote-network-guide.ts";
 import {
   remoteDevicesEnabled$,
-  moveRemoteDeviceConnection$,
   selectedRemoteDeviceId$,
-  remoteDeviceDirectory$,
   setLastAddedDeviceConnection$,
 } from "./remote-devices.ts";
 import {
@@ -260,7 +258,6 @@ export function clearRemoteSetupParams(params: URLSearchParams) {
     "vncNetwork",
     "vncSsh",
     "computerUseStep",
-    "pairConnection",
   ]) {
     params.delete(key);
   }
@@ -440,16 +437,7 @@ export const enterRemoteSetup$ = command(
   },
 );
 export const openDeviceConnectionSetup$ = command(
-  async (
-    { set },
-    kind: "desktop" | "ios" | "ssh" | "vnc",
-    signal: AbortSignal,
-  ) => {
-    if (kind === "desktop" || kind === "ios") {
-      set(enterRemoteSetup$);
-      set(choosePairedConnectionKind$, kind);
-      return;
-    }
+  async ({ set }, kind: "ssh" | "vnc", signal: AbortSignal) => {
     set(enterRemoteSetup$, kind);
     await set(openRemoteLogin$, signal);
   },
@@ -481,82 +469,6 @@ export const startComputerSetup$ = command(({ get, set }) => {
   params.delete("networkConnections");
   set(updateSearchParams$, params);
 });
-export type PairedConnectionKind = "desktop" | "ios";
-
-export const pairedConnectionKind$ = computed((get) => {
-  const kind = get(searchParams$).get("pairConnection");
-  return get(remoteSetup$)?.step === "entry" &&
-    (kind === "desktop" || kind === "ios")
-    ? kind
-    : null;
-});
-
-export const choosePairedConnectionKind$ = command(
-  ({ get, set }, kind: PairedConnectionKind | null) => {
-    const params = new URLSearchParams(get(searchParams$));
-    params.delete("computerUseStep");
-    if (kind) {
-      params.set("pairConnection", kind);
-    } else {
-      params.delete("pairConnection");
-    }
-    set(updateSearchParams$, params);
-  },
-);
-
-export const attachPairedConnection$ = command(
-  async (
-    { get, set },
-    kind: PairedConnectionKind,
-    id: string,
-    sourceId: string,
-    signal: AbortSignal,
-  ) => {
-    const target = get(selectedRemoteDeviceId$);
-    const location = get(searchParams$);
-    const owner = get(authenticatedSessionKey$);
-    if (
-      !target ||
-      !owner ||
-      target === sourceId ||
-      location.get("pairConnection") !== kind
-    ) {
-      return;
-    }
-    const devices = await get(remoteDeviceDirectory$);
-    signal.throwIfAborted();
-    const displayName =
-      devices
-        .find((item) => {
-          return item.id === sourceId;
-        })
-        ?.connections.find((item) => {
-          return item.kind === kind && item.id === id;
-        })?.displayName ?? "";
-    await set(
-      moveRemoteDeviceConnection$,
-      { id, kind },
-      sourceId,
-      target,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (
-      get(searchParams$) === location &&
-      get(authenticatedSessionKey$) === owner
-    ) {
-      if (displayName) {
-        set(setLastAddedDeviceConnection$, {
-          deviceId: target,
-          kind,
-          id,
-          displayName,
-        });
-      }
-      set(leaveRemoteSetup$);
-    }
-  },
-);
 
 export const closeRemoteComputerUseSetup$ = command(({ get, set }) => {
   const params = new URLSearchParams(get(searchParams$));

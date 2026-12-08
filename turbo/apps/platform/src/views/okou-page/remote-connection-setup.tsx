@@ -8,8 +8,6 @@ import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { cn } from "@okouai/ui/lib/utils";
 import {
   chooseRemoteProtocol$,
-  choosePairedConnectionKind$,
-  pairedConnectionKind$,
   closeRemoteComputerUseSetup$,
   leaveRemoteSetup$,
   openRemoteLogin$,
@@ -33,7 +31,6 @@ import {
 } from "./remote-editor-frame.tsx";
 import { RemoteComputerNetwork } from "./remote-computer-setup.tsx";
 import { ComputerUseDownloadDialog } from "./computer-use-download-dialog.tsx";
-import { RemotePairedConnectionSetup } from "./remote-paired-connection-setup.tsx";
 import { PhoneUseDeviceSetup } from "./phone-use-connector-menu.tsx";
 import {
   remoteDeviceDirectory$,
@@ -47,11 +44,10 @@ import {
 } from "./remote-form-footer.tsx";
 import { RemoteSetupNavigation } from "./remote-setup-navigation.tsx";
 
-function ComputerUseChoice({ attaching }: { readonly attaching: boolean }) {
+function ComputerUseChoice() {
   const { t } = useTranslation();
   const params = useGet(searchParams$);
   const closeComputerUse = useSet(closeRemoteComputerUseSetup$);
-  const select = useSet(choosePairedConnectionKind$);
   const className = cn(
     buttonVariants({ variant: "outline" }),
     "h-auto min-h-14 justify-start gap-3 whitespace-normal rounded-lg border-divider p-3 text-left",
@@ -76,19 +72,6 @@ function ComputerUseChoice({ attaching }: { readonly attaching: boolean }) {
       <ArrowRight size={16} className="shrink-0" aria-hidden />
     </>
   );
-  if (attaching) {
-    return (
-      <Button
-        variant="outline"
-        className={className}
-        onClick={() => {
-          return select("desktop");
-        }}
-      >
-        {content}
-      </Button>
-    );
-  }
   return (
     <>
       <Link
@@ -132,7 +115,6 @@ function ProtocolChoice({
   const { t } = useTranslation();
   const choose = useSet(chooseRemoteProtocol$);
   const leave = useSet(leaveRemoteSetup$);
-  const selectPaired = useSet(choosePairedConnectionKind$);
   const [opening, open] = useLoadableSet(openRemoteLogin$);
   const signal = useGet(pageSignal$);
   const options = [
@@ -163,17 +145,9 @@ function ProtocolChoice({
     <>
       <DialogBody>
         <div className="grid gap-2">
-          {!setup.sourceNetwork && <ComputerUseChoice attaching={attaching} />}
-          {deviceMode && !setup.sourceNetwork && (
-            <PhoneUseDeviceSetup
-              onSelect={
-                attaching
-                  ? () => {
-                      return selectPaired("ios");
-                    }
-                  : undefined
-              }
-            />
+          {!setup.sourceNetwork && !attaching && <ComputerUseChoice />}
+          {deviceMode && !setup.sourceNetwork && !attaching && (
+            <PhoneUseDeviceSetup />
           )}
           {options.map((option) => {
             return (
@@ -379,16 +353,12 @@ export function RemoteConnectionSetup() {
   const leave = useSet(leaveRemoteSetup$);
   const enabled = useLastResolved(remoteDevicesEnabled$);
   const selected = useGet(selectedRemoteDeviceId$);
-  const pairKind = useGet(pairedConnectionKind$);
   if (!setup) {
     return null;
   }
   const deviceMode =
     enabled === true && !setup.sourceNetwork && !setup.fromComputer;
   const deviceId = deviceMode ? selected : undefined;
-  if (deviceId && pairKind) {
-    return <RemotePairedConnectionSetup kind={pairKind} deviceId={deviceId} />;
-  }
   const title = (
     <SetupTitle setup={setup} deviceId={deviceId} deviceMode={deviceMode} />
   );

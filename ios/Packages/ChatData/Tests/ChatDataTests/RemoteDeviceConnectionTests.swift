@@ -4,18 +4,12 @@ import Foundation
 import Synchronization
 import Testing
 
-@Test func remoteDeviceDirectoryConnectionCanMoveToAnotherDevice() async throws {
-  let destination = UUID()
+@Test func remoteDeviceDirectoryListsDeviceConnections() async throws {
   let connectionID = UUID()
   let requests = Mutex<[String]>([])
-  let movePath =
-    "/api/remote-devices/\(destination.uuidString.lowercased())/connections/ssh/\(connectionID.uuidString.lowercased())"
   let fixture = ChatHTTPFixture { request in
     let path = try #require(request.url?.path)
     requests.withLock { $0.append("\(request.httpMethod ?? "") \(path)") }
-    if request.httpMethod == "PUT", path == movePath {
-      return ChatHTTPResponse(status: 204, body: "")
-    }
     guard request.httpMethod == "GET", path == "/api/remote-devices/directory" else {
       throw URLError(.unsupportedURL)
     }
@@ -30,14 +24,10 @@ import Testing
   let devices = try await service.list()
   let connection = try #require(devices.first?.connections.first)
   #expect(connection.id == connectionID)
-  try await service.move(connection, to: destination)
+  #expect(connection.kind == .ssh)
 
   let recorded = requests.withLock { $0 }
-  #expect(
-    recorded == [
-      "GET /api/remote-devices/directory",
-      "PUT \(movePath)"
-    ])
+  #expect(recorded == ["GET /api/remote-devices/directory"])
 }
 
 @Test func remoteDeviceCanBeRenamedAndDeleted() async throws {
