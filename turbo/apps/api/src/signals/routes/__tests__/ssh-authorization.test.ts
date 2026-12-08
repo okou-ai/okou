@@ -101,6 +101,11 @@ async function setupActiveSshRun(options: {
       { orgId: actor.orgId, userId: actor.userId, role: "admin" },
       context.signal,
     ),
+    updateFeatureSwitchesForUser(
+      context,
+      { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+      { [FeatureSwitchKey.RemoteDevices]: false },
+    ),
   ]);
   signIn(actor);
 
@@ -424,6 +429,15 @@ describe("SSH chat authorization", () => {
         seedOrgMembership$,
         { orgId: setup.orgId, userId: colleague.userId, role: "member" },
         context.signal,
+      );
+      await updateFeatureSwitchesForUser(
+        context,
+        {
+          userId: colleague.userId,
+          orgId: setup.orgId,
+          orgRole: colleague.orgRole,
+        },
+        { [FeatureSwitchKey.RemoteDevices]: false },
       );
       signIn(colleague);
       const colleagueRead = await accept(

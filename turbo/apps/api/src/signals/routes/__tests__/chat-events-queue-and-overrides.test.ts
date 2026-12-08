@@ -135,6 +135,17 @@ function findBudgetEvents(events: readonly ChatEvent[]) {
   });
 }
 
+async function disableRemoteDevices(actor: ApiTestUser): Promise<void> {
+  if (!actor.orgId) {
+    throw new Error("Expected organization ID for the chat actor");
+  }
+  await updateFeatureSwitchesForUser(
+    context,
+    { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+    { [FeatureSwitchKey.RemoteDevices]: false },
+  );
+}
+
 type CodexSubscriptionModel = "gpt-6-luna" | "gpt-6.1-sol";
 
 function assertNativeCodexDispatch(args: {
@@ -473,6 +484,7 @@ describe("chat-events-identity", () => {
           return hosts.cleanup();
         },
       });
+      await disableRemoteDevices(actor);
       const hostName = "Owner Desk Mac";
       const startedHost = await hosts.start(actor, owner.run, { hostName });
 
@@ -585,6 +597,7 @@ describe("chat-events-identity", () => {
           return hosts.cleanup();
         },
       });
+      await disableRemoteDevices(actor);
       const startedHost = await hosts.start(actor, owner.run, {
         hostName: "Clearable Desk Mac",
       });
@@ -634,6 +647,7 @@ describe("chat-events-identity", () => {
           return hosts.cleanup();
         },
       });
+      await disableRemoteDevices(actor);
       const hostName = "Reconnecting Studio Mac";
       const startedHost = await hosts.start(actor, owner.run, { hostName });
 
@@ -687,6 +701,7 @@ describe("chat-events-identity", () => {
       if (!actorOrgId) {
         throw new Error("Expected organization ID for the chat actor");
       }
+      await disableRemoteDevices(actor);
       const startedHost = await hosts.start(actor, owner.run, {
         hostName: "Direct Desk Mac",
       });

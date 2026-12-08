@@ -579,6 +579,14 @@ describe("auth tokens issued through real Run dispatch", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupTokenRunMember();
+      signIn(setup.actor);
+      await accept(
+        featureSwitchesApi.update({
+          headers: SESSION_HEADERS,
+          body: { switches: { [FeatureSwitchKey.RemoteDevices]: false } },
+        }),
+        [200],
+      );
       const desktop = await computerUse.startComputerUseHost(setup.actor);
 
       const defaultRun = await setup.launchChatRun({

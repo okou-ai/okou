@@ -3,6 +3,7 @@ import type {
   ChatEvent,
   UserMessagePart,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it, test } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
@@ -16,6 +17,7 @@ import {
   executionEnvironment,
   okouTokenFromExecution,
 } from "./helpers/chat-events-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { uniqueSlackUserId } from "./helpers/slack-public-install";
 import { createBddApi } from "./helpers/api-bdd";
@@ -215,6 +217,14 @@ test(
       },
     });
     const actor = owner.actor;
+    if (!actor.orgId) {
+      throw new Error("Expected an organization member");
+    }
+    await updateFeatureSwitchesForUser(
+      context,
+      { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+      { [FeatureSwitchKey.RemoteDevices]: false },
+    );
     slack.configureSlackAppMocks();
     context.mocks.slack.chat.postMessage.mockResolvedValue({
       ok: true,

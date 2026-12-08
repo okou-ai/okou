@@ -108,15 +108,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.RemoteDevices]: {
     maintainer: "liangyou@okou.ai",
     description: "Manage remote connections and access at the device level.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.ThreadWorkspace]: {
     maintainer: "ethan@okou.ai",
     description:
       "Attach a local folder on a connected Desktop computer as a chat thread workspace.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",

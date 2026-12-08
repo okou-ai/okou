@@ -1,4 +1,5 @@
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -58,7 +59,11 @@ test("vnc-settings-013 Both saved identity and setup explain the unauthenticated
   };
   mockRemoteInventory(context, { vnc: [known] });
   const sent = saveBoundary();
-  await setupPage({ context, path: base + "&remoteResource=vnc:" + known.id });
+  await setupPage({
+    context,
+    path: base + "&remoteResource=vnc:" + known.id,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   click(
     await screen.findByText("Server identity and chat permissions", {
       selector: "summary",
@@ -107,7 +112,11 @@ test("vnc-settings-016 Reselecting a saved SSH gateway preserves the final devic
   };
   mockRemoteInventory(context, { ssh: [gateway], vncCredentials: [login] });
   const sent = saveBoundary();
-  await setupPage({ context, path: setup });
+  await setupPage({
+    context,
+    path: setup,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   await press("Continue");
   await screen.findByText("Connect a device");
   await pick("Connection method", /SSH/);
@@ -141,7 +150,11 @@ test("vnc-settings-024 The QEMU SCRAM desktop preserves password whitespace and 
   const password = "  exact-scram-secret  ";
   mockRemoteInventory(context);
   const sent = saveBoundary();
-  await setupPage({ context, path: setup });
+  await setupPage({
+    context,
+    path: setup,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   await pick("Service type", /QEMU/);
   await pick("Login method", /QEMU SCRAM-SHA-256/);
   await press("Continue");

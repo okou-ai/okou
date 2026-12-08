@@ -8,6 +8,7 @@ import {
 } from "@okouai/api-contracts/contracts/ssh-connections";
 import type { SshCredentialResponse } from "@okouai/api-contracts/contracts/ssh-credentials";
 import type { TailscaleConfig } from "@okouai/api-contracts/contracts/tailscale";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -106,7 +107,11 @@ async function choose(combobox: string, option: string): Promise<void> {
 }
 
 async function openSshSetup(): Promise<void> {
-  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   await waitFor(() => {
     expect(getConnectorAction("button", "Add connection")).toBeEnabled();
   });
@@ -123,7 +128,11 @@ async function openSshSetup(): Promise<void> {
 async function openHostEditor(
   connection: SshConnectionResponse,
 ): Promise<HTMLElement> {
-  await setupPage({ context, path: resourcePath("ssh", connection.id) });
+  await setupPage({
+    context,
+    path: resourcePath("ssh", connection.id),
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   await waitFor(() => {
     expect(getConnectorAction("button", "Edit connection")).toBeEnabled();
   });
@@ -434,7 +443,11 @@ test.each([
       tailscale: [tailnet(1, "Home tailnet")],
       cloudflare: [accessGateway(1, "Office gateway")],
     });
-    await setupPage({ context, path: resourcePath("vnc", desktop.id) });
+    await setupPage({
+      context,
+      path: resourcePath("vnc", desktop.id),
+      featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+    });
     await waitFor(() => {
       expect(getConnectorAction("button", "Rebind SSH host")).toBeEnabled();
     });

@@ -3,6 +3,7 @@ import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-cred
 import { vncCredentialsContract } from "@okouai/api-contracts/contracts/vnc-credentials";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -89,6 +90,7 @@ test.each([
     await setupPage({
       context,
       path: directory + "&remoteView=credentials&type=" + protocol,
+      featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
     });
     await press("Add credential");
     let dialog = await screen.findByRole("dialog");
@@ -136,6 +138,7 @@ test("remote-control-guided-setup-074 A delayed credential lookup keeps Edit bus
     await setupPage({
       context,
       path: directory + "&remoteResource=ssh:" + host.id,
+      featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
     });
     const details = await screen.findByRole("dialog", {
       name: "Connection details",
@@ -171,6 +174,7 @@ test("Back during an edit lookup leaves the next connection on its own details",
     await setupPage({
       context,
       path: directory + "&remoteResource=ssh:" + first.id,
+      featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
     });
     await press("Edit connection");
     await started.promise;
@@ -211,6 +215,7 @@ test("remote-control-guided-setup-071 A refreshed connection keeps the pending r
     await setupPage({
       context,
       path: directory + "&remoteResource=ssh:" + host.id,
+      featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
     });
     const details = await screen.findByRole("dialog", {
       name: "Connection details",
@@ -241,7 +246,11 @@ test("remote-control-guided-setup-071 A refreshed connection keeps the pending r
 test("vnc-settings-012 Returning from Connectors displays the newly named desktop and discards the old name", async () => {
   const host = vncHost(12, "Studio before rename");
   const inventory = mockRemoteInventory(context, { vnc: [host] });
-  await setupPage({ context, path: directory });
+  await setupPage({
+    context,
+    path: directory,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   await screen.findByText(host.displayName);
   click(await findFastControl("link", /^Connectors/));
   await screen.findByTestId("connectors-scope-remote-access");
@@ -279,6 +288,7 @@ test("vnc-settings-003 A competing generation prevents another save and keeps th
   await setupPage({
     context,
     path: directory + "&remoteResource=vnc:" + host.id,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
   });
   await press("Edit connection");
   const name = await screen.findByLabelText(/^Connection name/, {

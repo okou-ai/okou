@@ -2,9 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { cloudflareAccessContract } from "@okouai/api-contracts/contracts/cloudflare-access";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { runnerSshContract } from "@okouai/api-contracts/contracts/runner-ssh";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { sshCredentialsContract } from "@okouai/api-contracts/contracts/ssh-credentials";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { describe, expect, it } from "vitest";
 
@@ -19,6 +21,7 @@ import { nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatRemoteAccessRoutes } from "../chat-remote-access";
 import { cloudflareAccessRoutes } from "../cloudflare-access";
+import { featureSwitchesRoutes } from "../feature-switches";
 import { runnerSshRoutes } from "../runner-ssh";
 import { sshConnectionsRoutes } from "../ssh-connections";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -102,6 +105,11 @@ const logins = () => {
 const remoteAccess = () => {
   return setupApp({ context, routes: chatRemoteAccessRoutes })(
     chatRemoteAccessContract,
+  );
+};
+const featureSwitches = () => {
+  return setupApp({ context, routes: featureSwitchesRoutes })(
+    featureSwitchesContract,
   );
 };
 const runnerSsh = () => {
@@ -191,7 +199,15 @@ async function seedActor(role: Actor["role"], orgId = `org_${randomUUID()}`) {
     },
     context.signal,
   );
-  return registerActorSession(actor);
+  registerActorSession(actor);
+  await accept(
+    featureSwitches().update({
+      headers: headersOf(actor),
+      body: { switches: { [FeatureSwitchKey.RemoteDevices]: false } },
+    }),
+    [200],
+  );
+  return actor;
 }
 
 async function launchOwnerRun(

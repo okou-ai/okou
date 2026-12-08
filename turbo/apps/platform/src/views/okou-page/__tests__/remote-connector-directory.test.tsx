@@ -43,7 +43,11 @@ test("connectors-ssh-001 notifications update inventory while moving between dir
     vnc: [screenHost],
     cloudflare: [gateway],
   });
-  await setupPage({ context, path });
+  await setupPage({
+    context,
+    path,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   await screen.findByText(host.displayName);
   await screen.findByText(screenHost.displayName);
   expect(queryFastControl("link", guideLabel)).toBeNull();
@@ -88,7 +92,11 @@ test("connectors-ssh-005 an in-use SSH gateway explains how to change the depend
       },
     });
   });
-  await setupPage({ context, path });
+  await setupPage({
+    context,
+    path,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   click(
     await findFastControl(
       "link",
@@ -124,7 +132,11 @@ test("A host detail can read diagnostics while its saved entry remains available
       },
     });
   });
-  await setupPage({ context, path });
+  await setupPage({
+    context,
+    path,
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   const archived = await screen.findByRole("listitem", {
     name: "Archive gateway",
   });
@@ -182,7 +194,11 @@ test("connectors-remote-control-001 the connection inventory links to type-speci
       },
     ],
   });
-  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   const scope = await findFastControl("link", /^Connections\s*3$/i);
   expect(scope).toHaveAttribute("aria-current", "page");
   const list = await screen.findByRole("list", { name: "Remote connections" });

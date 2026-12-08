@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-remote-access";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
@@ -79,7 +80,11 @@ async function directory(mode: "ready" | "missing-vnc" | "failed" = "ready") {
       return respond(200, { ...row });
     },
   );
-  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false },
+  });
   return {
     ssh: await screen.findByRole("listitem", { name: sshName }),
     vnc: await screen.findByRole("listitem", { name: vncName }),

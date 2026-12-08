@@ -621,6 +621,14 @@ describe("Runner runtime operations", () => {
           },
         ]);
 
+        await accept(
+          featureSwitchesApi.update({
+            headers: sessionHeadersFor(ownerActor),
+            body: { switches: { [FeatureSwitchKey.RemoteDevices]: false } },
+          }),
+          [200],
+        );
+
         vncRuntime.authenticate(owner);
         const vncConnectionId = randomUUID();
         const sshConnectionId = randomUUID();
@@ -870,6 +878,14 @@ describe("Runner runtime operations", () => {
           }),
           deliverOrganizationCreated(context, ownerActor),
         ]);
+
+        await accept(
+          featureSwitchesApi.update({
+            headers: sessionHeadersFor(ownerActor),
+            body: { switches: { [FeatureSwitchKey.RemoteDevices]: false } },
+          }),
+          [200],
+        );
 
         vncRuntime.authenticate(owner);
         const vncConnectionId = randomUUID();

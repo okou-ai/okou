@@ -255,6 +255,11 @@ describe("Computer Use CLI result subscriptions", () => {
         throw new Error("Expected an organization member");
       }
       const memberOrgId = member.orgId;
+      await updateFeatureSwitchesForUser(
+        context,
+        { userId: member.userId, orgId: memberOrgId, orgRole: member.orgRole },
+        { [FeatureSwitchKey.RemoteDevices]: false },
+      );
 
       const host = await api.startComputerUseHost(member, {
         hostName: "Realtime Bound Desktop",

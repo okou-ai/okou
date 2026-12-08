@@ -4,6 +4,7 @@ import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-r
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { describe, expect, it } from "vitest";
 
@@ -13,6 +14,7 @@ import { chatRemoteAccessRoutes } from "../chat-remote-access";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { sshConnectionsRoutes } from "../ssh-connections";
 import { vncConnectionsRoutes } from "../vnc-connections";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
 import { inlineSshKey } from "./helpers/ssh-credential";
@@ -39,6 +41,9 @@ async function member(
     { ...actor, role: "admin" },
     context.signal,
   );
+  await updateFeatureSwitchesForUser(context, actor, {
+    [FeatureSwitchKey.RemoteDevices]: false,
+  });
   return actor;
 }
 

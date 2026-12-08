@@ -9,6 +9,7 @@ import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { vncConnectionsContract } from "@okouai/api-contracts/contracts/vnc-connections";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -22,6 +23,7 @@ import { userPreferencesRoutes } from "../user-preferences";
 import { vncConnectionsRoutes } from "../vnc-connections";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { seedOrgMembership$ } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
 import { inlineSshKey } from "./helpers/ssh-credential";
@@ -151,6 +153,15 @@ describe("GET /api/remotes/overview", () => {
         );
       }),
     );
+    await updateFeatureSwitchesForUser(
+      context,
+      {
+        userId: owner.userId,
+        orgId: owner.orgId ?? "",
+        orgRole: owner.orgRole,
+      },
+      { [FeatureSwitchKey.RemoteDevices]: false },
+    );
     signIn(owner);
     const sshId = randomUUID();
     const [threadId, , vnc] = await Promise.all([
@@ -220,6 +231,15 @@ describe("GET /api/remotes/overview", () => {
   it("remotes-003 keeps browser defaults apart from a chat's selections", async () => {
     const owner = member();
     await createBddApi(context).bootstrapLimitedFreeOnboarding(owner);
+    await updateFeatureSwitchesForUser(
+      context,
+      {
+        userId: owner.userId,
+        orgId: owner.orgId ?? "",
+        orgRole: owner.orgRole,
+      },
+      { [FeatureSwitchKey.RemoteDevices]: false },
+    );
     signIn(owner);
     const [desktop, threadId] = await Promise.all([
       createComputerUseBddApi(context).startComputerUseHost(owner, {

@@ -338,6 +338,15 @@ describe("Computer Use command creation", () => {
       const computerUse = createComputerUseBddApi(context);
       const agentActor = bdd.user();
       const agentOrgId = requireOrgId(agentActor);
+      await updateFeatureSwitchesForUser(
+        context,
+        {
+          userId: agentActor.userId,
+          orgId: agentOrgId,
+          orgRole: agentActor.orgRole,
+        },
+        { [FeatureSwitchKey.RemoteDevices]: false },
+      );
 
       const agentHost = await computerUse.startComputerUseHost(agentActor);
       const boundRun = await launchComputerUseRun(
