@@ -70,6 +70,7 @@ internal data class ChatRowEdit(
 internal fun ReplayedChats.withLocalChanges(
     edits: Collection<ChatRowEdit>,
     recentThreads: List<String>,
+    pinOrder: ProjectedPinOrder? = null,
 ): ReplayedChats {
     if (edits.isEmpty() && recentThreads.isEmpty()) return this
     val byThread = edits.groupBy { it.threadId }
@@ -82,7 +83,28 @@ internal fun ReplayedChats.withLocalChanges(
         recency = touched.mapNotNull(rows::get) + recency.filterNot { it.id in touched }
     }
     if (recentThreads.isNotEmpty() || edits.any { it.field == ChatRowField.Pin })
-        return ReplayedChats(orderChatPins(recency), recency)
+        return ReplayedChats(pinOrder?.applyTo(recency) ?: orderChatPins(recency), recency)
     val editedRows = recency.filter { it.id in byThread }.associateBy { it.id }
     return ReplayedChats(threads.map { editedRows[it.id] ?: it }, recency)
+}
+
+/** Reused only while the confirmed baseline and visible Pin edits are unchanged. */
+internal class ProjectedPinOrder(ordered: List<ConfirmedChat>) {
+    private val pins = ordered.takeWhile { it.pinnedAt != null }
+    private val positions =
+        buildMap(pins.size) {
+            pins.forEachIndexed { index, row -> put(row.id, index) }
+        }
+
+    fun applyTo(recency: List<ConfirmedChat>): List<ConfirmedChat> {
+        if (pins.isEmpty()) return recency
+        return ArrayList<ConfirmedChat>(recency.size).apply {
+            addAll(pins)
+            for (row in recency) {
+                // The cache key guarantees the same pinned IDs. Replace every prefix slot so
+                // current metadata is used even when pin order stays the same.
+                if (row.pinnedAt != null) this[positions.getValue(row.id)] = row else add(row)
+            }
+        }
+    }
 }
