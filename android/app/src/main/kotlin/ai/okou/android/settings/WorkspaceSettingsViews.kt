@@ -18,6 +18,7 @@ import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItemCategory
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
+import ai.okou.android.openWebLink
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentPresentationSkeleton
@@ -96,6 +97,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.time.Instant
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 @Composable
@@ -280,8 +282,8 @@ internal fun SettingsWebAction(
 
 private const val GITHUB_COMMIT_BASE_URL = "https://github.com/okou-ai/okou/commit"
 
-internal fun githubCommitUrl(commitSha: String): String =
-    GITHUB_COMMIT_BASE_URL.toHttpUrl().newBuilder().addPathSegment(commitSha).build().toString()
+internal fun githubCommitUrl(commitSha: String): HttpUrl =
+    GITHUB_COMMIT_BASE_URL.toHttpUrl().newBuilder().addPathSegment(commitSha).build()
 
 private fun openExternalUri(browser: UriHandler, context: Context, url: String) {
     try {
@@ -298,7 +300,6 @@ internal fun DeveloperOptionsPage(
     commitSha: String = BuildConfig.GIT_COMMIT_SHA,
     pushDiagnostics: @Composable (() -> Unit)? = null,
 ) {
-    val browser = LocalUriHandler.current
     val context = LocalContext.current
     SettingsGroup {
         SettingsRow(
@@ -308,7 +309,16 @@ internal fun DeveloperOptionsPage(
             supportingTextStyle =
                 MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
             trailingIcon = R.drawable.ic_open_in_new,
-            onClick = { openExternalUri(browser, context, githubCommitUrl(commitSha)) },
+            onClick = {
+                if (!openWebLink(context, githubCommitUrl(commitSha))) {
+                    Toast.makeText(
+                            context,
+                            R.string.artifact_browser_unavailable,
+                            Toast.LENGTH_LONG,
+                        )
+                        .show()
+                }
+            },
         )
     }
     pushDiagnostics?.invoke()

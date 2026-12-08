@@ -153,5 +153,5 @@
     <string name="chat_remote_followup_sent">Folgenachricht gesendet</string>
     <string name="chat_remote_cancelled">Anfrage abgebrochen</string>
     <string name="chat_remote_browser_handoff">Autorisiere %1$s in deinem Browser.</string>
-    <string name="chat_remote_open_in_browser">Im Browser öffnen</string>
+    <string name="chat_continue_authorization">Autorisierung fortsetzen</string>
 </resources>

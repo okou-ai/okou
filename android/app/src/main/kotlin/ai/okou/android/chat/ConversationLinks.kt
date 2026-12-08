@@ -3,9 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.BuildConfig
 import ai.okou.android.R
 import ai.okou.android.artifacts.messageArtifactLink
-import android.content.ActivityNotFoundException
-import android.content.Context
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.InlineTextContent
@@ -45,7 +42,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -113,16 +109,6 @@ internal fun conversationLink(
     }
     return ConversationLink.Web(url)
 }
-
-internal fun openConversationWebLink(context: Context, link: ConversationLink.Web): Boolean =
-    try {
-        CustomTabsIntent.Builder().build().launchUrl(context, link.url.toString().toUri())
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
-    } catch (_: SecurityException) {
-        false
-    }
 
 internal data class ConversationLinkActions(
     val open: (ConversationLink, String) -> Unit,

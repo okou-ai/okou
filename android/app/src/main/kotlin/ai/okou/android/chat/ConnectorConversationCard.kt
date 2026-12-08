@@ -57,7 +57,7 @@ internal fun ConnectorConversationCard(
             )
             if (target != null && links != null) {
                 OutlinedButton(onClick = { links.open(target, focusKey) }) {
-                    Text(stringResource(R.string.chat_remote_open_in_browser))
+                    Text(stringResource(R.string.chat_continue_authorization))
                 }
             }
         }

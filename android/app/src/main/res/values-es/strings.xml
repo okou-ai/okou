@@ -154,5 +154,5 @@
     <string name="chat_remote_followup_sent">Mensaje de seguimiento enviado</string>
     <string name="chat_remote_cancelled">Solicitud cancelada</string>
     <string name="chat_remote_browser_handoff">Autoriza %1$s en tu navegador.</string>
-    <string name="chat_remote_open_in_browser">Abrir en el navegador</string>
+    <string name="chat_continue_authorization">Continuar con la autorización</string>
 </resources>

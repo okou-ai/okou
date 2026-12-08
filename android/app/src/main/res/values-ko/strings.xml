@@ -152,5 +152,5 @@
     <string name="chat_remote_followup_sent">후속 메시지가 전송되었습니다</string>
     <string name="chat_remote_cancelled">요청이 취소되었습니다</string>
     <string name="chat_remote_browser_handoff">브라우저에서 %1$s 권한을 승인하세요.</string>
-    <string name="chat_remote_open_in_browser">브라우저에서 열기</string>
+    <string name="chat_continue_authorization">권한 승인 계속하기</string>
 </resources>
