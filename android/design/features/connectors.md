@@ -176,10 +176,11 @@ remaining in the supporting slot. Use `Allow always`, `Deny`,
 `Access expired`, or a localized time summary such as
 `Allowed · 7 days remaining`. For a timed grant, display days and hours or
 hours and minutes, suppress zero parts, and round up to the next minute.
-The expired state can open the same menu without repairing the provider
-connection. Mark a known permanent choice in the menu. For an active or
-expired timed grant, show the effective state on the row and leave the
-menu choices unselected.
+Show `Access expired` when the server confirms expiry, even if the device
+clock is behind. The expired state can open the same menu without repairing
+the provider connection. Mark a known permanent choice in the menu. For an
+active or expired timed grant, show the effective state on the row and leave
+the menu choices unselected.
 
 Selecting `Allow always`, `Allow for 1h`, `Allow for 24h`, `Allow for 7d`,
 or `Deny` applies to this member's chats and drafts throughout the active
@@ -201,8 +202,10 @@ timeout or unknown outcome, revert only that unconfirmed change to the
 latest confirmed policy while access remains authorized and show one
 `Couldn’t save the access policy. Restored the previous policy.`
 [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo) owned by the open
-picker. Use the adaptive panel's outside placement when the picker is a sheet
-or centered panel, and its bottom overlay in a full-screen compact panel.
+picker. Place it outside a sheet or centered panel when there is room.
+In full-screen compact panels or when there is insufficient room outside,
+overlay it at the bottom of the panel body. Keep the account rows in place
+while the Snackbar is visible.
 After closing, report in the originating conversation or new-chat draft.
 If the response was uncertain, mark that account's policy
 cache for recheck on the next visit so subsequent reads converge with the
@@ -268,8 +271,11 @@ the panel returns directly to the input, restoring draft, caret and keyboard.
   and next-visit recheck for uncertain outcomes) and one
   `Couldn’t save the access policy. Restored the previous policy.` Snackbar in the open panel or in the
   originating conversation, new-chat draft, or service detail after
-  dismissal. Verify position and focus across Back and refresh feedback
-  with a visible list.
+  dismissal. With room above a phone sheet, verify the Snackbar appears
+  above the account rows and the restored policy remains visible. In a
+  full-screen picker or a sheet with insufficient outside space, verify the
+  bottom overlay keeps the list position. Verify position and focus across
+  Back and refresh feedback with a visible list.
 - Compare single and multiple accounts in both themes and at 320dp and
   200% font scale. Verify the entire row opens the menu, long identifiers
   and policy labels can wrap, and an expired grant is distinguishable from

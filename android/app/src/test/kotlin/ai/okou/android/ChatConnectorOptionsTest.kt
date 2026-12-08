@@ -39,6 +39,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -569,13 +570,19 @@ class ChatConnectorOptionsTest {
         )
         compose.onNodeWithText(error).assertDoesNotExist()
 
-        // Failing while the originating picker stays open rolls back and shows an overlay Snackbar
-        // without shifting row bounds, and closing the picker does not replay it.
+        // The phone sheet has room for feedback above it, leaving the restored row visible.
         val repairInProject = compose.onNodeWithTag(repairTag).getUnclippedBoundsInRoot()
         compose.onNode(primaryPolicy).performClick()
         compose.onNodeWithText("Deny").performClick()
-        compose.waitUntilAtLeastOneExists(hasText(error) and hasAnyAncestor(isPopup()), 10_000)
-        compose.onNode(primaryPolicy).assertIsDisplayed().assertIsEnabled()
+        val feedback = isPopup() and hasAnyDescendant(hasText(error))
+        compose.waitUntilAtLeastOneExists(feedback, 10_000)
+        val snackbar = compose.onNode(feedback).fetchSemanticsNode()
+        val restoredRow =
+            compose.onNode(primaryPolicy).assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
+        assertTrue(
+            "Save feedback must stay above the restored policy row",
+            snackbar.positionOnScreen.y + snackbar.size.height <= restoredRow.positionOnScreen.y,
+        )
         assertEquals(repairInProject, compose.onNodeWithTag(repairTag).getUnclippedBoundsInRoot())
         closeOptions()
         compose.onNodeWithText(error).assertDoesNotExist()

@@ -45,16 +45,19 @@ internal fun ConnectorAccountPolicyRow(
     modifier: Modifier = Modifier,
     identity: String? = null,
 ) {
-    val remaining = policy?.expiresAt?.let { policyRemaining(it) }
+    val remaining =
+        policy?.expiresAt?.let { expiration ->
+            // A server-confirmed expiry takes precedence over the device clock.
+            if (policy.enabled) policyRemaining(expiration) else Duration.ZERO
+        }
     val colors = MaterialTheme.colorScheme
     val canChange = enabled && policy != null
     val summary =
         when {
             policy == null -> null
-            remaining != null && remaining <= Duration.ZERO ->
-                stringResource(R.string.connector_access_expired)
-            !policy.enabled -> stringResource(R.string.connector_access_deny)
+            !policy.allowed -> stringResource(R.string.connector_access_deny)
             remaining == null -> stringResource(R.string.connector_access_allow_always)
+            remaining <= Duration.ZERO -> stringResource(R.string.connector_access_expired)
             else ->
                 stringResource(
                     R.string.connector_access_timed,
@@ -65,7 +68,7 @@ internal fun ConnectorAccountPolicyRow(
     // A timed grant's expiry contains no record of the original duration choice.
     val selected =
         if (policy == null || policy.expiresAt != null) null
-        else if (policy.enabled) ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS
+        else if (policy.allowed) ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS
         else ConnectorAccountPolicyRequestPolicy.DENY
     Box {
         SettingsTrigger(

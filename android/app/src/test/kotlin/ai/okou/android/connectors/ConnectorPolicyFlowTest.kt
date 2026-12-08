@@ -29,6 +29,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.CountDownLatch
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -41,6 +43,33 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
 class ConnectorPolicyFlowTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun serverConfirmedExpiryOverridesDeviceClock() {
+        val policy =
+            ConnectorMemberPolicy(
+                allowed = true,
+                enabled = false,
+                expiresAt = Clock.System.now() + 1.hours,
+            )
+        compose.setContent {
+            OkouTheme(false) {
+                ConnectorAccountPolicyRow(
+                    title = "Access policy",
+                    policy = policy,
+                    enabled = true,
+                    update = {},
+                )
+            }
+        }
+
+        compose
+            .onNode(policyRow("Access expired"))
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .performClick()
+        compose.onNodeWithText("Allow for 1h").assertIsDisplayed()
+    }
 
     @Test
     fun accountPanelShowsOptimisticTimedPolicyAndRollsBackWithPanelSnackbarOnFailure() =
