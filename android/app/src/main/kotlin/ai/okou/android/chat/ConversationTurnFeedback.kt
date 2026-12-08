@@ -39,7 +39,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -246,11 +248,20 @@ internal fun ConversationCompletionRow(
             ConversationFinishMark(completedAtMillis)
             if (followup != null && onFollowup != null) {
                 SuggestionChip(
-                    onClick = { onFollowup(followup.prompt) },
+                    onClick = {
+                        android.util.Log.i("FollowupProbe", "chip callback")
+                        onFollowup(followup.prompt)
+                    },
                     label = {
                         Text(followup.prompt, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     },
-                    modifier = Modifier.testTag("conversation_followup"),
+                    modifier =
+                        Modifier.testTag("conversation_followup").onGloballyPositioned {
+                            android.util.Log.i(
+                                "FollowupProbe",
+                                "chip layout=${it.boundsInWindow()}",
+                            )
+                        },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     icon = {
                         Icon(
