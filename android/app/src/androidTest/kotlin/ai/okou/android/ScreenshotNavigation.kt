@@ -21,16 +21,23 @@ internal class ScreenshotNavigation(private val instrumentation: Instrumentation
         target: BySelector,
         requireFullAction: Boolean = false,
     ): UiObject2 {
-        val ready = visible(target) { item ->
-            !requireFullAction ||
-                (item.isClickable && item.isEnabled &&
-                    item.visibleBounds.height() >=
-                        (48 * instrumentation.targetContext.resources.displayMetrics.density).toInt())
+        val ready =
+            visible(target) { item ->
+                !requireFullAction ||
+                    (item.isClickable &&
+                        item.isEnabled &&
+                        item.visibleBounds.height() >=
+                            (48 * instrumentation.targetContext.resources.displayMetrics.density)
+                                .toInt())
+            }
+        device.wait(ready, 600)?.let {
+            return it
         }
-        device.wait(ready, 600)?.let { return it }
         repeat(10) {
             val scrolled = scrollForward(container, 0.5f)
-            device.wait(ready, 600)?.let { return it }
+            device.wait(ready, 600)?.let {
+                return it
+            }
             // Content can still arrive after the container reaches its boundary.
             if (!scrolled) return awaitVisible(target, ready)
         }
@@ -41,7 +48,9 @@ internal class ScreenshotNavigation(private val instrumentation: Instrumentation
         repeat(10) {
             if (!scrollForward(container, 1f)) return
         }
-        check(!canScrollForward(await(container))) { "Native scroll did not reach the end: $container" }
+        check(!canScrollForward(await(container))) {
+            "Native scroll did not reach the end: $container"
+        }
     }
 
     private fun canScrollForward(item: UiObject2) =
@@ -59,7 +68,9 @@ internal class ScreenshotNavigation(private val instrumentation: Instrumentation
     }
 
     private fun awaitVisible(selector: BySelector, condition: Condition<UiDevice, UiObject2?>) =
-        checkNotNull(device.wait(condition, 10_000)) { "Expected visible native control: $selector" }
+        checkNotNull(device.wait(condition, 10_000)) {
+            "Expected visible native control: $selector"
+        }
 
     private fun visible(selector: BySelector, matches: (UiObject2) -> Boolean) =
         object : Condition<UiDevice, UiObject2?> {
@@ -67,7 +78,9 @@ internal class ScreenshotNavigation(private val instrumentation: Instrumentation
                 try {
                     // Refresh Compose nodes and bounds after scrolling or navigation.
                     check(instrumentation.uiAutomation.clearCache())
-                    value.findObjects(selector).firstOrNull { !it.visibleBounds.isEmpty && matches(it) }
+                    value.findObjects(selector).firstOrNull {
+                        !it.visibleBounds.isEmpty && matches(it)
+                    }
                 } catch (_: StaleObjectException) {
                     null
                 }
