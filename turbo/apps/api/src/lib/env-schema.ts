@@ -96,12 +96,7 @@ function serviceEnvSchema() {
     RESEND_API_KEY: string().min(1).optional(),
     RESEND_WEBHOOK_SECRET: string().min(1).optional(),
     RESEND_FROM_DOMAIN: string().min(1).optional(),
-    MAIL_BATCH_SEND_CONCURRENCY: coerce
-      .number()
-      .int()
-      .min(1)
-      .max(16)
-      .default(4),
+    MAIL_BATCH_SEND_CONCURRENCY: coerce.number().int().min(1).default(4),
     GMAIL_PUBSUB_TOPIC_NAME: string().min(1).optional(),
     GMAIL_PUBSUB_PUSH_AUDIENCE: url().optional(),
     GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: email().optional(),
