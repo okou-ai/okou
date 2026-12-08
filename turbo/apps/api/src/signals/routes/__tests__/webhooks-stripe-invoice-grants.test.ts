@@ -498,6 +498,45 @@ test("preserves historical advertised amounts during rollout and honors a withdr
   ).resolves.toMatchObject({ rewardAmount: 1000, offeredCount: 0 });
 });
 
+test("requires priced capped tasks while preserving the daily check-in amount", async () => {
+  const w = await workspace();
+  mockEnv("OKOU_TASK_INVOICE_OFFERS_ONLY", "capped-tasks");
+  const task = () => {
+    return taskProgress(context, w.admin, "connector");
+  };
+  await expect(task()).resolves.toMatchObject({
+    rewardAmount: 0,
+    offeredCount: 0,
+  });
+  await expect(
+    taskProgress(context, w.admin, "checkin"),
+  ).resolves.toMatchObject({ rewardAmount: 100, offeredCount: 0 });
+  const draft = {
+    ...grantInvoice(w.customer, singleCreditPrice, 137, {
+      type: "credit_purchase",
+      orgId: w.orgId,
+      userId: w.admin.userId,
+      taskKey: "connector",
+      taskInstance: "example",
+    }),
+    status: "draft",
+  };
+  await deliver("invoice.created", draft);
+  await expect(task()).resolves.toMatchObject({
+    rewardAmount: 137,
+    offeredCount: 1,
+  });
+  await deliver("invoice.deleted", draft);
+  await expect(task()).resolves.toMatchObject({
+    rewardAmount: 0,
+    offeredCount: 0,
+  });
+  mockEnv("OKOU_TASK_INVOICE_OFFERS_ONLY", "true");
+  await expect(
+    taskProgress(context, w.admin, "checkin"),
+  ).resolves.toMatchObject({ rewardAmount: 0, offeredCount: 0 });
+});
+
 test("a member's paid task in one workspace preserves the historical offer in their other workspace", async () => {
   const first = await workspace();
   const secondOrgId = `org_${randomUUID()}`;

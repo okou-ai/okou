@@ -118,22 +118,22 @@ runs:
           printf '%s' "${REPO_VARS_MAP[$1]:-}"
         }
 
-        boolean_repo_var() {
-          local key="$1"
+        task_invoice_offer_mode() {
+          local key=OKOU_TASK_INVOICE_OFFERS_ONLY
           local value
           if ! value="$({
             jq -er --arg key "$key" '
               (if has($key) then .[$key] else "" end) as $value
               | if (
                   ($value | type) == "string"
-                  and ($value == "" or $value == "true" or $value == "false")
+                  and ($value == "" or $value == "true" or $value == "false" or $value == "capped-tasks")
                 )
                 then if $value == "" then "false" else $value end
-                else error("invalid boolean repository variable")
+                else error("invalid task invoice display mode")
                 end
             ' <<< "$vars_json"
           } 2>/dev/null)"; then
-            echo "::error::${key} must be true or false when set" >&2
+            echo "::error::${key} must be false, capped-tasks or true when set" >&2
             return 1
           fi
           printf '%s' "$value"
@@ -546,7 +546,7 @@ runs:
           for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE; do
             add_var "$key" "$key"
           done
-          task_invoice_offers_only="$(boolean_repo_var OKOU_TASK_INVOICE_OFFERS_ONLY)"
+          task_invoice_offers_only="$(task_invoice_offer_mode)"
           add_env OKOU_TASK_INVOICE_OFFERS_ONLY "$task_invoice_offers_only"
         fi
         add_doppler_config AGENTPHONE_API_KEY

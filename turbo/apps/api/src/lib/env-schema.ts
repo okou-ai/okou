@@ -181,7 +181,11 @@ function billingAndMessagingEnvSchema() {
     AXIOM_TOKEN_TELEMETRY: string().min(1),
     AXIOM_DATASET_SUFFIX: zEnum(["dev", "prod"]),
     STRIPE_SECRET_KEY: string().min(1),
-    OKOU_TASK_INVOICE_OFFERS_ONLY: zEnum(["true", "false"]).optional(),
+    OKOU_TASK_INVOICE_OFFERS_ONLY: zEnum([
+      "true",
+      "false",
+      "capped-tasks",
+    ]).optional(),
     OKOU_PRICE_CREDIT_SINGLE: string().min(1).optional(),
     OKOU_PRICE_PLAN_GRANT_PRO: string().min(1).optional(),
     OKOU_PRICE_PLAN_GRANT_TEAM: string().min(1).optional(),

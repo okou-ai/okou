@@ -39,15 +39,17 @@ const summary = object({
 
 function advertisedCredits(
   offer: { covered: number; offer: number } | undefined,
-  historical: number,
+  rule: { readonly amount: number; readonly limit: number | null },
 ) {
+  const mode = env("OKOU_TASK_INVOICE_OFFERS_ONLY");
   if (
-    env("OKOU_TASK_INVOICE_OFFERS_ONLY") === "true" ||
+    mode === "true" ||
+    (mode === "capped-tasks" && rule.limit !== null) ||
     (offer?.covered ?? 0) > 0
   ) {
     return offer?.offer ?? 0;
   }
-  return historical;
+  return rule.amount;
 }
 
 export const readGetStartedStatus$ = command(
@@ -160,7 +162,7 @@ export const readGetStartedStatus$ = command(
               : Math.min(group?.completed ?? 0, rule.limit ?? Infinity);
           return {
             key,
-            rewardAmount: advertisedCredits(group, rule.amount),
+            rewardAmount: advertisedCredits(group, rule),
             offeredCount: group?.offeredCount ?? 0,
             rewardTarget: rule.target,
             limit: rule.limit,
