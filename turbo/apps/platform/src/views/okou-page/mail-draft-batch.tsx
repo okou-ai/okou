@@ -1006,7 +1006,7 @@ function BatchConfirmationRecipients<Row extends MailDraftBatchRow>({
   const shown = mails.slice(0, 3);
   const more = mails.length - shown.length;
   return (
-    <ul className="space-y-1 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+    <ul className="min-w-0 space-y-1 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
       {shown.map((mail) => {
         return (
           <li key={mail.mailDraftId} className="truncate">
@@ -1049,7 +1049,7 @@ function BatchSendProgress({
 }: ReturnType<typeof batchSendProgress>) {
   const { t } = useTranslation();
   return (
-    <div role="status" className="space-y-2">
+    <div role="status" className="min-w-0 space-y-2">
       <p className="text-xs text-muted-foreground">
         {t(
           ($) => {
