@@ -238,7 +238,6 @@ function configureRunBoundaries(openrouterKey?: string): () => void {
     "OKOU_PRICE_PRO",
     "OKOU_PRICE_TEAM",
     "OKOU_PRICE_CONCURRENCY",
-    "OKOU_ONE_TIME_CAMPAIGN",
   ]);
   chatCallbacks.acceptChatObjectStorage();
   runs.acceptStorageDownloads();

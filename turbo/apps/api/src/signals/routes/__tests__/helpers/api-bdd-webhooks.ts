@@ -225,8 +225,7 @@ export function createWebhookCallbackApi(context: TestContext) {
     },
 
     /**
-     * Full Stripe billing Given for webhook chains: price map, one-time
-     * campaign registry, webhook secret, and the mocked Stripe SDK client.
+     * Configure prices, the webhook secret, and the Stripe SDK mock.
      * Uses the same price ids as `grantProEntitlement`, so the two can be
      * combined in any order within a test.
      */
@@ -235,15 +234,6 @@ export function createWebhookCallbackApi(context: TestContext) {
       mockEnv("OKOU_PRICE_PRO", "price_bdd_pro");
       mockEnv("OKOU_PRICE_TEAM", "price_bdd_team");
       mockEnv("OKOU_PRICE_CONCURRENCY", "price_bdd_concurrency");
-      mockEnv(
-        "OKOU_ONE_TIME_CAMPAIGN",
-        JSON.stringify({
-          ZERO100: {
-            priceId: "price_bdd_campaign",
-            couponId: "coupon_bdd_campaign",
-          },
-        }),
-      );
       mockOptionalEnv("STRIPE_WEBHOOK_SECRET", "whsec_bdd_stripe");
     },
 

@@ -12,7 +12,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { billingStatusRoutes } from "../billing-status";
@@ -30,6 +29,7 @@ import { publicRunOwner } from "./helpers/public-run-owner";
 import { purchaseToolCredits } from "./helpers/public-tool-actor";
 import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
 import { createRouteMocks } from "./helpers/route-test";
+import { postCreditPurchaseInvoicePaid } from "./helpers/stripe-billing-webhook";
 
 const context = testContext();
 
@@ -412,44 +412,17 @@ test(
 );
 
 test(
-  "usage-pack-subscription-lifecycle-026 retains debt when the earlier campaign credits have expired",
+  "usage-pack-subscription-lifecycle-026 retains debt when earlier purchased credits have expired",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const purchase = await preparePurchase({ deferRunnerRegistration: true });
     const { actor, invoice } = purchase;
-    const orgId = requireOrgId(actor);
-    const campaignId = `cs_zero100_${randomUUID().replaceAll("-", "")}`;
-    mockEnv(
-      "OKOU_ONE_TIME_CAMPAIGN",
-      JSON.stringify({
-        ZERO100: {
-          priceId: "price_debt_campaign",
-          couponId: "coupon_debt_campaign",
-        },
-      }),
-    );
     await expect(balances(actor)).resolves.toMatchObject({ credits: 0 });
-    const completed = {
-      id: `evt_${randomUUID()}`,
-      type: "checkout.session.completed",
-      created: Math.floor(now() / 1000),
-      data: {
-        object: {
-          id: campaignId,
-          mode: "payment",
-          payment_status: "paid",
-          amount_subtotal: 0,
-          amount_total: 0,
-          customer: invoice.data.object.customer,
-          metadata: {
-            orgId,
-            purpose: "one_time_purchase",
-            campaignKey: "ZERO100",
-          },
-        },
-      },
-    };
-    await publishInvoice(completed, 2);
+    await postCreditPurchaseInvoicePaid(context.signal, {
+      orgId: requireOrgId(actor),
+      credits: 100_000,
+      expiresAt: new Date((invoice.created + 30 * 86_400) * 1000),
+    });
     await expect(balances(actor)).resolves.toMatchObject({
       tier: "limited-free-1",
       credits: 100_000,
