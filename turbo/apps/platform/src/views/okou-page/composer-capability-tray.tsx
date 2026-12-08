@@ -409,20 +409,22 @@ export function CapabilityTray({
  * composer's edge, the way the page's own scroller does, rather than being cut
  * or faded short of it. The same padding sits inside the window instead, so a
  * window that fits, and one scrolled to its end, still stops its last row where
- * the tray's padding would.
+ * the tray's padding would. `ScrollArea.Root` stops at the top of that bottom
+ * padding (`h-61`, 244px) while the viewport extends 40px past it (`h-71`,
+ * 284px), so the overlay scrollbar track stays above the composer without any
+ * per-caller offset override.
  *
  * The window also bleeds through the tray's side padding and puts it back
  * inside, so the overlay scrollbar sits in the tray's gutter rather than over
  * the covers. The 4px at the top is the room a card's focus ring needs, kept
- * inside the clip; rows snap to their tops, and the window keeps its scroll to
- * itself at either end.
+ * inside the clip, and the window keeps its scroll to itself at either end.
  */
 function CapabilityTrayBody({ children }: { readonly children: ReactNode }) {
   return (
-    <ScrollArea.Root className="relative -mx-4 -mt-1 -mb-10 sm:-mx-5">
+    <ScrollArea.Root className="relative -mx-4 -mt-1 h-61 sm:-mx-5">
       <ScrollArea.Viewport
         focusable={false}
-        className="h-71 snap-y snap-proximity scroll-pt-1 overscroll-contain px-4 pt-1 pb-10 sm:px-5"
+        className="h-71 overscroll-contain px-4 pt-1 pb-10 sm:px-5"
       >
         <ScrollArea.Content>{children}</ScrollArea.Content>
       </ScrollArea.Viewport>

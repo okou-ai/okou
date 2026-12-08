@@ -24,7 +24,7 @@ const RAIL = cn(
   "motion-reduce:scroll-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
   // The capability tray scrolls its choices downward in a window of its own,
   // so there the row is not a scroller: it neither clips nor fades, and the
-  // window owns the snapping and the room a focus ring needs.
+  // window owns vertical scrolling and the room a focus ring needs.
   "in-data-[slot=capability-tray]:snap-none in-data-[slot=capability-tray]:overflow-visible",
   "in-data-[slot=capability-tray]:[-webkit-mask-image:none] in-data-[slot=capability-tray]:[mask-image:none]",
 );
@@ -34,7 +34,7 @@ const RAIL = cn(
  */
 const RAIL_ITEM_FRAME = cn(
   "w-(--rail-item-width) shrink-0 snap-start",
-  "in-data-[slot=capability-tray]:w-auto",
+  "in-data-[slot=capability-tray]:w-auto in-data-[slot=capability-tray]:snap-align-none",
 );
 /**
  * On the capability tray the items wrap into rows instead, stretched to fill
