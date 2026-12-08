@@ -27,6 +27,8 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -66,7 +68,7 @@ internal data class PreparedChatList(
     val rows: ReplayedChats,
 )
 
-internal class HistoryCacheRevision
+internal class HistoryCacheRevision(val threadId: String)
 
 /** The message can start past the reading edge when a status row is partially visible below it. */
 @Serializable internal data class ConversationAnchor(val eventId: String, val offsetDp: Float)
@@ -203,8 +205,10 @@ internal constructor(
         private var rebuild = false
         private var rebuildProjects = false
         private val rebuildHistories = hashSetOf<String>()
-        // Replacing a cached prefix can change its rows without advancing the cursor.
-        private var historyRevision = HistoryCacheRevision()
+        // Receipts own their tokens; the lease must not retain every history it has visited.
+        // Replacing a prefix at the same cursor invalidates only that chat's live tokens.
+        private val historyRevisions =
+            Collections.newSetFromMap(WeakHashMap<HistoryCacheRevision, Boolean>())
         private val unreadFile = AtomicFile(directory.resolve("$key-unread.json"))
 
         private fun current() = !retired && active.get() === this && authorized()
@@ -212,6 +216,14 @@ internal constructor(
         private fun checkCurrent() {
             if (!current()) throw CancellationException("Chat cache owner retired")
         }
+
+        // Called only under the store mutex, together with the corresponding database operation.
+        private fun isCurrentHistoryRevision(threadId: String, revision: HistoryCacheRevision?) =
+            revision != null && revision.threadId == threadId && revision in historyRevisions
+
+        private fun historyRevision(threadId: String, previous: HistoryCacheRevision? = null) =
+            previous?.takeIf { isCurrentHistoryRevision(threadId, it) }
+                ?: HistoryCacheRevision(threadId).also { historyRevisions.add(it) }
 
         internal suspend fun loadArtifactCatalog(threadId: String): ConfirmedArtifactCatalog? =
             withContext(dispatcher) {
@@ -502,9 +514,10 @@ internal constructor(
                                 val cursor = HistoryCursor(stored.eventId, stored.seqId)
                                 val reusable =
                                     committed?.checkpoint?.takeIf {
-                                        committed.cacheRevision === historyRevision &&
-                                            it.threadId == threadId &&
-                                            it.cursor == cursor
+                                        isCurrentHistoryRevision(
+                                            threadId,
+                                            committed.cacheRevision,
+                                        ) && it.threadId == threadId && it.cursor == cursor
                                     }
                                 val checkpoint =
                                     reusable
@@ -518,7 +531,11 @@ internal constructor(
                                             }
                                 currentCoroutineContext().ensureActive()
                                 checkCurrent()
-                                CachedHistory(checkpoint, stored.confirmedAt, historyRevision)
+                                CachedHistory(
+                                    checkpoint,
+                                    stored.confirmedAt,
+                                    historyRevision(threadId, committed?.cacheRevision),
+                                )
                             }
                         }
                     } catch (cancelled: CancellationException) {
@@ -589,11 +606,12 @@ internal constructor(
             withContext(dispatcher) {
                 require(confirmedAt > 0)
                 val written = hashSetOf<String>()
-                var replacesPrefix = false
+                val replaced = hashSetOf<String>()
                 persist(
                     clear = { dao -> written.forEach { dao.deleteHistory(key, it) } },
                     saved = {
-                        if (replacesPrefix) historyRevision = HistoryCacheRevision()
+                        if (replaced.isNotEmpty())
+                            historyRevisions.removeAll { it.threadId in replaced }
                         rebuildHistories.removeAll(written)
                     },
                 ) { dao ->
@@ -602,7 +620,7 @@ internal constructor(
                         val stored = dao.historyScope(key, threadId)
                         if (usableHistoryCursor(stored) != expected[threadId]) continue
                         if (expected[threadId] == null) {
-                            if (stored != null) replacesPrefix = true
+                            if (stored != null) replaced.add(threadId)
                             dao.clearHistoryEvents(key, threadId)
                         }
                         val last = rows.last()
@@ -650,9 +668,10 @@ internal constructor(
                 persist(
                     clear = { it.deleteHistory(key, threadId) },
                     saved = {
-                        if (replacesPrefix) historyRevision = HistoryCacheRevision()
+                        if (replacesPrefix) historyRevisions.removeAll { it.threadId == threadId }
                         rebuildHistories.remove(threadId)
-                        if (canReuseRows) committedRevision = historyRevision
+                        if (canReuseRows)
+                            committedRevision = historyRevision(threadId, baseline?.cacheRevision)
                     },
                 ) { dao ->
                     val stored = dao.historyScope(key, threadId)
@@ -673,7 +692,7 @@ internal constructor(
                     canReuseRows =
                         replacement ||
                             (baseline != null &&
-                                baseline.cacheRevision === historyRevision &&
+                                isCurrentHistoryRevision(threadId, baseline.cacheRevision) &&
                                 baseline.checkpoint.threadId == threadId &&
                                 baseline.checkpoint.cursor.seqId == stored.seqId &&
                                 baseline.checkpoint.cursor.eventId == stored.eventId)
@@ -745,7 +764,7 @@ internal constructor(
                 persist(
                     clear = { it.deleteHistory(key, threadId) },
                     saved = {
-                        historyRevision = HistoryCacheRevision()
+                        historyRevisions.removeAll { it.threadId == threadId }
                         rebuildHistories.remove(threadId)
                     },
                 ) { dao ->
