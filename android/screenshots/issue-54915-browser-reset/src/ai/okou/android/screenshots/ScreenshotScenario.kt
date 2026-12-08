@@ -137,6 +137,8 @@ class ScreenshotScenario {
             assertEquals(emptyList<String>(), writes.toList())
             ScreenshotCapture.capture("codex-reset-confirmation.png")
             ui.action(R.string.settings_cancel).click()
+            ui.text(email)
+            assertEquals(emptyList<String>(), writes.toList())
             ui.action(R.string.recovery_reset_title).click()
             ui.text(dialogCopy)
             ui.action(R.string.recovery_reset_title).click()
@@ -151,7 +153,12 @@ class ScreenshotScenario {
         fun text(value: String) = navigation.await(By.pkg(app.packageName).text(value))
 
         fun action(id: Int) =
-            navigation.await(By.pkg(app.packageName).text(app.getString(id)).enabled(true))
+            navigation.await(
+                By.pkg(app.packageName)
+                    .clickable(true)
+                    .enabled(true)
+                    .hasDescendant(By.text(app.getString(id))),
+            )
     }
 
     private fun withChat(
