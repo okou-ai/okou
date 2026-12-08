@@ -26,10 +26,7 @@ import type { UpsertModelProviderRequest } from "@okouai/api-contracts/contracts
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import {
-  runContextContract,
-  runRunnerContract,
   runsCancelContract,
   runsQueueContract,
 } from "@okouai/api-contracts/contracts/run-routes";
@@ -59,9 +56,7 @@ import { billingUsagePackCreditsRoutes } from "../../billing-usage-pack-credits"
 import { cliAuthRoutes } from "../../cli-auth";
 import { cronProcessUsageEventsRoutes } from "../../cron-process-usage-events";
 import { cronTelegramCleanupRoutes } from "../../cron-telegram-cleanup";
-import { logsRoutes } from "../../logs";
 import { meModelProvidersUpsertRoutes } from "../../me-model-providers-upsert";
-import { runDetailRoutes } from "../../run-detail";
 import { runModelsRoutes } from "../../run-models";
 import { runnerCancellationRoutes } from "../../runner-cancellation";
 import { runnersRoutes } from "../../runners";
@@ -121,10 +116,8 @@ const runRoutes = [
   ...webhooksStripeRoutes,
   ...billingStatusRoutes,
   ...billingUsagePackCreditsRoutes,
-  ...logsRoutes,
   ...runModelsRoutes,
   ...meModelProvidersUpsertRoutes,
-  ...runDetailRoutes,
   ...runsRoutes,
   ...runsCancelRoutes,
   ...userModelPreferenceRoutes,
@@ -367,6 +360,50 @@ function executionInputs(context: TestContext): Map<string, CapturedDispatch> {
 }
 
 export function createRunsApi(context: TestContext) {
+  async function resolveThreadRunOutcome(
+    actor: ApiTestUser,
+    events: readonly {
+      readonly eventType: string;
+      readonly runId?: string | null;
+      readonly failureReason?: string;
+    }[],
+    runId: string,
+  ) {
+    const terminal = events.find((event) => {
+      return (
+        event.runId === runId &&
+        (event.eventType === "run.completed" ||
+          event.eventType === "run.failed" ||
+          event.eventType === "run.cancelled")
+      );
+    });
+    if (terminal?.eventType === "run.completed") {
+      return { status: "completed" as const, failureReason: undefined };
+    }
+    if (terminal?.eventType === "run.failed") {
+      return {
+        status: "failed" as const,
+        failureReason: terminal.failureReason,
+      };
+    }
+    if (terminal?.eventType === "run.cancelled") {
+      return { status: "cancelled" as const, failureReason: undefined };
+    }
+    const queue = await accept(
+      runApp(context)(runsQueueContract).getQueue({
+        headers: authenticate(context, actor),
+      }),
+      [200],
+    );
+    const isRunning = queue.body.runningTasks.some((task) => {
+      return task.runId === runId;
+    });
+    return {
+      status: isRunning ? ("running" as const) : ("pending" as const),
+      failureReason: undefined,
+    };
+  }
+
   /**
    * A run started through the real Thread entrypoint: a chat send on a new
    * thread, picked once its enqueue-owned background work completes.
@@ -407,28 +444,22 @@ export function createRunsApi(context: TestContext) {
     }
     await flushWaitUntilForTest();
     const { events } = await chat.listThreadEvents(actor, sent.body.threadId);
-    const runId =
-      events.find((event) => {
-        return event.revokesEventId === clientEventId;
-      })?.runId ?? null;
-    if (!runId) {
+    const bound = events.find((event) => {
+      return event.revokesEventId === clientEventId;
+    });
+    const runId = bound?.runId ?? null;
+    if (!runId || !bound) {
       throw new Error("Expected the Thread run send to launch a run");
     }
-    const run = await accept(
-      runApp(context)(logsByIdContract).getById({
-        headers: authenticate(context, actor),
-        params: { id: runId },
-      }),
-      [200],
-    );
+    const outcome = await resolveThreadRunOutcome(actor, events, runId);
     return {
       runId,
       threadId: sent.body.threadId,
-      status: run.body.status,
-      createdAt: run.body.createdAt,
-      ...(run.body.failureReason === undefined
+      status: outcome.status,
+      createdAt: bound.createdAt,
+      ...(outcome.failureReason === undefined
         ? {}
-        : { failureReason: run.body.failureReason }),
+        : { failureReason: outcome.failureReason }),
     };
   }
 
@@ -621,7 +652,6 @@ export function createRunsApi(context: TestContext) {
 
     acceptTelemetryIngest(): void {
       context.mocks.axiom.ingest.mockResolvedValue(true);
-      context.mocks.axiom.query.mockResolvedValue([]);
     },
 
     // `periodEndUnix` moves the granted subscription period (and therefore
@@ -1119,57 +1149,14 @@ export function createRunsApi(context: TestContext) {
       return response.body;
     },
 
-    async readRun(actor: ApiTestUser, runId: string) {
-      const response = await accept(
-        runApp(context)(logsByIdContract).getById({
-          headers: authenticate(context, actor),
-          params: { id: runId },
-        }),
-        [200],
-      );
-      return response.body;
-    },
-
-    async requestReadRun(
-      actor: ApiTestUser | null,
+    async readThreadRunOutcome(
+      actor: ApiTestUser,
+      threadId: string,
       runId: string,
-      statuses: readonly (200 | 401 | 403 | 404)[],
     ) {
-      return await accept(
-        runApp(context)(logsByIdContract).getById({
-          headers: authenticate(context, actor),
-          params: { id: runId },
-        }),
-        statuses,
-      );
-    },
-
-    async requestRunContext(
-      actor: ApiTestUser | null,
-      runId: string,
-      statuses: readonly (200 | 400 | 401 | 403 | 404)[],
-    ) {
-      return await accept(
-        runApp(context)(runContextContract).getContext({
-          headers: authenticate(context, actor),
-          params: { id: runId },
-        }),
-        statuses,
-      );
-    },
-
-    async requestRunRunner(
-      actor: ApiTestUser | null,
-      runId: string,
-      statuses: readonly (200 | 400 | 401 | 403 | 404)[],
-    ) {
-      return await accept(
-        runApp(context)(runRunnerContract).getRunner({
-          headers: authenticate(context, actor),
-          params: { id: runId },
-        }),
-        statuses,
-      );
+      const chat = createChatFilesBddApi(context);
+      const { events } = await chat.listThreadEvents(actor, threadId);
+      return await resolveThreadRunOutcome(actor, events, runId);
     },
 
     async readRunQueue(actor: ApiTestUser) {

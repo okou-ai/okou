@@ -508,8 +508,6 @@ import {
 } from "./lark-official";
 import { linkApprovalWorkflowContract as OriginalLinkApprovalWorkflowContract } from "../contracts/link-approval-workflow";
 import { linkApprovalWorkflowContract } from "./link-approval-workflow";
-import { logsByIdContract as OriginalLogsByIdContract } from "../contracts/logs";
-import { logsByIdContract } from "./logs";
 import { mailContract as OriginalMailContract } from "../contracts/mail";
 import { mailContract } from "./mail";
 import { marketingEventsContract as OriginalMarketingEventsContract } from "../contracts/marketing-events";
@@ -625,21 +623,10 @@ import { runModelsMainContract } from "./run-models";
 import { runPhaseTimingContract as OriginalRunPhaseTimingContract } from "../contracts/run-phase-timing";
 import { runPhaseTimingContract } from "./run-phase-timing";
 import {
-  runContextContract as OriginalRunContextContract,
-  runNetworkLogsContract as OriginalRunNetworkLogsContract,
-  runRunnerContract as OriginalRunRunnerContract,
-  runTelemetryEventsContract as OriginalRunTelemetryEventsContract,
   runsCancelContract as OriginalRunsCancelContract,
   runsQueueContract as OriginalRunsQueueContract,
 } from "../contracts/run-routes";
-import {
-  runContextContract,
-  runNetworkLogsContract,
-  runRunnerContract,
-  runTelemetryEventsContract,
-  runsCancelContract,
-  runsQueueContract,
-} from "./run-routes";
+import { runsCancelContract, runsQueueContract } from "./run-routes";
 import { runWssContract as OriginalRunWssContract } from "../contracts/run-wss";
 import { runWssContract } from "./run-wss";
 import { runnerSshContract as OriginalRunnerSshContract } from "../contracts/runner-ssh";
@@ -1242,7 +1229,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [larkOfficialContract, OriginalLarkOfficialContract],
   [larkOfficialEventsContract, OriginalLarkOfficialEventsContract],
   [linkApprovalWorkflowContract, OriginalLinkApprovalWorkflowContract],
-  [logsByIdContract, OriginalLogsByIdContract],
   [mailContract, OriginalMailContract],
   [marketingEventsContract, OriginalMarketingEventsContract],
   [marketingHandoffsContract, OriginalMarketingHandoffsContract],
@@ -1307,10 +1293,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [runConnectorAccountsContract, OriginalRunConnectorAccountsContract],
   [runModelsMainContract, OriginalRunModelsMainContract],
   [runPhaseTimingContract, OriginalRunPhaseTimingContract],
-  [runContextContract, OriginalRunContextContract],
-  [runNetworkLogsContract, OriginalRunNetworkLogsContract],
-  [runRunnerContract, OriginalRunRunnerContract],
-  [runTelemetryEventsContract, OriginalRunTelemetryEventsContract],
   [runsCancelContract, OriginalRunsCancelContract],
   [runsQueueContract, OriginalRunsQueueContract],
   [runWssContract, OriginalRunWssContract],

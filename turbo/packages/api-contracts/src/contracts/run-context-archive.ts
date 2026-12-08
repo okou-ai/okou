@@ -6,7 +6,7 @@ import {
   type RunContextStorageMount,
 } from "../validators/run-routes";
 
-export function normalizeRunContextStorageMounts(
+function normalizeRunContextStorageMounts(
   value: unknown,
 ): RunContextStorageMount[] {
   if (!Array.isArray(value)) {
@@ -31,9 +31,7 @@ export function normalizeRunContextStorageMounts(
   });
 }
 
-export function normalizeRunContextCleanupPaths(
-  value: unknown,
-): string[] | undefined {
+function normalizeRunContextCleanupPaths(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) {
     return undefined;
   }

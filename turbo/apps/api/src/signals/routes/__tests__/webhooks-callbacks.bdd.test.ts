@@ -6,7 +6,6 @@ import {
   billingUsagePackCreditsContract,
 } from "@okouai/api-contracts/contracts/billing";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runModelsMainContract } from "@okouai/api-contracts/contracts/run-models";
 import {
@@ -51,7 +50,6 @@ import { settleIncludingAbort } from "../../utils";
 import { billingStatusRoutes } from "../billing-status";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { chatEventsRoutes } from "../chat-events";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runModelsRoutes } from "../run-models";
 import { runnersRoutes } from "../runners";
@@ -254,10 +252,6 @@ describe("webhooks-callbacks.bdd", () => {
     context,
     routes: runnersRoutes,
   })(runnersHeartbeatContract);
-  const logsByIdApi = setupApp({
-    context,
-    routes: logsRoutes,
-  })(logsByIdContract);
   const runsQueueApi = setupApp({
     context,
     routes: runsRoutes,
@@ -3455,15 +3449,12 @@ describe("webhooks-callbacks.bdd", () => {
       firstRun.trackedEntry.done = true;
       await flushWaitUntilForTest();
 
-      signInWithProfile(member);
-      const cancelledRun = await accept(
-        logsByIdApi.getById({
-          headers: SESSION_HEADERS,
-          params: { id: firstRun.runId },
-        }),
-        [200],
+      const cancelledRun = await runs.readThreadRunOutcome(
+        member,
+        firstRun.threadId,
+        firstRun.runId,
       );
-      expect(cancelledRun.body.status).toBe("cancelled");
+      expect(cancelledRun.status).toBe("cancelled");
 
       const nextRun = await runner.launchRun(member, {
         prompt: "Follow-up run verifying committed Memory archive",
@@ -3509,14 +3500,13 @@ describe("webhooks-callbacks.bdd", () => {
         }),
         [200],
       );
-      const afterCancel = await accept(
-        logsByIdApi.getById({
-          headers: SESSION_HEADERS,
-          params: { id: launched.runId },
-        }),
-        [200],
+      await flushWaitUntilForTest();
+      const afterCancel = await runs.readThreadRunOutcome(
+        member,
+        launched.threadId,
+        launched.runId,
       );
-      expect(afterCancel.body.status).toBe("cancelled");
+      expect(afterCancel.status).toBe("cancelled");
 
       const signedUrlsBefore = context.mocks.s3.getSignedUrl.mock.calls.length;
       const rejected = await accept(
@@ -4451,21 +4441,21 @@ describe("webhooks-callbacks.bdd", () => {
       }
       runner.trackExecution(peer, peerPickedExec);
 
-      signInWithProfile(peer);
-      const [peerPickedRun] = await Promise.all([
-        accept(
-          logsByIdApi.getById({
-            headers: SESSION_HEADERS,
-            params: { id: peerPickedRunId },
-          }),
-          [200],
-        ),
-        runner.launchRun(peer, {
-          prompt: "Peer second thread run after admin deletion",
-          model: CLAUDE_MODEL,
-        }),
-      ]);
-      expect(peerPickedRun.body.status).toBe("running");
+      const peerThreadId =
+        peerPickedExec.platformEnvironment.OKOU_CHAT_THREAD_ID;
+      if (!peerThreadId) {
+        throw new Error("Expected peer queued threadId");
+      }
+      const peerPickedRun = await runs.readThreadRunOutcome(
+        peer,
+        peerThreadId,
+        peerPickedRunId,
+      );
+      expect(peerPickedRun.status).toBe("running");
+      await runner.launchRun(peer, {
+        prompt: "Peer second thread run after admin deletion",
+        model: CLAUDE_MODEL,
+      });
 
       const [queueAfter, sharedAfter] = await Promise.all([
         readRunQueue(peer),

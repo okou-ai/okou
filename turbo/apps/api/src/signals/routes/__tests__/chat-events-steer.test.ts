@@ -10,7 +10,6 @@ import {
   cliAuthDeviceContract,
   cliAuthTokenContract,
 } from "@okouai/api-contracts/contracts/cli-auth";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { paidToolsContract } from "@okouai/api-contracts/contracts/paid-tools";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import {
@@ -37,7 +36,6 @@ import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { cliAuthRoutes } from "../cli-auth";
-import { logsRoutes } from "../logs";
 import { paidToolsRoutes } from "../paid-tools";
 import { runnersRoutes } from "../runners";
 import { runsCancelRoutes } from "../runs-cancel";
@@ -73,7 +71,6 @@ const app = setupApp({
     ...cliAuthRoutes,
     ...paidToolsRoutes,
     ...runnersRoutes,
-    ...logsRoutes,
     ...runsCancelRoutes,
     ...webhooksClerkRoutes,
   ],
@@ -86,7 +83,6 @@ const cliApproveApi = app(cliAuthApproveContract);
 const cliTokenApi = app(cliAuthTokenContract);
 const paidToolsApi = app(paidToolsContract);
 const runnersSteerApi = app(runnersSteerContract);
-const runsByIdApi = app(logsByIdContract);
 const runsCancelApi = app(runsCancelContract);
 const clerkWebhookApi = app(webhookClerkContract);
 
@@ -184,24 +180,13 @@ function prepareRunEnvironment() {
         const ownerHeaders = signIn(actor);
         await Promise.all(
           activeRuns.map(async (tracked) => {
-            const current = await accept(
-              runsByIdApi.getById({
+            await accept(
+              runsCancelApi.cancel({
                 headers: ownerHeaders,
                 params: { id: tracked.runId },
               }),
-              [200],
+              [200, 400, 404],
             );
-            if (
-              ["queued", "pending", "running"].includes(current.body.status)
-            ) {
-              await accept(
-                runsCancelApi.cancel({
-                  headers: ownerHeaders,
-                  params: { id: tracked.runId },
-                }),
-                [200],
-              );
-            }
           }),
         );
       }
@@ -706,13 +691,7 @@ describe("CHAT-02: steering input prompts into a running run", () => {
       expect(ack.body).toStrictEqual({ outcome: "steered" });
 
       const [runAfterSteer, postAckPoll] = await Promise.all([
-        accept(
-          runsByIdApi.getById({
-            headers: signIn(actor),
-            params: { id: activeRun.runId },
-          }),
-          [200],
-        ),
+        runs.readThreadRunOutcome(actor, activeRun.threadId, activeRun.runId),
         accept(
           runnersSteerApi.next({
             headers: sandboxHeaders,
@@ -722,7 +701,7 @@ describe("CHAT-02: steering input prompts into a running run", () => {
         ),
       ]);
       expect(activeRun.execution.prompt).toBe(initialPrompt);
-      expect(runAfterSteer.body.prompt).toBe(initialPrompt);
+      expect(runAfterSteer.status).toBe("running");
       expect(postAckPoll.body).toStrictEqual({ input: null });
     },
   );

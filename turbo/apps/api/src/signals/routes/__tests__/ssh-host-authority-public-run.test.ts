@@ -552,9 +552,12 @@ test(
     const peer = bdd.user();
     const execution = await peerCredentials.forActor(peer);
     await host(peer, { name: "Other owner's host" });
-    await expect(runs.readRun(peer, execution.runId)).resolves.toMatchObject({
-      status: "running",
-    });
+    const peerQueue = await runs.readRunQueue(peer);
+    expect(
+      peerQueue.body.runningTasks.some((task) => {
+        return task.runId === execution.runId;
+      }),
+    ).toBeTruthy();
     await expect(observations(peer)).resolves.toStrictEqual([]);
   },
 );

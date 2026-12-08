@@ -3,13 +3,13 @@ import {
   RUNNER_FINALIZING_PREDECESSOR_PROTECTION_MS,
   type RunnerPreference,
 } from "@okouai/api-contracts/contracts/runners";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import {
   DEFAULT_RUNNER_PROFILE,
   DEFAULT_RUNNER_PROFILE_MEMORY_MB,
   DEFAULT_RUNNER_PROFILE_VCPU,
   isCanonicalRunnerHostname,
 } from "@okouai/api-contracts/contracts/runner-dispatch";
+import { lastThreadRunMeta } from "@okouai/db/schema/last-thread-run-meta";
 import { runnerState } from "@okouai/db/runtime/runner-state";
 import {
   and,
@@ -18,7 +18,6 @@ import {
   desc,
   eq,
   gt,
-  inArray,
   isNotNull,
   ne,
   or,
@@ -47,7 +46,7 @@ const RUNNER_FINALIZING_COMPLETION_BRIDGE_MS = 1500;
 // Allow three 60-second routine reports; state changes still report immediately.
 const RUNNER_REUSE_STATE_FRESH_MS = 180_000;
 
-const predecessorRun = alias(agentRuns, "reuse_predecessor_run");
+const predecessorMeta = alias(lastThreadRunMeta, "reuse_predecessor_meta");
 const predecessorRunnerState = alias(runnerState, "predecessor_runner");
 const predecessorHomeEvidenceKindSchema = zEnum([
   "advertised",
@@ -133,18 +132,17 @@ function finalizingPredecessorCondition(args: {
   // process is still finalizing. Direct dispatch checks profile eligibility
   // before using this advisory preference.
   return and(
-    inArray(predecessorRun.status, ["completed", "cancelled", "failed"]),
     or(
-      gt(predecessorRun.completedAt, args.completedAfter),
+      gt(predecessorMeta.completedAt, args.completedAfter),
       args.activeProducer,
     ),
-    eq(predecessorRun.runnerGroup, args.runnerGroup),
-    isNotNull(sql`${predecessorRun.launchSnapshot}->>'runnerProfile'`),
-    eq(sql`${predecessorRun.launchSnapshot}->>'runnerProfile'`, args.profile),
-    isNotNull(predecessorRun.runnerId),
-    isNotNull(predecessorRun.runnerHeartbeatGeneration),
-    eq(args.runnerId, predecessorRun.runnerId),
-    eq(args.heartbeatGeneration, predecessorRun.runnerHeartbeatGeneration),
+    eq(predecessorMeta.runnerGroup, args.runnerGroup),
+    isNotNull(predecessorMeta.runnerProfile),
+    eq(predecessorMeta.runnerProfile, args.profile),
+    isNotNull(predecessorMeta.runnerId),
+    isNotNull(predecessorMeta.runnerHeartbeatGeneration),
+    eq(args.runnerId, predecessorMeta.runnerId),
+    eq(args.heartbeatGeneration, predecessorMeta.runnerHeartbeatGeneration),
   );
 }
 
@@ -155,12 +153,11 @@ function predecessorHostCondition(args: {
 }): SQL {
   return (
     and(
-      inArray(predecessorRun.status, ["completed", "cancelled", "failed"]),
-      eq(predecessorRun.runnerGroup, args.runnerGroup),
-      eq(sql`${predecessorRun.launchSnapshot}->>'runnerProfile'`, args.profile),
-      isNotNull(predecessorRun.runnerHostname),
-      ne(predecessorRun.runnerHostname, ""),
-      eq(runnerState.runnerHostname, predecessorRun.runnerHostname),
+      eq(predecessorMeta.runnerGroup, args.runnerGroup),
+      eq(predecessorMeta.runnerProfile, args.profile),
+      isNotNull(predecessorMeta.runnerHostname),
+      ne(predecessorMeta.runnerHostname, ""),
+      eq(runnerState.runnerHostname, predecessorMeta.runnerHostname),
       arrayContains(
         runnerState.admittableProfiles,
         sql`jsonb_build_array(cast(${args.profile} as text))`,
@@ -178,15 +175,15 @@ function predecessorHomeEvidenceConditions(args: {
 }) {
   const hostLocation = predecessorHostCondition(args);
   const currentPredecessorProcess = and(
-    eq(predecessorRunnerState.runnerId, predecessorRun.runnerId),
+    eq(predecessorRunnerState.runnerId, predecessorMeta.runnerId),
     eq(
       predecessorRunnerState.heartbeatGeneration,
-      predecessorRun.runnerHeartbeatGeneration,
+      predecessorMeta.runnerHeartbeatGeneration,
     ),
     eq(predecessorRunnerState.runnerGroup, args.runnerGroup),
     gt(predecessorRunnerState.lastSeenAt, args.freshAfter),
     gt(predecessorRunnerState.heartbeatGeneration, 0),
-    eq(predecessorRunnerState.runnerHostname, predecessorRun.runnerHostname),
+    eq(predecessorRunnerState.runnerHostname, predecessorMeta.runnerHostname),
   );
   const activeProducer =
     and(
@@ -195,7 +192,7 @@ function predecessorHomeEvidenceConditions(args: {
         inventory: predecessorRunnerState.activeReuseProducers,
         reuseKey: args.reuseKey,
         profile: args.profile,
-        sourceRunId: predecessorRun.id,
+        sourceRunId: predecessorMeta.lastRunId,
       }),
     ) ?? sql`false`;
   return {
@@ -209,7 +206,10 @@ function predecessorHomeEvidenceConditions(args: {
     expectedPublication:
       and(
         hostLocation,
-        or(gt(predecessorRun.completedAt, args.completedAfter), activeProducer),
+        or(
+          gt(predecessorMeta.completedAt, args.completedAfter),
+          activeProducer,
+        ),
       ) ?? sql`false`,
   };
 }
@@ -273,6 +273,7 @@ function advertisedReuseConditions(
 }
 
 function runnerReuseCandidatePlan(args: {
+  readonly chatThreadId: string;
   readonly runnerGroup: string;
   readonly profile: string;
   readonly reuseKey: string;
@@ -295,7 +296,7 @@ function runnerReuseCandidatePlan(args: {
         inventory: runnerState.activeReuseProducers,
         reuseKey: sql.param(args.reuseKey),
         profile: sql.param(args.profile),
-        sourceRunId: predecessorRun.id,
+        sourceRunId: predecessorMeta.lastRunId,
       })
     : sql`false`;
   const finalizingCondition =
@@ -366,9 +367,12 @@ function runnerReuseCandidatePlan(args: {
         sql`coalesce(${predecessorHome.hostLocation}, false)`.mapWith(
           pgBooleanDecoder,
         ),
-      predecessorCompletedAt: predecessorRun.completedAt,
+      predecessorCompletedAt: predecessorMeta.completedAt,
     },
-    joinCondition: eq(predecessorRun.id, predecessorRunId),
+    joinCondition: and(
+      eq(predecessorMeta.chatThreadId, sql`${args.chatThreadId}::uuid`),
+      eq(predecessorMeta.lastRunId, predecessorRunId),
+    ),
     where: and(
       eq(runnerState.runnerGroup, args.runnerGroup),
       eq(runnerState.mode, "running"),
@@ -425,6 +429,7 @@ function runnerReuseLookupExpired(
 }
 
 export interface DirectRunCandidateSnapshotInput {
+  readonly chatThreadId: string;
   readonly runnerGroup: string;
   readonly profile: string;
   readonly reuseKey: string;
@@ -464,10 +469,10 @@ export const readDirectRunCandidateSnapshot$ = command(
         runningCount: runnerState.runningCount,
       })
       .from(runnerState)
-      .leftJoin(predecessorRun, plan.joinCondition)
+      .leftJoin(predecessorMeta, plan.joinCondition)
       .leftJoin(
         predecessorRunnerState,
-        eq(predecessorRunnerState.runnerId, predecessorRun.runnerId),
+        eq(predecessorRunnerState.runnerId, predecessorMeta.runnerId),
       )
       .where(plan.where)
       .orderBy(...plan.orderBy);

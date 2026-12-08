@@ -9,7 +9,6 @@ import {
 } from "@okouai/api-contracts/contracts/connectors";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
@@ -45,7 +44,6 @@ import { builtinConnectorsAutomaticRoutes } from "../connectors-automatic";
 import { builtinConnectorsOauthDeviceAuthRoutes } from "../connectors-oauth-device-auth";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { featureSwitchesRoutes } from "../feature-switches";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersRoutes } from "../runners";
 import { runsCancelRoutes } from "../runs-cancel";
@@ -126,7 +124,6 @@ const app = setupApp({
     ...featureSwitchesRoutes,
     ...meModelProvidersUpsertRoutes,
     ...runnersRoutes,
-    ...logsRoutes,
     ...runsCancelRoutes,
     ...webhooksAgentCompleteRoutes,
     ...webhooksAgentFirewallAuthRoutes,
@@ -144,7 +141,6 @@ const oauthCallbackApi = app(builtinConnectorsSlugCallbackContract);
 const oauthStartApi = app(builtinConnectorOauthStartContract);
 const personalModelProvidersApi = app(personalModelProvidersMainContract);
 const runnersHeartbeatApi = app(runnersHeartbeatContract);
-const logsByIdApi = app(logsByIdContract);
 const runsCancelApi = app(runsCancelContract);
 const agentCompleteApi = app(webhookCompleteContract);
 const firewallAuthApi = app(runWebhookContract);
@@ -312,27 +308,14 @@ function createFirewallRunHarness(
         if (active.length > 0) {
           signIn(actor);
           for (const entry of active) {
-            const current = await accept(
-              logsByIdApi.getById({
+            const cancelled = await accept(
+              runsCancelApi.cancel({
                 headers: SESSION_HEADERS,
                 params: { id: entry.runId },
               }),
-              [200],
+              [200, 400, 404],
             );
-            if (
-              ["queued", "pending", "running"].includes(current.body.status)
-            ) {
-              await accept(
-                runsCancelApi.cancel({
-                  headers: SESSION_HEADERS,
-                  params: { id: entry.runId },
-                }),
-                [200],
-              );
-            }
-            if (
-              !["completed", "failed", "timeout"].includes(current.body.status)
-            ) {
+            if (cancelled.status === 200) {
               await accept(
                 agentCompleteApi.complete({
                   headers: bearerHeaders(entry.sandboxToken),
@@ -606,7 +589,7 @@ function createFirewallRunHarness(
   async function launchRun(prompt: string, model: string = CLAUDE_MODEL) {
     lastClockMs = now();
     const before = acceptedOrder.length;
-    await accept(
+    const sent = await accept(
       chatEventsApi.send({
         headers: signIn(actor),
         body: {
@@ -637,7 +620,7 @@ function createFirewallRunHarness(
       done: false,
     };
     trackedRuns.push(trackedEntry);
-    return { runId, execution, trackedEntry };
+    return { runId, threadId: sent.body.threadId, execution, trackedEntry };
   }
 
   return {
@@ -2784,13 +2767,7 @@ describe("webhooks-agent-firewall-auth.bdd", () => {
       await flushWaitUntilForTest();
 
       const [runAfterComplete, rejectedAuth] = await Promise.all([
-        accept(
-          logsByIdApi.getById({
-            headers: signIn(actor),
-            params: { id: launched.runId },
-          }),
-          [200],
-        ),
+        runs.readThreadRunOutcome(actor, launched.threadId, launched.runId),
         accept(
           firewallAuthApi.firewallAuth({
             headers: bearerHeaders(launched.execution.firewallToken),
@@ -2800,7 +2777,7 @@ describe("webhooks-agent-firewall-auth.bdd", () => {
         ),
       ]);
 
-      expect(runAfterComplete.body.status).toBe("completed");
+      expect(runAfterComplete.status).toBe("completed");
       expect(rejectedAuth.body.error.code).toBe("FORBIDDEN");
       expect(refreshCalls).toBe(0);
     },
@@ -2847,15 +2824,10 @@ describe("webhooks-agent-firewall-auth.bdd", () => {
         }),
         [200],
       );
+      await flushWaitUntilForTest();
 
       const [runAfterCancel, rejectedAuth] = await Promise.all([
-        accept(
-          logsByIdApi.getById({
-            headers: signIn(actor),
-            params: { id: launched.runId },
-          }),
-          [200],
-        ),
+        runs.readThreadRunOutcome(actor, launched.threadId, launched.runId),
         accept(
           firewallAuthApi.firewallAuth({
             headers: bearerHeaders(launched.execution.firewallToken),
@@ -2865,7 +2837,7 @@ describe("webhooks-agent-firewall-auth.bdd", () => {
         ),
       ]);
 
-      expect(runAfterCancel.body.status).toBe("cancelled");
+      expect(runAfterCancel.status).toBe("cancelled");
       expect(rejectedAuth.body.error.code).toBe("FORBIDDEN");
       expect(refreshCalls).toBe(0);
     },

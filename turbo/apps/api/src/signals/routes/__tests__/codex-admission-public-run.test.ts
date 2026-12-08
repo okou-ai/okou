@@ -52,7 +52,11 @@ test(
       expect(execution.runId).toBe(started.runId);
       expect(execution.prompt).toContain("Write a recap of the planning call");
       await expect(
-        fixture.api.readRun(actor, started.runId),
+        fixture.api.readThreadRunOutcome(
+          actor,
+          started.threadId,
+          started.runId,
+        ),
       ).resolves.toMatchObject({
         status: "running",
       });

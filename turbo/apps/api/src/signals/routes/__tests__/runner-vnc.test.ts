@@ -198,6 +198,7 @@ async function finishRun(
   run: {
     readonly actor: ApiTestUser;
     readonly runId: string;
+    readonly threadId: string;
     readonly sandboxToken: string;
     readonly piSessionId?: string;
     readonly markTerminal: () => void;
@@ -252,7 +253,9 @@ async function finishRun(
   }
   run.markTerminal();
   await flushWaitUntilForTest();
-  await expect(runs.readRun(run.actor, run.runId)).resolves.toMatchObject({
+  await expect(
+    runs.readThreadRunOutcome(run.actor, run.threadId, run.runId),
+  ).resolves.toMatchObject({
     status,
   });
 }
@@ -608,7 +611,11 @@ describe("private Runner VNC authority", () => {
       }
       const pendingRunId = observed.body.runId;
       await expect(
-        runs.readRun(owner.actor, pendingRunId),
+        runs.readThreadRunOutcome(
+          owner.actor,
+          sent.body.threadId,
+          pendingRunId,
+        ),
       ).resolves.toMatchObject({ status: "pending" });
 
       const kms = useSecretKmsProbe();

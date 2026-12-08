@@ -12,7 +12,6 @@ import type {
   BatchResult,
   ClientOptions,
 } from "ably";
-import { computed } from "ccstate";
 import { ws } from "msw";
 import { Buffer } from "node:buffer";
 import type StripeSDK from "stripe";
@@ -54,9 +53,6 @@ type UnknownMock = Mock<(...args: unknown[]) => unknown>;
 type AxiomSdkConstructor = typeof import("@axiomhq/js").Axiom;
 type AxiomSdkClient = InstanceType<AxiomSdkConstructor>;
 type AxiomSdkConstructorArguments = ConstructorParameters<AxiomSdkConstructor>;
-type AxiomSdkQueryBridge = (
-  ...args: Parameters<AxiomSdkClient["query"]>
-) => Promise<unknown>;
 type ResendConstructorArguments = ConstructorParameters<
   typeof import("resend").Resend
 >;
@@ -86,7 +82,6 @@ interface AxiomSdkClientMock {
   readonly options: AxiomSdkConstructorArguments[0];
   readonly flush: Mock<AxiomSdkClient["flush"]>;
   readonly ingest: Mock<AxiomSdkClient["ingest"]>;
-  readonly query: Mock<AxiomSdkQueryBridge>;
 }
 interface BrowserUseCdpCommand {
   readonly id: number;
@@ -133,13 +128,11 @@ export interface ApiTestMocks {
     readonly timeout: AbortSignalTimeoutMock;
   };
   readonly axiom: {
-    readonly useRealQuery: Mock<() => boolean>;
     readonly useRealTelemetry: Mock<() => boolean>;
     readonly clientError: Mock<(error: Error) => void>;
     readonly clients: AxiomSdkClientMock[];
     readonly flush: AsyncMock;
     readonly ingest: BooleanMock;
-    readonly query: AsyncMock;
     readonly sdkIngest: UnknownMock;
   };
   readonly axiomLogging: {
@@ -376,13 +369,11 @@ type AxiomJSTransportMock = Readonly<Record<string, never>>;
 
 const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
   const axiom = {
-    useRealQuery: vi.fn<() => boolean>(),
     useRealTelemetry: vi.fn<() => boolean>(),
     clientError: vi.fn<(error: Error) => void>(),
     clients: [],
     flush: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     ingest: vi.fn<(...args: unknown[]) => boolean>(),
-    query: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     sdkIngest: vi.fn<(...args: unknown[]) => unknown>(),
   };
 
@@ -1425,22 +1416,8 @@ vi.mock("../signals/external/axiom", async () => {
   >("../signals/external/axiom");
   return {
     ...actual,
-    // HTTP contract cases exercise the production wrapper and SDK. Other cases
-    // configure external query responses through the shared mock.
-    queryAxiom: (
-      apl: string,
-      options?: Parameters<typeof actual.queryAxiom>[1],
-    ) => {
-      if (apiTestMocks.axiom.useRealQuery()) {
-        return actual.queryAxiom(apl, options);
-      }
-      return computed(() => {
-        return apiTestMocks.axiom.query(apl, options);
-      });
-    },
     getDatasetName: (name: string) => {
-      return apiTestMocks.axiom.useRealQuery() ||
-        apiTestMocks.axiom.useRealTelemetry()
+      return apiTestMocks.axiom.useRealTelemetry()
         ? actual.getDatasetName(name)
         : name;
     },
@@ -1469,10 +1446,7 @@ async function createAxiomSdkMock() {
         ...args: AxiomSdkConstructorArguments
       ) => AxiomSdkClientMock | AxiomSdkClient
     >(function (options) {
-      if (
-        apiTestMocks.axiom.useRealQuery() ||
-        apiTestMocks.axiomLogging.useRealTransport()
-      ) {
+      if (apiTestMocks.axiomLogging.useRealTransport()) {
         return new actual.Axiom(options);
       }
       apiTestMocks.axiom.clientError.mockImplementation((error: Error) => {
@@ -1485,9 +1459,6 @@ async function createAxiomSdkMock() {
         }),
         ingest: vi.fn<AxiomSdkClient["ingest"]>((...args) => {
           apiTestMocks.axiom.sdkIngest(...args);
-        }),
-        query: vi.fn<AxiomSdkQueryBridge>((...args) => {
-          return apiTestMocks.axiom.query(...args);
         }),
       };
       apiTestMocks.axiom.clients.push(client);
@@ -1658,8 +1629,6 @@ export function resetApiTestMocks(): void {
   apiTestMocks.ably.presenceGet.mockReset();
   apiTestMocks.ably.presenceGet.mockResolvedValue({ items: [] });
   apiTestMocks.ably.createTokenRequest.mockReset();
-  apiTestMocks.axiom.useRealQuery.mockReset();
-  apiTestMocks.axiom.useRealQuery.mockReturnValue(false);
   apiTestMocks.axiom.useRealTelemetry.mockReset();
   apiTestMocks.axiom.useRealTelemetry.mockReturnValue(false);
   apiTestMocks.axiom.clientError.mockReset();
@@ -1667,7 +1636,6 @@ export function resetApiTestMocks(): void {
   apiTestMocks.axiom.flush.mockReset();
   apiTestMocks.axiom.ingest.mockReset();
   apiTestMocks.axiom.ingest.mockReturnValue(true);
-  apiTestMocks.axiom.query.mockReset();
   apiTestMocks.axiom.sdkIngest.mockReset();
   apiTestMocks.axiomLogging.useRealTransport.mockReset();
   apiTestMocks.axiomLogging.useRealTransport.mockReturnValue(false);

@@ -8,11 +8,7 @@ import {
   runnerAppStateContract,
 } from "@okouai/api-contracts/contracts/computer-use";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
-import {
-  runContextContract,
-  runsCancelContract,
-} from "@okouai/api-contracts/contracts/run-routes";
+import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
 import { runnerSshContract } from "@okouai/api-contracts/contracts/runner-ssh";
 import { runnerVncContract } from "@okouai/api-contracts/contracts/runner-vnc";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
@@ -40,9 +36,7 @@ import { chatEventsRoutes } from "../chat-events";
 import { chatRemoteAccessRoutes } from "../chat-remote-access";
 import { computerUseRoutes } from "../computer-use";
 import { featureSwitchesRoutes } from "../feature-switches";
-import { logsRoutes } from "../logs";
 import { remoteDevicesRoutes } from "../remote-devices";
-import { runDetailRoutes } from "../run-detail";
 import { runnerAppStateRoutes } from "../runner-app-state";
 import { runnerSshRoutes } from "../runner-ssh";
 import { runnerVncRoutes } from "../runner-vnc";
@@ -183,10 +177,6 @@ describe("Runner runtime operations", () => {
     context,
     routes: featureSwitchesRoutes,
   })(featureSwitchesContract);
-  const runContextApi = setupAppWithRoutes({
-    context,
-    routes: runDetailRoutes,
-  })(runContextContract);
   const runnerAppStateApi = setupAppWithRoutes({
     context,
     routes: runnerAppStateRoutes,
@@ -199,10 +189,6 @@ describe("Runner runtime operations", () => {
     context,
     routes: runnerVncRoutes,
   })(runnerVncContract);
-  const logsByIdApi = setupAppWithRoutes({
-    context,
-    routes: logsRoutes,
-  })(logsByIdContract);
   const runsCancelApi = setupAppWithRoutes({
     context,
     routes: runsCancelRoutes,
@@ -834,31 +820,25 @@ describe("Runner runtime operations", () => {
         ]);
 
         // All three Runs remain running when read by their authorized members.
-        const ownerStatus = await accept(
-          logsByIdApi.getById({
-            headers: sessionHeadersFor(ownerActor),
-            params: { id: ownerRun.runId },
-          }),
-          [200],
+        const ownerStatus = await runs.readThreadRunOutcome(
+          ownerActor,
+          ownerRun.threadId,
+          ownerRun.runId,
         );
-        const peerStatus = await accept(
-          logsByIdApi.getById({
-            headers: sessionHeadersFor(peerActor),
-            params: { id: peerRun.runId },
-          }),
-          [200],
+        const peerStatus = await runs.readThreadRunOutcome(
+          peerActor,
+          peerRun.threadId,
+          peerRun.runId,
         );
-        const otherOrgStatus = await accept(
-          logsByIdApi.getById({
-            headers: sessionHeadersFor(otherOrgActor),
-            params: { id: otherOrgRun.runId },
-          }),
-          [200],
+        const otherOrgStatus = await runs.readThreadRunOutcome(
+          otherOrgActor,
+          otherOrgRun.threadId,
+          otherOrgRun.runId,
         );
         expect([
-          ownerStatus.body.status,
-          peerStatus.body.status,
-          otherOrgStatus.body.status,
+          ownerStatus.status,
+          peerStatus.status,
+          otherOrgStatus.status,
         ]).toStrictEqual(["running", "running", "running"]);
       },
     );
@@ -1130,26 +1110,20 @@ describe("Runner runtime operations", () => {
           { vnc: "unavailable", ssh: "resolved" },
         ]);
 
-        const [ownerStatus1, ownerStatus2] = await Promise.all([
-          accept(
-            logsByIdApi.getById({
-              headers: sessionHeadersFor(ownerActor),
-              params: { id: ownerRun1.runId },
-            }),
-            [200],
-          ),
-          accept(
-            logsByIdApi.getById({
-              headers: sessionHeadersFor(ownerActor),
-              params: { id: ownerRun2.runId },
-            }),
-            [200],
-          ),
+        const ownerStatus1 = await runs.readThreadRunOutcome(
+          ownerActor,
+          ownerRun1.threadId,
+          ownerRun1.runId,
+        );
+        const ownerStatus2 = await runs.readThreadRunOutcome(
+          ownerActor,
+          ownerRun2.threadId,
+          ownerRun2.runId,
+        );
+        expect([ownerStatus1.status, ownerStatus2.status]).toStrictEqual([
+          "running",
+          "running",
         ]);
-        expect([
-          ownerStatus1.body.status,
-          ownerStatus2.body.status,
-        ]).toStrictEqual(["running", "running"]);
       },
     );
   });
@@ -1598,18 +1572,6 @@ describe("Runner runtime operations", () => {
             return true;
           },
         );
-        context.mocks.axiom.query.mockImplementation((apl: unknown) => {
-          if (typeof apl === "string" && apl.includes("run-context")) {
-            const matched = capturedRunContextSnapshots.filter((snapshot) => {
-              return (
-                typeof snapshot.runId === "string" &&
-                apl.includes(`"${snapshot.runId.toLowerCase()}"`)
-              );
-            });
-            return Promise.resolve(matched.slice(-1));
-          }
-          return Promise.resolve([]);
-        });
 
         const [runnerGroup] = await Promise.all([
           runs.configureRunnerGroup(),
@@ -1659,17 +1621,16 @@ describe("Runner runtime operations", () => {
           }),
         ).toStrictEqual([]);
 
-        const runContext = await accept(
-          runContextApi.getContext({
-            headers: sessionHeadersFor(actor),
-            params: { id: execution.runId },
-          }),
-          [200],
-        );
-        expect(JSON.stringify(runContext.body)).not.toContain(issuedToken);
-        expect(runContext.body.environment.OKOU_TOKEN).toBe("***");
-        expect(runContext.body.environment.OKOU_CHAT_THREAD_ID).toBe(
-          sent.body.threadId,
+        const snapshot = capturedRunContextSnapshots.find((entry) => {
+          return entry.runId === execution.runId;
+        });
+        expect(snapshot).toBeDefined();
+        expect(JSON.stringify(snapshot)).not.toContain(issuedToken);
+        expect(snapshot?.environmentEntries).toStrictEqual(
+          expect.arrayContaining([
+            { name: "OKOU_TOKEN", value: "***" },
+            { name: "OKOU_CHAT_THREAD_ID", value: sent.body.threadId },
+          ]),
         );
 
         const cancelled = await accept(

@@ -21,7 +21,6 @@ import {
   statusService,
   watchApproval,
 } from "./discord-consent-fixtures.ts";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 
 const context = testContext();
@@ -504,28 +503,4 @@ test("discord-source-presentation-001 message sources distinguish a guild, a dir
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noreferrer");
   }
-});
-
-test("A completed activity identifies Discord as its trigger", async () => {
-  const id = crypto.randomUUID();
-  context.mocks.api(logsByIdContract.getById, ({ params, respond }) => {
-    return respond(200, {
-      id: params.id,
-      sessionId: "harbor-session",
-      framework: "claude-code",
-      modelProvider: null,
-      selectedModel: null,
-      triggerSource: "discord",
-      status: "completed",
-      prompt: "Summarize the tide gauge",
-      appendSystemPrompt: null,
-      createdAt: "2026-04-10T12:00:00Z",
-      startedAt: "2026-04-10T12:00:01Z",
-      completedAt: "2026-04-10T12:00:30Z",
-    });
-  });
-  await setupPage({ context, path: "/activities/" + id });
-  const source = await screen.findByText("Source");
-  expect(screen.getByRole("heading", { name: "Okou" })).toBeVisible();
-  expect(source.parentElement).toHaveTextContent("Discord");
 });

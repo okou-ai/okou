@@ -51,8 +51,6 @@
       "featureFlags": "Indicadores de funciones",
       "filterSkills": "Filtrar skills por nombre o ruta",
       "firewalls": "Cortafuegos",
-      "modelProvider": "Proveedor de modelo",
-      "modelRoute": "Ruta del modelo",
       "mountKind": {
         "instructions": "Instrucciones",
         "memory": "Memoria",
@@ -75,10 +73,7 @@
       "readOnly": "Solo lectura",
       "readWrite": "Lectura/escritura",
       "runId": "ID de ejecución",
-      "runtimeModel": "Modelo en tiempo de ejecución",
-      "runtimeProvider": "Proveedor en tiempo de ejecución",
       "secrets": "Secretos",
-      "selectedModel": "Modelo seleccionado",
       "session": "Sesión",
       "skillsCount": "Skills ({{total}})",
       "status": "Estado",
@@ -92,11 +87,6 @@
     },
     "detail": {
       "activity": "Actividad",
-      "contextUnavailable": {
-        "description": "El contexto de ejecución no está disponible para esta ejecución. Puede ser una ejecución anterior creada antes de que se habilitaran las instantáneas de contexto.",
-        "title": "Contexto no disponible"
-      },
-      "downloadRawData": "Descargar datos en bruto",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "Espera a que termine la ejecución actual antes de iniciar otra.",
@@ -117,37 +107,7 @@
         "status": "Estado",
         "time": "Tiempo"
       },
-      "log": "Registro",
       "modelProvidedBy": "{{model}} proporcionado por {{provider}}",
-      "networkEmpty": {
-        "description": "No se registró tráfico de red durante esta ejecución.",
-        "title": "No hay registros de red"
-      },
-      "notFound": {
-        "back": "Volver a los chats",
-        "description": "Este registro no existe o no tienes permiso para verlo en el espacio de trabajo actual.",
-        "title": "Registro no encontrado"
-      },
-      "runner": {
-        "environment": "Entorno",
-        "framework": "Framework",
-        "generation": "Generación",
-        "hostname": "Nombre de host",
-        "provisioning": "Aprovisionando",
-        "runnerId": "ID del runner",
-        "startup": "Inicio",
-        "startupBlank": "Inicio con sandbox vacío",
-        "startupBlankDescription": "Un sandbox preparado se inició con un directorio personal nuevo.",
-        "startupCold": "Inicio en frío",
-        "startupColdDescription": "Se prepararon un sandbox y un espacio de trabajo nuevos.",
-        "startupHome": "Reutilización del directorio personal",
-        "startupHomeDescription": "Un sandbox nuevo restauró un directorio personal en caché.",
-        "startupSandbox": "Reutilización de sandbox",
-        "startupSandboxDescription": "Se reutilizaron el sandbox y su espacio de trabajo.",
-        "startupUnknown": "Desconocido",
-        "startupUnknownDescription": "Los detalles de reutilización del inicio no están disponibles.",
-        "unavailable": "No disponible"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} coincididos)",
         "noEvents": "No hay eventos disponibles",
@@ -160,11 +120,9 @@
       "tabs": {
         "context": "Contexto",
         "network": "Red",
-        "runner": "Runner",
         "steps": "Pasos"
       }
     },
-    "documentTitle": "Actividad",
     "events": {
       "agents_one": "agente",
       "agents_many": "agentes",
@@ -3277,8 +3235,6 @@
         "default": "Pensando..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "Ver registros de actividad",
-      "viewLogs": "Ver registros de ejecución",
       "waitingIn": "Esperando",
       "workedFor": "Trabajo realizado durante {{duration}}",
       "workingFor": "Trabajando durante {{duration}}"

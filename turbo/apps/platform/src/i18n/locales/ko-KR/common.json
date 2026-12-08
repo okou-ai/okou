@@ -49,8 +49,6 @@
       "featureFlags": "기능 플래그",
       "filterSkills": "이름 또는 경로로 스킬 필터링",
       "firewalls": "방화벽",
-      "modelProvider": "모델 공급자",
-      "modelRoute": "모델 경로",
       "mountKind": {
         "instructions": "지침",
         "memory": "메모리",
@@ -73,10 +71,7 @@
       "readOnly": "읽기 전용",
       "readWrite": "읽기/쓰기",
       "runId": "실행 ID",
-      "runtimeModel": "런타임 모델",
-      "runtimeProvider": "런타임 공급자",
       "secrets": "비밀",
-      "selectedModel": "선택한 모델",
       "session": "세션",
       "skillsCount": "스킬 ({{total}})",
       "status": "상태",
@@ -90,11 +85,6 @@
     },
     "detail": {
       "activity": "활동",
-      "contextUnavailable": {
-        "description": "이 실행에 대한 실행 컨텍스트를 사용할 수 없습니다. 컨텍스트 스냅샷 기능이 활성화되기 이전에 생성된 오래된 실행일 수 있습니다.",
-        "title": "컨텍스트를 사용할 수 없음"
-      },
-      "downloadRawData": "원시 데이터 다운로드",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "현재 실행이 완료될 때까지 기다린 후 새 실행을 시작하세요.",
@@ -115,37 +105,7 @@
         "status": "상태",
         "time": "시간"
       },
-      "log": "로그",
       "modelProvidedBy": "{{provider}}에서 제공하는 {{model}}",
-      "networkEmpty": {
-        "description": "이 실행에 대한 네트워크 트래픽이 기록되지 않았습니다.",
-        "title": "네트워크 로그 없음"
-      },
-      "notFound": {
-        "back": "채팅으로 돌아가기",
-        "description": "이 로그가 존재하지 않거나 현재 워크스페이스에서 볼 권한이 없습니다.",
-        "title": "로그를 찾을 수 없음"
-      },
-      "runner": {
-        "environment": "환경",
-        "framework": "프레임워크",
-        "generation": "세대",
-        "hostname": "호스트 이름",
-        "provisioning": "프로비저닝 중",
-        "runnerId": "러너 ID",
-        "startup": "시작",
-        "startupBlank": "빈 샌드박스에서 시작",
-        "startupBlankDescription": "준비된 샌드박스가 새 홈 디렉터리로 시작되었습니다.",
-        "startupCold": "콜드 스타트",
-        "startupColdDescription": "새 샌드박스와 작업 공간이 준비되었습니다.",
-        "startupHome": "홈 디렉터리 재사용",
-        "startupHomeDescription": "새 샌드박스에서 캐시된 홈 디렉터리를 복원했습니다.",
-        "startupSandbox": "샌드박스 재사용",
-        "startupSandboxDescription": "샌드박스와 해당 작업 공간이 재사용되었습니다.",
-        "startupUnknown": "알 수 없음",
-        "startupUnknownDescription": "시작 시 재사용 세부 정보를 확인할 수 없습니다.",
-        "unavailable": "사용할 수 없음"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} 일치)",
         "noEvents": "사용 가능한 이벤트가 없습니다",
@@ -158,11 +118,9 @@
       "tabs": {
         "context": "컨텍스트",
         "network": "네트워크",
-        "runner": "러너",
         "steps": "단계"
       }
     },
-    "documentTitle": "활동",
     "events": {
       "agents_one": "에이전트",
       "agents_other": "에이전트",
@@ -3212,8 +3170,6 @@
         "default": "생각 중..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "활동 로그 보기",
-      "viewLogs": "실행 로그 보기",
       "waitingIn": "대기 중",
       "workedFor": "{{duration}} 동안 작업 완료",
       "workingFor": "{{duration}} 동안 작업 중"

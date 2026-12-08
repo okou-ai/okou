@@ -305,7 +305,7 @@ async function runNativeCodexSubscriptionScenario(args: {
   expect(firstCallback.status).toBe(200);
   expect(retryCallback.status).toBe(200);
   const [finalRun, creditsAfterFirst] = await Promise.all([
-    fixture.api.readRun(actor, run1.runId),
+    fixture.api.readThreadRunOutcome(actor, run1.threadId, run1.runId),
     readThreadModelCredits(context, actor, run1.threadId),
   ]);
   expect(finalRun.status).toBe(args.outcome);
@@ -432,17 +432,13 @@ describe("chat-events-identity", () => {
         throw new Error("Expected the queued child handoff to promote");
       }
       const secondChildRunId = secondLaunched.runId;
-      const [, firstRunRead, secondRunRead] = await Promise.all([
-        owner.executionInput(secondChildRunId),
-        fixture.api.readRun(actor, firstChildRunId),
-        fixture.api.readRun(actor, secondChildRunId),
-      ]);
-      expect(firstRunRead).toMatchObject({
-        id: firstChildRunId,
+      const secondChildExecution = await owner.executionInput(secondChildRunId);
+      expect(firstChildExecution).toMatchObject({
+        runId: firstChildRunId,
         prompt: firstPrompt,
       });
-      expect(secondRunRead).toMatchObject({
-        id: secondChildRunId,
+      expect(secondChildExecution).toMatchObject({
+        runId: secondChildRunId,
         prompt: secondPrompt,
       });
 
@@ -884,8 +880,9 @@ describe("chat-events-budget-steer", () => {
       );
       expect(findBudgetEvents(activeThread.events)).toHaveLength(1);
 
-      const completedReadback = await fixture.api.readRun(
+      const completedReadback = await fixture.api.readThreadRunOutcome(
         completedActor,
+        completedRun.threadId,
         completedRun.runId,
       );
       expect(completedReadback.status).toBe("completed");
@@ -1317,7 +1314,11 @@ describe("chat-events-message-queue", () => {
       }
 
       await fixture.api.requestCancelRun(actor1, run1.runId, [200]);
-      const cancelledRun = await fixture.api.readRun(actor1, run1.runId);
+      const cancelledRun = await fixture.api.readThreadRunOutcome(
+        actor1,
+        run1.threadId,
+        run1.runId,
+      );
       expect(cancelledRun.status).toBe("cancelled");
     },
   );
@@ -1437,7 +1438,11 @@ describe("chat-events-message-queue", () => {
       );
       await flushWaitUntilForTest();
 
-      const finalRun = await fixture.api.readRun(actor, promotedSecond.runId);
+      const finalRun = await fixture.api.readThreadRunOutcome(
+        actor,
+        run1.threadId,
+        promotedSecond.runId,
+      );
       expect(finalRun.status).toBe("completed");
     },
   );

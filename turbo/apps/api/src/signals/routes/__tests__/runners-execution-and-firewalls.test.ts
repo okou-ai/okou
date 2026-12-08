@@ -402,7 +402,11 @@ describe("Runner execution and builtin firewalls", () => {
           throw new Error("Expected follow-up send to admit a pending Run");
         }
 
-        const beforeCancel = await fixture.api.readRun(actor, pendingRunId);
+        const beforeCancel = await fixture.api.readThreadRunOutcome(
+          actor,
+          firstRun.threadId,
+          pendingRunId,
+        );
         expect(beforeCancel.status).toBe("pending");
 
         const cancelResponse = await owner.run(() => {
@@ -420,11 +424,14 @@ describe("Runner execution and builtin firewalls", () => {
         ).toBeFalsy();
 
         const [afterCancel, queue] = await Promise.all([
-          fixture.api.readRun(actor, pendingRunId),
+          fixture.api.readThreadRunOutcome(
+            actor,
+            firstRun.threadId,
+            pendingRunId,
+          ),
           fixture.api.readRunQueue(actor),
         ]);
         expect(afterCancel.status).toBe("cancelled");
-        expect(afterCancel.startedAt).toBeNull();
         expect(queue.body.concurrency.active).toBe(0);
 
         const next = await dispatchChatRun({

@@ -2456,21 +2456,25 @@ describe("okou workflow automations execution", () => {
     runnerGroup: string,
   ): Promise<void> {
     await flushWaitUntilForTest();
+    const cleanedRunIds = new Set<string>();
     for (let round = 0; round < 5; round++) {
       const dispatches = runsApi.receivedDispatches(runnerGroup);
       let cleanedAny = false;
       for (const envelope of dispatches) {
         const { runId, sandboxToken } = envelope.executionContext;
+        if (cleanedRunIds.has(runId)) {
+          continue;
+        }
         for (const actor of actors) {
-          const read = await runsApi.requestReadRun(actor, runId, [200, 404]);
-          if (read.status !== 200) {
+          const cancelled = await runsApi.requestCancelRun(
+            actor,
+            runId,
+            [200, 400, 403, 404],
+          );
+          if (cancelled.status === 403 || cancelled.status === 404) {
             continue;
           }
-          if (
-            read.body.status === "pending" ||
-            read.body.status === "running"
-          ) {
-            await runsApi.requestCancelRun(actor, runId, [200]);
+          if (cancelled.status === 200) {
             await webhooksApi.requestAgentComplete(
               { runId, exitCode: 1, error: "Cancelled by test cleanup" },
               { authorization: `Bearer ${sandboxToken}` },
@@ -2479,6 +2483,7 @@ describe("okou workflow automations execution", () => {
             await flushWaitUntilForTest();
             cleanedAny = true;
           }
+          cleanedRunIds.add(runId);
           break;
         }
       }

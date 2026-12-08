@@ -1439,9 +1439,14 @@ describe("thin MCP Web adapters", () => {
         message: "Run cancelled successfully",
       });
 
+      await flushWaitUntilForTest();
       const [readBack, repeatWebCancel] = await Promise.all([
         owner.run(() => {
-          return fixture.api.readRun(member, launched.runId);
+          return fixture.api.readThreadRunOutcome(
+            member,
+            launched.threadId,
+            launched.runId,
+          );
         }),
         mcpWeb(token, `/api/runs/${launched.runId}/cancel`, "POST", {}),
       ]);

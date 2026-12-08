@@ -335,7 +335,6 @@ async function setupProRunMember(options?: {
   chatCallbacks.acceptChatObjectStorage();
   installSharedThreadStorage(context);
   context.mocks.axiom.ingest.mockResolvedValue(true);
-  context.mocks.axiom.query.mockResolvedValue([]);
   chatCallbacks.disableVapid();
 
   const members: readonly ApiTestUser[] = options?.extraProMember

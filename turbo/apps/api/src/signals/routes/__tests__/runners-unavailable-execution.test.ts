@@ -64,17 +64,8 @@ describe("Runner dispatch permissions", () => {
         unknownPolicy: "allow",
       });
 
-      const runnerLookup = await runs.requestRunRunner(actor, run.runId, [200]);
-      expect(runnerLookup.status).toBe(200);
-      if (runnerLookup.status !== 200) {
-        throw new Error("Expected HTTP 200 Runner lookup");
-      }
-      expect(runnerLookup.body.runnerId).toBe(dispatched.runnerId);
-      expect(runnerLookup.body.runnerHeartbeatGeneration).toBe(
-        dispatched.heartbeatGeneration,
-      );
-      expect(runnerLookup.body.runnerId).toBe(runnerIdentity.runnerId);
-      expect(runnerLookup.body.runnerHeartbeatGeneration).toBe(
+      expect(dispatched.runnerId).toBe(runnerIdentity.runnerId);
+      expect(dispatched.heartbeatGeneration).toBe(
         runnerIdentity.heartbeatGeneration,
       );
 
@@ -85,7 +76,7 @@ describe("Runner dispatch permissions", () => {
       });
 
       await expect(
-        fixture.api.readRun(actor, run.runId),
+        fixture.api.readThreadRunOutcome(actor, run.threadId, run.runId),
       ).resolves.toMatchObject({
         status: "completed",
       });

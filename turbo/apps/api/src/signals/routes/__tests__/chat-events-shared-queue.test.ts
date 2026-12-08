@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
@@ -37,7 +36,6 @@ import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { chatThreadRenameRoutes } from "../chat-threads-rename";
-import { logsRoutes } from "../logs";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
@@ -133,10 +131,6 @@ describe("CHAT-02: shared user message queue", () => {
     context,
     routes: chatThreadRenameRoutes,
   })(chatThreadRenameContract);
-  const runsByIdClient = setupAppWithRoutes({
-    context,
-    routes: logsRoutes,
-  })(logsByIdContract);
   const runsCancelClient = setupAppWithRoutes({
     context,
     routes: runsCancelRoutes,
@@ -257,16 +251,10 @@ describe("CHAT-02: shared user message queue", () => {
         if (runIdsToCancel.size > 0) {
           await Promise.all(
             [...runIdsToCancel].map(async (runId) => {
-              const read = await accept(
-                runsByIdClient.getById({ headers, params: { id: runId } }),
-                [200],
+              await accept(
+                runsCancelClient.cancel({ headers, params: { id: runId } }),
+                [200, 400, 404],
               );
-              if (["queued", "pending", "running"].includes(read.body.status)) {
-                await accept(
-                  runsCancelClient.cancel({ headers, params: { id: runId } }),
-                  [200],
-                );
-              }
             }),
           );
         }
@@ -476,16 +464,8 @@ describe("CHAT-02: shared user message queue", () => {
           [201],
         );
       },
-      readRun(runId: string) {
-        return accept(
-          runsByIdClient.getById({
-            headers: authHeaders(actor),
-            params: { id: runId },
-          }),
-          [200],
-        ).then((response) => {
-          return response.body;
-        });
+      readRunOutcome(threadId: string, runId: string) {
+        return runsApi.readThreadRunOutcome(actor, threadId, runId);
       },
       readRows(
         threadId: string,
@@ -548,7 +528,7 @@ describe("CHAT-02: shared user message queue", () => {
       await envActor.cancelRun(active.runId);
 
       const [cancelledReadback, eventsBeforeCallback] = await Promise.all([
-        envActor.readRun(active.runId),
+        envActor.readRunOutcome(active.threadId, active.runId),
         envActor.readRows(active.threadId),
       ]);
       expect(cancelledReadback.status).toBe("cancelled");
@@ -594,9 +574,6 @@ describe("CHAT-02: shared user message queue", () => {
       expect(replacement.content).toBeNull();
       expect(replacementRow?.payload?.content).toBeUndefined();
       expect(chatEventDisplayText(replacement)).toBe(queuedPrompt);
-
-      const successorRun = await envActor.readRun(replacement.runId);
-      expect(successorRun.prompt).toBe(queuedPrompt);
       expect(successorExec.prompt).toContain(queuedPrompt);
     },
   );

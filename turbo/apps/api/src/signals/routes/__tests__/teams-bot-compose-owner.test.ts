@@ -180,27 +180,27 @@ test(
         throw new Error("Expected the connected member's running Run");
       }
       const runs = createRunsApi(context);
-      const entry = await runs.readRun(fixture.actor, task.runId);
-      expect(entry).toMatchObject({
-        status: "running",
-        triggerSource: "teams",
-        prompt,
-      });
-      if (!entry.startedAt) {
+      const execution = await runs.executionInput(task.runId);
+      const threadId = execution.platformEnvironment.OKOU_CHAT_THREAD_ID;
+      if (!threadId) {
+        throw new Error("Expected the connected member's Teams thread");
+      }
+      expect(execution.prompt).toBe(prompt);
+      if (!task.startedAt) {
         throw new Error("Expected the connected member's Run start time");
       }
-      expect(fixture.sandboxTokens.has(entry.id)).toBeTruthy();
+      expect(fixture.sandboxTokens.has(task.runId)).toBeTruthy();
       expect(graphRequests).toStrictEqual(["Bearer teams-fixture-graph-token"]);
-      await runs.requestCancelRun(fixture.actor, entry.id, [200]);
+      await runs.requestCancelRun(fixture.actor, task.runId, [200]);
       await flushWaitUntilForTest();
-      const [detail, final] = await Promise.all([
-        runs.readRun(fixture.actor, entry.id),
-        readMemberState(fixture.installation),
-      ]);
-      expect(detail).toMatchObject({
+      const outcome = await runs.readThreadRunOutcome(
+        fixture.actor,
+        threadId,
+        task.runId,
+      );
+      const final = await readMemberState(fixture.installation);
+      expect(outcome).toMatchObject({
         status: "cancelled",
-        prompt: entry.prompt,
-        startedAt: entry.startedAt,
       });
       expect(final.queue.runningTasks).toStrictEqual([]);
     });

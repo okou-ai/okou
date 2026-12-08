@@ -133,7 +133,9 @@ async function pending(
       [200],
     );
     await flushWaitUntilForTest();
-    await expect(runs.readRun(actor, run.runId)).resolves.toMatchObject({
+    await expect(
+      runs.readThreadRunOutcome(actor, run.threadId, run.runId),
+    ).resolves.toMatchObject({
       status: "completed",
     });
   }

@@ -51,8 +51,6 @@
       "featureFlags": "Fonctionnalités expérimentales",
       "filterSkills": "Filtrer les skills par nom ou chemin",
       "firewalls": "Pare-feu",
-      "modelProvider": "Fournisseur du modèle",
-      "modelRoute": "Route du modèle",
       "mountKind": {
         "instructions": "Instructions",
         "memory": "Mémoire",
@@ -75,10 +73,7 @@
       "readOnly": "Lecture seule",
       "readWrite": "Lecture/écriture",
       "runId": "ID d'exécution",
-      "runtimeModel": "Modèle d’exécution",
-      "runtimeProvider": "Fournisseur d’exécution",
       "secrets": "Secrets",
-      "selectedModel": "Modèle sélectionné",
       "session": "Session",
       "skillsCount": "Skills ({{total}})",
       "status": "Statut",
@@ -92,11 +87,6 @@
     },
     "detail": {
       "activity": "Activité",
-      "contextUnavailable": {
-        "description": "Le contexte d'exécution n'est pas disponible pour cette exécution. Il peut s'agir d'une exécution plus ancienne créée avant que les instantanés de contexte soient activés.",
-        "title": "Contexte non disponible"
-      },
-      "downloadRawData": "Télécharger les données brutes",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "Attendez la fin de votre exécution en cours avant d'en démarrer une nouvelle.",
@@ -117,37 +107,7 @@
         "status": "Statut",
         "time": "Temps"
       },
-      "log": "Journal",
       "modelProvidedBy": "{{model}} fourni par {{provider}}",
-      "networkEmpty": {
-        "description": "Aucun trafic réseau n'a été enregistré pour cette exécution.",
-        "title": "Aucun journal réseau"
-      },
-      "notFound": {
-        "back": "Retour aux discussions",
-        "description": "Ce journal n'existe pas ou vous n'avez pas la permission de le voir dans l'espace de travail actuel.",
-        "title": "Journal introuvable"
-      },
-      "runner": {
-        "environment": "Environnement",
-        "framework": "Framework",
-        "generation": "Génération",
-        "hostname": "Nom d’hôte",
-        "provisioning": "Provisionnement",
-        "runnerId": "ID du runner",
-        "startup": "Démarrage",
-        "startupBlank": "Démarrage avec un bac à sable vide",
-        "startupBlankDescription": "Un bac à sable préparé a démarré avec un nouveau répertoire personnel.",
-        "startupCold": "Démarrage à froid",
-        "startupColdDescription": "Un nouveau bac à sable et un nouvel espace de travail ont été préparés.",
-        "startupHome": "Réutilisation du répertoire personnel",
-        "startupHomeDescription": "Un nouveau bac à sable a restauré un répertoire personnel mis en cache.",
-        "startupSandbox": "Réutilisation du bac à sable",
-        "startupSandboxDescription": "Le bac à sable et son espace de travail ont été réutilisés.",
-        "startupUnknown": "Inconnu",
-        "startupUnknownDescription": "Les détails de réutilisation au démarrage ne sont pas disponibles.",
-        "unavailable": "Indisponible"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} correspondants)",
         "noEvents": "Aucun événement disponible",
@@ -160,11 +120,9 @@
       "tabs": {
         "context": "Contexte",
         "network": "Réseau",
-        "runner": "Runner",
         "steps": "Étapes"
       }
     },
-    "documentTitle": "Activité",
     "events": {
       "agents_one": "agent",
       "agents_many": "agents",
@@ -3277,8 +3235,6 @@
         "default": "Réflexion en cours..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "Voir les journaux d'activité",
-      "viewLogs": "Voir les journaux d'exécution",
       "waitingIn": "En attente",
       "workedFor": "Fonctionné pendant {{duration}}",
       "workingFor": "En cours depuis {{duration}}"

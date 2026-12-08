@@ -49,8 +49,6 @@
       "featureFlags": "機能フラグ",
       "filterSkills": "名前またはパスでスキルを絞り込み",
       "firewalls": "ファイアウォール",
-      "modelProvider": "モデルプロバイダー",
-      "modelRoute": "モデルルート",
       "mountKind": {
         "instructions": "指示",
         "memory": "メモリ",
@@ -73,10 +71,7 @@
       "readOnly": "読み取り専用",
       "readWrite": "読み取り/書き込み",
       "runId": "実行ID",
-      "runtimeModel": "ランタイムモデル",
-      "runtimeProvider": "ランタイムプロバイダー",
       "secrets": "シークレット",
-      "selectedModel": "選択されたモデル",
       "session": "セッション",
       "skillsCount": "スキル ({{total}})",
       "status": "ステータス",
@@ -90,11 +85,6 @@
     },
     "detail": {
       "activity": "アクティビティ",
-      "contextUnavailable": {
-        "description": "この実行では実行コンテキストを使用できません。コンテキスト スナップショットが有効になる前に作成された古い実行である可能性があります。",
-        "title": "コンテキストが利用できません"
-      },
-      "downloadRawData": "生データをダウンロード",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "現在の実行が完了するまで待ってから、新しい実行を開始してください。",
@@ -115,37 +105,7 @@
         "status": "ステータス",
         "time": "時間"
       },
-      "log": "ログ",
       "modelProvidedBy": "{{model}} は {{provider}} によって提供されます",
-      "networkEmpty": {
-        "description": "この実行ではネットワーク トラフィックは記録されませんでした。",
-        "title": "ネットワークログがありません"
-      },
-      "notFound": {
-        "back": "チャットに戻る",
-        "description": "このログは存在しないか、現在のワークスペースで表示する権限がありません。",
-        "title": "ログが見つかりません"
-      },
-      "runner": {
-        "environment": "環境",
-        "framework": "フレームワーク",
-        "generation": "世代",
-        "hostname": "ホスト名",
-        "provisioning": "プロビジョニング中",
-        "runnerId": "ランナー ID",
-        "startup": "起動",
-        "startupBlank": "空のサンドボックスから起動",
-        "startupBlankDescription": "準備済みのサンドボックスが新しいホームディレクトリで起動しました。",
-        "startupCold": "コールドスタート",
-        "startupColdDescription": "新しいサンドボックスとワークスペースが準備されました。",
-        "startupHome": "ホームディレクトリの再利用",
-        "startupHomeDescription": "新しいサンドボックスでキャッシュ済みのホームディレクトリが復元されました。",
-        "startupSandbox": "サンドボックス再利用",
-        "startupSandboxDescription": "サンドボックスとそのワークスペースが再利用されました。",
-        "startupUnknown": "不明",
-        "startupUnknownDescription": "起動時の再利用に関する詳細は利用できません。",
-        "unavailable": "利用不可"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} が一致しました)",
         "noEvents": "利用可能なイベントはありません",
@@ -158,11 +118,9 @@
       "tabs": {
         "context": "コンテキスト",
         "network": "ネットワーク",
-        "runner": "ランナー",
         "steps": "ステップ"
       }
     },
-    "documentTitle": "アクティビティ",
     "events": {
       "agents_one": "エージェント",
       "agents_other": "エージェント",
@@ -3212,8 +3170,6 @@
         "default": "考え中..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "アクティビティログを表示する",
-      "viewLogs": "実行ログを表示する",
       "waitingIn": "待機中",
       "workedFor": "{{duration}}で働いていました",
       "workingFor": "{{duration}}作業中"

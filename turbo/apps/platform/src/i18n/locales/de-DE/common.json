@@ -49,8 +49,6 @@
       "featureFlags": "Feature-Flags",
       "filterSkills": "Skills nach Name oder Pfad filtern",
       "firewalls": "Firewalls",
-      "modelProvider": "Modellanbieter",
-      "modelRoute": "Modellroute",
       "mountKind": {
         "instructions": "Anweisungen",
         "memory": "Speicher",
@@ -73,10 +71,7 @@
       "readOnly": "Schreibgeschützt",
       "readWrite": "Lesen/Schreiben",
       "runId": "Ausführungs-ID",
-      "runtimeModel": "Laufzeitmodell",
-      "runtimeProvider": "Laufzeitanbieter",
       "secrets": "Secrets",
-      "selectedModel": "Ausgewähltes Modell",
       "session": "Sitzung",
       "skillsCount": "Skills ({{total}})",
       "status": "Status",
@@ -90,11 +85,6 @@
     },
     "detail": {
       "activity": "Aktivität",
-      "contextUnavailable": {
-        "description": "Für diese Ausführung ist kein Ausführungskontext verfügbar. Möglicherweise handelt es sich um eine ältere Ausführung, die erstellt wurde, bevor Kontext-Snapshots aktiviert wurden.",
-        "title": "Kontext nicht verfügbar"
-      },
-      "downloadRawData": "Rohdaten herunterladen",
       "errorGuidance": {
         "concurrentRunLimitReached": {
           "guidance": "Warten Sie, bis Ihre aktuelle Ausführung abgeschlossen ist, bevor Sie eine neue starten.",
@@ -115,37 +105,7 @@
         "status": "Status",
         "time": "Zeit"
       },
-      "log": "Log",
       "modelProvidedBy": "{{model}} bereitgestellt von {{provider}}",
-      "networkEmpty": {
-        "description": "Für diese Ausführung wurde kein Netzwerkverkehr aufgezeichnet.",
-        "title": "Keine Netzwerkprotokolle"
-      },
-      "notFound": {
-        "back": "Zurück zu den Chats",
-        "description": "Dieses Protokoll existiert nicht oder Sie haben keine Berechtigung, es im aktuellen Arbeitsbereich anzuzeigen.",
-        "title": "Protokoll nicht gefunden"
-      },
-      "runner": {
-        "environment": "Umgebung",
-        "framework": "Framework",
-        "generation": "Generation",
-        "hostname": "Hostname",
-        "provisioning": "Wird bereitgestellt",
-        "runnerId": "Runner-ID",
-        "startup": "Start",
-        "startupBlank": "Start mit leerer Sandbox",
-        "startupBlankDescription": "Eine vorbereitete Sandbox startete mit einem neuen Home-Verzeichnis.",
-        "startupCold": "Kaltstart",
-        "startupColdDescription": "Eine neue Sandbox und ein neuer Arbeitsbereich wurden vorbereitet.",
-        "startupHome": "Wiederverwendung des Home-Verzeichnisses",
-        "startupHomeDescription": "Eine neue Sandbox stellte ein zwischengespeichertes Home-Verzeichnis wieder her.",
-        "startupSandbox": "Sandbox-Wiederverwendung",
-        "startupSandboxDescription": "Die Sandbox und ihr Arbeitsbereich wurden wiederverwendet.",
-        "startupUnknown": "Unbekannt",
-        "startupUnknownDescription": "Details zur Wiederverwendung beim Start sind nicht verfügbar.",
-        "unavailable": "Nicht verfügbar"
-      },
       "steps": {
         "matched": "({{matched}}/{{total}} stimmt überein)",
         "noEvents": "Keine Veranstaltungen verfügbar",
@@ -158,11 +118,9 @@
       "tabs": {
         "context": "Kontext",
         "network": "Netzwerk",
-        "runner": "Runner",
         "steps": "Schritte"
       }
     },
-    "documentTitle": "Aktivität",
     "events": {
       "agents_one": "Agent",
       "agents_other": "Agenten",
@@ -3227,8 +3185,6 @@
         "default": "Denke nach..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
-      "viewActivityLogs": "Aktivitätsprotokolle anzeigen",
-      "viewLogs": "Ausführungsprotokolle anzeigen",
       "waitingIn": "Warten",
       "workedFor": "Ausgeführt in {{duration}}",
       "workingFor": "Seit {{duration}} in Arbeit"

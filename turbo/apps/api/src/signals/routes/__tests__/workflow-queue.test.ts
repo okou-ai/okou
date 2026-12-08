@@ -102,17 +102,21 @@ async function cleanupDispatchedRuns(
   runnerGroup: string,
 ): Promise<void> {
   await flushWaitUntilForTest();
+  const cleanedRunIds = new Set<string>();
   for (let round = 0; round < 6; round++) {
     const dispatches = runsApi.receivedDispatches(runnerGroup);
     let cleanedAny = false;
     for (const envelope of dispatches) {
       const { runId, sandboxToken } = envelope.executionContext;
-      const read = await runsApi.requestReadRun(actor, runId, [200, 404]);
-      if (
-        read.status === 200 &&
-        (read.body.status === "pending" || read.body.status === "running")
-      ) {
-        await runsApi.requestCancelRun(actor, runId, [200]);
+      if (cleanedRunIds.has(runId)) {
+        continue;
+      }
+      const cancelled = await runsApi.requestCancelRun(
+        actor,
+        runId,
+        [200, 400, 404],
+      );
+      if (cancelled.status === 200) {
         await webhooksApi.requestAgentComplete(
           { runId, exitCode: 1, error: "Cancelled by test cleanup" },
           { authorization: `Bearer ${sandboxToken}` },
@@ -121,6 +125,7 @@ async function cleanupDispatchedRuns(
         await flushWaitUntilForTest();
         cleanedAny = true;
       }
+      cleanedRunIds.add(runId);
     }
     if (!cleanedAny) {
       break;
@@ -629,13 +634,17 @@ describe("workflow queue", () => {
       });
 
       const [run1, run2, run3] = await Promise.all([
-        runsApi.readRun(setup.actor, setup.firstRunId),
-        runsApi.readRun(setup.actor, secondRunId),
-        runsApi.readRun(setup.actor, thirdRunId),
+        runsApi.readThreadRunOutcome(
+          setup.actor,
+          setup.threadId,
+          setup.firstRunId,
+        ),
+        runsApi.readThreadRunOutcome(setup.actor, setup.threadId, secondRunId),
+        runsApi.readThreadRunOutcome(setup.actor, setup.threadId, thirdRunId),
       ]);
-      expect(run1.sessionId).toBe(`workflow-queue-cli-${setup.firstRunId}`);
-      expect(run2.sessionId).toBe(`workflow-queue-cli-${secondRunId}`);
-      expect(run3.sessionId).toBe(`workflow-queue-cli-${thirdRunId}`);
+      expect(run1.status).toBe("completed");
+      expect(run2.status).toBe("completed");
+      expect(run3.status).toBe("completed");
     },
   );
 

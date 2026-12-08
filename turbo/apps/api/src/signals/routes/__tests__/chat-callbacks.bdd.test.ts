@@ -1,6 +1,5 @@
 import { randomUUID, verify } from "node:crypto";
 import { listImageStyles } from "@okouai/core/resource-registry";
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { chatThreadFollowupContract } from "@okouai/api-contracts/contracts/chat-thread-followup";
 import {
@@ -19,7 +18,6 @@ import {
 import { mockEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadRoutes } from "../chat-threads";
-import { logsRoutes } from "../logs";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -48,7 +46,6 @@ const context = testContext();
 const fixture = createChatEventsFixture(context);
 const runs = createRunsApi(context);
 const webhooks = createWebhookCallbackApi(context);
-const logs = setupApp({ context, routes: logsRoutes })(logsByIdContract);
 
 type ChatOwner = Awaited<ReturnType<typeof publicChatActor>>;
 
@@ -68,6 +65,7 @@ async function launch(owner: ChatOwner, prompt: string) {
     runId: execution.runId,
     threadId: sent.body.threadId,
     clientEventId,
+    sandboxToken: execution.sandboxToken,
     headers: { authorization: `Bearer ${execution.sandboxToken}` },
   };
 }
@@ -110,22 +108,6 @@ async function suggestFollowup(
   );
 }
 
-async function readLog(actor: ApiTestUser, runId: string) {
-  createRouteMocks(context).clerk.session(
-    actor.userId,
-    actor.orgId,
-    actor.orgRole,
-  );
-  const response = await accept(
-    logs.getById({
-      headers: { authorization: "Bearer clerk-session" },
-      params: { id: runId },
-    }),
-    [200],
-  );
-  return response.body;
-}
-
 async function failedRunReads(
   options: {
     readonly model?: string | null;
@@ -161,16 +143,16 @@ async function failedRunReads(
     [200],
   );
   await flushWaitUntilForTest();
-  const [{ events }, rows, detail, log] = await Promise.all([
+  const [{ events }, rows, outcome] = await Promise.all([
     fixture.chat.listThreadEvents(owner.actor, sent.body.threadId),
     fixture.chat.listThreadEventRows(owner.actor, sent.body.threadId),
-    runs.readRun(owner.actor, execution.runId),
-    readLog(owner.actor, execution.runId),
+    runs.readThreadRunOutcome(owner.actor, sent.body.threadId, execution.runId),
   ]);
   return {
     owner,
     threadId: sent.body.threadId,
     runId: execution.runId,
+    execution,
     failed: events.filter((event) => {
       return (
         event.eventType === "run.failed" && event.runId === execution.runId
@@ -179,8 +161,7 @@ async function failedRunReads(
     linkedPrompts: rows.filter((row) => {
       return row.eventType === "input.prompt" && row.runId !== null;
     }),
-    detail,
-    log,
+    outcome,
   };
 }
 
@@ -192,12 +173,10 @@ async function expectPresentedFailure(
   expect(reads.failed).toMatchObject([
     { content, failureReason: failure.failureReason },
   ]);
-  for (const detail of [reads.detail, reads.log]) {
-    expect(detail).toMatchObject({
-      status: "failed",
-      failureReason: failure.failureReason,
-    });
-  }
+  expect(reads.outcome).toMatchObject({
+    status: "failed",
+    failureReason: failure.failureReason,
+  });
   expect(reads.linkedPrompts).toHaveLength(1);
 }
 
@@ -251,10 +230,12 @@ describe("CHAT-02: failed chat callbacks", () => {
           content: "Oops, something went wrong. Please try again later.",
         },
       ]);
-      expect(reads.detail).toMatchObject({
+      expect(reads.outcome).toMatchObject({
         status: "failed",
         failureReason: "invalid_credentials",
-        modelProvider: "claude-code-oauth-token",
+      });
+      expect(reads.execution.secretConnectorMap).toMatchObject({
+        CLAUDE_CODE_OAUTH_TOKEN: "claude-code-oauth-token",
       });
     },
   );
@@ -276,10 +257,12 @@ describe("CHAT-02: failed chat callbacks", () => {
           content: "Oops, something went wrong. Please try again later.",
         },
       ]);
-      expect(reads.detail).toMatchObject({
+      expect(reads.outcome).toMatchObject({
         status: "failed",
         failureReason: "reconnect_required",
-        modelProvider: "claude-code-oauth-token",
+      });
+      expect(reads.execution.secretConnectorMap).toMatchObject({
+        CLAUDE_CODE_OAUTH_TOKEN: "claude-code-oauth-token",
       });
       const { owner } = reads;
       createRouteMocks(context).clerk.session(
@@ -320,7 +303,7 @@ describe("CHAT-02: failed chat callbacks", () => {
       });
       await flushWaitUntilForTest();
       await expect(
-        runs.readRun(owner.actor, retry.runId),
+        runs.readThreadRunOutcome(owner.actor, reads.threadId, retry.runId),
       ).resolves.toMatchObject({ status: "completed" });
     },
   );
@@ -363,12 +346,14 @@ describe("CHAT-02: failed chat callbacks", () => {
             "Your model provider's usage allowance has been reached. Check your provider's usage limits or choose a different model or account.",
         },
       ]);
-      expect(reads.detail).toMatchObject({
+      expect(reads.outcome).toMatchObject({
         status: "failed",
         failureReason: "usage_limit",
-        modelProvider: "codex-oauth-token",
-        selectedModel: "gpt-6-astra",
       });
+      expect(reads.execution.secretConnectorMap).toMatchObject({
+        CHATGPT_ACCESS_TOKEN: "codex-oauth-token",
+      });
+      expect(reads.execution.environment?.OPENAI_MODEL).toBe("gpt-6-astra");
     },
   );
 });
@@ -701,9 +686,9 @@ describe("CHAT-02: queued input after terminal callbacks", () => {
       const replacement = await runs.nextReceivedExecution(owner.runnerGroup);
       owner.rememberExecution(replacement.runId, replacement.sandboxToken);
       expect(replacement.prompt).toBe(queued);
-      await expect(runs.readRun(owner.actor, run.runId)).resolves.toMatchObject(
-        { status: "cancelled" },
-      );
+      await expect(
+        runs.readThreadRunOutcome(owner.actor, run.threadId, run.runId),
+      ).resolves.toMatchObject({ status: "cancelled" });
       await expect(
         promptRuns(owner, run.threadId, queued),
       ).resolves.toMatchObject([{ runId: replacement.runId }]);
@@ -1234,7 +1219,11 @@ describe("CHAT-02: completed chat callback concurrency", () => {
         promptRuns(owner, first.threadId, queued),
       ).resolves.toMatchObject([{ runId: replacement.runId }]);
       await expect(
-        runs.readRun(owner.actor, replacement.runId),
+        runs.readThreadRunOutcome(
+          owner.actor,
+          first.threadId,
+          replacement.runId,
+        ),
       ).resolves.toMatchObject({ status: "running" });
     },
   );
@@ -1332,7 +1321,7 @@ describe("CHAT-02: dense output across event pages", () => {
       await fixture.completeChatRunOk(probe.runId, probeHeaders);
       await flushWaitUntilForTest();
       await expect(
-        runs.readRun(owner.actor, probe.runId),
+        runs.readThreadRunOutcome(owner.actor, threadId, probe.runId),
       ).resolves.toMatchObject({ status: "completed" });
     },
   );
@@ -1924,7 +1913,7 @@ describe("CHAT-02: assistant output extraction fallbacks", () => {
         0,
       );
       const [detail, thread, { events }] = await Promise.all([
-        runs.readRun(owner.actor, run.runId),
+        runs.readThreadRunOutcome(owner.actor, run.threadId, run.runId),
         fixture.chat.requestReadThreadMetadata(
           owner.actor,
           run.threadId,
@@ -1986,9 +1975,13 @@ describe("CHAT-02: terminal callbacks after earlier revisits", () => {
       ).not.toHaveLength(0);
       await fixture.chat.requestDeleteThread(owner.actor, run.threadId, [204]);
       await flushWaitUntilForTest();
-      await expect(runs.readRun(owner.actor, run.runId)).resolves.toMatchObject(
-        { status: "cancelled" },
-      );
+      await expect(
+        runs.readRunnerCancellation(
+          run.sandboxToken,
+          run.runId,
+          owner.runnerGroup,
+        ),
+      ).resolves.toMatchObject({ state: "present", mode: "hard" });
       await fixture.chat.requestReadThread(owner.actor, run.threadId, [404]);
     },
   );
@@ -2457,7 +2450,7 @@ async function expectPresentedRunFailure(
   const [{ events }, rows, detail] = await Promise.all([
     fixture.chat.listThreadEvents(owner.actor, threadId),
     fixture.chat.listThreadEventRows(owner.actor, threadId),
-    runs.readRun(owner.actor, execution.runId),
+    runs.readThreadRunOutcome(owner.actor, threadId, execution.runId),
   ]);
   expect(
     events

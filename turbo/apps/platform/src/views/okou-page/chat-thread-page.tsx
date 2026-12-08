@@ -6698,64 +6698,23 @@ function UserMessageAttachments({
   );
 }
 
-function RunLogsAction({ runId }: { runId: string }) {
-  const { t } = useTranslation();
-  return (
-    <TooltipProvider delay={300}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Link
-              pathname="/activities/:activityRunId"
-              options={{ pathParams: { activityRunId: runId } }}
-              aria-label={t(($) => {
-                return $.chat.run.viewLogs;
-              })}
-              className={cn(
-                buttonVariants({
-                  variant: "quiet",
-                  size: "icon-xs",
-                  iconSize: "sm",
-                }),
-                "text-muted-foreground/60",
-              )}
-            >
-              <ChartLine />
-            </Link>
-          }
-        />
-        <TooltipContent side="bottom">
-          {t(($) => {
-            return $.chat.run.viewActivityLogs;
-          })}
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
-}
-
 // The row below a user message is part of that message's frame, not a thing the
 // copy button brings with it. It stays even when there is no button to show —
 // a message nobody can copy, or a mode that offers no per-message action — so
 // the burst spacing that is measured against it does not collapse.
 function UserMessageActions({
   showCopy,
-  runId,
   onCopy,
 }: {
   showCopy: boolean;
-  runId: string | undefined;
   onCopy: () => Promise<boolean>;
 }) {
   const { t } = useTranslation();
-  const showActivityLogs =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.OkouDebug] === true;
   return (
     <div
       data-chat-user-message-actions
       className={CHAT_THREAD_USER_MESSAGE_ACTIONS_CLASS}
     >
-      {showActivityLogs && runId && <RunLogsAction runId={runId} />}
       {showCopy ? (
         <CopyButton
           copyAction={onCopy}
@@ -7487,11 +7446,9 @@ function UserMessageContent({
 }
 
 function UserMessageTextActions({
-  event,
   text,
   thread,
 }: {
-  event: EnrichedChatEvent & ChatInputEvent;
   text: string;
   thread: ChatPanelSignals;
 }) {
@@ -7505,7 +7462,6 @@ function UserMessageTextActions({
   return (
     <UserMessageActions
       showCopy
-      runId={event.runId}
       onCopy={() => {
         return copyEvent({ text, attachments: [] }, pageSignal);
       }}
@@ -7563,11 +7519,7 @@ function WorkflowUserMessage({
           <MessageAnnotation renderPart={renderPart} />
           {body}
           {workflowBody ? (
-            <UserMessageTextActions
-              event={event}
-              text={workflowBody}
-              thread={thread}
-            />
+            <UserMessageTextActions text={workflowBody} thread={thread} />
           ) : null}
         </div>
       </div>
@@ -7763,9 +7715,6 @@ function PagedUserMessage({
               {collapseForSharing ? null : (
                 <UserMessageActions
                   showCopy={canCopy && sharingPhase === "idle"}
-                  runId={
-                    sharingPhase === "idle" ? inputEvent?.runId : undefined
-                  }
                   onCopy={handleCopy}
                 />
               )}

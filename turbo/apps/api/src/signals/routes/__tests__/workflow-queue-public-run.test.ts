@@ -92,17 +92,21 @@ async function cleanupDispatchedRuns(
   runnerGroup: string,
 ): Promise<void> {
   await flushWaitUntilForTest();
+  const cleanedRunIds = new Set<string>();
   for (let round = 0; round < 6; round++) {
     const dispatches = runsApi.receivedDispatches(runnerGroup);
     let cleanedAny = false;
     for (const envelope of dispatches) {
       const { runId, sandboxToken } = envelope.executionContext;
-      const read = await runsApi.requestReadRun(actor, runId, [200, 404]);
-      if (
-        read.status === 200 &&
-        (read.body.status === "pending" || read.body.status === "running")
-      ) {
-        await runsApi.requestCancelRun(actor, runId, [200]);
+      if (cleanedRunIds.has(runId)) {
+        continue;
+      }
+      const cancelled = await runsApi.requestCancelRun(
+        actor,
+        runId,
+        [200, 400, 404],
+      );
+      if (cancelled.status === 200) {
         await webhooksApi.requestAgentComplete(
           { runId, exitCode: 1, error: "Cancelled by test cleanup" },
           { authorization: `Bearer ${sandboxToken}` },
@@ -111,6 +115,7 @@ async function cleanupDispatchedRuns(
         await flushWaitUntilForTest();
         cleanedAny = true;
       }
+      cleanedRunIds.add(runId);
     }
     if (!cleanedAny) {
       break;
@@ -348,10 +353,6 @@ describe("workflow queue public run", () => {
       );
 
       const firstExec = await runsApi.executionInput(setup.firstRunId);
-      const firstPublicRun = await runsApi.readRun(
-        setup.actor,
-        setup.firstRunId,
-      );
       await setup.completeRun(setup.firstRunId);
 
       const afterDrain = await workflowsBdd.readThreadEvents(setup.threadId);
@@ -362,13 +363,11 @@ describe("workflow queue public run", () => {
         throw new Error("Expected drained second Run");
       }
       const secondExec = await runsApi.executionInput(secondRunId);
-      const secondPublicRun = await runsApi.readRun(setup.actor, secondRunId);
 
-      for (const [exec, pub, rawBody, marker] of [
-        [firstExec, firstPublicRun, firstRaw, "first-event"],
-        [secondExec, secondPublicRun, secondRaw, "second-event"],
+      for (const [exec, rawBody, marker] of [
+        [firstExec, firstRaw, "first-event"],
+        [secondExec, secondRaw, "second-event"],
       ] as const) {
-        expect(exec.prompt).toBe(pub.prompt);
         expect(exec.prompt).toContain(`/${WORKFLOW_NAME}`);
         expect(exec.prompt).toContain("Type: webhook-received");
         expect(exec.prompt).toContain(

@@ -217,15 +217,12 @@ test(
     owner.rememberExecution(runId, execution.sandboxToken);
     expect(execution.prompt).toBe(request.prompt);
     const sibling = await chat.createThread(actor, { projectId });
-    const [firstChat, siblingChat, current, run, creations] = await Promise.all(
-      [
-        chat.readThreadMetadata(actor, first.body.threadId),
-        chat.readThreadMetadata(actor, sibling.id),
-        accept(preferences.get({ headers }), [200]),
-        runs.readRun(actor, runId),
-        threadCreationEvents(actor),
-      ],
-    );
+    const [firstChat, siblingChat, current, creations] = await Promise.all([
+      chat.readThreadMetadata(actor, first.body.threadId),
+      chat.readThreadMetadata(actor, sibling.id),
+      accept(preferences.get({ headers }), [200]),
+      threadCreationEvents(actor),
+    ]);
     expect(firstChat).toMatchObject({
       selectedModel: "claude-fable-5-1",
       modelSettings: { "claude-fable-5-1": { effort: "high" } },
@@ -244,9 +241,14 @@ test(
       ]),
     );
     expect(current.body).toStrictEqual(prior.body);
-    expect(run).toMatchObject({
-      selectedModel: "claude-fable-5-1",
-      modelProvider: "claude-code-oauth-token",
+    expect(execution).toMatchObject({
+      cliAgentType: "claude-code",
+      environment: expect.objectContaining({
+        ANTHROPIC_MODEL: "claude-fable-5-1",
+      }),
+      secretConnectorMap: expect.objectContaining({
+        CLAUDE_CODE_OAUTH_TOKEN: "claude-code-oauth-token",
+      }),
     });
   },
 );

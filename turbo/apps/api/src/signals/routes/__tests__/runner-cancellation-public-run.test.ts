@@ -290,9 +290,9 @@ test(
       "OK",
     );
 
-    await expect(runs.readRun(actor, execution.runId)).resolves.toMatchObject({
-      status: "cancelled",
-    });
+    await expect(readMode(owned, execution)).resolves.toStrictEqual(
+      present(execution, "hard"),
+    );
     await assertActiveRuns(actor, 1);
     expect(context.mocks.stripe.subscriptions.update).toHaveBeenCalledWith(
       expect.any(String),
@@ -306,9 +306,10 @@ test(
     );
     await flushWaitUntilForTest();
     await assertActiveRuns(actor, 0);
-    await expect(runs.readRun(actor, execution.runId)).resolves.toMatchObject({
-      status: "cancelled",
-    });
+    await runs.requestCancelRun(actor, execution.runId, [200]);
+    await expect(readMode(owned, execution)).resolves.toStrictEqual(
+      present(execution, "hard"),
+    );
   },
 );
 
@@ -337,7 +338,13 @@ test(
       present(execution, "cooperative"),
     );
     await acknowledge(execution);
-    await expect(runs.readRun(actor, execution.runId)).resolves.toMatchObject({
+    const threadId = executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
+    if (!threadId) {
+      throw new Error("Expected a thread-linked Run");
+    }
+    await expect(
+      runs.readThreadRunOutcome(actor, threadId, execution.runId),
+    ).resolves.toMatchObject({
       status: "cancelled",
     });
     await expect(readMode(owned, execution)).resolves.toStrictEqual(
@@ -376,7 +383,15 @@ test(
     await expect(readMode(owned, execution)).resolves.toStrictEqual(
       present(execution, "cooperative"),
     );
-    await expect(runs.readRun(actor, execution.runId)).resolves.toMatchObject({
+    const executionThreadId =
+      executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
+    const otherThreadId = executionEnvironment(other).OKOU_CHAT_THREAD_ID;
+    if (!executionThreadId || !otherThreadId) {
+      throw new Error("Expected thread-linked Runs");
+    }
+    await expect(
+      runs.readThreadRunOutcome(actor, executionThreadId, execution.runId),
+    ).resolves.toMatchObject({
       status: "cancelled",
     });
     await callbacks.requestAgentComplete(
@@ -390,7 +405,9 @@ test(
       [200],
     );
     await flushWaitUntilForTest();
-    await expect(runs.readRun(peer, other.runId)).resolves.toMatchObject({
+    await expect(
+      runs.readThreadRunOutcome(peer, otherThreadId, other.runId),
+    ).resolves.toMatchObject({
       status: "failed",
     });
     await expect(readMode(owned, other)).resolves.toStrictEqual(
@@ -538,12 +555,18 @@ test(
       hasSubscription: true,
     });
     const metadata = await chat.chat.readThreadMetadata(peer, threadId);
-    expect(metadata.id).toBe(threadId);
-    await expect(runs.readRun(peer, peerRun.runId)).resolves.toMatchObject({
-      id: peerRun.runId,
-      status: "running",
+    expect(metadata).toMatchObject({
+      id: threadId,
       selectedModel: "claude-sonnet-5-5",
     });
+    await expect(
+      runs.readThreadRunOutcome(peer, threadId, peerRun.runId),
+    ).resolves.toMatchObject({
+      status: "running",
+    });
+    await expect(readMode(owned, peerRun)).resolves.toStrictEqual(
+      present(peerRun, null),
+    );
     await expect(readMode(owned, adminRun)).resolves.toStrictEqual(
       present(adminRun, "hard"),
     );

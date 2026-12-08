@@ -76,12 +76,12 @@ async function cleanupDispatchedRuns(
     let cleanedAny = false;
     for (const envelope of dispatches) {
       const { runId, sandboxToken } = envelope.executionContext;
-      const read = await runsApi.requestReadRun(actor, runId, [200, 404]);
-      if (
-        read.status === 200 &&
-        (read.body.status === "pending" || read.body.status === "running")
-      ) {
-        await runsApi.requestCancelRun(actor, runId, [200]);
+      const cancelled = await runsApi.requestCancelRun(
+        actor,
+        runId,
+        [200, 400, 404],
+      );
+      if (cancelled.status === 200) {
         await webhooksApi.requestAgentComplete(
           { runId, exitCode: 1, error: "Cancelled by test cleanup" },
           { authorization: `Bearer ${sandboxToken}` },

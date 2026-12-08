@@ -644,8 +644,69 @@ export function createChatEventsFixture(context: TestContext) {
       | "timeout",
   ): Promise<void> {
     await flushWaitUntilForTest();
-    const run = await api.readRun(actor, runId);
-    expect(run.status).toBe(status);
+    if (status === "running") {
+      const queue = await api.readRunQueue(actor);
+      expect(
+        queue.body.runningTasks.some((task) => {
+          return task.runId === runId;
+        }),
+      ).toBeTruthy();
+      return;
+    }
+    const snapshot = await chat.getThreadSnapshot(actor);
+    const threadIds = new Set(
+      snapshot.chatThreads.map((thread) => {
+        return thread.id;
+      }),
+    );
+    const delta = await chat.requestThreadEvents(
+      actor,
+      snapshot.latestSeqId === null ? {} : { sinceSeqId: snapshot.latestSeqId },
+      [200],
+    );
+    if (delta.status === 200) {
+      for (const event of delta.body.events) {
+        if (event.kind === "deleted") {
+          threadIds.delete(event.chatThreadId);
+        } else {
+          threadIds.add(event.chatThreadId);
+        }
+      }
+    }
+    for (const threadId of threadIds) {
+      const { events } = await chat.listThreadEvents(actor, threadId);
+      const terminal = events.find((event) => {
+        return (
+          event.runId === runId &&
+          (event.eventType === "run.completed" ||
+            event.eventType === "run.failed" ||
+            event.eventType === "run.cancelled")
+        );
+      });
+      if (terminal) {
+        const observed =
+          terminal.eventType === "run.completed"
+            ? "completed"
+            : terminal.eventType === "run.failed"
+              ? "failed"
+              : "cancelled";
+        expect(observed).toBe(status);
+        return;
+      }
+      if (
+        events.some((event) => {
+          return event.runId === runId;
+        })
+      ) {
+        const queue = await api.readRunQueue(actor);
+        const isRunning = queue.body.runningTasks.some((task) => {
+          return task.runId === runId;
+        });
+        expect(isRunning ? "running" : "pending").toBe(status);
+        return;
+      }
+    }
+    throw new Error(`Expected run ${runId} to be observable in actor threads`);
   }
 
   async function completeChatRunOk(
@@ -706,7 +767,7 @@ export function createChatEventsFixture(context: TestContext) {
     sandboxHeaders?: { readonly authorization: string },
   ): Promise<void> {
     await api.requestCancelRun(actor, runId, [200]);
-    await waitForRunStatus(actor, runId, "cancelled");
+    await flushWaitUntilForTest();
     if (sandboxHeaders) {
       await failChatRun(runId, sandboxHeaders, "Run cancelled");
       await flushWaitUntilForTest();
@@ -964,9 +1025,12 @@ export function createChatEventsFixture(context: TestContext) {
     tier: "fast" | undefined,
   ) {
     const input = await api.executionInput(runId);
-    await expect(api.readRun(actor, runId)).resolves.toMatchObject({
-      status: "running",
-    });
+    const queue = await api.readRunQueue(actor);
+    expect(
+      queue.body.runningTasks.some((task) => {
+        return task.runId === runId;
+      }),
+    ).toBeTruthy();
     if (tier === "fast") {
       expect(input.piModelConfig).toMatchObject({ serviceTier: tier });
     }
@@ -1120,7 +1184,7 @@ export function createChatEventsFixture(context: TestContext) {
       heartbeatRunner: api.heartbeatRunner,
       nextSteerableInput: api.nextSteerableInput,
       readBillingStatus: api.readBillingStatus,
-      readRun: api.readRun,
+      readThreadRunOutcome: api.readThreadRunOutcome,
       readRunQueue: api.readRunQueue,
       requestCancelRun: api.requestCancelRun,
       requestDeclareSteeredInputAs: api.requestDeclareSteeredInputAs,

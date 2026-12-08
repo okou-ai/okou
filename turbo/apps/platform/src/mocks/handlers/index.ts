@@ -50,7 +50,6 @@ import {
   apiIntegrationsTelegramHandlers,
   resetMockTelegramIntegration,
 } from "./api-integrations-telegram.ts";
-import { appLogsHandlers } from "./api-logs.ts";
 import { apiMarketingEventsHandlers } from "./api-marketing-events.ts";
 import { apiModelCatalogHandlers } from "./api-model-catalog.ts";
 import { apiBuiltinTemplatesHandlers } from "./api-builtin-templates.ts";
@@ -132,7 +131,6 @@ export const handlers = [
   ...apiPresentationTemplatesHandlers,
   ...apiProjectsHandlers,
   ...apiUserTemplatesHandlers,
-  ...appLogsHandlers,
   ...apiIntegrationsSlackOrgHandlers,
   ...apiIntegrationsTelegramHandlers,
   ...apiIntegrationsTeamsHandlers,

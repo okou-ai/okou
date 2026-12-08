@@ -53,23 +53,16 @@ export function createPublicFirewallFixture(
       }
     }
     for (const runId of runIds) {
-      const response = await runs.requestReadRun(
+      const cancel = await runs.requestCancelRun(
         actor,
         runId,
-        deletedRuns.has(runId) ? [200, 404] : [200],
+        deletedRuns.has(runId) ? [200, 400, 404] : [200, 400],
       );
-      if (response.status === 404 && deletedRuns.has(runId)) {
+      if (cancel.status === 404 && deletedRuns.has(runId)) {
         continue;
       }
-      if (response.status !== 200) {
-        throw new Error("Expected the owned Run to remain readable");
-      }
-      const run = response.body;
-      if (run.status === "pending" || run.status === "running") {
-        await runs.requestCancelRun(actor, runId, [200]);
-      }
       const token = executions.get(runId);
-      if (token && ["pending", "running", "cancelled"].includes(run.status)) {
+      if (token && cancel.status === 200) {
         await createWebhookCallbackApi(context).requestAgentComplete(
           { runId, exitCode: 1, error: "Owned carrier cancelled" },
           { authorization: `Bearer ${token}` },

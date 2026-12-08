@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 
-import { logsByIdContract } from "@okouai/api-contracts/contracts/logs";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import {
   chatEventsContract,
@@ -31,7 +30,6 @@ import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
-import { logsRoutes } from "../logs";
 import { projectRoutes } from "../projects";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -77,10 +75,6 @@ describe("project reference admission through chat send", () => {
     context,
     routes: runsCancelRoutes,
   })(runsCancelContract);
-  const runsByIdClient = setupAppWithRoutes({
-    context,
-    routes: logsRoutes,
-  })(logsByIdContract);
 
   function sessionHeaders(actor: ApiTestUser): {
     readonly authorization: string;
@@ -213,30 +207,14 @@ describe("project reference admission through chat send", () => {
       }
 
       for (const [runId, sandboxToken] of tracked) {
-        const current = await accept(
-          runsByIdClient.getById({
+        const cancel = await accept(
+          runsCancelClient.cancel({
             headers: sessionHeaders(actor),
             params: { id: runId },
           }),
-          [200, 404],
+          [200, 400, 404],
         );
-        if (current.status !== 200) {
-          continue;
-        }
-        const status = current.body.status;
-        if (["queued", "pending", "running"].includes(status)) {
-          await accept(
-            runsCancelClient.cancel({
-              headers: sessionHeaders(actor),
-              params: { id: runId },
-            }),
-            [200],
-          );
-        }
-        if (
-          sandboxToken &&
-          !["completed", "failed", "timeout"].includes(status)
-        ) {
+        if (sandboxToken && cancel.status === 200) {
           await accept(
             agentCompleteClient.complete({
               headers: { authorization: `Bearer ${sandboxToken}` },

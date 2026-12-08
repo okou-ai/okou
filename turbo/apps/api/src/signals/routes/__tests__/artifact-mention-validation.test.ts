@@ -226,7 +226,7 @@ test("offers a standalone Library reference and resolves it for the new chat onl
   if (!input?.runId) {
     throw new Error("Expected the new chat input to launch");
   }
-  const prepared = await fixture.api.readRun(actor, input.runId);
+  const prepared = await fixture.api.executionInput(input.runId);
   expect(prepared.prompt).toContain(
     artifactReferencePath(fileId, "report.pptx"),
   );
@@ -258,7 +258,7 @@ describe("Project artifact reference send and materialization", () => {
       prompt: "Review the report",
       userMessage,
     });
-    const prepared = await fixture.api.readRun(item.actor, run.runId);
+    const prepared = await fixture.api.executionInput(run.runId);
     const canonical = new URL(
       artifactReferencePath(item.fileId, "report.pptx"),
       env("APP_URL"),
@@ -521,7 +521,7 @@ describe("Project artifact reference send and materialization", () => {
     const { sandboxHeaders } = await fixture.runExecution(active.runId);
     await fixture.completeChatRunOk(active.runId, sandboxHeaders);
     const run = await queued.launchedRun();
-    const prepared = await fixture.api.readRun(item.actor, run.runId);
+    const prepared = await fixture.api.executionInput(run.runId);
     expect(prepared.prompt).toContain(
       '"title":"Captured report","status":"unavailable"',
     );
@@ -626,7 +626,7 @@ describe("Project artifact reference send and materialization", () => {
       prompt: "Read the slides",
       userMessage: document(hosted.id),
     });
-    const input = await fixture.api.readRun(item.actor, run.runId);
+    const input = await fixture.api.executionInput(run.runId);
     expect(input.prompt).toContain(
       artifactReferencePath(prepared.deploymentId, "index.html"),
     );

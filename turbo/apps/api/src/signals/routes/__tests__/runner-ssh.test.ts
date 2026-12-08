@@ -216,14 +216,12 @@ describe("runner-ssh authority, invalidation and observations", () => {
           continue;
         }
         const cleaned = await settleIncludingAbort(async () => {
-          const current = await runs.readRun(entry.actor, entry.runId);
-          if (["queued", "pending", "running"].includes(current.status)) {
-            await runs.requestCancelRun(entry.actor, entry.runId, [200]);
-          }
-          if (
-            entry.sandboxToken &&
-            !["completed", "failed", "timeout"].includes(current.status)
-          ) {
+          const cancel = await runs.requestCancelRun(
+            entry.actor,
+            entry.runId,
+            [200, 400, 404],
+          );
+          if (entry.sandboxToken && cancel.status === 200) {
             pendingCompletions.push(
               webhooks.requestAgentComplete(
                 {
@@ -780,7 +778,11 @@ describe("runner-ssh authority, invalidation and observations", () => {
       if (!pendingRunId) {
         throw new Error("Expected a committed pending Run id");
       }
-      const pendingRunState = await runs.readRun(owner, pendingRunId);
+      const pendingRunState = await runs.readThreadRunOutcome(
+        owner,
+        pendingSent.body.threadId,
+        pendingRunId,
+      );
       expect(pendingRunState.status).toBe("pending");
 
       const [pendingResolve, pendingPin] = await Promise.all([
@@ -888,7 +890,11 @@ describe("runner-ssh authority, invalidation and observations", () => {
       );
       await runs.requestCancelRun(owner, cancelledRun.runId, [200]);
       await flushWaitUntilForTest();
-      const cancelledState = await runs.readRun(owner, cancelledRun.runId);
+      const cancelledState = await runs.readThreadRunOutcome(
+        owner,
+        cancelledRun.threadId,
+        cancelledRun.runId,
+      );
       expect(cancelledState.status).toBe("cancelled");
 
       const [cancelledResolve, cancelledPin] = await Promise.all([
@@ -951,7 +957,11 @@ describe("runner-ssh authority, invalidation and observations", () => {
       );
       tracker.markDone(failedRun.runId);
       await flushWaitUntilForTest();
-      const failedState = await runs.readRun(owner, failedRun.runId);
+      const failedState = await runs.readThreadRunOutcome(
+        owner,
+        failedRun.threadId,
+        failedRun.runId,
+      );
       expect(failedState.status).toBe("failed");
 
       const [failedResolve, failedPin] = await Promise.all([
@@ -1517,9 +1527,10 @@ describe("runner-ssh authority, invalidation and observations", () => {
       };
       tracker.track(owner, runId, dispatch.executionContext.sandboxToken);
 
-      await expect(runs.readRun(owner, runId)).resolves.toMatchObject({
-        id: runId,
-        triggerSource: "automation-event",
+      await expect(
+        runs.readThreadRunOutcome(owner, started.body.chatThreadId, runId),
+      ).resolves.toMatchObject({
+        status: "running",
       });
 
       await accept(

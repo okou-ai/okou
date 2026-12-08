@@ -950,18 +950,17 @@ test(
     });
     expect((await inbox.receive(followUp)).body.outcome).toBe("accepted");
     const second = await inbox.nextExecution();
-    const [metadata, run] = await Promise.all([
-      createChatFilesBddApi(context).readThreadMetadata(
-        inbox.linked.actor,
-        threadIdOf(first),
-      ),
-      runs.readRun(inbox.linked.actor, second.runId),
-    ]);
+    const metadata = await createChatFilesBddApi(context).readThreadMetadata(
+      inbox.linked.actor,
+      threadIdOf(first),
+    );
     await completeDiscordRun(second);
 
     expect(threadIdOf(second)).toBe(threadIdOf(first));
     expect(metadata).toMatchObject({ selectedModel: "claude-fable-5-1" });
-    expect(run).toMatchObject({ selectedModel: "claude-fable-5-1" });
+    expect(executionEnvironment(second)).toMatchObject({
+      ANTHROPIC_MODEL: "claude-fable-5-1",
+    });
     expect(second.prompt).toContain("Add the migration steps");
   },
 );
@@ -991,18 +990,17 @@ test(
       (await inbox.receive(direct("Summarize the next steps"))).body.outcome,
     ).toBe("accepted");
     const second = await inbox.nextExecution();
-    const [metadata, run] = await Promise.all([
-      createChatFilesBddApi(context).readThreadMetadata(
-        inbox.linked.actor,
-        threadIdOf(first),
-      ),
-      runs.readRun(inbox.linked.actor, second.runId),
-    ]);
+    const metadata = await createChatFilesBddApi(context).readThreadMetadata(
+      inbox.linked.actor,
+      threadIdOf(first),
+    );
     await completeDiscordRun(second);
 
     expect(threadIdOf(second)).toBe(threadIdOf(first));
     expect(metadata).toMatchObject({ selectedModel: "claude-opus-5-5" });
-    expect(run).toMatchObject({ selectedModel: "claude-opus-5-5" });
+    expect(executionEnvironment(second)).toMatchObject({
+      ANTHROPIC_MODEL: "claude-opus-5-5",
+    });
     expect(second.prompt).toContain("Summarize the next steps");
     expect(
       `${second.prompt}\n${second.appendSystemPrompt ?? ""}`,
@@ -1077,7 +1075,6 @@ test(
     ]);
     await completeDiscordRun(busy);
     const next = await inbox.nextExecution();
-    const launched = await runs.readRun(actor, next.runId);
     await createWebhookCallbackApi(context).requestAgentComplete(
       {
         runId: next.runId,
@@ -1119,10 +1116,11 @@ test(
     expect(threadIdOf(next)).toBe(threadId);
     expect(next.prompt).toBe("Check the rollback steps too");
     expect(executionEnvironment(next)).toMatchObject({
+      OPENAI_MODEL: "gpt-6-astra",
       OKOU_CODEX_SERVICE_TIER: "fast",
     });
     expect(next.cliAgentType).toBe("codex");
-    expect(launched).toMatchObject({ selectedModel: "gpt-6-astra" });
+    expect(next.modelUsageProvider).toBe("gpt-6-astra");
   },
 );
 
@@ -1183,11 +1181,10 @@ test(
     const followUp = direct("Check the rollback steps too");
     expect((await inbox.receive(followUp)).body.outcome).toBe("accepted");
     const next = await inbox.nextExecution();
-    const [metadata, listing, defaults, run] = await Promise.all([
+    const [metadata, listing, defaults] = await Promise.all([
       chat.readThreadMetadata(actor, threadId),
       discordChatThreads(context, inbox.linked),
       readDefault(),
-      runs.readRun(actor, next.runId),
     ]);
     await createWebhookCallbackApi(context).requestAgentComplete(
       {
@@ -1208,9 +1205,10 @@ test(
     expect(next.prompt).toBe("Check the rollback steps too");
     expect(next.cliAgentType).toBe("codex");
     expect(executionEnvironment(next)).toMatchObject({
+      OPENAI_MODEL: "gpt-6-astra",
       OKOU_CODEX_SERVICE_TIER: "fast",
     });
-    expect(run).toMatchObject({ selectedModel: "gpt-6-astra" });
+    expect(next.modelUsageProvider).toBe("gpt-6-astra");
     expect(metadata).toMatchObject({
       selectedModel: "gpt-6-astra",
       serviceTier: "priority",
