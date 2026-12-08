@@ -254,11 +254,11 @@ private fun ChatListUiState.discardReadIntent(
     )
 }
 
-internal val ChatListUiState.canRenameProject: Boolean
-    get() = projectList.canRename
+internal fun ChatListUiState.canRenameProject(projectId: String): Boolean =
+    projectList.canRename(projectId)
 
 internal fun ChatListUiState.canDeleteProject(projectId: String): Boolean =
-    projectList.canRename && inFlightProjectMoves.values.none { projectId in it }
+    projectList.canDelete(projectId) && inFlightProjectMoves.values.none { projectId in it }
 
 internal fun ChatListUiState.projectDestinations(
     thread: ConfirmedChat,
@@ -406,7 +406,7 @@ internal fun ChatListUiState.rowActions(
         add(ChatRowAction.Rename)
         if (
             projectsSource != null &&
-                projectList.deletingId == null &&
+                projectList.pendingDeletes.isEmpty() &&
                 (thread.projectId != null || projects.isNotEmpty())
         )
             add(ChatRowAction.MoveProject)

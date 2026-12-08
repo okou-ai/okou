@@ -210,6 +210,14 @@ Use the latest toggle if recovery finishes after the user has changed it.
   moved header and scroll only as needed to reveal it. When it leaves the
   filter, focus the list. On failed order or archive, restore confirmation
   and show the originating list's Snackbar.
+- A pending Project deletion does not disable another Project's rename,
+  delete, archive or reorder actions. Keep conflicting actions on the same
+  Project unavailable. An in-progress archive reserves that Project; a
+  reorder reserves its source and target until the operation finishes, even
+  if synchronization confirms the new order sooner. Allow independent
+  rename and delete actions on other Projects, while keeping one naming
+  submission and one organization operation at a time. A rejected operation
+  restores only its own unconfirmed change and reports its own failure.
 - Home More opens New Project even when the list is empty. Use
   `create_new_folder` at 18dp in the 14/20sp menu item. Use the shared
   adaptive panel, an outlined field labelled `Project name`, and the
@@ -397,6 +405,12 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
 
 ## Acceptance scenarios
 
+- Hold or retry deletion of Project A, then rename and delete Project B from
+  its menu. Settle the requests in either order, including rejecting one;
+  preserve the other Project's pending state, confirmed changes and children.
+  Prevent duplicate deletion of the same Project. While a reorder or archive
+  is pending, allow unrelated Project actions but keep its source/target and
+  repeated organization submissions protected through completion.
 - Hold a status refresh while muting or unmuting a chat. After the chat change
   is confirmed, reopen its menu and start another valid action. Completing or
   failing the older refresh must neither unlock a still-pending newer action

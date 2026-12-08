@@ -184,7 +184,6 @@ internal fun ChatListScreen(
                 )
             }
         }
-    val canRenameProject = chatActionsEnabled && state.canRenameProject
     var deletingId by remember { mutableStateOf<String?>(null) }
     deletingId?.let { id ->
         val thread = state.threads.firstOrNull { it.id == id && it.hidden != true }
@@ -614,12 +613,15 @@ internal fun ChatListScreen(
                     if (project != null) {
                         val key = projectRowKey(project.id)
                         item(key = key) {
-                            val canOrganize = chatActionsEnabled && state.projectList.canOrganize
+                            val canOrganize =
+                                chatActionsEnabled && state.projectList.canOrganize(project.id)
                             val archived = project.archived == true
                             val organizationActions = buildList {
                                 if (state.filter == ChatListFilter.Inbox && chatActionsEnabled) {
                                     val index = inboxProjects.indexOfFirst { it.id == project.id }
                                     for (up in listOf(true, false)) {
+                                        val target =
+                                            inboxProjects.getOrNull(index + if (up) -1 else 1)
                                         add(
                                             WorkspaceMenuItem(
                                                 stringResource(
@@ -631,8 +633,8 @@ internal fun ChatListScreen(
                                                 enabled =
                                                     canOrganize &&
                                                         index >= 0 &&
-                                                        (if (up) index > 0
-                                                        else index < inboxProjects.lastIndex),
+                                                        target != null &&
+                                                        state.projectList.canOrganize(target.id),
                                             ) {
                                                 val row =
                                                     listState.layoutInfo.visibleItemsInfo
@@ -693,7 +695,8 @@ internal fun ChatListScreen(
                                 toggle = { projectExpansion?.toggle(project.id) },
                                 newChat = if (newChatEnabled) ({ newChat(project.id) }) else null,
                                 rename = { restore -> renameProject(project.id, restore) },
-                                canRename = canRenameProject,
+                                canRename =
+                                    chatActionsEnabled && state.canRenameProject(project.id),
                                 renaming = state.renamingProjectId == project.id,
                                 delete = { requestDeleteProject(project.id) },
                                 canDelete =

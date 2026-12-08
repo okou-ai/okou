@@ -581,7 +581,7 @@ private fun WorkspaceRenameForm(
                 titleRes = R.string.chat_rename_project,
                 labelRes = R.string.chat_project_name,
                 projectName = true,
-                enabled = list.canRenameProject,
+                enabled = list.canRenameProject(id),
                 status = status,
                 dismiss = {
                     rejection?.let(chats::dismissProjectRenameRejection)
