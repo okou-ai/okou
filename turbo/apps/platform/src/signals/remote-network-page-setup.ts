@@ -1,4 +1,5 @@
 import { command, computed, state } from "ccstate";
+import { startPrivateNetworkDialog$ } from "./private-network-dialog.ts";
 import { remoteNetworkLocation$ } from "./remote-network-location.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import {
@@ -35,7 +36,12 @@ const restoreNetworkEditor$ = command(
     const location = get(remoteNetworkLocation$);
     set(closeTailscaleDialog$, true);
     set(closeCloudflareAccessDialog$, true);
-    if (!location || location.provider === "add") {
+    if (!location) {
+      return;
+    }
+    if (location.provider === "add") {
+      await set(startPrivateNetworkDialog$, signal);
+      signal.throwIfAborted();
       return;
     }
     const kind = location.id ? "edit" : "create";

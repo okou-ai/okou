@@ -1,3 +1,5 @@
+import { PrivateNetworkDialog } from "./private-network-dialog.tsx";
+import { privateNetworkDialogEnabled$ } from "../../signals/private-network-dialog.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
   remoteDeviceCreation$,
@@ -1185,9 +1187,13 @@ function RemoteAccessDialogs() {
   const setup = useGet(remoteSetup$);
   const resource = useGet(remoteResource$);
   const network = useGet(remoteNetworkPage$);
+  const unifiedNetworkDialog = useLastResolved(privateNetworkDialogEnabled$);
   const devices = useLastResolved(remoteDevicesEnabled$);
   const creating = useGet(remoteDeviceCreation$);
   const deviceId = useGet(selectedRemoteDeviceId$);
+  if (network === "provider" && unifiedNetworkDialog) {
+    return <PrivateNetworkDialog key={session} />;
+  }
   if (network || (scope === "private-network" && resource)) {
     return (
       <DialogFlow key={session} maxWidth="2xl" height={600}>

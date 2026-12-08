@@ -5768,6 +5768,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "添加设备",
+    "description": "保存网络，以便连接设备时使用。",
+    "discard": "放弃更改",
+    "discardHelp": "未保存的凭据和更改将被清除。",
+    "discardTitle": "放弃此次配置？",
+    "done": "完成",
+    "getCredentials": "获取凭据",
+    "hideGuide": "收起指南",
+    "notTested": "尚未测试设备连通性。",
+    "oauthCredentials": "OAuth 凭据",
+    "pasteHelp": "可以将两行 CF-Access 凭据粘贴到任一字段。",
+    "saved": "网络已保存",
+    "savedHelp": "添加设备时可使用此网络。"
+  },
   "projects": {
     "archiveProject": "归档",
     "back": "返回",

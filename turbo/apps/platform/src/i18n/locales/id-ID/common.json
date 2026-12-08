@@ -5768,6 +5768,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Tambahkan perangkat",
+    "description": "Simpan jaringan untuk digunakan saat menghubungkan perangkat Anda.",
+    "discard": "Buang perubahan",
+    "discardHelp": "Kredensial dan perubahan yang belum disimpan akan dihapus.",
+    "discardTitle": "Buang pengaturan ini?",
+    "done": "Selesai",
+    "getCredentials": "Dapatkan kredensial",
+    "hideGuide": "Sembunyikan panduan",
+    "notTested": "Koneksi perangkat belum diuji.",
+    "oauthCredentials": "Kredensial OAuth",
+    "pasteHelp": "Anda dapat menempelkan kedua header CF-Access ke salah satu kolom.",
+    "saved": "Jaringan disimpan",
+    "savedHelp": "Gunakan jaringan ini saat menambahkan perangkat."
+  },
   "projects": {
     "archiveProject": "Arsipkan",
     "back": "Back",

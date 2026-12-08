@@ -5862,6 +5862,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Adicionar dispositivo",
+    "description": "Salve uma rede para usar ao conectar seus dispositivos.",
+    "discard": "Descartar alterações",
+    "discardHelp": "Suas credenciais e alterações não salvas serão apagadas.",
+    "discardTitle": "Descartar esta configuração?",
+    "done": "Concluído",
+    "getCredentials": "Obter credenciais",
+    "hideGuide": "Ocultar guia",
+    "notTested": "A conexão do dispositivo ainda não foi testada.",
+    "oauthCredentials": "Credenciais OAuth",
+    "pasteHelp": "Você pode colar os dois cabeçalhos CF-Access em qualquer um dos campos.",
+    "saved": "Rede salva",
+    "savedHelp": "Use esta rede ao adicionar um dispositivo."
+  },
   "projects": {
     "archiveProject": "Arquivar",
     "back": "Back",

@@ -5768,6 +5768,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "기기 추가",
+    "description": "기기를 연결할 때 사용할 네트워크를 저장하세요.",
+    "discard": "변경 사항 취소",
+    "discardHelp": "저장하지 않은 인증 정보와 변경 사항이 삭제됩니다.",
+    "discardTitle": "이 설정을 취소할까요?",
+    "done": "완료",
+    "getCredentials": "인증 정보 가져오기",
+    "hideGuide": "가이드 닫기",
+    "notTested": "기기 연결은 아직 테스트하지 않았습니다.",
+    "oauthCredentials": "OAuth 인증 정보",
+    "pasteHelp": "두 CF-Access 헤더를 어느 필드에든 함께 붙여넣을 수 있습니다.",
+    "saved": "네트워크 저장됨",
+    "savedHelp": "기기를 추가할 때 이 네트워크를 사용하세요."
+  },
   "projects": {
     "archiveProject": "보관",
     "back": "Back",

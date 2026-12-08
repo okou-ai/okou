@@ -5793,6 +5793,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Add a device",
+    "description": "Save a network to use when connecting your devices.",
+    "discard": "Discard changes",
+    "discardHelp": "Your unsaved credentials and changes will be cleared.",
+    "discardTitle": "Discard this setup?",
+    "done": "Done",
+    "getCredentials": "Get credentials",
+    "hideGuide": "Hide guide",
+    "notTested": "Device connectivity has not been tested.",
+    "oauthCredentials": "OAuth credentials",
+    "pasteHelp": "You can paste both CF-Access headers into either field.",
+    "saved": "Network saved",
+    "savedHelp": "Use this network when adding a device."
+  },
   "projects": {
     "archiveProject": "Archive",
     "back": "Back",

@@ -14,6 +14,7 @@ export enum FeatureSwitchKey {
   ExpandedImageModels = "expandedImageModels",
   PhoneUse = "_phoneUse",
   RemoteDevices = "remoteDevices",
+  PrivateNetworkDialog = "privateNetworkDialog",
   MailBatchSend = "mailBatchSend",
   McpFormElicitation = "mcpFormElicitation",
   PresentationDeliveryActions = "presentationDeliveryActions",
