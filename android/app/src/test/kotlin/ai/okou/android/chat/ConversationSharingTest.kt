@@ -151,6 +151,27 @@ class ConversationSharingTest {
         assertEquals(1, service.updates.size)
     }
 
+    @Test
+    fun readBackOfTheOriginalAudienceReportsAnUnappliedAccessEdit() = runTest {
+        val service = ShareService().apply { rejectAccessEdit = true }
+        val history = transcript(message(1, HistoryRole.User))
+        val visit = ConversationShareVisit("chat", service, this, { history }, { true }, {}, {})
+        visit.prepare()
+        visit.settled()
+        visit.toggleAll()
+        visit.review()
+        visit.create()
+        val initial = checkNotNull(visit.settled().link)
+
+        visit.manageAccess()
+        visit.selectAudience(ConversationShareVisibilityAudience.ORGANIZATION)
+        visit.saveAccess()
+        val settled = visit.settled()
+        assertEquals(initial, settled.link)
+        assertEquals(ConversationShareProblem.AccessFailed, settled.problem)
+        assertEquals(1, service.updates.size)
+    }
+
     private suspend fun ConversationShareVisit.settled() = state.first { it.progress == null }
 
     private fun transcript(vararg messages: HistoryMessage) =
@@ -173,6 +194,7 @@ class ConversationSharingTest {
         var failBeforeCreate = false
         var rejectSize = false
         var loseAccessResponse = false
+        var rejectAccessEdit = false
         var blockReads = false
         private var created: ConversationShareVisibility? = null
 
@@ -206,6 +228,7 @@ class ConversationSharingTest {
             request: UpdateConversationShareVisibilityRequest,
         ): ConversationShareVisibility {
             updates += request
+            if (rejectAccessEdit) throw ApiFailure.Http(409, null, null, null)
             val current = checkNotNull(created)
             assertEquals(current.id, id)
             val updated =

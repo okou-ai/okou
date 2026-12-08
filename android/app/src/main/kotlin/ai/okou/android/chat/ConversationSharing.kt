@@ -324,12 +324,19 @@ internal class ConversationShareVisit(
     ) {
         if (!active()) return
         val saved = confirmed.audience == intended
+        val problem =
+            when {
+                saved -> null
+                confirmed.audience == mutable.value.link?.audience ->
+                    ConversationShareProblem.AccessFailed
+                else -> ConversationShareProblem.AccessChanged
+            }
         mutable.value =
             mutable.value.copy(
                 link = ConversationShareLink(confirmed.id, confirmed.audience),
                 audience = confirmed.audience,
                 panel = if (saved) ConversationSharePanel.Link else ConversationSharePanel.Access,
-                problem = if (saved) null else ConversationShareProblem.AccessChanged,
+                problem = problem,
             )
     }
 

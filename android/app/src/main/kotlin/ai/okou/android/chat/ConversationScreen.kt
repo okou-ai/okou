@@ -11,6 +11,8 @@ import ai.okou.android.isKeyboardFocus
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.settings.DefaultModelOptions
+import ai.okou.android.state.ConversationSharePosition
+import ai.okou.android.state.rememberConversationSharePosition
 import ai.okou.android.updates.updateFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
@@ -55,8 +57,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -397,29 +397,7 @@ internal fun ConversationRoute(
         val timeline =
             if (shareReady) shareRows.orEmpty().asReversed()
             else if (holdTimeline && !missing) presentedTimeline.value else incomingTimeline
-        var originalSharePosition by
-            rememberSaveable(
-                stateSaver =
-                    listSaver<ShareReadingPosition?, Any>(
-                        save = { saved ->
-                            saved?.let { listOf(it.key.orEmpty(), it.index, it.offset) }.orEmpty()
-                        },
-                        restore = { saved ->
-                            saved
-                                .takeIf { it.isNotEmpty() }
-                                ?.let {
-                                    ShareReadingPosition(
-                                        (it[0] as String).ifEmpty { null },
-                                        it[1] as Int,
-                                        it[2] as Int,
-                                    )
-                                }
-                        },
-                    ),
-            ) {
-                mutableStateOf<ShareReadingPosition?>(null)
-            }
-        var showingShareRows by rememberSaveable { mutableStateOf(false) }
+        var originalSharePosition by rememberConversationSharePosition()
         val restoringSharePosition = shareVisit == null && originalSharePosition != null
         SideEffect {
             if (shareVisit != null) {
@@ -428,16 +406,15 @@ internal fun ConversationRoute(
                         ?: position.captureSharePosition().also {
                             originalSharePosition = it
                         }
-                if (shareReady && !showingShareRows) {
-                    position.restoreSharePosition(timeline, original)
-                    showingShareRows = true
+                if (shareReady && !original.selectionPresented) {
+                    position.restoreSharePosition(timeline, original, incomingTimeline)
+                    originalSharePosition = original.copy(selectionPresented = true)
                 }
             } else if (
                 originalSharePosition != null && (incomingTimeline.isNotEmpty() || missing)
             ) {
                 position.restoreSharePosition(incomingTimeline, checkNotNull(originalSharePosition))
                 originalSharePosition = null
-                showingShareRows = false
             }
         }
         val runningRows =
@@ -1229,11 +1206,9 @@ private fun List<ConversationTimelineRow>.activeModelNotice(): String? =
 
 private data class ReadingPosition(val anchor: ConversationAnchor?)
 
-private data class ShareReadingPosition(val key: String?, val index: Int, val offset: Int)
-
-private fun LazyListState.captureSharePosition(): ShareReadingPosition {
+private fun LazyListState.captureSharePosition(): ConversationSharePosition {
     val index = firstVisibleItemIndex
-    return ShareReadingPosition(
+    return ConversationSharePosition(
         layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key as? String,
         index,
         firstVisibleItemScrollOffset,
@@ -1242,13 +1217,27 @@ private fun LazyListState.captureSharePosition(): ShareReadingPosition {
 
 private fun LazyListState.restoreSharePosition(
     rows: List<ConversationTimelineRow>,
-    position: ShareReadingPosition,
+    position: ConversationSharePosition,
+    source: List<ConversationTimelineRow>? = null,
 ) {
     val index = rows.indexOfFirst { it.key == position.key }
-    requestScrollToItem(
-        if (index >= 0) index + 1 else position.index.coerceAtMost(rows.size),
-        position.offset,
-    )
+    if (index >= 0) {
+        requestScrollToItem(index + 1, position.offset)
+        return
+    }
+    if (position.index > 0 && source != null) {
+        val rowIndices = rows.withIndex().associate { it.value.key to it.index }
+        val sourceIndex = (position.index - 1).coerceAtMost(source.size)
+        val next = source.asSequence().drop(sourceIndex).firstNotNullOfOrNull { rowIndices[it.key] }
+        val previous =
+            next
+                ?: source.subList(0, sourceIndex).asReversed().firstNotNullOfOrNull {
+                    rowIndices[it.key]
+                }
+        requestScrollToItem(previous?.plus(1) ?: 0)
+        return
+    }
+    requestScrollToItem(position.index.coerceAtMost(rows.size), position.offset)
 }
 
 private fun LazyListState.keepReplyTop(key: String) {

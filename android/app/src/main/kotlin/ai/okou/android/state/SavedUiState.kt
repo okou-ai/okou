@@ -176,6 +176,46 @@ internal fun rememberUploadedAttachmentReturn(
 internal fun rememberConversationQueueFlag(threadId: String?): MutableState<Boolean> =
     key(threadId) { rememberSaveable { mutableStateOf(false) } }
 
+@Composable
+internal fun rememberConversationShareFocus(threadId: String?): MutableState<Boolean> =
+    key(threadId) { rememberSaveable { mutableStateOf(false) } }
+
+internal data class ConversationSharePosition(
+    val key: String?,
+    val index: Int,
+    val offset: Int,
+    val selectionPresented: Boolean = false,
+)
+
+@Composable
+internal fun rememberConversationSharePosition(): MutableState<ConversationSharePosition?> =
+    rememberSaveable(
+        stateSaver =
+            listSaver<ConversationSharePosition?, Any>(
+                save = { position ->
+                    position
+                        ?.let {
+                            listOf(it.key.orEmpty(), it.index, it.offset, it.selectionPresented)
+                        }
+                        .orEmpty()
+                },
+                restore = { saved ->
+                    saved
+                        .takeIf { it.isNotEmpty() }
+                        ?.let {
+                            ConversationSharePosition(
+                                (it[0] as String).ifEmpty { null },
+                                it[1] as Int,
+                                it[2] as Int,
+                                it[3] as Boolean,
+                            )
+                        }
+                },
+            ),
+    ) {
+        mutableStateOf(null)
+    }
+
 internal data class AttachmentPickerSelection(
     val draftKey: String,
     val targetKey: String,

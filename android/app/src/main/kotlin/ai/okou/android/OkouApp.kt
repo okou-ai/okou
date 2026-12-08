@@ -119,6 +119,7 @@ import ai.okou.android.state.rememberConversationFindHost
 import ai.okou.android.state.rememberConversationLinkPosition
 import ai.okou.android.state.rememberConversationLinkReturns
 import ai.okou.android.state.rememberConversationQueueFlag
+import ai.okou.android.state.rememberConversationShareFocus
 import ai.okou.android.state.rememberConversationUiState
 import ai.okou.android.state.rememberDirectoryOpeningRow
 import ai.okou.android.state.rememberDirectoryReturnFocus
@@ -2259,7 +2260,7 @@ internal fun OkouApp(
     val openedShare = chats?.shareVisit?.collectAsStateWithLifecycle()?.value
     val shareVisit = openedShare?.takeIf { workspaceReady && visibleConversationId == it.threadId }
     val shareCloseFocus = remember { FocusRequester() }
-    var restoreShareFocus by remember(chats) { mutableStateOf(false) }
+    var restoreShareFocus by rememberConversationShareFocus(visibleConversationId)
     fun finishShare() {
         val visit = shareVisit ?: return
         restoreConversationActionsFocus = restoreShareFocus
