@@ -295,10 +295,15 @@ final class ShellSessionsTests: XCTestCase {
     await owner.configure(permissionId: permission, revision: 1)
 
     let reply = await finish(
-      owner, await request(owner, "shell.cmd", ["command": .string("printf '%s' \"$AGENT_DESKTOP_HOME\"")]))
+      owner,
+      await request(
+        owner, "shell.cmd",
+        ["command": .string("printf '%s' \"$AGENT_DESKTOP_HOME\" > agent_home")]))
     XCTAssertEqual(reply["status"].string, "succeeded")
     let id = try XCTUnwrap(reply["result"]["session"]["id"].string)
-    let exportedPath = output(reply).trimmingCharacters(in: .whitespacesAndNewlines)
+    let exportedPath = try String(
+      contentsOf: home.appendingPathComponent("agent_home"), encoding: .utf8
+    ).trimmingCharacters(in: .whitespacesAndNewlines)
     XCTAssertFalse(exportedPath.isEmpty)
     XCTAssertTrue(FileManager.default.fileExists(atPath: exportedPath))
 
