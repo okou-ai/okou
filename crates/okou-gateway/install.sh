@@ -49,7 +49,6 @@ require_cmd() {
 }
 
 require_cmd curl
-require_cmd tar
 
 OS_RAW=$(uname -s)
 ARCH_RAW=$(uname -m)
@@ -104,7 +103,7 @@ case "$VERSION" in
     ;;
 esac
 
-ASSET="okou-gateway-${OS}-${ARCH}.tar.gz"
+ASSET="okou-gateway-${OS}-${ARCH}"
 if [ -z "$BASE_URL" ]; then
   BASE_URL="https://github.com/${REPO}/releases/download/okou-gateway-v${VERSION}"
 fi
@@ -152,15 +151,9 @@ if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
   exit 1
 fi
 
-tar -xzf "${TMP_DIR}/${ASSET}" -C "$TMP_DIR"
-if [ ! -f "${TMP_DIR}/okou-gateway" ]; then
-  echo "install.sh: archive did not contain okou-gateway binary" >&2
-  exit 1
-fi
-
 mkdir -p "$INSTALL_DIR"
-chmod 755 "${TMP_DIR}/okou-gateway"
-mv -f "${TMP_DIR}/okou-gateway" "${INSTALL_DIR}/okou-gateway"
+chmod 755 "${TMP_DIR}/${ASSET}"
+mv -f "${TMP_DIR}/${ASSET}" "${INSTALL_DIR}/okou-gateway"
 
 echo "Installed okou-gateway to ${INSTALL_DIR}/okou-gateway"
 "${INSTALL_DIR}/okou-gateway" --version 2>/dev/null || true

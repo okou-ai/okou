@@ -1,5 +1,4 @@
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
 use httpmock::prelude::*;
@@ -8,13 +7,7 @@ use sha2::{Digest, Sha256};
 #[tokio::test]
 async fn install_script_downloads_verifies_checksum_and_installs_binary() {
     let temp = tempfile::tempdir().unwrap();
-    let stage = temp.path().join("stage");
-    fs::create_dir_all(&stage).unwrap();
-
-    // Build a tiny executable stand-in binary and pack it as okou-gateway-linux-<arch>.tar.gz.
-    let fake_bin = stage.join("okou-gateway");
-    fs::write(&fake_bin, "#!/bin/sh\necho 'okou-gateway 0.62.0'\n").unwrap();
-    fs::set_permissions(&fake_bin, fs::Permissions::from_mode(0o755)).unwrap();
+    let binary_bytes = b"#!/bin/sh\necho 'okou-gateway 0.62.0'\n".to_vec();
 
     let arch = std::env::consts::ARCH;
     let os = match std::env::consts::OS {
@@ -27,21 +20,9 @@ async fn install_script_downloads_verifies_checksum_and_installs_binary() {
     } else {
         arch
     };
-    let asset_name = format!("okou-gateway-{os}-{asset_arch}.tar.gz");
-    let archive_path = temp.path().join(&asset_name);
+    let asset_name = format!("okou-gateway-{os}-{asset_arch}");
 
-    let tar_status = Command::new("tar")
-        .args(["-czf"])
-        .arg(&archive_path)
-        .arg("-C")
-        .arg(&stage)
-        .arg("okou-gateway")
-        .status()
-        .unwrap();
-    assert!(tar_status.success());
-
-    let archive_bytes = fs::read(&archive_path).unwrap();
-    let digest: String = Sha256::digest(&archive_bytes)
+    let digest: String = Sha256::digest(&binary_bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
@@ -57,11 +38,11 @@ async fn install_script_downloads_verifies_checksum_and_installs_binary() {
         .await;
 
     let asset_path = format!("/releases/download/okou-gateway-v0.62.0/{asset_name}");
-    let archive_clone = archive_bytes.clone();
+    let bin_clone = binary_bytes.clone();
     server
         .mock_async(move |when, then| {
             when.method(GET).path(asset_path.as_str());
-            then.status(200).body(archive_clone.clone());
+            then.status(200).body(bin_clone.clone());
         })
         .await;
 
@@ -111,14 +92,14 @@ async fn install_script_downloads_verifies_checksum_and_installs_binary() {
         "okou-gateway 0.62.0"
     );
 
-    // Tampered checksum must fail closed without overwriting binary.
+    // Tampered checksum must fail closed without writing the binary.
     let bad_server = MockServer::start_async().await;
     let bad_asset_path = format!("/releases/{asset_name}");
-    let bad_archive = archive_bytes.clone();
+    let bad_bin = binary_bytes.clone();
     bad_server
         .mock_async(move |when, then| {
             when.method(GET).path(bad_asset_path.as_str());
-            then.status(200).body(bad_archive.clone());
+            then.status(200).body(bad_bin.clone());
         })
         .await;
     bad_server
@@ -148,4 +129,7 @@ async fn install_script_downloads_verifies_checksum_and_installs_binary() {
         String::from_utf8_lossy(&bad_out.stderr)
     );
     assert!(!bad_install_dir.join("okou-gateway").exists());
+
+    // Confirm no tar dependency is needed: ensure the installed bytes match verbatim.
+    assert_eq!(fs::read(&installed).unwrap(), binary_bytes);
 }

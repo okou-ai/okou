@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Package a built okou-gateway binary for one Rust target triple into a release
-# tarball and matching .sha256 checksum file.
+# Stage a built okou-gateway binary for one Rust target triple with a matching
+# .sha256 checksum file.
 #
 # Usage:
 #   bash .github/scripts/release/package-okou-gateway.sh <target-triple> <output-dir>
@@ -9,8 +9,8 @@
 #   crates/target/<target-triple>/release/okou-gateway
 #
 # Writes:
-#   <output-dir>/okou-gateway-<os>-<arch>.tar.gz
-#   <output-dir>/okou-gateway-<os>-<arch>.tar.gz.sha256
+#   <output-dir>/okou-gateway-<os>-<arch>
+#   <output-dir>/okou-gateway-<os>-<arch>.sha256
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
@@ -23,16 +23,16 @@ output_dir=$2
 
 case "$target_triple" in
   x86_64-unknown-linux-musl)
-    asset_name="okou-gateway-linux-x86_64.tar.gz"
+    asset_name="okou-gateway-linux-x86_64"
     ;;
   aarch64-unknown-linux-musl)
-    asset_name="okou-gateway-linux-aarch64.tar.gz"
+    asset_name="okou-gateway-linux-aarch64"
     ;;
   aarch64-apple-darwin)
-    asset_name="okou-gateway-darwin-arm64.tar.gz"
+    asset_name="okou-gateway-darwin-arm64"
     ;;
   x86_64-apple-darwin)
-    asset_name="okou-gateway-darwin-x86_64.tar.gz"
+    asset_name="okou-gateway-darwin-x86_64"
     ;;
   *)
     echo "Unsupported okou-gateway target triple: ${target_triple}" >&2
@@ -47,21 +47,17 @@ if [ ! -f "$binary_path" ] || [ ! -s "$binary_path" ]; then
 fi
 
 mkdir -p "$output_dir"
-stage_dir=$(mktemp -d)
-trap 'rm -rf "$stage_dir"' EXIT
-
-install -m 755 "$binary_path" "${stage_dir}/okou-gateway"
-archive_path="${output_dir}/${asset_name}"
-tar -czf "$archive_path" -C "$stage_dir" okou-gateway
+asset_path="${output_dir}/${asset_name}"
+install -m 755 "$binary_path" "$asset_path"
 
 if command -v sha256sum >/dev/null 2>&1; then
-  digest=$(sha256sum "$archive_path" | awk '{print $1}')
+  digest=$(sha256sum "$asset_path" | awk '{print $1}')
 elif command -v shasum >/dev/null 2>&1; then
-  digest=$(shasum -a 256 "$archive_path" | awk '{print $1}')
+  digest=$(shasum -a 256 "$asset_path" | awk '{print $1}')
 else
   echo "Neither sha256sum nor shasum is available" >&2
   exit 1
 fi
 
-printf '%s  %s\n' "$digest" "$asset_name" > "${archive_path}.sha256"
-echo "Packaged ${archive_path} (sha256=${digest})"
+printf '%s  %s\n' "$digest" "$asset_name" > "${asset_path}.sha256"
+echo "Staged ${asset_path} (sha256=${digest})"

@@ -12,10 +12,17 @@ Provides Okou Desktop's device capabilities without requiring a GUI app or Node.
 
 ## Install
 
-Linux (`x86_64`, `aarch64`) and macOS (`arm64`, `x86_64`) prebuilt binaries (no Docker or Node.js required):
+Linux (`x86_64`, `aarch64`) and macOS (`arm64`, `x86_64`) standalone binaries (no Docker, `tar`, or Node.js required):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/okou-ai/okou/main/crates/okou-gateway/install.sh | sh
+```
+
+Or download a binary directly from GitHub Releases (for example Linux x86_64):
+
+```bash
+curl -fsSL https://github.com/okou-ai/okou/releases/download/okou-gateway-v0.62.0/okou-gateway-linux-x86_64 -o ~/.local/bin/okou-gateway
+chmod +x ~/.local/bin/okou-gateway
 ```
 
 Pin a version or custom install directory:

@@ -1380,13 +1380,14 @@ jobs:
         run: |
           set -euo pipefail
           cd dist/okou-gateway
-          for archive in \
-            okou-gateway-linux-x86_64.tar.gz \
-            okou-gateway-linux-aarch64.tar.gz \
-            okou-gateway-darwin-arm64.tar.gz \
-            okou-gateway-darwin-x86_64.tar.gz; do
-            test -s "$archive"
-            test -s "${archive}.sha256"
+          for binary in \
+            okou-gateway-linux-x86_64 \
+            okou-gateway-linux-aarch64 \
+            okou-gateway-darwin-arm64 \
+            okou-gateway-darwin-x86_64; do
+            test -s "$binary"
+            test -s "${binary}.sha256"
+            chmod 755 "$binary"
           done
           LC_ALL=C sort -k2,2 ./*.sha256 > SHA256SUMS
           sha256sum -c SHA256SUMS
@@ -1400,10 +1401,10 @@ jobs:
         run: |
           set -euo pipefail
           gh release upload "$RELEASE_TAG" \
-            dist/okou-gateway/okou-gateway-linux-x86_64.tar.gz \
-            dist/okou-gateway/okou-gateway-linux-aarch64.tar.gz \
-            dist/okou-gateway/okou-gateway-darwin-arm64.tar.gz \
-            dist/okou-gateway/okou-gateway-darwin-x86_64.tar.gz \
+            dist/okou-gateway/okou-gateway-linux-x86_64 \
+            dist/okou-gateway/okou-gateway-linux-aarch64 \
+            dist/okou-gateway/okou-gateway-darwin-arm64 \
+            dist/okou-gateway/okou-gateway-darwin-x86_64 \
             dist/okou-gateway/SHA256SUMS \
             dist/okou-gateway/install.sh \
             --clobber
