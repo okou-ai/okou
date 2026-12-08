@@ -368,16 +368,16 @@ final class MailDraftBatchTests: XCTestCase {
       let siblingReadsBegan = expectation(description: "Sibling reads began before auth failure")
       siblingReadsBegan.expectedFulfillmentCount = 2
       let firstFailed = expectation(description: "First POST returned \(status)")
-      let siblingReadGate = ModelResponseGate()
+      let gates = [
+        Fixture.path(Fixture.ids[1]): ModelResponseGate(),
+        Fixture.path(Fixture.ids[2]): ModelResponseGate()
+      ]
       let armed = Mutex(false)
       let fixture = Fixture { request, _ in
         guard armed.withLock({ $0 }) else { return }
-        if request.httpMethod == "GET",
-          request.url?.path == Fixture.path(Fixture.ids[1])
-            || request.url?.path == Fixture.path(Fixture.ids[2])
-        {
+        if request.httpMethod == "GET", let path = request.url?.path, let gate = gates[path] {
           siblingReadsBegan.fulfill()
-          await siblingReadGate.wait()
+          await gate.wait()
         } else if request.httpMethod == "POST",
           request.url?.path == Fixture.path(Fixture.ids[0]) + "/send"
         {
@@ -389,14 +389,15 @@ final class MailDraftBatchTests: XCTestCase {
       await scope.batch.load()
       armed.withLock { $0 = true }
       let operation = Task { await scope.batch.send(ids: Fixture.ids) }
-      cleanUp(operation, in: scope, gates: [siblingReadGate])
+      cleanUp(operation, in: scope, gates: Array(gates.values))
       await fulfillment(of: [siblingReadsBegan, firstFailed], timeout: 3)
       // Wait for MainActor to record the stop condition from card 0 before releasing sibling reads.
       try await eventually {
         scope.batch.isStopped && scope.registry.mailDraft(Fixture.ids[0]).failureStatus == status
           && !scope.registry.mailDraft(Fixture.ids[0]).isWorking
       }
-      siblingReadGate.open()
+      armed.withLock { $0 = false }
+      for gate in gates.values { gate.open() }
       await operation.value
       XCTAssertFalse(scope.batch.isWorking)
       XCTAssertEqual(fixture.postedIDs, [Fixture.ids[0]])
@@ -504,9 +505,12 @@ final class MailDraftBatchTests: XCTestCase {
   func testCancellingConfirmedBatchStopsBeforeTheNextDraft() async throws {
     let began = expectation(description: "First 3 concurrent sends are awaiting their responses")
     began.expectedFulfillmentCount = 3
-    let gate = ModelResponseGate()
+    let gates = Dictionary(
+      uniqueKeysWithValues: Fixture.ids.prefix(3).map { id in
+        (Fixture.path(id) + "/send", ModelResponseGate())
+      })
     let fixture = Fixture { request, _ in
-      if request.httpMethod == "POST" {
+      if request.httpMethod == "POST", let path = request.url?.path, let gate = gates[path] {
         began.fulfill()
         await gate.wait()
       }
@@ -514,10 +518,10 @@ final class MailDraftBatchTests: XCTestCase {
     let scope = try setup(fixture)
     await scope.batch.load()
     let operation = Task { await scope.batch.send(ids: Fixture.ids) }
-    cleanUp(operation, in: scope, gates: [gate])
+    cleanUp(operation, in: scope, gates: Array(gates.values))
     await fulfillment(of: [began], timeout: 3)
     scope.batch.cancelSending()
-    gate.open()
+    for gate in gates.values { gate.open() }
     await operation.value
     XCTAssertFalse(scope.batch.isWorking)
     XCTAssertEqual(Set(fixture.postedIDs), Set(Fixture.ids.prefix(3)))
@@ -532,9 +536,12 @@ final class MailDraftBatchTests: XCTestCase {
       began.expectedFulfillmentCount = 3
       let cancelled = expectation(description: "Retirement cancelled in-flight HTTP writes")
       cancelled.expectedFulfillmentCount = 3
-      let gate = ModelResponseGate()
+      let gates = Dictionary(
+        uniqueKeysWithValues: Fixture.ids.prefix(3).map { id in
+          (Fixture.path(id) + "/send", ModelResponseGate())
+        })
       let fixture = Fixture { request, _ in
-        if request.httpMethod == "POST" {
+        if request.httpMethod == "POST", let path = request.url?.path, let gate = gates[path] {
           await withTaskCancellationHandler {
             began.fulfill()
             await gate.wait()
@@ -546,11 +553,11 @@ final class MailDraftBatchTests: XCTestCase {
       let scope = try setup(fixture)
       await scope.batch.load()
       let operation = Task { await scope.batch.send(ids: Fixture.ids) }
-      cleanUp(operation, in: scope, gates: [gate])
+      cleanUp(operation, in: scope, gates: Array(gates.values))
       await fulfillment(of: [began], timeout: 3)
       if closes { scope.registry.close() } else { scope.registry.deactivate() }
       await fulfillment(of: [cancelled], timeout: 3)
-      gate.open()
+      for gate in gates.values { gate.open() }
       await operation.value
       let retiredCount = fixture.state.withLock { $0.requests.count }
       await scope.batch.load()
