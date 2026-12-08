@@ -250,7 +250,9 @@ export const imessageQuestReward$ = computed(
     const quest = (await get(getStartedQuests$)).find((candidate) => {
       return candidate.key === "imessage";
     });
-    return quest?.canEarnMore ? quest.rewardAmount : null;
+    return quest?.canEarnMore && quest.rewardAmount > 0
+      ? quest.rewardAmount
+      : null;
   },
 );
 export interface GetStartedSummary {

@@ -10,9 +10,13 @@ import { apiTestEnvironment } from "../../../__tests__/test-environment";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
+import { mockEnv } from "../../../lib/env";
 import { billingCheckoutRoutes } from "../billing-checkout";
 import { billingStatusRoutes } from "../billing-status";
 import { createRouteMocks } from "./helpers/route-test";
+import { createBddApi } from "./helpers/api-bdd";
+import { grantInvoice } from "./helpers/stripe-invoice-grants";
+import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import {
   generatedStripeCustomerId,
   generatedStripeSubscriptionId,
@@ -94,6 +98,7 @@ function setup(
     id: admin.orgId,
     slug: `usage-${admin.orgId.slice(-8)}`,
     name: "Usage Pack Org",
+    maxAllowedMemberships: 3,
     createdBy: admin.userId,
     createdAt: now(),
   });
@@ -342,6 +347,76 @@ describe("POST /api/billing/usage-pack-checkout", () => {
       expect.any(String),
     );
   });
+
+  it.each(["legacy", "current"] as const)(
+    "opens paid Pro Checkout for the holder of a %s one-time Pro plan",
+    async (format) => {
+      const { admin, customerId, checkout, status } = setup();
+      const bdd = createBddApi(context);
+      const actor = bdd.user(admin);
+      await bdd.bootstrapLimitedFreeOnboarding(actor);
+      const webhooks = createWebhookCallbackApi(context);
+      webhooks.configureStripeBillingEnv();
+      const price = "price_gift_to_purchase";
+      mockEnv(
+        format === "current" ? "OKOU_PRICE_PLAN_GRANT_PRO" : "ATOM_GRANT_PRICE",
+        price,
+      );
+      context.mocks.stripe.subscriptions.list.mockResolvedValue({
+        data: [],
+        has_more: false,
+      });
+      const start = Math.floor(now() / 1000);
+      const end = start + 7 * 86_400;
+      const expiresAt = new Date(end * 1000).toISOString();
+      const metadata: Record<string, string> =
+        format === "current"
+          ? { orgId: admin.orgId, planExpiresAt: expiresAt }
+          : {
+              orgId: admin.orgId,
+              purpose: "atom_grant",
+              tier: "pro",
+              duration: "7d",
+              atomGrantExpiresAt: expiresAt,
+            };
+      await webhooks.postStripeEvent(
+        {
+          id: `evt_${randomUUID()}`,
+          created: start,
+          type: "invoice.paid",
+          data: { object: grantInvoice(customerId, price, 1, metadata) },
+        },
+        [200],
+      );
+      const before = (await accept(status.get({ headers }), [200])).body;
+      expect(before).toMatchObject({
+        tier: "pro",
+        hasSubscription: false,
+        currentPeriodEnd: expiresAt,
+      });
+      const sessions = trackedCheckoutSessions();
+      const response = await accept(
+        checkout.create({
+          headers,
+          body: {
+            tier: "pro",
+            memberUsagePacks: packs([admin.userId, 20]),
+            ...redirects,
+          },
+        }),
+        [200],
+      );
+      expect(response.body).toStrictEqual({ url: sessions[0]?.url });
+      expect(sessions[0]?.params).toMatchObject({
+        mode: "subscription",
+        customer: customerId,
+        line_items: [
+          { price: PLAN_PRO, quantity: 1 },
+          { price: PACK_PRICE[20], quantity: 1 },
+        ],
+      });
+    },
+  );
 
   it("billing-usage-pack-checkout-006 checks out Team for 101 members and a pending invitation", async () => {
     const invitationId = `orginv_${randomUUID()}`;

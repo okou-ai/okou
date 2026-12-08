@@ -57,7 +57,8 @@ export const getStartedStatusSchema = object({
   quests: array(
     object({
       key: getStartedQuestKeySchema,
-      rewardAmount: number().int().positive(),
+      /** A zero amount means this task has no current invoice offer. */
+      rewardAmount: number().int().nonnegative(),
       rewardTarget: zEnum(["user", "org"]),
       claimedCount: number().int().nonnegative(),
       completedCount: number().int().nonnegative().optional(),
@@ -65,6 +66,7 @@ export const getStartedStatusSchema = object({
       earnedCredits: number().int().nonnegative(),
       canEarnMore: boolean(),
       pendingCount: number().int().nonnegative(),
+      offeredCount: number().int().nonnegative().optional(),
     }),
   ),
   recentGrants: array(getStartedClaimSchema),

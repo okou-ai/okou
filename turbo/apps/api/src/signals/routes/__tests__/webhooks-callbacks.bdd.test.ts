@@ -2453,7 +2453,7 @@ describe("webhooks-callbacks.bdd", () => {
     });
   });
 
-  it("webhooks-callbacks.bdd-062 grants and renews Atom invoice-backed Team entitlements", async () => {
+  it("webhooks-callbacks.bdd-062 preserves an existing Team entitlement when a second legacy gift arrives", async () => {
     const startMs = Date.parse("2026-06-01T12:00:00.000Z");
     mockNow(startMs);
     const startSec = Math.floor(startMs / 1000);
@@ -2553,23 +2553,8 @@ describe("webhooks-callbacks.bdd", () => {
       [200],
     );
 
-    const afterRenewal = await billing.readBillingStatus(member);
-    expect(afterRenewal).toMatchObject({
-      tier: "team",
-      credits: 240_000,
-      hasSubscription: false,
-      currentPeriodEnd: end14Iso,
-      canBuyConcurrency: true,
-    });
-    expect(
-      afterRenewal.creditGrants.map((grant) => {
-        return { amount: grant.amount, expiresAt: grant.expiresAt };
-      }),
-    ).toStrictEqual(
-      expect.arrayContaining([
-        { amount: 120_000, expiresAt: end7Iso },
-        { amount: 120_000, expiresAt: end14Iso },
-      ]),
+    await expect(billing.readBillingStatus(member)).resolves.toStrictEqual(
+      afterFirst,
     );
   });
 

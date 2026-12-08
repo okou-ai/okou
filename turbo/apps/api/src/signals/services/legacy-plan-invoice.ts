@@ -1,3 +1,4 @@
+import type { OrgTier } from "@okouai/api-contracts/contracts/orgs";
 import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
@@ -240,4 +241,18 @@ export function legacyPlanOmittedTrialQuery(
     )
     .limit(1)
     .as("legacy_invoice_omitted_trial");
+}
+
+export function monthlyCreditsForTier(tier: OrgTier): number {
+  switch (tier) {
+    case "limited-free-1": {
+      return 0;
+    }
+    case "pro": {
+      return 20_000;
+    }
+    case "team": {
+      return 120_000;
+    }
+  }
 }

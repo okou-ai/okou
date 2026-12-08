@@ -124,7 +124,9 @@ function IntroLayout({
       </DialogHeader>
       {/* The title is the argument and the price is a fact about it, so it
           sits directly under both. */}
-      {reward !== undefined && <QuestRewardBadge amount={reward} />}
+      {reward !== undefined && reward > 0 && (
+        <QuestRewardBadge amount={reward} />
+      )}
       {children}
       {/* `sm:items-center` so a link and a button on the same row share a
           baseline: the link has no control height of its own, and a stretched

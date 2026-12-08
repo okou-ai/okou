@@ -47,6 +47,7 @@ export function runtimeStatusForEntitlement(
     case "trialing":
     case "past_due":
     case "unpaid":
+    case "invoice_grant":
     case "atom_grant":
     case "manual_active": {
       return "active";

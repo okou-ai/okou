@@ -1014,3 +1014,15 @@ export function publishPhoneUseDevicesChanged(target: {
 }): Promise<void> {
   return publishChatDatabaseSignal(target, phoneUseDevicesChangedEvent);
 }
+
+/** Invalidate the task read model after Stripe commits an offer, withdrawal or payment. */
+export async function notifyInvoiceRewardChanged(
+  orgId: string,
+  userId: string | null,
+): Promise<void> {
+  if (userId) {
+    await publishUserSignal([userId], GET_STARTED_REWARDS_CHANGED_EVENT);
+  } else {
+    await publishOrgSignal(orgId, GET_STARTED_REWARDS_CHANGED_EVENT);
+  }
+}
