@@ -408,7 +408,8 @@ function usagePackCheckoutTierConflicts(
   targetTier: SubscriptionCheckoutTier,
 ): boolean {
   const configuresGrantedPlan =
-    metadata?.subscriptionStatus === "atom_grant" &&
+    (metadata?.subscriptionStatus === "atom_grant" ||
+      metadata?.subscriptionStatus === "invoice_grant") &&
     metadata.tier === targetTier;
   return (
     !configuresGrantedPlan &&
