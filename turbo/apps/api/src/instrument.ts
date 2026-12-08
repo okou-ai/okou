@@ -15,21 +15,15 @@ import {
 } from "./lib/discord-oauth-telemetry";
 import {
   containsCredentialPathUrl,
-  CREDENTIAL_PATH_URL,
   isCredentialPathUrl,
-  outboundSpanRedaction,
   redactHttpUrls,
   redactSentryErrorUrls,
+  spanErrorUrlRedaction,
 } from "./lib/outbound-telemetry";
 import { isTelegramAuthTelemetryUrl } from "./lib/telegram-auth-telemetry";
 import { safeSync } from "./signals/utils";
 
 const OTEL_SERVICE_NAME = "vm0-api";
-// Axiom ingest calls are the telemetry writes themselves. Tracing them adds a
-// span per write to the same Axiom org; ingest failures already surface as
-// Axiom client errors.
-const AXIOM_INGEST_URL =
-  /^https:\/\/api\.axiom\.co\/v1\/datasets\/[^/?#]+\/ingest(?:[?#]|$)/u;
 // The resource path includes the caller-supplied draft ID.
 const GMAIL_DRAFT_RESOURCE_URL =
   /^https:\/\/gmail\.googleapis\.com\/gmail\/v1\/users\/me\/drafts\/(?!send(?:[?#]|$))[^/?#]+(?:[?#]|$)/u;
@@ -52,8 +46,7 @@ class AxiomTraceExporter extends OTLPTraceExporter {
     spans: Parameters<OTLPTraceExporter["export"]>[0],
     callback: Parameters<OTLPTraceExporter["export"]>[1],
   ): void {
-    // Ignoring the outbound fetch does not protect a parent span that records
-    // its exception. Inspect the public OTLP content, not SDK object internals.
+    // Parent spans can still capture credential URLs in their OTLP payload.
     super.export(
       spans.filter((span) => {
         return !containsCredentialPathUrl({
@@ -86,16 +79,9 @@ function setupOpenTelemetry() {
     serviceName: OTEL_SERVICE_NAME,
     attributes: { [ATTR_SERVICE_VERSION]: env("GIT_COMMIT_SHA") },
     traceExporter: buildAxiomTraceExporter(),
-    spanProcessors: [outboundSpanRedaction, "auto"],
-    instrumentationConfig: {
-      fetch: {
-        ignoreUrls: [
-          AXIOM_INGEST_URL,
-          CREDENTIAL_PATH_URL,
-          GMAIL_DRAFT_RESOURCE_URL,
-        ],
-      },
-    },
+    spanProcessors: [spanErrorUrlRedaction, "auto"],
+    // An explicit list prevents the SDK from installing its HTTP/fetch hooks.
+    instrumentations: [],
   });
 }
 
@@ -134,6 +120,7 @@ function setupSentry() {
         },
       }),
       nativeNodeFetchIntegration({
+        spans: false,
         tracePropagation: false,
         ignoreOutgoingRequests: isCredentialPathUrl,
       }),
