@@ -177,6 +177,23 @@ a `SurfaceContainerLow` modal sheet (such as [connectors in
 chat](../features/connectors.md#connectors-in-chat)) as flat transparent
 `ListItem` rows.
 
+### Workspace search directory entries
+
+Use equal-width Material 3 cards for the
+[blank workspace search directories](../features/inbox.md#workspace-search).
+Inset the group 16dp horizontally and 8dp below the filter strip. Use an
+8dp gap, 16dp corners, `SurfaceContainerLow`, the default ripple, and the
+shared keyboard focus outline. Place each 20dp glyph in a 28dp tonal
+container. Workflows uses `TertiaryContainer`, Connectors uses
+`PrimaryContainer`, and Artifacts uses `SecondaryContainer`, each paired
+with its matching foreground. Use a single line each of `labelLarge` and
+`bodySmall` for the title and subtitle.
+
+If the inset content width is less than 19 times the dp equivalent of
+scaled 16sp, or a translated title needs more room than its card offers,
+use the shared segmented directory rows. Keep the leading icon and
+trailing chevron and allow both text lines to wrap.
+
 ## Search bars and filters
 
 Use the Material 3 `SearchBar` appearance for search and its normal focus

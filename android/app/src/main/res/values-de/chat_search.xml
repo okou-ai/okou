@@ -26,4 +26,15 @@
     <string name="chat_search_messages_failed">Nachrichten konnten nicht durchsucht werden</string>
     <string name="chat_search_loading">Suche läuft…</string>
     <string name="chat_search_chats_failed">Chats können vorübergehend nicht geladen werden</string>
+    <string name="chat_search_directory_workflows">Eigene &amp; geteilte</string>
+    <string name="chat_search_directory_connectors">Apps &amp; MCP</string>
+    <string name="chat_search_directory_artifacts">Dateien &amp; Sites</string>
+    <plurals name="chat_search_directory_workflow_count">
+        <item quantity="one">%d Workflow</item>
+        <item quantity="other">%d Workflows</item>
+    </plurals>
+    <plurals name="chat_search_directory_connected_count">
+        <item quantity="one">%d verbunden</item>
+        <item quantity="other">%d verbunden</item>
+    </plurals>
 </resources>

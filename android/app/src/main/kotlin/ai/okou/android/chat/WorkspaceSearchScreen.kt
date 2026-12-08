@@ -78,6 +78,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -149,6 +150,8 @@ internal fun WorkspaceSearchScreen(
     startupRecovery: (@Composable () -> Unit)? = null,
     listPaneWidth: Int? = null,
     searchExpansion: () -> Float = { 1f },
+    workflowCount: Int? = null,
+    connectedServiceCount: Int? = null,
     artifactsTab: @Composable (clearQuery: () -> Unit, fallbackFocus: FocusRequester) -> Unit =
         { _, _ ->
         },
@@ -226,6 +229,7 @@ internal fun WorkspaceSearchScreen(
     val searchLabel = stringResource(search.type.searchHint)
     val contentWidth = Modifier.widthIn(max = 720.dp).fillMaxWidth()
     val typeFocus = remember { WorkspaceSearchType.entries.associateWith { FocusRequester() } }
+    val inputMode = LocalInputModeManager.current
     val clearQuery = searchClearAction(inputFocus, search::clearQuery)
     fun dismissInputIme() {
         if (inputFocused) focus.clearFocus()
@@ -244,6 +248,40 @@ internal fun WorkspaceSearchScreen(
         }
         return true
     }
+
+    val directoryEntries: (@Composable () -> Unit)? =
+        if (search.type == WorkspaceSearchType.All && search.keyword.isEmpty()) {
+            val directories = buildList {
+                if (onOpenWorkflow != null) add(WorkspaceSearchDirectory.Workflows)
+                if (onOpenConnector != null) add(WorkspaceSearchDirectory.Connectors)
+                if (onOpenArtifact != null) add(WorkspaceSearchDirectory.Artifacts)
+            }
+            val returnType = search.directoryCardReturnType
+            if (
+                returnType != null && (!typesEnabled || directories.none { it.type == returnType })
+            ) {
+                SideEffect { search.clearDirectoryCardReturn() }
+            }
+            if (directories.isEmpty()) null
+            else {
+                {
+                    WorkspaceSearchDirectoryEntries(
+                        directories = directories,
+                        workflowCount = workflowCount,
+                        connectedServiceCount = connectedServiceCount,
+                        enabled = typesEnabled,
+                        returnType = returnType,
+                        onReturnHandled = search::clearDirectoryCardReturn,
+                        onSelect = { type ->
+                            if (selectType(type) && inputMode.inputMode == InputMode.Keyboard) {
+                                search.rememberDirectoryCard(type)
+                                typeFocus.getValue(type).requestFocus()
+                            }
+                        },
+                    )
+                }
+            }
+        } else null
 
     Column(
         Modifier.fillMaxSize()
@@ -336,6 +374,7 @@ internal fun WorkspaceSearchScreen(
                             resultConnectorStart,
                             guardResultNavigation = guardResultNavigation,
                             actionErrors = actionErrors,
+                            directoryEntries = directoryEntries,
                             onSelectType = { type ->
                                 if (
                                     selectType(type) &&
@@ -418,7 +457,11 @@ private fun <T> SearchRead<T>?.whilePreparingWorkspace(
 private sealed interface SearchItem {
     val key: String
     val isResult
-        get() = this !is Group
+        get() = this !is Group && this != Directories
+
+    data object Directories : SearchItem {
+        override val key = "search_directories"
+    }
 
     data class Group(
         val type: WorkspaceSearchType,
@@ -493,6 +536,7 @@ private fun SearchResults(
     connectorReadStartedAt: TimeMark?,
     guardResultNavigation: (() -> Unit) -> Unit,
     actionErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?>,
+    directoryEntries: (@Composable () -> Unit)?,
     onSelectType: (WorkspaceSearchType) -> Unit,
 ) {
     val keyword = search.keyword
@@ -586,6 +630,7 @@ private fun SearchResults(
     val artifacts = artifactPage?.rows.orEmpty()
     val artifactCursor = artifactPage?.nextCursor
     val connectors = (connectorRead as? SearchRead.Ready)?.rows.orEmpty()
+    val hasDirectories = directoryEntries != null
     val items =
         remember(
             grouped,
@@ -597,8 +642,10 @@ private fun SearchResults(
             artifactCursor,
             connectors,
             recent.isNotEmpty(),
+            hasDirectories,
         ) {
             buildList {
+                if (hasDirectories) add(SearchItem.Directories)
                 val chatHeading =
                     when {
                         keyword.isNotEmpty() -> R.string.chat_list_title
@@ -673,17 +720,17 @@ private fun SearchResults(
         needsChatList && (listFailed || workspacePreparationFailed && !confirmedChats)
     val messageChatsUnavailable = needsMessageChats && !waitingForList
     val readFailed = chatRefreshFailed || messageChatsUnavailable || reads.any { it.hasFailure }
+    val hasResults = items.any { it.isResult }
     val confirmedEmpty =
-        items.isEmpty() &&
+        !hasResults &&
             (!needsChatList || confirmedChats) &&
             !pending &&
             !readFailed &&
             reads.all { it == null || it is SearchRead.Ready }
-    val showFailure = readFailed && !pending && items.isEmpty()
+    val showFailure = readFailed && !pending && !hasResults
     // While refreshing, retain the empty state already presented for this query and tab.
     var hadConfirmedEmpty by remember(keyword, type) { mutableStateOf(false) }
-    val canRetainEmpty =
-        items.isEmpty() && !showFailure && reads.none { it == SearchRead.AccessLost }
+    val canRetainEmpty = !hasResults && !showFailure && reads.none { it == SearchRead.AccessLost }
     val showEmpty = confirmedEmpty || canRetainEmpty && hadConfirmedEmpty
     SideEffect {
         hadConfirmedEmpty = showEmpty
@@ -711,7 +758,7 @@ private fun SearchResults(
                 startedAt = feedbackStart,
             )
         }
-    val showSkeleton = showDelayedFeedback && items.isEmpty() && !showEmpty
+    val showSkeleton = showDelayedFeedback && !hasResults && !showEmpty
     val listRetryDelay = if (scopeStartedAt == null) 0L else ContentReadFeedbackDelayMillis
     val showListRetryProgress =
         rememberContentReadFeedbackAfter(
@@ -721,8 +768,7 @@ private fun SearchResults(
             readScope = scopeStartedAt,
             startedAt = scopeStartedAt,
         )
-    val showProgress =
-        (items.isNotEmpty() || showEmpty) && (showDelayedFeedback || showListRetryProgress)
+    val showProgress = (hasResults || showEmpty) && (showDelayedFeedback || showListRetryProgress)
     val failureLabel =
         if (chatRefreshFailed && showChats && !grouped) R.string.chat_search_chats_failed
         else R.string.chat_list_first_load_failed
@@ -772,7 +818,8 @@ private fun SearchResults(
                         previousPosition.offset,
                     )
                 // LazyColumn tracks the key of its first item, which can be a group heading.
-                previousPosition.key != firstResult.key ->
+                previousPosition.key != firstResult.key &&
+                    previousPosition.key != SearchItem.Directories.key ->
                     position.requestScrollToItem(index, -firstResult.offset)
             }
         }
@@ -839,7 +886,8 @@ private fun SearchResults(
                 .testTag("chat_search_results"),
             state = search.position,
             contentPadding =
-                if (showFailure && accessFailure == null) PaddingValues(horizontal = 16.dp)
+                if (showFailure && accessFailure == null && !hasDirectories)
+                    PaddingValues(horizontal = 16.dp)
                 else PaddingValues(bottom = 24.dp),
         ) {
             itemsIndexed(
@@ -848,6 +896,7 @@ private fun SearchResults(
                 contentType = { _, it -> it.isResult },
             ) { index, row ->
                 when (row) {
+                    SearchItem.Directories -> directoryEntries?.invoke()
                     is SearchItem.Group -> SearchGroup(row) { onSelectType(row.type) }
                     is SearchItem.Chat -> {
                         val chat = row.chat
@@ -1003,7 +1052,9 @@ private fun SearchResults(
                     if (accessFailure == null) {
                         ContentReadFailure(
                             failureLabel,
-                            Modifier.fillMaxWidth().heightIn(min = viewportHeight),
+                            Modifier.fillMaxWidth()
+                                .heightIn(min = viewportHeight)
+                                .padding(horizontal = if (hasDirectories) 16.dp else 0.dp),
                         )
                     } else {
                         ContentReadFeedback(
@@ -1218,7 +1269,7 @@ private fun SearchEmpty(
 }
 
 @get:StringRes
-private val WorkspaceSearchType.label: Int
+internal val WorkspaceSearchType.label: Int
     get() =
         when (this) {
             WorkspaceSearchType.All -> R.string.chat_search_all

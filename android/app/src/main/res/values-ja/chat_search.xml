@@ -26,4 +26,13 @@
     <string name="chat_search_messages_failed">メッセージを検索できませんでした</string>
     <string name="chat_search_loading">検索中…</string>
     <string name="chat_search_chats_failed">チャットを一時的に読み込めません</string>
+    <string name="chat_search_directory_workflows">自分用・共有</string>
+    <string name="chat_search_directory_connectors">アプリ・MCP</string>
+    <string name="chat_search_directory_artifacts">ファイル・サイト</string>
+    <plurals name="chat_search_directory_workflow_count">
+        <item quantity="other">%d 件のワークフロー</item>
+    </plurals>
+    <plurals name="chat_search_directory_connected_count">
+        <item quantity="other">%d 件接続済み</item>
+    </plurals>
 </resources>

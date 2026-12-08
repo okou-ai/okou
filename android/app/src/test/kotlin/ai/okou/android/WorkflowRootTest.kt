@@ -713,7 +713,10 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun wideWorkflowKeepsTheActivatedDirectoryRowFocused() = withHardwareKeyboard {
         app.gate.countDown()
-        openWorkflowsHub()
+        compose.onNodeWithTag("workspace_search_entry").performClick()
+        val entry = compose.onNodeWithTag("search_directory_Workflows")
+        entry.assertIsDisplayed().pressEnter()
+        compose.onNodeWithTag("search_type_Workflows").assertIsSelected().assertIsFocused()
         val tag = "workflow_row_$WORKFLOW_RELEASE"
         waitForTag(tag)
         val row = compose.onNodeWithTag(tag)
@@ -727,6 +730,9 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         compose.onNodeWithTag("workflow_detail_title").assertDoesNotExist()
         compose.onNodeWithTag("search_type_Workflows").assertIsSelected()
         row.assertIsDisplayed().assertIsFocused()
+
+        compose.onNodeWithTag("search_type_All").performScrollTo().pressEnter()
+        entry.assertIsDisplayed().assertIsFocused()
     }
 
     @Test

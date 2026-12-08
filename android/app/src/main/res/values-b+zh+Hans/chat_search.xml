@@ -26,4 +26,13 @@
     <string name="chat_search_messages_failed">暂时无法搜索消息</string>
     <string name="chat_search_loading">正在搜索</string>
     <string name="chat_search_chats_failed">暂时无法加载聊天</string>
+    <string name="chat_search_directory_workflows">个人与共享</string>
+    <string name="chat_search_directory_connectors">应用与 MCP</string>
+    <string name="chat_search_directory_artifacts">文件与站点</string>
+    <plurals name="chat_search_directory_workflow_count">
+        <item quantity="other">%d 个工作流</item>
+    </plurals>
+    <plurals name="chat_search_directory_connected_count">
+        <item quantity="other">%d 个已连接</item>
+    </plurals>
 </resources>

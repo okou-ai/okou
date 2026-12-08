@@ -5,6 +5,8 @@ import ai.okou.android.auth.SessionModel
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
@@ -21,6 +23,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -275,12 +278,25 @@ class NativeChatListTest {
         val auth = app.authentication as TestAuthentication
         val previousAuth = auth.state.value
         val previous = app.chatService
+        val previousWorkflows = app.workflows
+        val previousConnectors = app.connectorService
+        val previousSearch = app.searchService
         val savedPreferences = app.snapshotApiPreferences()
         val savedCache = ChatCacheSnapshot(app.noBackupFilesDir.resolve("chat-list"), app.chatCache)
         val fixture = ChatListApiFixture()
+        val searchRequests = ConcurrentLinkedQueue<String>()
         val rowEvents = fixture.rowEventTail()
         fixture.commandResponse = { request ->
-            when (request.requestUrl?.encodedPath) {
+            val path = request.requestUrl?.encodedPath
+            if (
+                path == "/api/chat/search" ||
+                    path == "/api/artifacts/catalog" ||
+                    path == "/api/workflows" ||
+                    path?.startsWith("/api/connectors/") == true
+            ) {
+                searchRequests.add(checkNotNull(path))
+            }
+            when (path) {
                 "/api/chat-threads/$CHAT_PERSONAL/archive" -> {
                     rowEvents.add(24L to request.rowEvent(24, CHAT_PERSONAL, "archived"))
                     MockResponse().setResponseCode(204)
@@ -295,6 +311,9 @@ class NativeChatListTest {
         val gate = CountDownLatch(1)
         fixture.beforeResponse = { gate.await() }
         app.chatService = fixture.service
+        app.workflows = fixture.service
+        app.connectorService = fixture.service.connectors
+        app.searchService = fixture.service
         auth.state.value = testAuthenticationState(user = "project-list-${UUID.randomUUID()}")
         val firstHistory = CountDownLatch(1)
         val firstSnapshotResponse = fixture.historySnapshot
@@ -327,6 +346,26 @@ class NativeChatListTest {
                 device.findObject(selector.packageName(app.packageName)).click()
             }
             fun clickText(value: String) = click(UiSelector().text(value))
+            fun awaitIme(visible: Boolean) {
+                val active = checkNotNull(scenario)
+                assertTrue(
+                    "Expected workspace search IME visibility to be $visible",
+                    device.wait(
+                        object : Condition<UiDevice, Boolean> {
+                            override fun apply(device: UiDevice): Boolean {
+                                var shown = false
+                                active.onActivity {
+                                    shown =
+                                        ViewCompat.getRootWindowInsets(it.window.decorView)
+                                            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+                                }
+                                return shown == visible
+                            }
+                        },
+                        10_000,
+                    ),
+                )
+            }
             fun revealText(value: String, region: BySelector = chatListRegion(app)) {
                 val target = By.pkg(app.packageName).text(value).hasAncestor(region)
                 val scrollable = By.copy(region).scrollable(true)
@@ -385,9 +424,47 @@ class NativeChatListTest {
             revealText("Research")
             takeScreenshot().writeToTestStorage("android-list-home")
             click(UiSelector().description(app.getString(R.string.chat_search_workspace)))
-            text(app.getString(R.string.chat_search_recent))
-            text(app.getString(R.string.chat_search_artifacts))
+            awaitIme(visible = true)
+            val directoryEntries =
+                listOf(
+                        R.string.chat_search_directory_workflows,
+                        R.string.chat_search_directory_connectors,
+                        R.string.chat_search_directory_artifacts,
+                    )
+                    .map { id ->
+                        checkNotNull(
+                            device.wait(
+                                Until.findObject(
+                                    By.pkg(app.packageName).textContains(app.getString(id)),
+                                ),
+                                10_000,
+                            ),
+                        )
+                    }
+            val recents = text(app.getString(R.string.chat_search_recent))
+            assertTrue(
+                directoryEntries.all { it.visibleBounds.bottom <= recents.visibleBounds.top },
+            )
+            assertTrue(
+                "Blank workspace search made catalog requests: $searchRequests",
+                searchRequests.isEmpty(),
+            )
             takeScreenshot().writeToTestStorage("android-list-search")
+            checkNotNull(
+                    generateSequence(directoryEntries.last()) { it.parent }
+                        .firstOrNull { it.isClickable },
+                )
+                .click()
+            awaitIme(visible = false)
+            assertTrue(
+                device.wait(
+                    object : Condition<UiDevice, Boolean> {
+                        override fun apply(device: UiDevice) =
+                            "/api/artifacts/catalog" in searchRequests
+                    },
+                    10_000,
+                ),
+            )
             click(UiSelector().description(app.getString(R.string.back)))
             device.awaitChatList(app)
             revealText("Research")
@@ -636,6 +713,9 @@ class NativeChatListTest {
                     { savedCache.restore() },
                     { app.restoreApiPreferences(savedPreferences) },
                     { app.chatService = previous },
+                    { app.workflows = previousWorkflows },
+                    { app.connectorService = previousConnectors },
+                    { app.searchService = previousSearch },
                     { auth.state.value = previousAuth },
                     { instrumentation.resetInTouchMode() },
                 )) {
