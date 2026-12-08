@@ -53,7 +53,6 @@ import {
   workflowCallbackReceiptPlan,
   workflowWebhookReceiptPlan,
   workflowSourceAdmissionError,
-  ChatRunFinishedAutomationAlreadyAdmittedError,
   type WorkflowSourceAdmissionPlan,
 } from "./workflow-input-queue.service";
 import {
@@ -223,7 +222,7 @@ const prepareWorkflowQueueSource$ = command(
         return { steps: [] };
       }
       case "chat-run-finished": {
-        return workflowCallbackReceiptPlan(plan, args);
+        return workflowCallbackReceiptPlan(args);
       }
       case "webhook": {
         return workflowWebhookReceiptPlan(plan, args.automation.id);
@@ -441,17 +440,6 @@ const commitWorkflowInput$ = command(
         return reason === `SOURCE_${String(index)}`;
       });
       if (failed?.failure) {
-        // The failed statement rolled back. Read a fresh snapshot to recognize
-        // a receipt committed by the concurrent callback winner.
-        if (source.callbackDuplicateSql) {
-          const duplicate = (
-            await database.execute(source.callbackDuplicateSql)
-          ).rowCount;
-          signal.throwIfAborted();
-          if (duplicate !== 0) {
-            throw new ChatRunFinishedAutomationAlreadyAdmittedError();
-          }
-        }
         if (
           failed.failure.kind === "gmail-receipt" &&
           source.gmailDuplicateSql

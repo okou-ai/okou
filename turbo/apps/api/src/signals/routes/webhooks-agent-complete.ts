@@ -120,7 +120,11 @@ const completeAgentRunRoute$ = command(
       // Delivery failures are logged, never retried: the completion is still
       // acknowledged so the runner does not resend it.
       const chatCallback = await settle(
-        set(bodyResult.terminalChatCallback.dispatch$, signal),
+        set(
+          bodyResult.terminalChatCallback.dispatch$,
+          result.sideEffects.status,
+          signal,
+        ),
       );
       signal.throwIfAborted();
       if (!chatCallback.ok) {

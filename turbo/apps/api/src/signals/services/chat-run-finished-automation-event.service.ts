@@ -6,7 +6,6 @@ import {
 import { chatEventCommandResultSchema } from "./chat-event-append.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { chatRunFinishedEventConfigSchema } from "@okouai/api-contracts/contracts/workflows";
-import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import {
   workflows,
   workflowUserAutomationThreads,
@@ -15,11 +14,9 @@ import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
 import { v5 as uuidv5 } from "uuid";
-import { array, uuid } from "zod";
-import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import { AUTONOMY_BUDGET_EXHAUSTED_MESSAGE } from "../../lib/error";
 import { now, nowDate } from "../../lib/time";
-import { db$, writeDb$ } from "../external/db";
+import { writeDb$ } from "../external/db";
 
 import { settle, settleIncludingAbort } from "../utils";
 import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
@@ -28,10 +25,6 @@ import { touchChatThreadLastMessageAtIndependently$ } from "./chat-event-shared.
 import { reportChatEventSideEffect } from "./chat-event-write-side-effects.service";
 import { chatEventInsertSql } from "./chat-event.service";
 import type { ChatRunFinishedEvent } from "./chat-run-finished-event";
-import {
-  notifyRunningChatRunOfPendingInput$,
-  pickEnqueuedChatThread$,
-} from "./chat-thread-queue-drain.service";
 import { waitUntil } from "../context/wait-until";
 import { chatRunSourceTitleSnapshot } from "./chat-user-message.service";
 import {
@@ -39,10 +32,7 @@ import {
   type WorkflowAutomationContext,
 } from "./workflow-automation-context.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
-import {
-  ChatRunFinishedAutomationAlreadyAdmittedError,
-  ChatRunFinishedAutomationBindingChangedError,
-} from "./workflow-input-queue.service";
+import { ChatRunFinishedAutomationBindingChangedError } from "./workflow-input-queue.service";
 import { ensureWorkflowUserAutomationThread$ } from "./workflow-user-automation-thread.service";
 
 const CHAT_RUN_FINISHED_EVENT_TYPE = "chat-run-finished";
@@ -191,44 +181,6 @@ function chatRunFinishedTriggerContext(args: {
   };
 }
 
-// Chat callback writers do not seed this receipt key; the first admission
-// creates it. An absent key therefore means no automation has been admitted
-// for this source callback yet.
-const loadAdmittedChatRunFinishedAutomations$ = command(
-  async (
-    { get },
-    event: ChatRunFinishedEvent,
-    signal: AbortSignal,
-  ): Promise<ReadonlySet<string>> => {
-    const [source] = await get(db$)
-      .select({
-        automationIds:
-          sql`coalesce(${agentRunCallbacks.payload}->'chatRunFinishedAutomationIds', '[]'::jsonb)`.mapWith(
-            zodDriverValueDecoder(array(uuid())),
-          ),
-      })
-      .from(agentRunCallbacks)
-      .where(
-        and(
-          eq(agentRunCallbacks.id, event.sourceCallbackId),
-          eq(agentRunCallbacks.runId, event.runId),
-          eq(agentRunCallbacks.internalKind, "chat"),
-        ),
-      )
-      .limit(1);
-    if (signal.aborted) {
-      // Keep a missing source callback's invariant error ahead of cancellation.
-      if (source) {
-        signal.throwIfAborted();
-      }
-    }
-    if (!source) {
-      throw new Error("Chat run finished event is missing its source callback");
-    }
-    return new Set(source.automationIds);
-  },
-);
-
 const admitChatRunFinishedAutomation$ = command(
   async (
     { set },
@@ -246,55 +198,32 @@ const admitChatRunFinishedAutomation$ = command(
       automationId: automation.id,
       event,
     });
-    const admission = await settle(
-      set(
-        runWorkflowAutomationNow$,
-        {
-          automation,
-          chatThreadId,
-          automationContext: context,
-          queueEventId: uuidv5(
-            `${automation.id}:${event.runId}`,
-            CHAT_RUN_FINISHED_QUEUE_EVENT_NAMESPACE,
-          ),
-          sourcePlan: {
-            kind: "chat-run-finished",
-            sourceCallbackId: event.sourceCallbackId,
-            runId: event.runId,
-          },
-          apiStartTime: now(),
-          chatRunSource: {
-            runId: event.runId,
-            threadId: event.chatThreadId,
-            titleSnapshot: chatRunSourceTitleSnapshot(event.sourceThreadTitle),
-          },
-          triggerSource: "automation-event",
-          triggerBrief: `Chat run ${event.runStatus} in watched thread`,
+    await set(
+      runWorkflowAutomationNow$,
+      {
+        automation,
+        chatThreadId,
+        automationContext: context,
+        queueEventId: uuidv5(
+          `${automation.id}:${event.runId}`,
+          CHAT_RUN_FINISHED_QUEUE_EVENT_NAMESPACE,
+        ),
+        sourcePlan: {
+          kind: "chat-run-finished",
+          runId: event.runId,
         },
-        signal,
-      ),
+        apiStartTime: now(),
+        chatRunSource: {
+          runId: event.runId,
+          threadId: event.chatThreadId,
+          titleSnapshot: chatRunSourceTitleSnapshot(event.sourceThreadTitle),
+        },
+        triggerSource: "automation-event",
+        triggerBrief: `Chat run ${event.runStatus} in watched thread`,
+      },
       signal,
     );
     signal.throwIfAborted();
-    if (!admission.ok) {
-      if (
-        !(
-          admission.error instanceof
-          ChatRunFinishedAutomationAlreadyAdmittedError
-        )
-      ) {
-        throw admission.error;
-      }
-      // A competing callback committed this input; wake the thread anyway.
-      waitUntil(
-        set(
-          pickEnqueuedChatThread$,
-          { orgId: automation.orgId, chatThreadId },
-          signal,
-        ),
-      );
-      waitUntil(set(notifyRunningChatRunOfPendingInput$, chatThreadId, signal));
-    }
   },
 );
 
@@ -447,34 +376,10 @@ export const dispatchChatRunFinishedAutomationEvents$ = command(
       return;
     }
 
-    const admittedAutomationIds = await set(
-      loadAdmittedChatRunFinishedAutomations$,
-      event,
-      signal,
-    );
-    signal.throwIfAborted();
     const currentTime = nowDate();
     const exhaustedThreadIds = new Set<string>();
     for (const row of automationRows) {
       if (!automationMatchesEvent(row.automation, event)) {
-        continue;
-      }
-
-      if (admittedAutomationIds.has(row.automation.id)) {
-        // Queue admission is durable independently of its launch. A source retry
-        // also retries the target wakeup, including after hot-event retention.
-        if (row.chatThreadId !== null) {
-          waitUntil(
-            set(
-              pickEnqueuedChatThread$,
-              { orgId: row.automation.orgId, chatThreadId: row.chatThreadId },
-              signal,
-            ),
-          );
-          waitUntil(
-            set(notifyRunningChatRunOfPendingInput$, row.chatThreadId, signal),
-          );
-        }
         continue;
       }
 

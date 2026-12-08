@@ -6,6 +6,3 @@ export const emailDeliveryTargetSchema = object({
 });
 
 export type EmailDeliveryTarget = zInfer<typeof emailDeliveryTargetSchema>;
-export const emailChatCallbackPayloadSchema = emailDeliveryTargetSchema.extend({
-  chatEventId: uuid(),
-});

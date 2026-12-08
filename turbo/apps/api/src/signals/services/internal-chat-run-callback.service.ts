@@ -2,17 +2,11 @@ import {
   publishChatThreadMessageCreated$,
   projectCommittedChatThreadSearch$,
 } from "./chat-event-publication.service";
-import {
-  dispatchEmailChatDeliveryOnce$,
-  deliverEmailChatAdmissionFailure$,
-} from "./internal-email-chat-run-callback.service";
+import { deliverEmailChatAdmissionFailure$ } from "./internal-email-chat-run-callback.service";
 import { loadWechatQueuedDelivery$ } from "./wechat-context.service";
 import { reconcileWechatThreadTyping$ } from "./wechat-thread-typing.service";
-import {
-  sendWechatChatReply$,
-  dispatchWechatChatDelivery$,
-} from "./wechat-delivery.service";
-import { writeDb$, type Db } from "../external/db";
+import { sendWechatChatReply$ } from "./wechat-delivery.service";
+import { writeDb$ } from "../external/db";
 import { recordLastEventToComplete$ } from "./internal-chat-run-output-timing.service";
 import { clearCanonicalSlackThreadStatusIfIdle$ } from "./canonical-slack-thread-status.service";
 import {
@@ -48,18 +42,11 @@ import {
 } from "./internal-telegram-chat-run-callback.service";
 import { sendUserPushNotifications$ } from "./push-notifications.service";
 import { formatRunErrorForRunOwner$ } from "./run-error-format.service";
-import {
-  emailDeliveryTargetSchema,
-  type EmailDeliveryTarget,
-} from "./email-chat-callback-payload";
+import type { EmailDeliveryTarget } from "./email-chat-callback-payload";
 import { createEmailQueuedDelivery } from "./email-queued-launch-context.service";
-import {
-  wechatDeliveryTargetSchema,
-  type WechatDeliveryTarget,
-} from "./wechat-chat-callback-payload";
+import type { WechatDeliveryTarget } from "./wechat-chat-callback-payload";
 import { chatEventCommandResultSchema } from "./chat-event-append.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { v5 as uuidv5 } from "uuid";
 
 import { publicProviderBalanceFailureReason } from "@okouai/api-contracts/contracts/run-balance-errors";
 import {
@@ -67,13 +54,9 @@ import {
   type RunFailureReasonToken,
 } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import { serializeError } from "@okouai/core/log-utils";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { agentRunCallbacks } from "@okouai/db/runtime/agent-run-callback";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { command } from "ccstate";
-import { eq } from "drizzle-orm";
 import { DatabaseError } from "pg";
-import { object, string, type infer as zInfer } from "zod";
 
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
@@ -84,10 +67,7 @@ import {
   publishThreadListChangedSafely,
 } from "../external/realtime";
 import { settle, settleIncludingAbort, tapError } from "../utils";
-import {
-  agentphoneDeliveryTargetSchema,
-  type AgentPhoneDeliveryTarget,
-} from "./agentphone-chat-callback-payload";
+import type { AgentPhoneDeliveryTarget } from "./agentphone-chat-callback-payload";
 import { createAgentPhoneQueuedDelivery } from "./agentphone-queued-launch-context.service";
 import { integrationCompletionFallbackEventIdForRun } from "./assistant-event-id";
 import {
@@ -96,8 +76,6 @@ import {
 } from "./chat-event-row-read.service";
 import {
   assistantErrorEventInsertSql,
-  assistantErrorEventType,
-  runLifecycleMarkerEventType,
   runLifecycleMarkerInsertSql,
   integrationCompletionFallbackInsertSql,
 } from "./chat-event.service";
@@ -113,97 +91,64 @@ import type { ChatRunFinishedEvent } from "./chat-run-finished-event";
 import {
   canonicalDeliveryEventReadPlan,
   integrationCompletionFallbackReadPlan,
-  runLifecycleMarkerReadPlan,
   type ChatRunInfo,
   type ChatThreadForRunRow,
+  type TerminalChatRunInputContextType,
   loadTerminalChatCallbackContext$,
 } from "./chat-run-state-read.service";
 import {
   generateChatNotificationSummary,
   generateAndPersistChatThreadTitle$,
 } from "./chat-title.service";
-import {
-  discordDeliveryTargetSchema,
-  type DiscordDeliveryTarget,
-} from "./discord-chat-callback-payload";
-import {
-  feishuDeliveryTargetSchema,
-  type FeishuDeliveryTarget,
-} from "./feishu-chat-callback-payload";
+import type { DiscordDeliveryTarget } from "./discord-chat-callback-payload";
+import type { FeishuDeliveryTarget } from "./feishu-chat-callback-payload";
 import {
   createFeishuLaunchContext,
   feishuDeliveryFromContext,
 } from "./feishu-queued-launch-context.service";
-import {
-  FEISHU_RUN_FILE_INDEX_KIND,
-  type FeishuRunFileIndex,
-} from "./feishu-run-file-index";
-import {
-  type DiscordReplyRequest,
-  sendDiscordChatReply$,
-} from "./internal-discord-chat-run-callback.service";
-import type {
-  InternalRunCallbackEnvelope,
-  TerminalRunCallbackKind,
-} from "./internal-run-callback";
+import { sendDiscordChatReply$ } from "./internal-discord-chat-run-callback.service";
 import { createSlackQueuedDelivery } from "./slack-queued-launch-context.service";
-import {
-  slackChatDeliveryFields,
-  type SlackDeliveryTarget,
-} from "./slack-chat-callback-payload";
-import {
-  teamsDeliveryTargetSchema,
-  type TeamsDeliveryTarget,
-} from "./teams-chat-callback-payload";
+import type { SlackDeliveryTarget } from "./slack-chat-callback-payload";
+import type { TeamsDeliveryTarget } from "./teams-chat-callback-payload";
 import { createTeamsQueuedDelivery } from "./teams-queued-launch-context.service";
-import {
-  telegramDeliveryTargetSchema,
-  type TelegramDeliveryTarget,
-} from "./telegram-chat-callback-payload";
+import type { TelegramDeliveryTarget } from "./telegram-chat-callback-payload";
 import { createTelegramQueuedDelivery } from "./telegram-queued-launch-context.service";
 
 const log = logger("callback:chat");
-const chatCallbackPayloadSchema = object({
-  threadId: string(),
-  slackDelivery: object({
-    workspaceId: string().optional(),
-    channelId: string(),
-    threadTs: string(),
-    routeThreadTs: string().optional(),
-  }).optional(),
-  feishuDelivery: feishuDeliveryTargetSchema.optional(),
-  teamsDelivery: teamsDeliveryTargetSchema.optional(),
-  discordDelivery: discordDeliveryTargetSchema.optional(),
-  wechatDelivery: wechatDeliveryTargetSchema.optional(),
-  telegramDelivery: telegramDeliveryTargetSchema.optional(),
-  emailDelivery: emailDeliveryTargetSchema.optional(),
-  agentphoneDelivery: agentphoneDeliveryTargetSchema.optional(),
-}).passthrough();
 
-type ChatCallbackPayload = zInfer<typeof chatCallbackPayloadSchema>;
+interface QueuedIntegrationDeliveries {
+  readonly slackDelivery?: SlackDeliveryTarget;
+  readonly feishuDelivery?: FeishuDeliveryTarget;
+  readonly teamsDelivery?: TeamsDeliveryTarget;
+  readonly discordDelivery?: DiscordDeliveryTarget;
+  readonly wechatDelivery?: WechatDeliveryTarget;
+  readonly telegramDelivery?: TelegramDeliveryTarget;
+  readonly emailDelivery?: EmailDeliveryTarget;
+  readonly agentphoneDelivery?: AgentPhoneDeliveryTarget;
+}
 
 type CompletedChatCallbackResult =
   | {
-      readonly outcome: "written" | "replayed";
+      readonly outcome: "written";
       readonly lastResultText: string | null;
-      readonly deliveryReceipts: RunLifecycleDeliveryCallbacks;
+      readonly deliveryEventId: string | undefined;
     }
   | DuplicateTerminalCallback;
 
 type FailedChatCallbackResult =
   | {
-      readonly outcome: "written" | "replayed";
+      readonly outcome: "written";
       readonly displayErrorMessage: string;
       readonly failureReason: RunFailureReasonToken | null;
-      readonly deliveryReceipts: RunLifecycleDeliveryCallbacks;
+      readonly deliveryEventId: string;
     }
   | DuplicateTerminalCallback;
 
 type TerminalChatCallbackWork =
   | DuplicateTerminalCallback
   | {
-      readonly outcome: "written" | "replayed";
-      readonly deliveryReceipts: RunLifecycleDeliveryCallbacks;
+      readonly outcome: "written";
+      readonly deliveryEventId: string | undefined;
       readonly runFinishedEvent: ChatRunFinishedEvent;
       readonly deferredSideEffects:
         | {
@@ -218,194 +163,65 @@ type TerminalChatCallbackWork =
           };
     };
 
-export type RunLaunchCallbackRecord =
-  | {
-      readonly internalKind: TerminalRunCallbackKind;
-      readonly payload: unknown;
+function isExternalDeliveryContextType(
+  contextType: TerminalChatRunInputContextType,
+): boolean {
+  switch (contextType) {
+    case "slack":
+    case "feishu":
+    case "teams":
+    case "discord":
+    case "wechat":
+    case "telegram":
+    case "email":
+    case "agentphone": {
+      return true;
     }
-  | {
-      readonly internalKind: typeof FEISHU_RUN_FILE_INDEX_KIND;
-      readonly payload: FeishuRunFileIndex;
-    };
-
-export function queuedChatRunCallbackInputs(input: {
-  readonly threadId: string;
-  readonly queuedMessageId: string;
-  readonly delivery: QueuedIntegrationDeliveries;
-}): RunLaunchCallbackRecord[] {
-  const callbacks: RunLaunchCallbackRecord[] = [
-    {
-      internalKind: "chat",
-      payload: {
-        threadId: input.threadId,
-        queuedMessageId: input.queuedMessageId,
-        ...input.delivery,
-      },
-    },
-  ];
-  const feishu = input.delivery.feishuDelivery;
-  if (feishu?.files?.length) {
-    callbacks.push({
-      internalKind: FEISHU_RUN_FILE_INDEX_KIND,
-      payload: {
-        installationId: feishu.installationId,
-        chatId: feishu.chatId,
-        messageId: feishu.messageId,
-        connectionId: feishu.connectionId,
-        files: feishu.files,
-      },
-    });
+    default: {
+      return false;
+    }
   }
-  return callbacks;
 }
 
-const CHAT_DELIVERY_CALLBACK_NAMESPACE = "3c3c6fe0-1041-4d9b-8fbc-403eec20e47b";
-
-type ChatDeliveryKind =
-  | "slack:chat"
-  | "wechat:chat"
-  | "feishu:chat"
-  | "teams:chat"
-  | "telegram:chat"
-  | "email:chat"
-  | "agentphone:chat";
-
-const insertChatDeliveryCallback$ = command(
-  async (
-    { set },
-    args: {
-      readonly runId: string;
-      readonly sourceCallbackId: string;
-      readonly internalKind: ChatDeliveryKind;
-      readonly chatEventId: string;
-      readonly payload: NonNullable<
-        (typeof agentRunCallbacks.$inferInsert)["payload"]
-      >;
-    },
-  ): Promise<string> => {
-    const database = set(writeDb$);
-    const id = uuidv5(
-      `${args.sourceCallbackId}:${args.internalKind}:${args.chatEventId}`,
-      CHAT_DELIVERY_CALLBACK_NAMESPACE,
-    );
-    await database
-      .insert(agentRunCallbacks)
-      .values({
-        id,
-        runId: args.runId,
-        internalKind: args.internalKind,
-        payload: args.payload,
-      })
-      .onConflictDoNothing({ target: agentRunCallbacks.id });
-    return id;
-  },
-);
-
-const insertSlackChatDeliveryCallback$ = command(
-  async (
-    { set },
-    args: {
-      readonly runId: string;
-      readonly sourceCallbackId: string;
-      readonly target: SlackDeliveryTarget;
-      readonly chatEventId: string;
-    },
-  ): Promise<string> => {
-    return await set(insertChatDeliveryCallback$, {
-      runId: args.runId,
-      sourceCallbackId: args.sourceCallbackId,
-      ...slackChatDeliveryFields(args.target, args.chatEventId),
-    });
-  },
-);
-
-function feishuChatDeliveryFields(
-  target: FeishuDeliveryTarget,
-  chatEventId: string,
-) {
-  return {
-    internalKind: "feishu:chat" as const,
-    chatEventId,
-    payload: { ...target, chatEventId },
-  };
-}
-
-function teamsChatDeliveryFields(
-  target: TeamsDeliveryTarget,
-  chatEventId: string,
-) {
-  return {
-    internalKind: "teams:chat" as const,
-    chatEventId,
-    payload: { ...target, chatEventId },
-  };
-}
-
-/**
- * Discord replies are fire and forget with no delivery record, so only the
- * attempt that created the event posts it; replays never post twice.
- */
-const discordReplyRunSelection = Object.freeze({
-  userId: agentRuns.userId,
-  orgId: agentRuns.orgId,
-  chatThreadId: agentRuns.chatThreadId,
-});
-
-function discordReplyRequest(args: {
-  readonly run:
-    | {
-        readonly userId: string;
-        readonly orgId: string;
-        readonly chatThreadId: string | null;
-      }
-    | undefined;
-  readonly target: DiscordDeliveryTarget;
-  readonly chatEventId: string;
-}): DiscordReplyRequest {
-  const { run } = args;
-  if (!run?.chatThreadId) {
-    throw new Error("Canonical Discord delivery run is unavailable");
+function prefersResultFallbackForContextType(
+  contextType: TerminalChatRunInputContextType,
+): boolean {
+  switch (contextType) {
+    case "slack":
+    case "teams":
+    case "discord":
+    case "wechat":
+    case "telegram":
+    case "email":
+    case "agentphone": {
+      return true;
+    }
+    default: {
+      return false;
+    }
   }
-  return {
-    chatEventId: args.chatEventId,
-    chatThreadId: run.chatThreadId,
-    userId: run.userId,
-    orgId: run.orgId,
-    target: args.target,
-  };
 }
 
-function telegramChatDeliveryFields(
-  target: TelegramDeliveryTarget,
-  chatEventId: string,
-) {
-  return {
-    internalKind: "telegram:chat" as const,
-    chatEventId,
-    payload: { ...target, chatEventId },
-  };
-}
-
-function emailChatDeliveryFields(
-  target: EmailDeliveryTarget,
-  chatEventId: string,
-) {
-  return {
-    internalKind: "email:chat" as const,
-    chatEventId,
-    payload: { ...target, chatEventId },
-  };
-}
-
-function agentPhoneChatDeliveryFields(
-  target: AgentPhoneDeliveryTarget,
-  chatEventId: string,
-) {
-  return {
-    internalKind: "agentphone:chat" as const,
-    chatEventId,
-    payload: { ...target, chatEventId },
-  };
+function requiresIntegrationCompletionFallback(
+  contextType: TerminalChatRunInputContextType,
+  event: "completed" | "cancelled",
+): boolean {
+  if (event !== "completed") {
+    return false;
+  }
+  switch (contextType) {
+    case "teams":
+    case "discord":
+    case "wechat":
+    case "telegram":
+    case "email":
+    case "agentphone": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
 }
 
 const publishAssistantErrorEventSignals$ = command(
@@ -502,44 +318,24 @@ interface AssistantErrorEventArgs {
   readonly lifecycleEvent: "failed" | "cancelled";
   readonly failureReason: RunFailureReasonToken | null;
   readonly displayErrorMessage: string;
-  readonly slackDelivery?: SlackDeliveryTarget;
-  readonly feishuDelivery?: FeishuDeliveryTarget;
-  readonly teamsDelivery?: TeamsDeliveryTarget;
-  readonly discordDelivery?: DiscordDeliveryTarget;
-  readonly wechatDelivery?: WechatDeliveryTarget;
-  readonly telegramDelivery?: TelegramDeliveryTarget;
-  readonly emailDelivery?: EmailDeliveryTarget;
-  readonly agentphoneDelivery?: AgentPhoneDeliveryTarget;
-  readonly sourceCallbackId: string;
-}
-
-interface TerminalEventProjection {
-  readonly markerCreatedAt: Date;
-  readonly markerSeqId: number;
-  readonly markerInserted: boolean;
-  readonly failureReason?: RunFailureReasonToken | null;
-  readonly deliveryReceipts: RunLifecycleDeliveryCallbacks;
+  readonly inputContextType: TerminalChatRunInputContextType;
 }
 
 interface DuplicateTerminalCallback {
   readonly outcome: "duplicate";
-  readonly deliveryReceipts: RunLifecycleDeliveryCallbacks;
 }
 
 function assistantErrorEventTouchOptions(
   args: AssistantErrorEventArgs,
   markerCreatedAt: Date,
 ) {
+  const externalChannel = isExternalDeliveryContextType(args.inputContextType);
   return {
     touchedAt: markerCreatedAt,
     terminalAt: markerCreatedAt,
     orgId: args.orgId,
-    unarchive:
-      args.lifecycleEvent === "failed" &&
-      !hasExternalNotificationDeliveryChannel(args),
-    markRead:
-      args.lifecycleEvent === "failed" &&
-      hasExternalNotificationDeliveryChannel(args),
+    unarchive: args.lifecycleEvent === "failed" && !externalChannel,
+    markRead: args.lifecycleEvent === "failed" && externalChannel,
     threadSnapshot: {
       id: args.threadId,
       userId: args.userId,
@@ -562,168 +358,12 @@ function shouldDispatchProjectRecall(args: {
 function resolvedErrorFailureReason(
   lifecycleEvent: "failed" | "cancelled",
   inputFailureReason: RunFailureReasonToken | null,
-  existingFailureReason: RunFailureReasonToken | null | undefined,
 ): RunFailureReasonToken | null {
   if (lifecycleEvent === "cancelled") {
     return null;
   }
-  return existingFailureReason !== undefined
-    ? existingFailureReason
-    : normalizeRunFailureReason(inputFailureReason);
+  return normalizeRunFailureReason(inputFailureReason);
 }
-
-function assistantErrorEventResult(
-  displayErrorMessage: string,
-  inserted: TerminalEventProjection,
-): FailedChatCallbackResult {
-  return {
-    displayErrorMessage,
-    failureReason: inserted.failureReason ?? null,
-    outcome: inserted.markerInserted ? "written" : "replayed",
-    deliveryReceipts: inserted.deliveryReceipts,
-  };
-}
-
-function assistantErrorWechatCallbackValues(
-  input: AssistantErrorEventArgs,
-  target: WechatDeliveryTarget,
-  chatEventId: string,
-) {
-  return {
-    runId: input.runId,
-    sourceCallbackId: input.sourceCallbackId,
-    internalKind: "wechat:chat" as const,
-    chatEventId,
-    payload: {
-      userId: input.userId,
-      orgId: input.orgId,
-      chatThreadId: input.threadId,
-      target,
-      chatEventId,
-    },
-  };
-}
-
-const insertEmailDeliveryCallback$ = command(
-  async (
-    { set },
-    args: {
-      readonly runId: string;
-      readonly sourceCallbackId: string;
-      readonly emailDelivery?: EmailDeliveryTarget;
-      readonly chatEventId: string;
-    },
-  ) => {
-    if (!args.emailDelivery) {
-      return undefined;
-    }
-    return await set(insertChatDeliveryCallback$, {
-      runId: args.runId,
-      sourceCallbackId: args.sourceCallbackId,
-      ...emailChatDeliveryFields(args.emailDelivery, args.chatEventId),
-    });
-  },
-);
-
-async function readCommittedRunMarker(
-  database: Pick<Db, "select">,
-  runId: string,
-  eventType: Parameters<typeof runLifecycleMarkerReadPlan>[1],
-) {
-  const plan = runLifecycleMarkerReadPlan(runId, eventType);
-  const [marker] = await database
-    .select(plan.columns)
-    .from(chatEvents)
-    .where(plan.condition)
-    .limit(plan.limit);
-  return marker;
-}
-
-const registerAssistantErrorDeliveryCallbacks$ = command(
-  async (
-    { set },
-    input: AssistantErrorEventArgs,
-    eventId: string,
-    markerInserted: boolean,
-  ): Promise<RunLifecycleDeliveryCallbacks> => {
-    const database = set(writeDb$);
-    const slackDeliveryCallbackId = input.slackDelivery
-      ? await set(insertSlackChatDeliveryCallback$, {
-          runId: input.runId,
-          sourceCallbackId: input.sourceCallbackId,
-          target: input.slackDelivery,
-          chatEventId: eventId,
-        })
-      : undefined;
-    const feishuDeliveryCallbackId = input.feishuDelivery
-      ? await set(insertChatDeliveryCallback$, {
-          runId: input.runId,
-          sourceCallbackId: input.sourceCallbackId,
-          ...feishuChatDeliveryFields(input.feishuDelivery, eventId),
-        })
-      : undefined;
-    const teamsDeliveryCallbackId = input.teamsDelivery
-      ? await set(insertChatDeliveryCallback$, {
-          runId: input.runId,
-          sourceCallbackId: input.sourceCallbackId,
-          ...teamsChatDeliveryFields(input.teamsDelivery, eventId),
-        })
-      : undefined;
-    const discordTarget = input.discordDelivery;
-    const discordReply =
-      discordTarget && markerInserted
-        ? await (async () => {
-            const [run] = await database
-              .select(discordReplyRunSelection)
-              .from(agentRuns)
-              .where(eq(agentRuns.id, input.runId))
-              .limit(1);
-            return discordReplyRequest({
-              run,
-              target: discordTarget,
-              chatEventId: eventId,
-            });
-          })()
-        : undefined;
-    const wechatDeliveryCallbackId = input.wechatDelivery
-      ? await set(insertChatDeliveryCallback$, {
-          ...assistantErrorWechatCallbackValues(
-            input,
-            input.wechatDelivery,
-            eventId,
-          ),
-        })
-      : undefined;
-    const telegramDeliveryCallbackId = input.telegramDelivery
-      ? await set(insertChatDeliveryCallback$, {
-          runId: input.runId,
-          sourceCallbackId: input.sourceCallbackId,
-          ...telegramChatDeliveryFields(input.telegramDelivery, eventId),
-        })
-      : undefined;
-    const emailDeliveryCallbackId = await set(insertEmailDeliveryCallback$, {
-      ...input,
-      chatEventId: eventId,
-    });
-    const agentphoneDeliveryCallbackId = input.agentphoneDelivery
-      ? await set(insertChatDeliveryCallback$, {
-          runId: input.runId,
-          sourceCallbackId: input.sourceCallbackId,
-          ...agentPhoneChatDeliveryFields(input.agentphoneDelivery, eventId),
-        })
-      : undefined;
-    return {
-      slackDeliveryCallbackId,
-      feishuDeliveryCallbackId,
-      teamsDeliveryCallbackId,
-      discordReply,
-      wechatDeliveryCallbackId,
-      telegramDeliveryCallbackId,
-      emailDeliveryCallbackId,
-      agentphoneDeliveryCallbackId,
-    };
-  },
-);
 
 const insertAssistantErrorEvent$ = command(
   async (
@@ -741,62 +381,36 @@ const insertAssistantErrorEvent$ = command(
           assistantErrorEventInsertSql(input, displayErrorMessage),
         ),
       )[0] ?? null;
-    const existingEvent =
-      insertedEvent !== null
-        ? null
-        : ((await readCommittedRunMarker(
-            database,
-            input.runId,
-            assistantErrorEventType(input.lifecycleEvent),
-          )) ?? null);
     signal.throwIfAborted();
-    const event = insertedEvent ?? existingEvent;
-    if (!event) {
-      return { outcome: "duplicate", deliveryReceipts: {} };
+    if (!insertedEvent) {
+      return { outcome: "duplicate" };
     }
-    const inserted: TerminalEventProjection = {
-      markerInserted: insertedEvent !== null,
-      markerCreatedAt: event.createdAt,
-      markerSeqId: event.seqId,
-      failureReason: resolvedErrorFailureReason(
-        input.lifecycleEvent,
-        input.failureReason,
-        insertedEvent !== null
-          ? undefined
-          : (existingEvent?.failureReason ?? null),
-      ),
-      deliveryReceipts: await set(
-        registerAssistantErrorDeliveryCallbacks$,
-        input,
-        event.id,
-        insertedEvent !== null,
-      ),
-    };
-    signal.throwIfAborted();
+    const failureReason = resolvedErrorFailureReason(
+      input.lifecycleEvent,
+      input.failureReason,
+    );
 
-    // Replays repeat the monotonic touch and publishes because an earlier
-    // attempt may have failed after its marker committed.
     await set(
       touchChatThreadLastMessageAtIndependently$,
       input.threadId,
-      assistantErrorEventTouchOptions(input, inserted.markerCreatedAt),
+      assistantErrorEventTouchOptions(input, insertedEvent.createdAt),
       signal,
     );
     if (shouldDispatchProjectRecall(input)) {
-      await set(
-        dispatchProjectRecall$,
-        input,
-        inserted.markerCreatedAt,
-        signal,
-      );
+      await set(dispatchProjectRecall$, input, insertedEvent.createdAt, signal);
     }
     await set(
       publishAssistantErrorEventSignals$,
-      { ...input, syncThroughSeqId: inserted.markerSeqId },
+      { ...input, syncThroughSeqId: insertedEvent.seqId },
       signal,
     );
     signal.throwIfAborted();
-    return assistantErrorEventResult(displayErrorMessage, inserted);
+    return {
+      outcome: "written",
+      displayErrorMessage,
+      failureReason,
+      deliveryEventId: insertedEvent.id,
+    };
   },
 );
 
@@ -810,191 +424,20 @@ interface RunLifecycleMarkerArgs {
   readonly threadMuted: boolean;
   readonly threadHidden: boolean;
   readonly event: "completed" | "cancelled";
-  readonly slackDelivery?: SlackDeliveryTarget;
-  readonly feishuDelivery?: FeishuDeliveryTarget;
-  readonly teamsDelivery?: TeamsDeliveryTarget;
-  readonly discordDelivery?: DiscordDeliveryTarget;
-  readonly wechatDelivery?: WechatDeliveryTarget;
-  readonly telegramDelivery?: TelegramDeliveryTarget;
-  readonly emailDelivery?: EmailDeliveryTarget;
-  readonly agentphoneDelivery?: AgentPhoneDeliveryTarget;
-  readonly sourceCallbackId: string;
+  readonly inputContextType: TerminalChatRunInputContextType;
 }
-
-interface RunLifecycleDeliveryCallbacks {
-  readonly slackDeliveryCallbackId?: string;
-  readonly feishuDeliveryCallbackId?: string;
-  readonly teamsDeliveryCallbackId?: string;
-  readonly discordReply?: DiscordReplyRequest;
-  readonly wechatDeliveryCallbackId?: string;
-  readonly telegramDeliveryCallbackId?: string;
-  readonly emailDeliveryCallbackId?: string;
-  readonly agentphoneDeliveryCallbackId?: string;
-}
-
-function hasExternalNotificationDeliveryChannel(
-  args: Pick<
-    RunLifecycleMarkerArgs,
-    | "slackDelivery"
-    | "feishuDelivery"
-    | "teamsDelivery"
-    | "discordDelivery"
-    | "wechatDelivery"
-    | "telegramDelivery"
-    | "emailDelivery"
-    | "agentphoneDelivery"
-  >,
-): boolean {
-  return Boolean(
-    args.slackDelivery ||
-    args.feishuDelivery ||
-    args.teamsDelivery ||
-    args.discordDelivery ||
-    args.wechatDelivery ||
-    args.telegramDelivery ||
-    args.emailDelivery ||
-    args.agentphoneDelivery,
-  );
-}
-
-function requiresIntegrationCompletionFallback(
-  args: RunLifecycleMarkerArgs,
-): boolean {
-  return (
-    args.event === "completed" &&
-    Boolean(
-      args.teamsDelivery ||
-      args.discordDelivery ||
-      args.wechatDelivery ||
-      args.telegramDelivery ||
-      args.emailDelivery ||
-      args.agentphoneDelivery,
-    )
-  );
-}
-
-const registerRunLifecycleDeliveryCallbacks$ = command(
-  async (
-    { set },
-    input: RunLifecycleMarkerArgs,
-    deliveryEvent: { readonly id: string } | undefined,
-    markerInserted: boolean,
-  ): Promise<RunLifecycleDeliveryCallbacks> => {
-    const slackDeliveryCallbackId =
-      deliveryEvent && input.slackDelivery
-        ? await set(insertSlackChatDeliveryCallback$, {
-            runId: input.runId,
-            sourceCallbackId: input.sourceCallbackId,
-            target: input.slackDelivery,
-            chatEventId: deliveryEvent.id,
-          })
-        : undefined;
-    const feishuDeliveryCallbackId =
-      deliveryEvent && input.feishuDelivery
-        ? await set(insertChatDeliveryCallback$, {
-            runId: input.runId,
-            sourceCallbackId: input.sourceCallbackId,
-            ...feishuChatDeliveryFields(input.feishuDelivery, deliveryEvent.id),
-          })
-        : undefined;
-    const teamsDeliveryCallbackId =
-      deliveryEvent && input.teamsDelivery
-        ? await set(insertChatDeliveryCallback$, {
-            runId: input.runId,
-            sourceCallbackId: input.sourceCallbackId,
-            ...teamsChatDeliveryFields(input.teamsDelivery, deliveryEvent.id),
-          })
-        : undefined;
-    const discordTarget = input.discordDelivery;
-    const discordReply =
-      deliveryEvent && discordTarget && markerInserted
-        ? await (async () => {
-            const database = set(writeDb$);
-            const [run] = await database
-              .select(discordReplyRunSelection)
-              .from(agentRuns)
-              .where(eq(agentRuns.id, input.runId))
-              .limit(1);
-            return discordReplyRequest({
-              run,
-              target: discordTarget,
-              chatEventId: deliveryEvent.id,
-            });
-          })()
-        : undefined;
-    const wechatDeliveryCallbackId =
-      deliveryEvent && input.wechatDelivery
-        ? await set(insertChatDeliveryCallback$, {
-            runId: input.runId,
-            sourceCallbackId: input.sourceCallbackId,
-            internalKind: "wechat:chat",
-            chatEventId: deliveryEvent.id,
-            payload: {
-              userId: input.userId,
-              orgId: input.orgId,
-              chatThreadId: input.threadId,
-              target: input.wechatDelivery,
-              chatEventId: deliveryEvent.id,
-            },
-          })
-        : undefined;
-    const telegramDeliveryCallbackId =
-      deliveryEvent && input.telegramDelivery
-        ? await set(insertChatDeliveryCallback$, {
-            runId: input.runId,
-            sourceCallbackId: input.sourceCallbackId,
-            ...telegramChatDeliveryFields(
-              input.telegramDelivery,
-              deliveryEvent.id,
-            ),
-          })
-        : undefined;
-    const emailDeliveryCallbackId =
-      deliveryEvent && input.emailDelivery
-        ? await set(insertChatDeliveryCallback$, {
-            runId: input.runId,
-            sourceCallbackId: input.sourceCallbackId,
-            ...emailChatDeliveryFields(input.emailDelivery, deliveryEvent.id),
-          })
-        : undefined;
-    const agentphoneDeliveryCallbackId =
-      deliveryEvent && input.agentphoneDelivery
-        ? await set(insertChatDeliveryCallback$, {
-            runId: input.runId,
-            sourceCallbackId: input.sourceCallbackId,
-            ...agentPhoneChatDeliveryFields(
-              input.agentphoneDelivery,
-              deliveryEvent.id,
-            ),
-          })
-        : undefined;
-    return {
-      slackDeliveryCallbackId,
-      feishuDeliveryCallbackId,
-      teamsDeliveryCallbackId,
-      discordReply,
-      wechatDeliveryCallbackId,
-      telegramDeliveryCallbackId,
-      emailDeliveryCallbackId,
-      agentphoneDeliveryCallbackId,
-    };
-  },
-);
 
 function runLifecycleMarkerTouchOptions(
   args: RunLifecycleMarkerArgs,
   markerCreatedAt: Date,
 ) {
+  const externalChannel = isExternalDeliveryContextType(args.inputContextType);
   return {
     touchedAt: markerCreatedAt,
     terminalAt: markerCreatedAt,
     orgId: args.orgId,
-    unarchive:
-      args.event === "completed" &&
-      !hasExternalNotificationDeliveryChannel(args),
-    markRead:
-      args.event === "completed" &&
-      hasExternalNotificationDeliveryChannel(args),
+    unarchive: args.event === "completed" && !externalChannel,
+    markRead: args.event === "completed" && externalChannel,
     threadSnapshot: {
       id: args.threadId,
       userId: args.userId,
@@ -1012,108 +455,85 @@ const insertRunLifecycleMarker$ = command(
   ): Promise<
     | DuplicateTerminalCallback
     | {
-        readonly outcome: "written" | "replayed";
-        readonly deliveryReceipts: RunLifecycleDeliveryCallbacks;
+        readonly outcome: "written";
+        readonly deliveryEventId: string | undefined;
       }
   > => {
     signal.throwIfAborted();
     const markerCreatedAt = nowDate();
     const tx = set(writeDb$);
     const input = { ...args };
-    const inserted =
-      await (async (): Promise<TerminalEventProjection | null> => {
-        const canonicalDatabase = tx;
-        const canonicalRunId = input.runId;
-        const canonicalReadEnabled =
-          hasExternalNotificationDeliveryChannel(input);
-        let deliveryEvent = await (async () => {
-          if (!canonicalReadEnabled) {
-            return undefined;
-          }
-          const plan = canonicalDeliveryEventReadPlan(canonicalRunId);
-          const query = canonicalDatabase.select(plan.columns).from(chatEvents);
-          const [event] = await query
-            .where(plan.condition)
-            .orderBy(plan.order)
-            .limit(plan.limit);
-          return event;
-        })();
-        if (!deliveryEvent && requiresIntegrationCompletionFallback(input)) {
-          const fallbackDatabase = tx;
-          const fallbackInput = {
-            runId: input.runId,
-            threadId: input.threadId,
-            createdAt: markerCreatedAt,
-          };
-          deliveryEvent = await (async () => {
-            const eventId = integrationCompletionFallbackEventIdForRun(
-              fallbackInput.runId,
-            );
-            const inserted =
-              parseRawRows(
-                chatEventCommandResultSchema,
-                await fallbackDatabase.execute(
-                  integrationCompletionFallbackInsertSql(
-                    eventId,
-                    fallbackInput,
-                  ),
-                ),
-              )[0] ?? null;
-            if (inserted) {
-              return { id: inserted.id };
-            }
-            const plan = integrationCompletionFallbackReadPlan(eventId);
-            const query = fallbackDatabase
-              .select(plan.columns)
-              .from(chatEvents);
-            const [existing] = await query
-              .where(plan.condition)
-              .limit(plan.limit);
-            if (!existing) {
-              throw new Error(
-                "Failed to persist integration completion fallback",
-              );
-            }
-            return existing;
-          })();
+    const inserted = await (async () => {
+      const canonicalReadEnabled = isExternalDeliveryContextType(
+        input.inputContextType,
+      );
+      let deliveryEvent = await (async () => {
+        if (!canonicalReadEnabled) {
+          return undefined;
         }
-        const marker =
+        const plan = canonicalDeliveryEventReadPlan(input.runId);
+        const [event] = await tx
+          .select(plan.columns)
+          .from(chatEvents)
+          .where(plan.condition)
+          .orderBy(plan.order)
+          .limit(plan.limit);
+        return event;
+      })();
+      if (
+        !deliveryEvent &&
+        requiresIntegrationCompletionFallback(
+          input.inputContextType,
+          input.event,
+        )
+      ) {
+        const eventId = integrationCompletionFallbackEventIdForRun(input.runId);
+        const insertedFallback =
           parseRawRows(
             chatEventCommandResultSchema,
             await tx.execute(
-              runLifecycleMarkerInsertSql(input, markerCreatedAt),
+              integrationCompletionFallbackInsertSql(eventId, {
+                runId: input.runId,
+                threadId: input.threadId,
+                createdAt: markerCreatedAt,
+              }),
             ),
           )[0] ?? null;
-        const persistedMarker =
-          marker ??
-          (await readCommittedRunMarker(
-            tx,
-            input.runId,
-            runLifecycleMarkerEventType(input.event),
-          ));
-        if (!persistedMarker) {
-          return null;
+        if (insertedFallback) {
+          deliveryEvent = { id: insertedFallback.id };
+        } else {
+          const plan = integrationCompletionFallbackReadPlan(eventId);
+          const [existing] = await tx
+            .select(plan.columns)
+            .from(chatEvents)
+            .where(plan.condition)
+            .limit(plan.limit);
+          if (!existing) {
+            throw new Error(
+              "Failed to persist integration completion fallback",
+            );
+          }
+          deliveryEvent = existing;
         }
-        return {
-          markerInserted: marker !== null,
-          markerCreatedAt: persistedMarker.createdAt,
-          markerSeqId: persistedMarker.seqId,
-          deliveryReceipts: await set(
-            registerRunLifecycleDeliveryCallbacks$,
-            input,
-            deliveryEvent,
-            marker !== null,
-          ),
-        };
-      })();
+      }
+      const marker =
+        parseRawRows(
+          chatEventCommandResultSchema,
+          await tx.execute(runLifecycleMarkerInsertSql(input, markerCreatedAt)),
+        )[0] ?? null;
+      if (!marker) {
+        return null;
+      }
+      return {
+        markerCreatedAt: marker.createdAt,
+        markerSeqId: marker.seqId,
+        deliveryEventId: deliveryEvent?.id,
+      };
+    })();
     signal.throwIfAborted();
     if (!inserted) {
-      return { outcome: "duplicate", deliveryReceipts: {} };
+      return { outcome: "duplicate" };
     }
-    // The marker is only one committed projection. Its source callback still
-    // owns completion work until registration and automation admission succeed,
-    // so a replay repeats the monotonic touch and publishes an earlier attempt
-    // may have lost after the marker committed.
     await set(
       touchChatThreadLastMessageAtIndependently$,
       args.threadId,
@@ -1130,8 +550,8 @@ const insertRunLifecycleMarker$ = command(
     );
     signal.throwIfAborted();
     return {
-      outcome: inserted.markerInserted ? "written" : "replayed",
-      deliveryReceipts: inserted.deliveryReceipts,
+      outcome: "written",
+      deliveryEventId: inserted.deliveryEventId,
     };
   },
 );
@@ -1193,28 +613,6 @@ const materializeCompletedChatResult$ = command(
   },
 );
 
-function completedChatResultInput(
-  args: ReturnType<typeof terminalIntegrationDeliveries> & {
-    readonly runId: string;
-    readonly chatThread: ChatThreadForRunRow;
-  },
-  output: CompletedRunOutput,
-) {
-  return {
-    runId: args.runId,
-    chatThread: args.chatThread,
-    output,
-    preferResultFallback:
-      args.slackDelivery !== undefined ||
-      args.teamsDelivery !== undefined ||
-      args.discordDelivery !== undefined ||
-      args.wechatDelivery !== undefined ||
-      args.telegramDelivery !== undefined ||
-      args.emailDelivery !== undefined ||
-      args.agentphoneDelivery !== undefined,
-  };
-}
-
 const handleCompletedChatCallback$ = command(
   async (
     { set },
@@ -1222,15 +620,7 @@ const handleCompletedChatCallback$ = command(
       readonly runId: string;
       readonly run: ChatRunInfo;
       readonly chatThread: ChatThreadForRunRow;
-      readonly slackDelivery?: SlackDeliveryTarget;
-      readonly feishuDelivery?: FeishuDeliveryTarget;
-      readonly teamsDelivery?: TeamsDeliveryTarget;
-      readonly discordDelivery?: DiscordDeliveryTarget;
-      readonly wechatDelivery?: WechatDeliveryTarget;
-      readonly telegramDelivery?: TelegramDeliveryTarget;
-      readonly emailDelivery?: EmailDeliveryTarget;
-      readonly agentphoneDelivery?: AgentPhoneDeliveryTarget;
-      readonly sourceCallbackId: string;
+      readonly inputContextType: TerminalChatRunInputContextType;
     },
     signal: AbortSignal,
   ): Promise<CompletedChatCallbackResult> => {
@@ -1242,7 +632,14 @@ const handleCompletedChatCallback$ = command(
 
     const lastResultText = await set(
       materializeCompletedChatResult$,
-      completedChatResultInput(args, output),
+      {
+        runId: args.runId,
+        chatThread: args.chatThread,
+        output,
+        preferResultFallback: prefersResultFallbackForContextType(
+          args.inputContextType,
+        ),
+      },
       signal,
     );
     signal.throwIfAborted();
@@ -1268,15 +665,7 @@ const handleCompletedChatCallback$ = command(
         threadMuted: args.chatThread.muted,
         threadHidden: args.chatThread.hidden,
         event: "completed",
-        slackDelivery: args.slackDelivery,
-        feishuDelivery: args.feishuDelivery,
-        teamsDelivery: args.teamsDelivery,
-        discordDelivery: args.discordDelivery,
-        wechatDelivery: args.wechatDelivery,
-        telegramDelivery: args.telegramDelivery,
-        emailDelivery: args.emailDelivery,
-        agentphoneDelivery: args.agentphoneDelivery,
-        sourceCallbackId: args.sourceCallbackId,
+        inputContextType: args.inputContextType,
       },
       signal,
     );
@@ -1299,7 +688,7 @@ const handleCompletedChatCallback$ = command(
     return {
       lastResultText,
       outcome: inserted.outcome,
-      deliveryReceipts: inserted.deliveryReceipts,
+      deliveryEventId: inserted.deliveryEventId,
     };
   },
 );
@@ -1399,15 +788,7 @@ const handleFailedChatCallback$ = command(
       readonly chatThread: ChatThreadForRunRow;
       readonly failureReason: RunFailureReasonToken | null;
       readonly lifecycleEvent: "failed" | "cancelled";
-      readonly slackDelivery?: SlackDeliveryTarget;
-      readonly feishuDelivery?: FeishuDeliveryTarget;
-      readonly teamsDelivery?: TeamsDeliveryTarget;
-      readonly discordDelivery?: DiscordDeliveryTarget;
-      readonly wechatDelivery?: WechatDeliveryTarget;
-      readonly telegramDelivery?: TelegramDeliveryTarget;
-      readonly emailDelivery?: EmailDeliveryTarget;
-      readonly agentphoneDelivery?: AgentPhoneDeliveryTarget;
-      readonly sourceCallbackId: string;
+      readonly inputContextType: TerminalChatRunInputContextType;
     },
     signal: AbortSignal,
   ): Promise<FailedChatCallbackResult> => {
@@ -1415,7 +796,7 @@ const handleFailedChatCallback$ = command(
     const displayErrorMessage = await set(
       formatRunErrorForRunOwner$,
       {
-        externalSurface: hasExternalNotificationDeliveryChannel(args),
+        externalSurface: isExternalDeliveryContextType(args.inputContextType),
         runSnapshot: {
           status: args.run.status,
           modelProvider: args.run.modelProvider,
@@ -1441,15 +822,7 @@ const handleFailedChatCallback$ = command(
         lifecycleEvent,
         failureReason: args.failureReason,
         displayErrorMessage,
-        slackDelivery: args.slackDelivery,
-        feishuDelivery: args.feishuDelivery,
-        teamsDelivery: args.teamsDelivery,
-        discordDelivery: args.discordDelivery,
-        wechatDelivery: args.wechatDelivery,
-        telegramDelivery: args.telegramDelivery,
-        emailDelivery: args.emailDelivery,
-        agentphoneDelivery: args.agentphoneDelivery,
-        sourceCallbackId: args.sourceCallbackId,
+        inputContextType: args.inputContextType,
       },
       signal,
     );
@@ -1525,18 +898,6 @@ export interface QueuedChatPromptData {
   readonly orgId: string;
   readonly queuedMessage: QueuedUserMessage;
 }
-
-type QueuedIntegrationDeliveries = Pick<
-  ChatCallbackPayload,
-  | "slackDelivery"
-  | "feishuDelivery"
-  | "teamsDelivery"
-  | "discordDelivery"
-  | "wechatDelivery"
-  | "telegramDelivery"
-  | "emailDelivery"
-  | "agentphoneDelivery"
->;
 
 export interface QueuedLaunchMaterial {
   readonly triggerSource: QueuedUserMessageTriggerSource;
@@ -1923,15 +1284,7 @@ const prepareCompletedTerminalChatCallbackWork$ = command(
       readonly runId: string;
       readonly run: ChatRunInfo;
       readonly chatThread: ChatThreadForRunRow;
-      readonly slackDelivery?: SlackDeliveryTarget;
-      readonly feishuDelivery?: FeishuDeliveryTarget;
-      readonly teamsDelivery?: TeamsDeliveryTarget;
-      readonly discordDelivery?: DiscordDeliveryTarget;
-      readonly wechatDelivery?: WechatDeliveryTarget;
-      readonly telegramDelivery?: TelegramDeliveryTarget;
-      readonly emailDelivery?: EmailDeliveryTarget;
-      readonly agentphoneDelivery?: AgentPhoneDeliveryTarget;
-      readonly sourceCallbackId: string;
+      readonly inputContextType: TerminalChatRunInputContextType;
     },
     signal: AbortSignal,
   ): Promise<TerminalChatCallbackWork> => {
@@ -1943,11 +1296,10 @@ const prepareCompletedTerminalChatCallbackWork$ = command(
 
     return {
       outcome: completed.outcome,
-      deliveryReceipts: completed.deliveryReceipts,
+      deliveryEventId: completed.deliveryEventId,
       runFinishedEvent: {
         chatThreadId: args.chatThread.chatThreadId,
         runId: args.runId,
-        sourceCallbackId: args.sourceCallbackId,
         runStatus: "completed",
         failureReason: null,
         lastResultText: completed.lastResultText,
@@ -1970,15 +1322,7 @@ const prepareFailedTerminalChatCallbackWork$ = command(
       readonly runId: string;
       readonly run: ChatRunInfo;
       readonly chatThread: ChatThreadForRunRow;
-      readonly slackDelivery?: SlackDeliveryTarget;
-      readonly feishuDelivery?: FeishuDeliveryTarget;
-      readonly teamsDelivery?: TeamsDeliveryTarget;
-      readonly discordDelivery?: DiscordDeliveryTarget;
-      readonly wechatDelivery?: WechatDeliveryTarget;
-      readonly telegramDelivery?: TelegramDeliveryTarget;
-      readonly emailDelivery?: EmailDeliveryTarget;
-      readonly agentphoneDelivery?: AgentPhoneDeliveryTarget;
-      readonly sourceCallbackId: string;
+      readonly inputContextType: TerminalChatRunInputContextType;
     },
     signal: AbortSignal,
   ): Promise<TerminalChatCallbackWork> => {
@@ -2005,11 +1349,10 @@ const prepareFailedTerminalChatCallbackWork$ = command(
 
     return {
       outcome: failed.outcome,
-      deliveryReceipts: failed.deliveryReceipts,
+      deliveryEventId: failed.deliveryEventId,
       runFinishedEvent: {
         chatThreadId: args.chatThread.chatThreadId,
         runId: args.runId,
-        sourceCallbackId: args.sourceCallbackId,
         runStatus,
         failureReason: runStatus === "failed" ? failed.failureReason : null,
         // Failed runs surface their error separately; patterns only ever
@@ -2032,13 +1375,10 @@ const clearSlackThreadStatusAfterTerminalCallback$ = command(
     { set },
     args: {
       readonly chatThreadId: string;
-      readonly slackDelivery: SlackDeliveryTarget | undefined;
+      readonly slackDelivery: SlackDeliveryTarget;
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    if (!args.slackDelivery) {
-      return;
-    }
     await tapError(
       set(
         clearCanonicalSlackThreadStatusIfIdle$,
@@ -2068,18 +1408,15 @@ const clearFeishuThinkingAfterTerminalCallback$ = command(
   async (
     { set },
     args: {
-      readonly feishuDelivery: FeishuDeliveryTarget | undefined;
+      readonly feishuDelivery: FeishuDeliveryTarget;
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    if (!args.feishuDelivery) {
-      return;
-    }
     await tapError(
       set(clearCanonicalFeishuThinkingReaction$, args.feishuDelivery, signal),
       (error) => {
         log.warn("Failed to clear canonical Feishu thinking reaction", {
-          messageId: args.feishuDelivery?.messageId,
+          messageId: args.feishuDelivery.messageId,
           error,
         });
       },
@@ -2088,77 +1425,59 @@ const clearFeishuThinkingAfterTerminalCallback$ = command(
   },
 );
 
+const clearTerminalIntegrationStatus$ = command(
+  async (
+    { set },
+    channel: QueuedAdmissionFailureChannel | undefined,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    if (!channel) {
+      return;
+    }
+    switch (channel.kind) {
+      case "Wechat": {
+        await set(
+          reconcileWechatThreadTyping$,
+          { chatThreadId: channel.chatThreadId, target: channel.target },
+          signal,
+        );
+        return;
+      }
+      case "Slack": {
+        await set(
+          clearSlackThreadStatusAfterTerminalCallback$,
+          {
+            chatThreadId: channel.chatThreadId,
+            slackDelivery: channel.target,
+          },
+          signal,
+        );
+        return;
+      }
+      case "Feishu": {
+        await set(
+          clearFeishuThinkingAfterTerminalCallback$,
+          { feishuDelivery: channel.target },
+          signal,
+        );
+        return;
+      }
+      default: {
+        return;
+      }
+    }
+  },
+);
+
 const tryClearTerminalIntegrationStatus$ = command(
   async (
     { set },
-    callback: Pick<TerminalChatCallbackArgs, "payload">,
-    chatThreadId: string,
+    channel: QueuedAdmissionFailureChannel | undefined,
     signal: AbortSignal,
   ) => {
     return await settleIncludingAbort(
-      set(clearTerminalIntegrationStatus$, callback, chatThreadId, signal),
+      set(clearTerminalIntegrationStatus$, channel, signal),
     );
-  },
-);
-
-const handleTerminalChatCallbackPreparationFailure$ = command(
-  async (
-    { set },
-    args: {
-      readonly callback: Pick<TerminalChatCallbackArgs, "callback" | "payload">;
-      readonly error: unknown;
-      readonly persistedThreadId: string | undefined;
-    },
-    signal: AbortSignal,
-  ): Promise<never> => {
-    // Join the cleanup within the existing owner, including its abort. A
-    // secondary cleanup failure must never replace the original load/capture
-    // error.
-    const cleared = await set(
-      tryClearTerminalIntegrationStatus$,
-      { payload: args.callback.payload },
-      args.persistedThreadId ?? args.callback.payload.threadId,
-      signal,
-    );
-    if (!cleared.ok) {
-      log.error(
-        "Failed to clear integration status after terminal callback error",
-        { runId: args.callback.callback.runId, error: cleared.error },
-      );
-    }
-    throw args.error;
-  },
-);
-
-const dispatchCanonicalEmailDelivery$ = command(
-  async (
-    { set },
-    args: {
-      readonly runId: string;
-      readonly status: "completed" | "failed";
-      readonly emailDeliveryCallbackId: string | undefined;
-    },
-    signal: AbortSignal,
-  ) => {
-    if (!args.emailDeliveryCallbackId) {
-      return;
-    }
-    const delivery = await settle(
-      set(
-        dispatchEmailChatDeliveryOnce$,
-        args.emailDeliveryCallbackId,
-        args.status,
-        signal,
-      ),
-      signal,
-    );
-    if (!delivery.ok) {
-      log.error("Failed to finalize canonical Email delivery callback", {
-        runId: args.runId,
-        callbackId: args.emailDeliveryCallbackId,
-        error: delivery.error,
-      });
-    }
   },
 );
 
@@ -2167,202 +1486,122 @@ async function logCanonicalDeliveryFailure(
   target: {
     readonly name: string;
     readonly runId: string;
-    readonly callbackId: string;
+    readonly chatEventId: string;
   },
-  delivery: Promise<void>,
+  delivery: Promise<unknown>,
   signal: AbortSignal,
 ): Promise<void> {
   const settled = await settle(delivery, signal);
   if (!settled.ok) {
-    log.error(`Failed to finalize canonical ${target.name} delivery callback`, {
+    log.error(`Failed to finalize canonical ${target.name} delivery`, {
       runId: target.runId,
-      callbackId: target.callbackId,
+      chatEventId: target.chatEventId,
       error: settled.error,
     });
   }
 }
 
-const dispatchCanonicalDeliveryCallbacks$ = command(
+const sendCanonicalChannelDelivery$ = command(
+  (
+    { set },
+    args: {
+      readonly runId: string;
+      readonly status: "completed" | "failed";
+      readonly chatEventId: string;
+      readonly channel: QueuedAdmissionFailureChannel;
+    },
+    signal: AbortSignal,
+  ): Promise<unknown> => {
+    const { channel, chatEventId, runId, status } = args;
+    const owner = {
+      userId: channel.userId,
+      orgId: channel.orgId,
+      chatThreadId: channel.chatThreadId,
+      chatEventId,
+    };
+    switch (channel.kind) {
+      case "Slack": {
+        return set(
+          dispatchSlackChatDeliveryOnce$,
+          { runId, chatEventId, target: channel.target },
+          signal,
+        );
+      }
+      case "Feishu": {
+        return set(
+          dispatchFeishuChatDeliveryOnce$,
+          { runId, chatEventId, target: channel.target },
+          signal,
+        );
+      }
+      case "Teams": {
+        return set(
+          dispatchTeamsChatDeliveryOnce$,
+          { runId, chatEventId, target: channel.target },
+          signal,
+        );
+      }
+      case "Telegram": {
+        return set(
+          dispatchTelegramChatDeliveryOnce$,
+          { runId, chatEventId, target: channel.target, status },
+          signal,
+        );
+      }
+      case "Email": {
+        return set(
+          deliverEmailChatAdmissionFailure$,
+          { ...owner, target: channel.target },
+          signal,
+        );
+      }
+      case "AgentPhone": {
+        return set(
+          dispatchAgentPhoneChatDeliveryOnce$,
+          { runId, chatEventId, target: channel.target, status },
+          signal,
+        );
+      }
+      case "Wechat": {
+        return set(
+          sendWechatChatReply$,
+          { ...owner, target: channel.target },
+          signal,
+        );
+      }
+      case "Discord": {
+        return set(
+          sendDiscordChatReply$,
+          { ...owner, target: channel.target },
+          signal,
+        );
+      }
+    }
+  },
+);
+
+const dispatchCanonicalChannelDelivery$ = command(
   async (
     { set },
     args: {
       readonly runId: string;
       readonly status: "completed" | "failed";
-      readonly deliveryReceipts: RunLifecycleDeliveryCallbacks;
+      readonly chatEventId: string | undefined;
+      readonly channel: QueuedAdmissionFailureChannel | undefined;
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const { deliveryReceipts } = args;
-    if (deliveryReceipts.slackDeliveryCallbackId) {
-      const delivery = await settle(
-        set(
-          dispatchSlackChatDeliveryOnce$,
-          deliveryReceipts.slackDeliveryCallbackId,
-          signal,
-        ),
+    const { channel, chatEventId, runId, status } = args;
+    if (!channel || !chatEventId) {
+      return;
+    }
+    await logCanonicalDeliveryFailure(
+      { name: channel.kind, runId, chatEventId },
+      set(
+        sendCanonicalChannelDelivery$,
+        { runId, status, chatEventId, channel },
         signal,
-      );
-      if (!delivery.ok) {
-        log.error("Failed to finalize canonical Slack delivery callback", {
-          runId: args.runId,
-          callbackId: deliveryReceipts.slackDeliveryCallbackId,
-          error: delivery.error,
-        });
-      }
-    }
-    const channels: readonly {
-      readonly name: "Feishu" | "Teams" | "Telegram";
-      readonly callbackId: string | undefined;
-    }[] = [
-      {
-        name: "Feishu",
-        callbackId: deliveryReceipts.feishuDeliveryCallbackId,
-      },
-      {
-        name: "Teams",
-        callbackId: deliveryReceipts.teamsDeliveryCallbackId,
-      },
-      {
-        name: "Telegram",
-        callbackId: deliveryReceipts.telegramDeliveryCallbackId,
-      },
-    ];
-    for (const channel of channels) {
-      const callbackId = channel.callbackId;
-      if (!callbackId) {
-        continue;
-      }
-      let deliveryPromise: Promise<void>;
-      if (channel.name === "Teams") {
-        deliveryPromise = set(
-          dispatchTeamsChatDeliveryOnce$,
-          callbackId,
-          signal,
-        );
-      } else if (channel.name === "Feishu") {
-        deliveryPromise = set(
-          dispatchFeishuChatDeliveryOnce$,
-          callbackId,
-          signal,
-        );
-      } else {
-        deliveryPromise = set(
-          dispatchTelegramChatDeliveryOnce$,
-          callbackId,
-          args.status,
-          signal,
-        );
-      }
-      const delivery = await settle(deliveryPromise, signal);
-      if (!delivery.ok) {
-        log.error(
-          `Failed to finalize canonical ${channel.name} delivery callback`,
-          {
-            runId: args.runId,
-            callbackId,
-            error: delivery.error,
-          },
-        );
-      }
-    }
-    await set(
-      dispatchCanonicalEmailDelivery$,
-      {
-        runId: args.runId,
-        status: args.status,
-        emailDeliveryCallbackId: deliveryReceipts.emailDeliveryCallbackId,
-      },
-      signal,
-    );
-    if (deliveryReceipts.agentphoneDeliveryCallbackId) {
-      const delivery = await settle(
-        set(
-          dispatchAgentPhoneChatDeliveryOnce$,
-          deliveryReceipts.agentphoneDeliveryCallbackId,
-          args.status,
-          signal,
-        ),
-        signal,
-      );
-      if (!delivery.ok) {
-        log.error("Failed to finalize canonical AgentPhone delivery callback", {
-          runId: args.runId,
-          callbackId: deliveryReceipts.agentphoneDeliveryCallbackId,
-          error: delivery.error,
-        });
-      }
-    }
-    const wechatCallbackId = deliveryReceipts.wechatDeliveryCallbackId;
-    if (wechatCallbackId) {
-      await logCanonicalDeliveryFailure(
-        { name: "WeChat", runId: args.runId, callbackId: wechatCallbackId },
-        set(dispatchWechatChatDelivery$, wechatCallbackId, signal),
-        signal,
-      );
-    }
-    if (deliveryReceipts.discordReply) {
-      await set(sendDiscordChatReply$, deliveryReceipts.discordReply, signal);
-    }
-  },
-);
-
-interface TerminalChatCallbackArgs {
-  readonly callback: InternalRunCallbackEnvelope;
-  readonly payload: ChatCallbackPayload;
-}
-
-function terminalIntegrationDeliveries(
-  payload: ChatCallbackPayload,
-): Pick<
-  ChatCallbackPayload,
-  | "slackDelivery"
-  | "feishuDelivery"
-  | "teamsDelivery"
-  | "discordDelivery"
-  | "wechatDelivery"
-  | "telegramDelivery"
-  | "emailDelivery"
-  | "agentphoneDelivery"
-> {
-  return {
-    slackDelivery: payload.slackDelivery,
-    feishuDelivery: payload.feishuDelivery,
-    teamsDelivery: payload.teamsDelivery,
-    discordDelivery: payload.discordDelivery,
-    wechatDelivery: payload.wechatDelivery,
-    telegramDelivery: payload.telegramDelivery,
-    emailDelivery: payload.emailDelivery,
-    agentphoneDelivery: payload.agentphoneDelivery,
-  };
-}
-
-const clearTerminalIntegrationStatus$ = command(
-  async (
-    { set },
-    args: Pick<TerminalChatCallbackArgs, "payload">,
-    chatThreadId: string,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    if (args.payload.wechatDelivery) {
-      await set(
-        reconcileWechatThreadTyping$,
-        { chatThreadId, target: args.payload.wechatDelivery },
-        signal,
-      );
-    }
-    await set(
-      clearSlackThreadStatusAfterTerminalCallback$,
-      {
-        chatThreadId,
-        slackDelivery: args.payload.slackDelivery,
-      },
-      signal,
-    );
-    await set(
-      clearFeishuThinkingAfterTerminalCallback$,
-      {
-        feishuDelivery: args.payload.feishuDelivery,
-      },
+      ),
       signal,
     );
   },
@@ -2372,20 +1611,27 @@ const finishTerminalChatCallbackAfterProjection$ = command(
   async (
     { set },
     args: {
-      readonly callback: TerminalChatCallbackArgs;
       readonly runId: string;
       readonly callbackStatus: "completed" | "failed";
       readonly work: TerminalChatCallbackWork;
       readonly chatThread: ChatThreadForRunRow;
+      readonly inputContextType: TerminalChatRunInputContextType;
+      readonly deliveryChannel: QueuedAdmissionFailureChannel | undefined;
     },
     signal: AbortSignal,
   ): Promise<void> => {
+    const { work } = args;
+    if (work.outcome === "duplicate") {
+      return;
+    }
+
     await set(
-      dispatchCanonicalDeliveryCallbacks$,
+      dispatchCanonicalChannelDelivery$,
       {
         runId: args.runId,
         status: args.callbackStatus,
-        deliveryReceipts: args.work.deliveryReceipts,
+        chatEventId: work.deliveryEventId,
+        channel: args.deliveryChannel,
       },
       signal,
     ).finally(() => {
@@ -2395,21 +1641,13 @@ const finishTerminalChatCallbackAfterProjection$ = command(
       waitUntil(
         set(
           clearTerminalIntegrationStatus$,
-          { payload: args.callback.payload },
-          args.chatThread.chatThreadId,
+          args.deliveryChannel,
           new AbortController().signal,
         ),
       );
     });
     signal.throwIfAborted();
 
-    const { work } = args;
-    if (work.outcome === "duplicate") {
-      return;
-    }
-
-    // A committed marker must not acknowledge an unfinished automation. Throw
-    // back to the callback owner, which marks the row failed and logs it.
     await set(
       dispatchConfiguredChatRunFinishedEvent$,
       work.runFinishedEvent,
@@ -2417,14 +1655,13 @@ const finishTerminalChatCallbackAfterProjection$ = command(
     );
     signal.throwIfAborted();
 
-    // Scheduling is the last step. The source callback is claimed once and
-    // never retried, so the terminal push runs at most once.
+    // Terminal chat events commit at most once per run, so push runs at most once.
     const { deferredSideEffects } = work;
     const backgroundSignal = new AbortController().signal;
-    // Use this Run's persisted delivery targets, not thread history or
-    // delivery success. Channel failures must not fall back to Web push.
-    const sendClientPush = !hasExternalNotificationDeliveryChannel(
-      args.callback.payload,
+    // Use this Run's source context type, not delivery success.
+    // Channel failures must not fall back to Web push.
+    const sendClientPush = !isExternalDeliveryContextType(
+      args.inputContextType,
     );
     waitUntil(
       runTerminalChatCallbackSideEffects({
@@ -2459,113 +1696,86 @@ const finishTerminalChatCallbackAfterProjection$ = command(
   },
 );
 
-const processTerminalChatCallback$ = command(
+const processTerminalChatRun$ = command(
   async (
     { set },
-    args: TerminalChatCallbackArgs,
+    args: {
+      readonly runId: string;
+      readonly status: "completed" | "failed";
+    },
     signal: AbortSignal,
   ): Promise<void> => {
-    const { runId, status: callbackStatus } = args.callback;
+    const { runId, status: callbackStatus } = args;
 
-    let persistedThreadId: string | undefined;
+    let deliveryChannel: QueuedAdmissionFailureChannel | undefined;
     const prepared = await settle(
       (async () => {
         const context = await set(
           loadTerminalChatCallbackContext$,
-          {
-            runId,
-            callbackStatus,
-            payloadThreadId: args.payload.threadId,
-            sourceCallbackId: args.callback.callbackId,
-          },
+          { runId, callbackStatus },
           signal,
         );
-        if (context.kind === "not-chat-run") {
+        if (context.kind !== "ready") {
           return null;
         }
-        // Retain only a content-free persisted locator across capture failure.
-        persistedThreadId = context.persistedThreadId;
-        if (context.kind === "missing-thread") {
-          return null;
-        }
-        if (context.kind === "missing-source-callback") {
-          throw new Error(
-            "Canonical delivery run is missing its chat callback",
+        const { run, chatThread, inputContextType, inputContextId } = context;
+        if (isExternalDeliveryContextType(inputContextType)) {
+          deliveryChannel = await set(
+            loadChannelForChatEvent$,
+            {
+              id: runId,
+              chatThreadId: chatThread.chatThreadId,
+              orgId: chatThread.orgId,
+              userId: chatThread.userId,
+              contextType: inputContextType,
+              ...(inputContextId ? { contextId: inputContextId } : {}),
+            },
+            signal,
           );
+          signal.throwIfAborted();
         }
-        const { run, chatThread, sourceCallbackId } = context;
         const preparation = {
           runId,
           run,
           chatThread,
-          ...terminalIntegrationDeliveries(args.payload),
-          sourceCallbackId,
+          inputContextType,
         };
         const work = await (run.status === "completed"
           ? set(prepareCompletedTerminalChatCallbackWork$, preparation, signal)
           : set(prepareFailedTerminalChatCallbackWork$, preparation, signal));
-        return { work, chatThread };
+        return { work, chatThread, inputContextType, deliveryChannel };
       })(),
       signal,
     );
     if (!prepared.ok) {
-      return await set(
-        handleTerminalChatCallbackPreparationFailure$,
-        {
-          callback: { callback: args.callback, payload: args.payload },
-          error: prepared.error,
-          persistedThreadId,
-        },
+      const cleared = await set(
+        tryClearTerminalIntegrationStatus$,
+        deliveryChannel,
         signal,
       );
+      if (!cleared.ok) {
+        log.error(
+          "Failed to clear integration status after terminal callback error",
+          { runId, error: cleared.error },
+        );
+      }
+      throw prepared.error;
     }
     if (!prepared.value) {
-      await set(
-        clearTerminalIntegrationStatus$,
-        { payload: args.payload },
-        persistedThreadId ?? args.payload.threadId,
-        signal,
-      );
       return;
     }
-    const { work, chatThread } = prepared.value;
     await set(
       finishTerminalChatCallbackAfterProjection$,
-      { callback: args, runId, callbackStatus, work, chatThread },
+      {
+        runId,
+        callbackStatus,
+        work: prepared.value.work,
+        chatThread: prepared.value.chatThread,
+        inputContextType: prepared.value.inputContextType,
+        deliveryChannel: prepared.value.deliveryChannel,
+      },
       signal,
     );
-  },
-);
-
-const processChatInternalCallback$ = command(
-  async (
-    { set },
-    args: {
-      readonly callback: InternalRunCallbackEnvelope;
-    },
-    signal: AbortSignal,
-  ): Promise<
-    | { readonly success: true }
-    | { readonly success: false; readonly error: string }
-  > => {
-    const payload = chatCallbackPayloadSchema.safeParse(args.callback.payload);
-    if (!payload.success) {
-      return {
-        success: false,
-        error: "Invalid or missing payload",
-      };
-    }
-
-    signal.throwIfAborted();
-    const processingInput = {
-      callback: args.callback,
-      payload: payload.data,
-    };
-    // Each event, delivery registration and automation commits alone. A failure
-    // marks the source callback failed; it is logged and never retried.
-    await set(processTerminalChatCallback$, processingInput, signal);
-
-    return { success: true };
   },
 );
 
@@ -2582,10 +1792,17 @@ export type QueuedPromptRejectionTarget =
       readonly channel: QueuedAdmissionFailureChannel;
     };
 
-const loadQueuedRejectionChannel$ = command(
+const loadChannelForChatEvent$ = command(
   async (
     { get, set },
-    head: QueuedRejectionHead,
+    head: {
+      readonly id: string;
+      readonly chatThreadId: string;
+      readonly orgId: string;
+      readonly userId: string;
+      readonly contextType: string | null;
+      readonly contextId?: string;
+    },
     signal: AbortSignal,
   ): Promise<QueuedAdmissionFailureChannel | undefined> => {
     const owner = {
@@ -2593,7 +1810,11 @@ const loadQueuedRejectionChannel$ = command(
       orgId: head.orgId,
       userId: head.userId,
     };
-    const source = { ...owner, eventId: head.id };
+    const source = {
+      ...owner,
+      eventId: head.id,
+      ...(head.contextId ? { contextId: head.contextId } : {}),
+    };
     const delivery = owner;
     signal.throwIfAborted();
     switch (head.contextType) {
@@ -2659,7 +1880,7 @@ export const deliverQueuedPromptRejection$ = command(
   ): Promise<void> => {
     const channel =
       target.kind === "source"
-        ? await set(loadQueuedRejectionChannel$, target.head, signal)
+        ? await set(loadChannelForChatEvent$, target.head, signal)
         : target.channel;
     if (channel) {
       await set(
@@ -2691,22 +1912,13 @@ export const deliverUnexpectedQueuedPromptRejection$ = command(
   },
 );
 
-export const handleChatInternalCallback$ = command(
+export const handleChatTerminalRun$ = command(
   async (
     { set },
-    input: { readonly callback: InternalRunCallbackEnvelope },
+    input: { readonly runId: string; readonly status: "completed" | "failed" },
     signal: AbortSignal,
-  ): Promise<
-    | { readonly success: true }
-    | { readonly success: false; readonly error: string }
-  > => {
+  ): Promise<void> => {
     set(writeDb$);
-    return await set(
-      processChatInternalCallback$,
-      {
-        callback: input.callback,
-      },
-      signal,
-    );
+    await set(processTerminalChatRun$, input, signal);
   },
 );
