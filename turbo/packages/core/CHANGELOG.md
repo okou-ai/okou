@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.924.0](https://github.com/okou-ai/okou/compare/core-v8.923.1...core-v8.924.0) (2026-12-08)
+
+
+### Features
+
+* **app:** simplify private network creation in one dialog ([#55057](https://github.com/okou-ai/okou/issues/55057)) ([d633cd0](https://github.com/okou-ai/okou/commit/d633cd06836523f9cc19b65542fb5b616e52d584))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.179.0
+
 ## [8.923.1](https://github.com/okou-ai/okou/compare/core-v8.923.0...core-v8.923.1) (2026-12-08)
 
 

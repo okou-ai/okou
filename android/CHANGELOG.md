@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.102.0](https://github.com/okou-ai/okou/compare/android-v0.101.0...android-v0.102.0) (2026-12-08)
+
+
+### Features
+
+* **android:** support cloud browser authorization and codex reset cards ([#55046](https://github.com/okou-ai/okou/issues/55046)) ([00cf49c](https://github.com/okou-ai/okou/commit/00cf49c44bffdbd827c1ac8deac342b8758dd196))
+* **android:** swipe a project to start a chat ([#55067](https://github.com/okou-ai/okou/issues/55067)) ([58fbf9f](https://github.com/okou-ai/okou/commit/58fbf9f78d0a2a08944971c917be70113293cadd))
+
 ## [0.101.0](https://github.com/okou-ai/okou/compare/android-v0.100.1...android-v0.101.0) (2026-12-08)
 
 

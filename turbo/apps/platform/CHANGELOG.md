@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1241.0](https://github.com/okou-ai/okou/compare/app-v0.1240.0...app-v0.1241.0) (2026-12-08)
+
+
+### Features
+
+* **app:** simplify private network creation in one dialog ([#55057](https://github.com/okou-ai/okou/issues/55057)) ([d633cd0](https://github.com/okou-ai/okou/commit/d633cd06836523f9cc19b65542fb5b616e52d584))
+* **platform:** describe models in the image picker ([#55062](https://github.com/okou-ai/okou/issues/55062)) ([5c09052](https://github.com/okou-ai/okou/commit/5c09052b656156813aa6e6bba3f6e156e87dd9dc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.179.0
+    * @okouai/core bumped to 8.924.0
+    * @okouai/ui bumped to 1.27.9
+
 ## [0.1240.0](https://github.com/okou-ai/okou/compare/app-v0.1239.0...app-v0.1240.0) (2026-12-08)
 
 
