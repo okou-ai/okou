@@ -184,12 +184,7 @@ class SseUsageScanner:
         self._state = "line"
         self._line_buf.clear()
         self._skip_next_lf = False
-        if self._capturing_event:
-            self._finish_event()
-        else:
-            self._event_name = None
-            self._discard_event = False
-            self._captured_data_lines = 0
+        self._finish_event()
 
     def _consume_line(self, chunk: bytes, i: int) -> int:
         byte = chunk[i]
