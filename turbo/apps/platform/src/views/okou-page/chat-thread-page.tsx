@@ -72,7 +72,6 @@ import {
   Smile,
   Trophy,
   Image,
-  ChartLine,
   Video,
   File,
   Copy,
@@ -85,8 +84,6 @@ import {
   Coins,
   Loader2,
   Play,
-  MessageCircle,
-  Mail,
   SmilePlus,
   Package,
   Route,
@@ -178,7 +175,6 @@ import {
   DesktopChatThreadMoreMenu,
   ChatThreadMutedButton,
 } from "./chat-thread-header-actions.tsx";
-import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
 import { Markdown, MarkdownEventBody } from "../components/markdown.tsx";
 import { QuotedMathText } from "../components/math-formula.tsx";
 import { hasChatEventBodyContent } from "../../signals/chat-page/chat-event-body-blocks.ts";
@@ -324,7 +320,6 @@ import {
   STRUCTURED_INLINE_LINK_REFERENCE_CLASS,
 } from "../components/chat-thread-link-chip.tsx";
 import type { RecommendedFollowupSource } from "../../signals/chat-page/thread-followup.ts";
-import { useRecommendedFollowupSource } from "./recommended-followup-source.ts";
 import {
   defaultPresentationActions,
   emptyPresentationActions$,
@@ -424,8 +419,6 @@ import { VoiceMessagePlayer } from "./voice-message-player.tsx";
 import { ShimmerText } from "./shimmer-text.tsx";
 import { SCROLL_FADE_Y_END } from "./scroll-fade.ts";
 import { assistantName$ } from "../../signals/branding.ts";
-
-type RecommendedFollowup = ChatRecommendedFollowup;
 
 type UserMessageAnnotationRenderPart = Extract<
   UserMessageRenderPart,
@@ -3767,33 +3760,6 @@ function ScrollToBottomWorkingDots() {
   );
 }
 
-function RecommendedFollowupIcon({
-  followup,
-}: {
-  followup: RecommendedFollowup;
-}) {
-  if (followup.kind === "workflow") {
-    return <Route size={16} />;
-  }
-  if (followup.kind === "email") {
-    return <Mail size={16} />;
-  }
-  if (followup.kind !== "generate") {
-    return <MessageCircle size={16} />;
-  }
-
-  if (followup.generationType === "image") {
-    return <Image size={16} />;
-  }
-  if (followup.generationType === "presentation") {
-    return <ChartLine size={16} />;
-  }
-  if (followup.generationType === "website") {
-    return <LinkIcon size={16} />;
-  }
-  return <Package size={16} />;
-}
-
 function recommendedFollowupShownKey(
   source: RecommendedFollowupSource,
 ): string {
@@ -3810,7 +3776,7 @@ function reportRecommendedFollowupsShown(
   element: HTMLDivElement | null,
   source: RecommendedFollowupSource,
   threadId: string,
-  layout: "rows" | "quick-reply-rail" | "presentation-actions",
+  layout: "presentation-actions",
 ): void {
   if (!element) {
     return;
@@ -3828,131 +3794,6 @@ function reportRecommendedFollowupsShown(
     layout,
     followups: source.followups,
   });
-}
-
-function RecommendedFollowupList({
-  thread,
-  source,
-}: {
-  thread: ChatPanelSignals;
-  source: RecommendedFollowupSource;
-}) {
-  const { t } = useTranslation();
-  // Quick replies only on actual mobile/touch text-entry devices, mirroring the
-  // composer auto-focus heuristic. A desktop window dragged narrow must still
-  // render the flat list, so container width is not the deciding factor.
-  const showFollowupCards = isMobileTextInputDevice();
-  const layout = showFollowupCards ? "quick-reply-rail" : "rows";
-  const selectOrAppendComposerText = useSet(
-    thread.composer.editor.selectOrAppendText$,
-  );
-  const handleRecommendedFollowupsRef = (element: HTMLDivElement | null) => {
-    reportRecommendedFollowupsShown(element, source, thread.threadId, layout);
-  };
-
-  const handleSelect = (
-    followup: RecommendedFollowup,
-    followupIndex: number,
-  ) => {
-    captureRecommendedFollowupSelected({
-      threadId: thread.threadId,
-      messageId: source.eventId,
-      layout,
-      followupIndex,
-      followupCount: source.followups.length,
-      followup,
-    });
-    selectOrAppendComposerText(followup.prompt);
-  };
-
-  return (
-    <div
-      ref={handleRecommendedFollowupsRef}
-      role="group"
-      aria-label={t(($) => {
-        return $.chat.run.keepGoing;
-      })}
-      // The layout is decided by the device, not by width, so it is not
-      // observable through a media query. Tests and e2e read this instead of
-      // the styling classes.
-      data-followup-layout={layout}
-      className={cn(
-        // The flat list pulls out by the row buttons' own px-2 so its text
-        // aligns with the message column. The rail carries a deeper inner
-        // offset of its own, so it stays flush with the column and the
-        // composer instead of pulling out to meet them.
-        showFollowupCards
-          ? "flex items-stretch gap-2 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          : "-mx-2",
-      )}
-    >
-      {source.followups.map((followup, followupIndex) => {
-        return (
-          <button
-            key={followup.prompt}
-            type="button"
-            className={cn(
-              "group flex text-left transition-colors",
-              // A quick reply sizes to its own text, so a short suggestion
-              // stays small and more than one fits on screen. The rail equalises
-              // their heights, which is why the contents align to the top: a
-              // one-line reply has to start on the same line as its two-line
-              // neighbour rather than float in the middle of the taller box.
-              //
-              // `active:` rather than `hover:` carries the press: Tailwind gates
-              // `hover:` behind `(hover: hover)`, which is exactly the devices
-              // this branch never runs on. Rest already sits on the hover layer,
-              // so hover and press each take the next step up the ladder.
-              showFollowupCards
-                ? "max-w-[min(17rem,72%)] shrink-0 items-start gap-1.5 rounded-surface bg-state-hover px-4 py-3 hover:bg-state-selected active:bg-state-pressed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                : "min-h-8 w-full items-center gap-0 rounded-lg px-2 py-1 hover:bg-state-hover",
-            )}
-            onClick={() => {
-              handleSelect(followup, followupIndex);
-            }}
-          >
-            <span
-              className={cn(
-                "text-muted-foreground transition-colors group-hover:text-foreground",
-                // A quick reply drops the 28px response rail, but keeps the
-                // icons for generation and setup requests so their intent
-                // stays visible. `h-6` is one line box, so the glyph centres
-                // on the first line of a wrapped suggestion instead of on
-                // the whole text block.
-                showFollowupCards
-                  ? "inline-flex h-6 shrink-0 items-center justify-center"
-                  : CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS,
-                showFollowupCards && followup.kind === "talk" && "hidden",
-              )}
-            >
-              <RecommendedFollowupIcon followup={followup} />
-            </span>
-            <span
-              className={cn(
-                "min-w-0 flex-1 break-words group-hover:text-foreground",
-                CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS,
-                // Prompt length is unbounded server-side, so a runaway
-                // suggestion is clamped rather than allowed to grow the rail.
-                // Two lines is also the rail's ceiling: every card matches the
-                // tallest one, so this bounds the whole block.
-                showFollowupCards && "line-clamp-2",
-              )}
-            >
-              {followup.prompt}
-            </span>
-            <ArrowUpRight
-              aria-hidden
-              size={16}
-              className={cn(
-                "pointer-events-none ml-3 shrink-0 text-muted-foreground/60 opacity-0 transition-colors group-hover:text-foreground group-hover:opacity-100",
-                showFollowupCards && "hidden",
-              )}
-            />
-          </button>
-        );
-      })}
-    </div>
-  );
 }
 
 /**
@@ -4346,7 +4187,6 @@ function FinishedStatusRow({
   finalEvent: EnrichedChatEvent | undefined;
 }) {
   const switches = useLastResolved(featureSwitches$);
-  const source = useRecommendedFollowupSource(thread.composer.followup);
   const sharingPhase = useGet(thread.sharing.phase$);
   const presentationActions$ = finalEvent?.tree?.data?.presentationActions$;
   const showPresentationActions =
@@ -4368,12 +4208,6 @@ function FinishedStatusRow({
     <div data-role="assistant-thinking" className="min-w-0">
       <FinishedRunRow
         thread={thread}
-        source={
-          switches?.[FeatureSwitchKey.FollowupPlaceholder] === false &&
-          !showPresentationActions
-            ? source
-            : null
-        }
         presentationEventId={
           showPresentationActions ? finalEvent?.id : undefined
         }
@@ -4385,12 +4219,10 @@ function FinishedStatusRow({
 
 function FinishedRunRow({
   thread,
-  source,
   presentationEventId,
   presentationActions,
 }: {
   thread: ChatPanelSignals;
-  source: RecommendedFollowupSource | null;
   presentationEventId: string | undefined;
   presentationActions: readonly PresentationDeliveryAction[] | undefined;
 }) {
@@ -4402,7 +4234,7 @@ function FinishedRunRow({
     });
   const runFinishedAt = useLastResolved(thread.latestRunFinishCreatedAt$);
   const monthDayTimeFormat = useGet(monthDayTimeFormat$);
-  const hasSuggestions = Boolean(source || presentationEventId);
+  const hasSuggestions = Boolean(presentationEventId);
   const label =
     hasSuggestions && runFinishedAt
       ? t(
@@ -4431,8 +4263,6 @@ function FinishedRunRow({
           eventId={presentationEventId}
           actions={presentationActions}
         />
-      ) : source ? (
-        <RecommendedFollowupList thread={thread} source={source} />
       ) : null}
     </div>
   );

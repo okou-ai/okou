@@ -166,11 +166,8 @@ private struct ChatComposerContent: View {
   private var retainsInputWithoutKeyboard: Bool {
     presentsTool || (current.voicePhase ?? .idle) != .idle
   }
-  private var usesFollowupPlaceholder: Bool {
-    models?.snapshot.usesFollowupPlaceholder == true
-  }
   private var visibleFollowup: String? {
-    guard !canStop, !voiceActive, usesFollowupPlaceholder, current.text.isEmpty, !hasContent,
+    guard !canStop, !voiceActive, current.text.isEmpty, !hasContent,
       !isBusy, !needsUpgrade,
       current.canSend, let followup = configuration.recommendedFollowup,
       !followup.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

@@ -134,11 +134,8 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it.each([
-    FeatureSwitchKey.FollowupPlaceholder,
-    FeatureSwitchKey.RemoteDevices,
-    FeatureSwitchKey.ThreadWorkspace,
-  ])("enables %s for everyone and honors Lab overrides", (key) => {
+  it("enables remoteDevices for everyone and honors Lab overrides", () => {
+    const key = FeatureSwitchKey.RemoteDevices;
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("released");
     for (const identity of [
       {},

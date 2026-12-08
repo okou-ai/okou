@@ -31,7 +31,7 @@ struct ConversationCollectionRow: Equatable, Identifiable {
     case failure(
       ChatMessage, AssistantFailureState, showsAvatar: Bool, topSpacing: CGFloat,
       providerMessage: String? = nil)
-    case finished(label: String, followups: ChatRecommendedFollowupSource?, showsAvatar: Bool)
+    case finished(label: String, showsAvatar: Bool)
     case usage(runID: String, actionsFor: ChatMessage?)
   }
 

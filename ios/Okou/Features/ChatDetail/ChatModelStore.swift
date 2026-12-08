@@ -16,10 +16,6 @@ final class ChatModelStore {
     fileprivate let origin: UUID
     fileprivate let revisions: [Int]
 
-    var usesFollowupPlaceholder: Bool {
-      switches?.isEnabled("followupPlaceholder") == true
-    }
-
     static func == (lhs: Self, rhs: Self) -> Bool {
       lhs.origin == rhs.origin && lhs.revisions == rhs.revisions
     }
@@ -102,7 +98,6 @@ final class ChatModelStore {
   var snapshot: Snapshot { read(snapshotValue) }
   var configuration: ChatModelConfiguration? { snapshot.configuration }
   var lastKnownFeatureSwitches: SidebarFeatureSwitches? { snapshot.switches }
-  var usesFollowupPlaceholder: Bool { snapshot.usesFollowupPlaceholder }
   var active: Bool { read(activeValue) }
 
   private func read<Value>(_ signal: Signal<Value>) -> Value {

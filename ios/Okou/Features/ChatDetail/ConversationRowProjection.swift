@@ -13,8 +13,6 @@ struct ConversationRowProjection {
   let isSending: Bool
   /// The model selection's graph value for this render, which ChatDetailView also resolves.
   let models: ChatModelSelectionStore.Presentation?
-  /// The follow-up for this render's key, which ChatDetailView also resolves.
-  var followup: ChatRecommendedFollowupSource?
   var stacksImages = false
   var timeline = ConversationTimeline()
   private var history: ChatHistory { transcript.history ?? .empty }
@@ -177,12 +175,8 @@ struct ConversationRowProjection {
     }
     let statusNeedsAvatar = transcript.streamed.isEmpty && lastRunMessage?.role != .assistant
     if let completion = transcript.completion {
-      let source = models?.snapshot.usesFollowupPlaceholder == true ? nil : followup
       rows.append(
-        .finished(
-          label: timeline.finishedLabel(
-            completion, followups: source, finishedAt: history.latestRunFinishAt),
-          followups: source, showsAvatar: statusNeedsAvatar))
+        .finished(label: timeline.finishedLabel(completion), showsAvatar: statusNeedsAvatar))
     }
     let hasOptimisticInput = transcript.pending.contains {
       !$0.needsRetry && !history.persistedEventIDs.contains($0.id)

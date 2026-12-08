@@ -2515,9 +2515,6 @@
       "add": "Add",
       "configureModel": "Configure model",
       "create": {
-        "documentPlaceholder": "What would you like to include in your document?",
-        "imagePlaceholder": "Describe the image you want to create…",
-        "presentationPlaceholder": "What is your presentation about?",
         "reportPrompt": "Describe the topic, audience, and sources for your report.",
         "slideCount": "Slide count",
         "slideCountAuto": "Auto",
@@ -2529,7 +2526,6 @@
       "mentionHint": "Search chats or projects…",
       "message": "Message",
       "modelForThisChat": "Model for this chat",
-      "placeholder": "Ask me to automate workflows, manage tasks...",
       "presentationFormat": {
         "html": "Web slides",
         "htmlDescription": "Fast, flexible web slides.",
@@ -7891,10 +7887,6 @@
       "settings": "Settings",
       "workflow": "Workflow",
       "workflows": "Workflows"
-    },
-    "composer": {
-      "nextMessage": "Type your next message…",
-      "placeholder": "Ask me to automate workflows, manage tasks..."
     },
     "createDialog": {
       "addAutomation": "Add automation",

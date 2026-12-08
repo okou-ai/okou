@@ -2509,9 +2509,6 @@
       "add": "Tambah",
       "configureModel": "Konfigurasikan model",
       "create": {
-        "documentPlaceholder": "Apa yang ingin Anda sertakan dalam dokumen?",
-        "imagePlaceholder": "Jelaskan gambar yang ingin Anda buat…",
-        "presentationPlaceholder": "Apa topik presentasi Anda?",
         "reportPrompt": "Jelaskan topik, audiens, dan sumber untuk laporan Anda.",
         "slideCount": "Jumlah slide",
         "slideCountAuto": "Otomatis",
@@ -2523,7 +2520,6 @@
       "mentionHint": "Cari obrolan atau proyek…",
       "message": "Pesan",
       "modelForThisChat": "Model untuk chat ini",
-      "placeholder": "Minta saya mengotomatiskan alur kerja, mengelola tugas...",
       "presentationFormat": {
         "html": "Slide web",
         "htmlDescription": "Buat slide web dengan cepat dan fleksibel.",
@@ -7860,10 +7856,6 @@
       "settings": "Pengaturan",
       "workflow": "Alur kerja",
       "workflows": "Alur kerja"
-    },
-    "composer": {
-      "nextMessage": "Ketik pesan berikutnya…",
-      "placeholder": "Minta saya mengotomatiskan alur kerja, mengelola tugas..."
     },
     "createDialog": {
       "addAutomation": "Tambahkan otomatisasi",

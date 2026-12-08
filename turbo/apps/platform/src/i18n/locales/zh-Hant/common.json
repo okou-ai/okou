@@ -2509,9 +2509,6 @@
       "add": "新增",
       "configureModel": "配置模型",
       "create": {
-        "documentPlaceholder": "你希望文件包含哪些內容？",
-        "imagePlaceholder": "描述你想生成的圖片…",
-        "presentationPlaceholder": "你的簡報要講什麼？",
         "reportPrompt": "描述報告的主題、目標讀者和可用資料。",
         "slideCount": "投影片數量",
         "slideCountAuto": "自動",
@@ -2523,7 +2520,6 @@
       "mentionHint": "搜尋聊天或專案…",
       "message": "訊息",
       "modelForThisChat": "本次對話使用的模型",
-      "placeholder": "讓我自動化工作流、管理任務…",
       "presentationFormat": {
         "html": "網頁簡報",
         "htmlDescription": "快速靈活地製作網頁投影片。",
@@ -7860,10 +7856,6 @@
       "settings": "設定",
       "workflow": "工作流",
       "workflows": "工作流"
-    },
-    "composer": {
-      "nextMessage": "輸入下一條訊息…",
-      "placeholder": "讓我幫你自動化工作流、管理任務…"
     },
     "createDialog": {
       "addAutomation": "新增自動化",

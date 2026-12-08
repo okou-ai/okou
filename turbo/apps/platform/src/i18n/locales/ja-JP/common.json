@@ -2509,9 +2509,6 @@
       "add": "追加",
       "configureModel": "モデルの構成",
       "create": {
-        "documentPlaceholder": "ドキュメントにどのような内容を含めますか？",
-        "imagePlaceholder": "作成したい画像を説明してください…",
-        "presentationPlaceholder": "プレゼンテーションのテーマは何ですか？",
         "reportPrompt": "レポートのテーマ、想定読者、参考資料を入力してください。",
         "slideCount": "スライド数",
         "slideCountAuto": "自動",
@@ -2523,7 +2520,6 @@
       "mentionHint": "チャットやプロジェクトを検索…",
       "message": "メッセージ",
       "modelForThisChat": "このチャットのモデル",
-      "placeholder": "ワークフローの自動化、タスクの管理を依頼してください...",
       "presentationFormat": {
         "html": "Webスライド",
         "htmlDescription": "スライドをすばやく柔軟に作成。",
@@ -7860,10 +7856,6 @@
       "settings": "設定",
       "workflow": "ワークフロー",
       "workflows": "ワークフロー"
-    },
-    "composer": {
-      "nextMessage": "次のメッセージを入力してください…",
-      "placeholder": "ワークフローの自動化、タスクの管理を依頼してください..."
     },
     "createDialog": {
       "addAutomation": "オートメーションを追加する",

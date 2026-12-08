@@ -123,12 +123,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Manage remote connections and access at the device level.",
     enabled: true,
   },
-  [FeatureSwitchKey.ThreadWorkspace]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Attach a local folder on a connected Desktop computer as a chat thread workspace.",
-    enabled: true,
-  },
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",
     description: "Review and send multiple email drafts in one card.",
@@ -240,12 +234,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Lead the composer's slash menu with chat actions, and open Workflows and action settings as second-level lists.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.FollowupPlaceholder]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show the first follow-up in the empty composer and press Tab to accept it.",
-    enabled: true,
   },
   [FeatureSwitchKey.ChatReplyNameLine]: {
     maintainer: "tongx@okou.ai",
