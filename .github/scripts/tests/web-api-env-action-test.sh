@@ -624,6 +624,10 @@ assert_env_value "$success_env_file" FINICITY_WEBHOOK_BASE_URL "https://pr-123-a
 assert_env_value "$success_env_file" GIT_COMMIT_SHA "$EXPECTED_BUILD_COMMIT_SHA"
 assert_env_value "$success_env_file" OKOU_PRICE_PRO "price_test_pro"
 assert_env_value "$success_env_file" ATOM_GRANT_PRICE "price_test_atom_grant"
+assert_env_value "$success_env_file" OKOU_PRICE_PLAN_GRANT_PRO ""
+assert_env_value "$success_env_file" OKOU_PRICE_PLAN_GRANT_TEAM ""
+assert_env_value "$success_env_file" OKOU_PRICE_CREDIT_SINGLE ""
+assert_env_value "$success_env_file" OKOU_TASK_INVOICE_OFFERS_ONLY "false"
 assert_env_value "$success_env_file" OKOU_PUBLIC_ARTIFACTS_BASE_URL "https://cdn.okou.test"
 assert_env_value "$success_env_file" PUBLIC_ARTIFACT_SHARES_BASE_URL "https://files.sites.vm7.io"
 assert_env_value "$success_env_file" OKOU_PUBLIC_HOST_DOMAIN "okou.app"
@@ -689,9 +693,24 @@ assert_env_absent_value "$production_web_env_file" "github-artifact-preview-waf-
 production_api_dir="$(mktemp -d)"
 TEMP_DIRS+=("$production_api_dir")
 production_api_doppler_json="$(jq -c '. + {BILLING_FEEDBACK_WEBHOOK_SECRET: "doppler-billing-feedback-secret"}' <<< "$BASE_DOPPLER_SECRETS_JSON")"
-production_api_output="$(run_action "$production_api_doppler_json" "$production_api_dir" api production '{"GCP_LLM_SERVICE_ACCOUNT_EMAIL":"llm-prod@vm0-ai-488909.iam.gserviceaccount.com","GCP_FCM_SERVICE_ACCOUNT_EMAIL":"fcm-prod@vm0-ai-488909.iam.gserviceaccount.com"}' '{"PREVIEW_KMS_KEY_ID":null,"PREVIEW_KMS_ACCESS_KEY_ID":null,"PREVIEW_KMS_SECRET_ACCESS_KEY":null}' 2>&1)"
+production_api_vars='{
+  "GCP_LLM_SERVICE_ACCOUNT_EMAIL": "llm-prod@vm0-ai-488909.iam.gserviceaccount.com",
+  "GCP_FCM_SERVICE_ACCOUNT_EMAIL": "fcm-prod@vm0-ai-488909.iam.gserviceaccount.com",
+  "OKOU_PRICE_PLAN_GRANT_PRO": "price_fixture_grant_pro",
+  "OKOU_PRICE_PLAN_GRANT_TEAM": "price_fixture_grant_team",
+  "OKOU_PRICE_CREDIT_SINGLE": "price_fixture_credit_single",
+  "OKOU_TASK_INVOICE_OFFERS_ONLY": "true"
+}'
+production_api_output="$(run_action "$production_api_doppler_json" "$production_api_dir" api production "$production_api_vars" '{"PREVIEW_KMS_KEY_ID":null,"PREVIEW_KMS_ACCESS_KEY_ID":null,"PREVIEW_KMS_SECRET_ACCESS_KEY":null}' 2>&1)"
 production_api_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${production_api_dir}/github-output")"
+assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_PRO "price_fixture_grant_pro"
+assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_TEAM "price_fixture_grant_team"
+assert_env_value "$production_api_env_file" OKOU_PRICE_CREDIT_SINGLE "price_fixture_credit_single"
+assert_env_value "$production_api_env_file" OKOU_TASK_INVOICE_OFFERS_ONLY "true"
 for web_file in "$preview_web_env_file" "$production_web_env_file"; do
+  for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE OKOU_TASK_INVOICE_OFFERS_ONLY; do
+    assert_env_key_absent "$web_file" "$key"
+  done
   assert_env_key_absent "$web_file" R2_PREFILL_BUCKET_NAME
   assert_env_key_absent "$web_file" R2_PREFILL_ACCESS_KEY_ID
   assert_env_key_absent "$web_file" R2_PREFILL_SECRET_ACCESS_KEY
