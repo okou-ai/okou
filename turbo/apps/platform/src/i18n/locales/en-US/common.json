@@ -1434,7 +1434,9 @@
       "fileTooLarge": "{{filename}} exceeds the 5 GB limit",
       "googleDrivePicker": {
         "action": "Upload from Google Drive",
-        "authorizationError": "Could not open Google Drive. Check popup permissions and the Google Cloud origin settings, then try again.",
+        "authorizationError": "Couldn't open Google Drive. Check that pop-ups are allowed, then try again.",
+        "chooseAccount": "Choose a Google account",
+        "downloadFailed": "Couldn't get {{filename}} from Google Drive.",
         "otherAccount": "Use another Google account",
         "switchAccount": "Switch account"
       },

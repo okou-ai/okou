@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { useGet, useSet } from "ccstate-react";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, Plus, type LucideIcon } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import {
   Button,
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -13,11 +14,18 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@okouai/ui";
 
 interface ComposerAddMenuRow {
   readonly id: string;
-  readonly Icon: LucideIcon;
+  /** A Lucide glyph, or a brand mark that keeps its own colours. */
+  readonly Icon: ComponentType<{
+    readonly className?: string;
+    readonly "aria-hidden"?: "true";
+  }>;
   readonly label: string;
   readonly disabled?: boolean;
 }
@@ -37,8 +45,10 @@ export type ComposerAddMenuItem = ComposerAddMenuRow &
         readonly submenu: ReactNode;
         readonly split?: {
           readonly label: string;
-          /** Without a remembered choice, both controls open the account list. */
+          /** Without a remembered choice, the whole row opens the list. */
           readonly onSelect?: () => void;
+          /** What the action will use, shown when the action is hovered. */
+          readonly current?: string;
         };
       }
   );
@@ -69,6 +79,33 @@ export type ComposerAddMenuGroup = readonly [
   ...ComposerAddMenuItem[],
 ];
 
+// Every chevron in this menu sits in a square slot as tall as the 36px row, so
+// a plain submenu row and a split row put it on the same axis and keep the
+// same width: the menu does not resize when a split row's choice resolves.
+const TRAILING_SLOT_CLASS = "flex w-9 shrink-0 items-center justify-center";
+
+// A split row is one surface: hovering, focusing or opening either half lights
+// the whole row once, and the chevron adds an inset pill of its own.
+const SPLIT_ROW_CLASS =
+  "grid grid-cols-[minmax(0,1fr)_auto] rounded-lg transition-colors has-[[data-highlighted]]:bg-state-hover has-[[aria-expanded=true]]:bg-state-hover";
+const SPLIT_HALF_CLASS =
+  "hover:bg-transparent data-highlighted:bg-transparent data-popup-open:bg-transparent";
+
+// The add menu's border and padding are 1px + 4px on each side: this offset
+// puts the first option level with the row, and a stacked fallback takes the
+// menu's width instead of a fixed one.
+const SPLIT_SUBMENU_ALIGN_OFFSET = -5;
+const SPLIT_SUBMENU_CLASS =
+  "w-max min-w-64 max-w-[min(20rem,var(--available-width))] data-[side=bottom]:w-[calc(var(--anchor-width)+10px)] data-[side=bottom]:min-w-0 data-[side=top]:w-[calc(var(--anchor-width)+10px)] data-[side=top]:min-w-0";
+
+function ComposerAddSubmenuChevron() {
+  return (
+    <span className={cn("ml-auto", TRAILING_SLOT_CLASS)}>
+      <ChevronRight className="text-muted-foreground" aria-hidden="true" />
+    </span>
+  );
+}
+
 function ComposerAddSubmenu({
   item,
   signals,
@@ -80,56 +117,113 @@ function ComposerAddSubmenu({
   const setRowRef = useSet(signals.splitMenuRowRef$);
   const { split } = item;
   const onSelect = split?.onSelect;
-  return (
-    <DropdownMenuSub>
-      <div
-        ref={split ? setRowRef : undefined}
-        role="presentation"
-        className={onSelect ? "grid grid-cols-[minmax(0,1fr)_auto]" : undefined}
-      >
-        {onSelect && (
-          <DropdownMenuItem disabled={item.disabled} onClick={onSelect}>
+  const content = (
+    <DropdownMenuSubContent
+      anchor={split ? row : undefined}
+      aria-label={split?.label ?? item.label}
+      alignOffset={split ? SPLIT_SUBMENU_ALIGN_OFFSET : undefined}
+      className={
+        split ? SPLIT_SUBMENU_CLASS : "w-64 max-w-[var(--available-width)]"
+      }
+      collisionAvoidance={split ? { fallbackAxisSide: "start" } : undefined}
+      sideOffset={
+        split &&
+        (({ side }) => {
+          // A vertical fallback must clear the whole Add menu, not just this row.
+          const menu = row?.closest('[role="menu"]');
+          if (row && menu && (side === "top" || side === "bottom")) {
+            const rowBounds = row.getBoundingClientRect();
+            const menuBounds = menu.getBoundingClientRect();
+            const distance =
+              side === "top"
+                ? rowBounds.top - menuBounds.top
+                : menuBounds.bottom - rowBounds.bottom;
+            return distance + 4;
+          }
+          return 4;
+        })
+      }
+    >
+      {item.submenu}
+    </DropdownMenuSubContent>
+  );
+  if (!split || !onSelect) {
+    return (
+      <DropdownMenuSub>
+        <div ref={split ? setRowRef : undefined} role="presentation">
+          <DropdownMenuSubTrigger
+            disabled={item.disabled}
+            className="pr-0 transition-colors"
+          >
             <ComposerAddMenuRowLabel item={item} />
-          </DropdownMenuItem>
-        )}
+            <ComposerAddSubmenuChevron />
+          </DropdownMenuSubTrigger>
+        </div>
+        {content}
+      </DropdownMenuSub>
+    );
+  }
+  const action = (
+    <DropdownMenuItem
+      disabled={item.disabled}
+      className={SPLIT_HALF_CLASS}
+      onClick={onSelect}
+    />
+  );
+  // The action stays outside DropdownMenuSub. Inside it, Base UI files the
+  // item under the submenu, so the Add menu never highlights it and the row
+  // above keeps its highlight.
+  return (
+    <div
+      ref={setRowRef}
+      role="presentation"
+      className={cn(SPLIT_ROW_CLASS, !item.disabled && "hover:bg-state-hover")}
+    >
+      {split.current ? (
+        <Tooltip>
+          <TooltipTrigger delay={500} render={action}>
+            <ComposerAddMenuRowLabel item={item} />
+          </TooltipTrigger>
+          {/* 13px = the menu's 4px padding and 1px border plus an 8px gap. */}
+          <TooltipContent anchor={row} side="right" sideOffset={13}>
+            {split.current}
+          </TooltipContent>
+        </Tooltip>
+      ) : (
+        <DropdownMenuItem
+          disabled={item.disabled}
+          className={SPLIT_HALF_CLASS}
+          onClick={onSelect}
+        >
+          <ComposerAddMenuRowLabel item={item} />
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuSub>
         <DropdownMenuSubTrigger
           disabled={item.disabled}
-          aria-label={onSelect ? split?.label : undefined}
-          openOnHover={split === undefined}
+          aria-label={split.label}
+          openOnHover={false}
+          className={cn(
+            "group/chevron relative justify-center px-0",
+            TRAILING_SLOT_CLASS,
+            SPLIT_HALF_CLASS,
+          )}
         >
-          {!onSelect && <ComposerAddMenuRowLabel item={item} />}
+          {/* A 28px pill inset 4px from the row's top, end and bottom, with a
+              4px radius concentric with the row's 8px. Positioned so it never
+              sets the row's height. */}
+          <span
+            aria-hidden="true"
+            className="absolute inset-1 rounded-sm transition-colors group-hover/chevron:bg-state-hover group-data-highlighted/chevron:bg-state-hover group-data-popup-open/chevron:bg-state-hover"
+          />
           <ChevronRight
-            className="ml-auto text-muted-foreground"
+            className="relative text-muted-foreground"
             aria-hidden="true"
           />
         </DropdownMenuSubTrigger>
-      </div>
-      <DropdownMenuSubContent
-        anchor={split ? row : undefined}
-        aria-label={split?.label ?? item.label}
-        className="w-64 max-w-[var(--available-width)]"
-        collisionAvoidance={split ? { fallbackAxisSide: "start" } : undefined}
-        sideOffset={
-          split &&
-          (({ side }) => {
-            // A vertical fallback must clear the whole Add menu, not just this row.
-            const menu = row?.closest('[role="menu"]');
-            if (row && menu && (side === "top" || side === "bottom")) {
-              const rowBounds = row.getBoundingClientRect();
-              const menuBounds = menu.getBoundingClientRect();
-              const distance =
-                side === "top"
-                  ? rowBounds.top - menuBounds.top
-                  : menuBounds.bottom - rowBounds.bottom;
-              return distance + 4;
-            }
-            return 4;
-          })
-        }
-      >
-        {item.submenu}
-      </DropdownMenuSubContent>
-    </DropdownMenuSub>
+        {content}
+      </DropdownMenuSub>
+    </div>
   );
 }
 

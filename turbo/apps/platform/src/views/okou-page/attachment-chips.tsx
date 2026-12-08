@@ -1808,7 +1808,10 @@ function ComposerMediaPreviewContent({
         aria-hidden="true"
         onLoadedData={markLoaded}
         onError={markFailed}
-        className={`h-full w-full object-cover ${loaded ? "" : "opacity-0"}`}
+        className={cn(
+          "h-full w-full object-cover transition-opacity duration-150 ease-out motion-reduce:transition-none",
+          !loaded && "opacity-0",
+        )}
       />
     );
   }
@@ -1821,7 +1824,10 @@ function ComposerMediaPreviewContent({
       loading="lazy"
       onLoad={markLoaded}
       onError={markFailed}
-      className={`h-full w-full object-cover ${loaded ? "" : "opacity-0"}`}
+      className={cn(
+        "h-full w-full object-cover transition-opacity duration-150 ease-out motion-reduce:transition-none",
+        !loaded && "opacity-0",
+      )}
     />
   );
 }
@@ -1997,7 +2003,7 @@ function UploadProgressRing({
           strokeWidth="2"
           strokeDasharray="100"
           strokeDashoffset={percent === null ? 75 : 100 - percent}
-          className="stroke-primary"
+          className="stroke-primary transition-[stroke-dashoffset] duration-200 ease-out motion-reduce:transition-none"
         />
       </svg>
     </span>
@@ -2102,7 +2108,8 @@ function AttachmentChip({
     return null;
   }
   return (
-    <div className="relative inline-flex items-center">
+    // A chip arriving from a picker, paste or drop fades and scales in.
+    <div className="relative inline-flex items-center transition-[opacity,scale] duration-150 ease-out motion-safe:starting:scale-95 motion-safe:starting:opacity-0">
       {isImage || isVideo ? (
         <ComposerMediaPreviewButton
           preview={preview}

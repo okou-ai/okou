@@ -1430,7 +1430,9 @@
       "fileTooLarge": "{{filename}} melebihi batas 5 GB",
       "googleDrivePicker": {
         "action": "Unggah dari Google Drive",
-        "authorizationError": "Tidak dapat membuka Google Drive. Periksa izin pop-up dan pengaturan origin yang diizinkan di Google Cloud, lalu coba lagi.",
+        "authorizationError": "Tidak dapat membuka Google Drive. Pastikan pop-up diizinkan, lalu coba lagi.",
+        "chooseAccount": "Pilih akun Google",
+        "downloadFailed": "Tidak dapat mengambil {{filename}} dari Google Drive.",
         "otherAccount": "Gunakan akun Google lain",
         "switchAccount": "Ganti akun"
       },

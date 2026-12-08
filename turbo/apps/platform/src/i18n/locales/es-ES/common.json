@@ -1459,7 +1459,9 @@
       "fileTooLarge": "{{filename}} supera el límite de 5 GB",
       "googleDrivePicker": {
         "action": "Subir desde Google Drive",
-        "authorizationError": "No se pudo abrir Google Drive. Revisa los permisos de las ventanas emergentes y la configuración de orígenes permitidos en Google Cloud y vuelve a intentarlo.",
+        "authorizationError": "No se pudo abrir Google Drive. Comprueba que las ventanas emergentes estén permitidas y vuelve a intentarlo.",
+        "chooseAccount": "Elegir una cuenta de Google",
+        "downloadFailed": "No se pudo obtener {{filename}} de Google Drive.",
         "otherAccount": "Usar otra cuenta de Google",
         "switchAccount": "Cambiar de cuenta"
       },
