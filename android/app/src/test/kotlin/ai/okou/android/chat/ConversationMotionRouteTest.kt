@@ -15,6 +15,7 @@ import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.historyEventWire
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -46,6 +47,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -336,7 +338,11 @@ class ConversationMotionRouteTest {
                 ownerJob.cancel()
                 if (::lease.isInitialized) lease.close()
             }
-            compose.waitUntil(5_000) { ownerJob.isCompleted }
+            compose.waitUntil("conversation history owner to finish", 5_000) {
+                // Cancelled cache work can resume on Android main after Compose's idle pass.
+                shadowOf(Looper.getMainLooper()).idle()
+                ownerJob.isCompleted
+            }
         } finally {
             if (::cache.isInitialized) runBlocking { cache.close() }
         }
