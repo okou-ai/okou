@@ -3,6 +3,7 @@ import {
   boolean,
   index,
   pgTable,
+  primaryKey,
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
@@ -14,6 +15,25 @@ export const billingPlanGrantReceipts = pgTable("billing_plan_grant_receipts", {
   orgId: text("org_id").notNull(),
   applied: boolean("applied").notNull(),
 });
+
+/** A standalone plan's original receipt field survives replacement of its entitlement row. */
+export const billingLegacyPlanInvoiceReferences = pgTable(
+  "billing_legacy_plan_invoice_references",
+  {
+    orgId: text("org_id").notNull(),
+    source: text("source").notNull(),
+    metadataKey: text("metadata_key").notNull(),
+    invoiceId: text("invoice_id").notNull(),
+  },
+  (t) => {
+    return [
+      primaryKey({
+        name: "pk_billing_legacy_plan_invoice_refs",
+        columns: [t.orgId, t.source, t.metadataKey],
+      }),
+    ];
+  },
+);
 
 /** Deleted drafts remain as tombstones so a delayed creation cannot reopen an offer. */
 export const billingTaskInvoiceOffers = pgTable(

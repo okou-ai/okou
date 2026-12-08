@@ -1,5 +1,5 @@
 {
-  "id": "ce444572-03a4-4a72-914d-8362f76ba62b",
+  "id": "d2f0af42-6bbd-426c-b005-3d43d00d73b4",
   "prevId": "fc05518a-3820-44c7-8e28-617134b9b931",
   "version": "7",
   "dialect": "postgresql",
@@ -3847,6 +3847,52 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.billing_legacy_plan_invoice_references": {
+      "name": "billing_legacy_plan_invoice_references",
+      "schema": "",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metadata_key": {
+          "name": "metadata_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "invoice_id": {
+          "name": "invoice_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "pk_billing_legacy_plan_invoice_refs": {
+          "name": "pk_billing_legacy_plan_invoice_refs",
+          "columns": [
+            "org_id",
+            "source",
+            "metadata_key"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

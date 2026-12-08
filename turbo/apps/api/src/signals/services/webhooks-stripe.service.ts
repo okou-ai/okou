@@ -1,5 +1,6 @@
 import { usagePackCreditGrants } from "@okouai/db/schema/usage-pack-credit-grant";
 import {
+  billingLegacyPlanInvoiceReferences,
   billingTaskInvoiceOffers,
   billingPlanGrantReceipts,
 } from "@okouai/db/schema/billing-invoice-grant";
@@ -23,16 +24,8 @@ import {
   customerIdFromInvoice,
   invoiceLinePriceId,
 } from "./stripe-invoice-contract";
-import {
-  legacyDayGrantCreditExpiresAt,
-  readLegacyInvoiceGrant,
-  isLegacyGrantInvoice,
-  legacyGrantInvoiceLine,
-  removeExcludedLegacyGrantMetadata,
-  legacyTaskInvoiceMetadata,
-  legacyWorkspaceCreditInvoice,
-  legacyMemberInvoiceId,
-} from "./legacy-invoice-grant";
+import { createLegacyInvoiceReader } from "./legacy-invoice-grant";
+import { env } from "../../lib/env";
 import { syncOrgMemberLimit$ } from "./org-member-limit.service";
 import { getStartedTaskPayments } from "@okouai/db/schema/get-started-task";
 import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
@@ -160,6 +153,32 @@ import {
 } from "./archived-billing-components";
 
 const L = logger("WebhookStripe");
+const historicalPlanSource = "stripe_atom_grant";
+const historicalPlanInvoiceField = "atomPlanInvoiceId";
+// Only this compatibility boundary knows the persisted fields, Price and wallet keys of pre-cutover invoices.
+const {
+  legacyDayGrantCreditExpiresAt,
+  readLegacyInvoiceGrant,
+  isLegacyGrantInvoice,
+  legacyGrantInvoiceLine,
+  removeExcludedLegacyGrantMetadata,
+  legacyTaskInvoiceMetadata,
+  legacyWorkspaceCreditInvoice,
+  legacyMemberInvoiceId,
+} = createLegacyInvoiceReader({
+  priceId: () => {
+    return env("ATOM_GRANT_PRICE") ?? null;
+  },
+  purpose: "atom_grant",
+  expiryKey: "atomGrantExpiresAt",
+  entitlementSource: "atom_entitlement",
+  redemptionSource: "atom_redeem_code",
+  memberCreditSource: "atom_usage_pack_credits",
+  workspaceCreditSource: "atom_workspace_reward",
+  taskIssuer: "marketing",
+  bundledCreditKey: "atom-redeem-usage-pack",
+  memberCreditKey: "atom-usage-pack",
+});
 
 type BillingDowngradeCheckoutTargetTier = "limited-free-1" | "pro";
 const CANCELED_SUBSCRIPTION_TARGET_TIER = "limited-free-1";
@@ -850,7 +869,7 @@ function planInvoiceEntitlementValues(
   const sourceMetadata = retireMarketingMetadata({
     ...invoice.metadata,
     ...(details.legacy
-      ? { atomPlanInvoiceId: invoice.id }
+      ? { [historicalPlanInvoiceField]: invoice.id }
       : { invoiceId: invoice.id }),
   });
   return {
@@ -858,7 +877,7 @@ function planInvoiceEntitlementValues(
       {
         orgId: details.orgId,
         tier: details.tier,
-        source: details.legacy ? "stripe_atom_grant" : "stripe_invoice_grant",
+        source: details.legacy ? historicalPlanSource : "stripe_invoice_grant",
         currentPeriodStart:
           typeof periodStart === "number" ? new Date(periodStart * 1000) : null,
         currentPeriodEnd: details.grantExpiresAt,
@@ -956,12 +975,32 @@ async function lockPlanGrantWallet(
   return wallet;
 }
 
-async function legacyBundleAlreadySettled(
+async function historicalPlanAlreadySettled(
   tx: BillingTransaction,
   invoiceId: string,
   details: PlanGrantInvoiceDetails,
 ) {
-  // An older App worker may still have settled a bundled invoice after the schema backfill.
+  if (!details.legacy) {
+    return false;
+  }
+  const [reference] = await tx
+    .select({ id: billingLegacyPlanInvoiceReferences.invoiceId })
+    .from(billingLegacyPlanInvoiceReferences)
+    .where(
+      and(
+        eq(billingLegacyPlanInvoiceReferences.orgId, details.orgId),
+        eq(billingLegacyPlanInvoiceReferences.source, historicalPlanSource),
+        eq(
+          billingLegacyPlanInvoiceReferences.metadataKey,
+          historicalPlanInvoiceField,
+        ),
+        eq(billingLegacyPlanInvoiceReferences.invoiceId, invoiceId),
+      ),
+    );
+  if (reference) {
+    return true;
+  }
+  // An older worker may still have settled a bundle after the migration.
   const priorBundle = details.memberUsagePack
     ? await tx
         .select({ id: usagePackCreditGrants.id })
@@ -1038,13 +1077,13 @@ const publishPlanGrantInvoice$ = command(
       ) {
         return false;
       }
-      const priorBundle = await legacyBundleAlreadySettled(
+      const alreadySettled = await historicalPlanAlreadySettled(
         tx,
         invoice.id,
         details,
       );
       const eligible =
-        !priorBundle &&
+        !alreadySettled &&
         !hasMainPlan &&
         wallet.tier === "limited-free-1" &&
         (!wallet.planKey || wallet.planKey === "limited-free-1") &&
@@ -1057,7 +1096,7 @@ const publishPlanGrantInvoice$ = command(
         .values({
           invoiceId: invoice.id,
           orgId: details.orgId,
-          applied: eligible,
+          applied: eligible || alreadySettled,
         })
         .onConflictDoNothing()
         .returning({ id: billingPlanGrantReceipts.invoiceId });

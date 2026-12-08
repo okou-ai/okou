@@ -2,7 +2,6 @@
 import { monthlyCreditsForTier } from "./legacy-plan-invoice";
 import { getStartedQuestKeySchema } from "@okouai/api-contracts/contracts/get-started";
 import { uuid } from "zod";
-import { env } from "../../lib/env";
 import { now } from "../../lib/time";
 import { logger } from "../../lib/log";
 import { tierForKnownPlanPrice } from "./billing-checkout.service";
@@ -24,18 +23,34 @@ import {
 } from "./stripe-invoice-contract";
 
 const L = logger("LegacyStripeGrant");
-const ATOM_GRANT_EXPIRES_AT_METADATA_KEY = "atomGrantExpiresAt";
-const ATOM_GRANT_PURPOSE = "atom_grant";
-
-function isAtomDayGrantSource(source: string | undefined): boolean {
-  return source === "atom_entitlement" || source === "atom_redeem_code";
+interface LegacyInvoiceFormat {
+  readonly priceId: () => string | null;
+  readonly purpose: string;
+  readonly expiryKey: string;
+  readonly entitlementSource: string;
+  readonly redemptionSource: string;
+  readonly memberCreditSource: string;
+  readonly workspaceCreditSource: string;
+  readonly taskIssuer: string;
+  readonly bundledCreditKey: string;
+  readonly memberCreditKey: string;
 }
 
-export function legacyDayGrantCreditExpiresAt(
+function isDayGrantSource(
+  format: LegacyInvoiceFormat,
+  source: string | undefined,
+): boolean {
+  return (
+    source === format.entitlementSource || source === format.redemptionSource
+  );
+}
+
+function legacyDayGrantCreditExpiresAt(
+  format: LegacyInvoiceFormat,
   metadata: Readonly<Record<string, string>>,
   cancelAt: Date | null,
 ): Date | null {
-  if (!isAtomDayGrantSource(metadata.source)) {
+  if (!isDayGrantSource(format, metadata.source)) {
     return null;
   }
 
@@ -48,7 +63,7 @@ export function legacyDayGrantCreditExpiresAt(
     return null;
   }
 
-  const metadataExpiresAt = metadata[ATOM_GRANT_EXPIRES_AT_METADATA_KEY];
+  const metadataExpiresAt = metadata[format.expiryKey];
   if (metadataExpiresAt) {
     const date = new Date(metadataExpiresAt);
     if (
@@ -63,14 +78,11 @@ export function legacyDayGrantCreditExpiresAt(
   return cancelAt;
 }
 
-function atomGrantPriceId(): string | null {
-  return env("ATOM_GRANT_PRICE") ?? null;
-}
-
-export function legacyGrantInvoiceLine(
+function legacyGrantInvoiceLine(
+  format: LegacyInvoiceFormat,
   invoice: InvoiceInput,
 ): InvoiceLineInput | null {
-  const priceId = atomGrantPriceId();
+  const priceId = format.priceId();
   if (!priceId) {
     return null;
   }
@@ -81,25 +93,29 @@ export function legacyGrantInvoiceLine(
   );
 }
 
-export function removeExcludedLegacyGrantMetadata(
+function removeExcludedLegacyGrantMetadata(
+  format: LegacyInvoiceFormat,
   metadata: Record<string, string>,
   lines: readonly InvoiceLineInput[],
 ) {
   if (
     !lines.some((line) => {
-      return invoiceLinePriceId(line) === atomGrantPriceId();
+      return invoiceLinePriceId(line) === format.priceId();
     })
   ) {
-    if (metadata.type === ATOM_GRANT_PURPOSE) {
+    if (metadata.type === format.purpose) {
       delete metadata.type;
     }
-    if (metadata.purpose === ATOM_GRANT_PURPOSE) {
+    if (metadata.purpose === format.purpose) {
       delete metadata.purpose;
     }
   }
 }
 
-export function isLegacyGrantInvoice(invoice: InvoiceInput): boolean {
+function isLegacyGrantInvoice(
+  format: LegacyInvoiceFormat,
+  invoice: InvoiceInput,
+): boolean {
   if (
     isArchivedBillingMetadata(invoice.metadata) ||
     isArchivedBillingMetadata(invoice.parent?.subscription_details?.metadata)
@@ -108,9 +124,9 @@ export function isLegacyGrantInvoice(invoice: InvoiceInput): boolean {
   }
 
   return (
-    invoice.metadata?.purpose === ATOM_GRANT_PURPOSE ||
-    invoice.metadata?.type === ATOM_GRANT_PURPOSE ||
-    (legacyGrantInvoiceLine(invoice) !== null &&
+    invoice.metadata?.purpose === format.purpose ||
+    invoice.metadata?.type === format.purpose ||
+    (legacyGrantInvoiceLine(format, invoice) !== null &&
       !invoice.lines.data.some((line) => {
         const priceId = invoiceLinePriceId(line);
         return (
@@ -120,15 +136,16 @@ export function isLegacyGrantInvoice(invoice: InvoiceInput): boolean {
   );
 }
 
-function atomGrantTier(value: string | undefined): GrantTier | null {
+function grantTier(value: string | undefined): GrantTier | null {
   return value === "pro" || value === "team" ? value : null;
 }
 
-function atomGrantExpiresAt(
+function planExpiry(
+  format: LegacyInvoiceFormat,
   metadata: Readonly<Record<string, string>>,
   line: InvoiceLineInput | null,
 ): Date | null {
-  const metadataExpiresAt = metadata[ATOM_GRANT_EXPIRES_AT_METADATA_KEY];
+  const metadataExpiresAt = metadata[format.expiryKey];
   if (metadataExpiresAt) {
     const expiresAt = parseMetadataDate(metadataExpiresAt);
     if (expiresAt && expiresAt.getTime() > now()) {
@@ -150,7 +167,7 @@ function atomGrantExpiresAt(
   return expiresAt.getTime() > now() ? expiresAt : null;
 }
 
-function atomGrantCreditExpiresAt(grantExpiresAt: Date | null): Date {
+function grantCreditExpiresAt(grantExpiresAt: Date | null): Date {
   if (grantExpiresAt) {
     return grantExpiresAt;
   }
@@ -158,7 +175,7 @@ function atomGrantCreditExpiresAt(grantExpiresAt: Date | null): Date {
   return autoRechargeNeverExpiresAt();
 }
 
-function atomUsagePackGrantExpiresAt(
+function memberCreditsExpireAt(
   metadata: Readonly<Record<string, string>>,
   line: InvoiceLineInput,
 ): Date | null {
@@ -179,7 +196,8 @@ function atomUsagePackGrantExpiresAt(
   return creditsExpiresAt;
 }
 
-function atomUsagePackCreditGrantInvoiceDetails(
+function memberCreditGrant(
+  format: LegacyInvoiceFormat,
   invoice: InvoiceInput,
   metadata: Readonly<Record<string, string>>,
   line: InvoiceLineInput,
@@ -187,9 +205,9 @@ function atomUsagePackCreditGrantInvoiceDetails(
   const orgId = metadata.orgId;
   const customerId = customerIdFromInvoice(invoice);
   const credits = Number(metadata.creditsAmount);
-  const creditsExpiresAt = atomUsagePackGrantExpiresAt(metadata, line);
+  const creditsExpiresAt = memberCreditsExpireAt(metadata, line);
   if (
-    metadata.source !== "atom_usage_pack_credits" ||
+    metadata.source !== format.memberCreditSource ||
     !orgId ||
     !metadata.userId ||
     !customerId ||
@@ -197,7 +215,7 @@ function atomUsagePackCreditGrantInvoiceDetails(
     credits <= 0 ||
     !creditsExpiresAt
   ) {
-    L.warn("atom usage pack credit grant invoice has invalid metadata", {
+    L.warn("legacy usage pack credit grant invoice has invalid metadata", {
       invoiceId: invoice.id,
       hasOrgId: Boolean(orgId),
       hasUserId: Boolean(metadata.userId),
@@ -217,7 +235,8 @@ function atomUsagePackCreditGrantInvoiceDetails(
   };
 }
 
-function atomPlanMemberUsagePackDetails(
+function bundledMemberCredits(
+  format: LegacyInvoiceFormat,
   invoice: InvoiceInput,
   metadata: Readonly<Record<string, string>>,
   line: InvoiceLineInput,
@@ -232,17 +251,17 @@ function atomPlanMemberUsagePackDetails(
     return { valid: true, value: null };
   }
 
-  const expiresAt = atomUsagePackGrantExpiresAt(metadata, line);
+  const expiresAt = memberCreditsExpireAt(metadata, line);
   const credits = Number(metadata.creditsAmount);
   if (
     metadata.planVersion !== "usagePack" ||
-    metadata.source !== "atom_redeem_code" ||
+    metadata.source !== format.redemptionSource ||
     !metadata.userId ||
     !Number.isSafeInteger(credits) ||
     credits <= 0 ||
     !expiresAt
   ) {
-    L.warn("atom redeem plan grant has invalid member usage pack metadata", {
+    L.warn("legacy redeem plan grant has invalid member usage pack metadata", {
       invoiceId: invoice.id,
       orgId: metadata.orgId ?? null,
       hasUserId: Boolean(metadata.userId),
@@ -258,7 +277,7 @@ function atomPlanMemberUsagePackDetails(
   };
 }
 
-function atomCreditGrantInvoiceDetails(
+function orgCreditGrant(
   invoice: InvoiceInput,
   metadata: Readonly<Record<string, string>>,
 ): OrgGrantInvoiceDetails | null {
@@ -271,7 +290,7 @@ function atomCreditGrantInvoiceDetails(
     credits <= 0 ||
     !creditExpiresAt
   ) {
-    L.warn("atom credit grant invoice has invalid metadata", {
+    L.warn("legacy credit grant invoice has invalid metadata", {
       invoiceId: invoice.id,
       hasOrgId: Boolean(orgId),
       creditsAmount: metadata.creditsAmount ?? null,
@@ -290,23 +309,21 @@ function atomCreditGrantInvoiceDetails(
   };
 }
 
-export function readLegacyInvoiceGrant(
+function readLegacyInvoiceGrant(
+  format: LegacyInvoiceFormat,
   invoice: InvoiceInput,
 ): InvoiceGrantDetails | null {
   const metadata = invoice.metadata ?? {};
-  const line = legacyGrantInvoiceLine(invoice);
-  const configuredPriceId = atomGrantPriceId();
+  const line = legacyGrantInvoiceLine(format, invoice);
+  const configuredPriceId = format.priceId();
   if (!configuredPriceId) {
-    L.warn(
-      "atom grant invoice received but ATOM_GRANT_PRICE is not configured",
-      {
-        invoiceId: invoice.id,
-      },
-    );
+    L.warn("legacy grant invoice received without a configured legacy Price", {
+      invoiceId: invoice.id,
+    });
     return null;
   }
   if (!line) {
-    L.warn("atom grant invoice missing configured grant price", {
+    L.warn("legacy grant invoice missing configured grant price", {
       invoiceId: invoice.id,
       configuredPriceId,
     });
@@ -314,17 +331,17 @@ export function readLegacyInvoiceGrant(
   }
 
   if (metadata.grantType === "usage_pack_credits") {
-    return atomUsagePackCreditGrantInvoiceDetails(invoice, metadata, line);
+    return memberCreditGrant(format, invoice, metadata, line);
   }
   if (metadata.grantType === "credits") {
-    return atomCreditGrantInvoiceDetails(invoice, metadata);
+    return orgCreditGrant(invoice, metadata);
   }
   const orgId = metadata.orgId;
   const customerId = customerIdFromInvoice(invoice);
-  const tier = atomGrantTier(metadata.tier ?? metadata.planId);
-  const grantExpiresAt = atomGrantExpiresAt(metadata, line);
+  const tier = grantTier(metadata.tier ?? metadata.planId);
+  const grantExpiresAt = planExpiry(format, metadata, line);
   if (!orgId || !tier) {
-    L.warn("atom grant invoice has invalid metadata", {
+    L.warn("legacy grant invoice has invalid metadata", {
       invoiceId: invoice.id,
       hasOrgId: Boolean(orgId),
       tier: metadata.tier ?? metadata.planId ?? null,
@@ -332,19 +349,15 @@ export function readLegacyInvoiceGrant(
     return null;
   }
   if (metadata.duration !== "forever" && !grantExpiresAt) {
-    L.warn("atom grant invoice has invalid grant expiration", {
+    L.warn("legacy grant invoice has invalid grant expiration", {
       invoiceId: invoice.id,
       orgId,
       duration: metadata.duration ?? null,
-      atomGrantExpiresAt: metadata[ATOM_GRANT_EXPIRES_AT_METADATA_KEY] ?? null,
+      planExpiry: metadata[format.expiryKey] ?? null,
     });
     return null;
   }
-  const memberUsagePack = atomPlanMemberUsagePackDetails(
-    invoice,
-    metadata,
-    line,
-  );
+  const memberUsagePack = bundledMemberCredits(format, invoice, metadata, line);
   if (!memberUsagePack.valid) {
     return null;
   }
@@ -355,7 +368,7 @@ export function readLegacyInvoiceGrant(
     orgId,
     tier,
     grantExpiresAt,
-    creditExpiresAt: atomGrantCreditExpiresAt(grantExpiresAt),
+    creditExpiresAt: grantCreditExpiresAt(grantExpiresAt),
     customerId,
     credits:
       metadata.planVersion === "usagePack" ? 0 : monthlyCreditsForTier(tier),
@@ -363,10 +376,11 @@ export function readLegacyInvoiceGrant(
   };
 }
 
-export function legacyTaskInvoiceMetadata(
+function legacyTaskInvoiceMetadata(
+  format: LegacyInvoiceFormat,
   metadata: Record<string, string> | null,
 ) {
-  if (metadata?.issuedBy !== "marketing" || !metadata.taskRewardKey) {
+  if (metadata?.issuedBy !== format.taskIssuer || !metadata.taskRewardKey) {
     return undefined;
   }
   const key = getStartedQuestKeySchema.safeParse(
@@ -382,16 +396,40 @@ export function legacyTaskInvoiceMetadata(
   };
 }
 
-export function legacyWorkspaceCreditInvoice(
+function legacyWorkspaceCreditInvoice(
+  format: LegacyInvoiceFormat,
   metadata: Record<string, string> | null,
 ) {
-  return metadata?.source === "atom_workspace_reward";
+  return metadata?.source === format.workspaceCreditSource;
 }
 
-export function legacyMemberInvoiceId(
+function legacyMemberInvoiceId(
+  format: LegacyInvoiceFormat,
   invoiceId: string,
   userId: string,
   bundled: boolean,
 ) {
-  return `${bundled ? "atom-redeem-usage-pack" : "atom-usage-pack"}:${invoiceId}:${userId}`;
+  return `${bundled ? format.bundledCreditKey : format.memberCreditKey}:${invoiceId}:${userId}`;
+}
+
+export function createLegacyInvoiceReader(format: LegacyInvoiceFormat) {
+  return {
+    legacyDayGrantCreditExpiresAt: legacyDayGrantCreditExpiresAt.bind(
+      null,
+      format,
+    ),
+    readLegacyInvoiceGrant: readLegacyInvoiceGrant.bind(null, format),
+    isLegacyGrantInvoice: isLegacyGrantInvoice.bind(null, format),
+    legacyGrantInvoiceLine: legacyGrantInvoiceLine.bind(null, format),
+    removeExcludedLegacyGrantMetadata: removeExcludedLegacyGrantMetadata.bind(
+      null,
+      format,
+    ),
+    legacyTaskInvoiceMetadata: legacyTaskInvoiceMetadata.bind(null, format),
+    legacyWorkspaceCreditInvoice: legacyWorkspaceCreditInvoice.bind(
+      null,
+      format,
+    ),
+    legacyMemberInvoiceId: legacyMemberInvoiceId.bind(null, format),
+  };
 }

@@ -15,7 +15,11 @@ import { billingCheckoutRoutes } from "../billing-checkout";
 import { billingStatusRoutes } from "../billing-status";
 import { createRouteMocks } from "./helpers/route-test";
 import { createBddApi } from "./helpers/api-bdd";
-import { grantInvoice } from "./helpers/stripe-invoice-grants";
+import {
+  grantInvoice,
+  historicalPlanFixture,
+  historicalPlanInvoice,
+} from "./helpers/stripe-invoice-grants";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import {
   generatedStripeCustomerId,
@@ -351,6 +355,7 @@ describe("POST /api/billing/usage-pack-checkout", () => {
   it.each(["legacy", "current"] as const)(
     "opens paid Pro Checkout for the holder of a %s one-time Pro plan",
     async (format) => {
+      mockNow(historicalPlanFixture.line.period.start * 1000);
       const { admin, customerId, checkout, status } = setup();
       const bdd = createBddApi(context);
       const actor = bdd.user(admin);
@@ -358,10 +363,7 @@ describe("POST /api/billing/usage-pack-checkout", () => {
       const webhooks = createWebhookCallbackApi(context);
       webhooks.configureStripeBillingEnv();
       const price = "price_gift_to_purchase";
-      mockEnv(
-        format === "current" ? "OKOU_PRICE_PLAN_GRANT_PRO" : "ATOM_GRANT_PRICE",
-        price,
-      );
+      mockEnv("OKOU_PRICE_PLAN_GRANT_PRO", price);
       context.mocks.stripe.subscriptions.list.mockResolvedValue({
         data: [],
         has_more: false,
@@ -369,22 +371,22 @@ describe("POST /api/billing/usage-pack-checkout", () => {
       const start = Math.floor(now() / 1000);
       const end = start + 7 * 86_400;
       const expiresAt = new Date(end * 1000).toISOString();
-      const metadata: Record<string, string> =
+      const invoice =
         format === "current"
-          ? { orgId: admin.orgId, planExpiresAt: expiresAt }
-          : {
+          ? grantInvoice(customerId, price, 1, {
               orgId: admin.orgId,
-              purpose: "atom_grant",
+              planExpiresAt: expiresAt,
+            })
+          : historicalPlanInvoice(customerId, {
+              orgId: admin.orgId,
               tier: "pro",
-              duration: "7d",
-              atomGrantExpiresAt: expiresAt,
-            };
+            });
       await webhooks.postStripeEvent(
         {
           id: `evt_${randomUUID()}`,
           created: start,
           type: "invoice.paid",
-          data: { object: grantInvoice(customerId, price, 1, metadata) },
+          data: { object: invoice },
         },
         [200],
       );

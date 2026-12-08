@@ -18,6 +18,8 @@ import { taskProgress } from "./helpers/get-started-progress";
 import {
   createInvoiceGrantFixture,
   grantInvoice,
+  historicalPlanFixture,
+  historicalPlanInvoice,
   ends,
   proPrice,
   teamPrice,
@@ -496,6 +498,45 @@ test("preserves historical advertised amounts during rollout and honors a withdr
   ).resolves.toMatchObject({ rewardAmount: 1000, offeredCount: 0 });
 });
 
+test("a member's paid task in one workspace preserves the historical offer in their other workspace", async () => {
+  const first = await workspace();
+  const secondOrgId = `org_${randomUUID()}`;
+  const second = bdd.user({ orgId: secondOrgId, userId: first.admin.userId });
+  context.mocks.clerk.organizations.getOrganization.mockResolvedValue({
+    id: secondOrgId,
+    createdBy: second.userId,
+    maxAllowedMemberships: 3,
+  });
+  await bdd.bootstrapLimitedFreeOnboarding(second);
+  mockEnv("OKOU_TASK_INVOICE_OFFERS_ONLY", "false");
+  const before = await taskProgress(context, second, "connector");
+  expect(before).toMatchObject({ offeredCount: 0, rewardAmount: 100 });
+
+  await deliver(
+    "invoice.paid",
+    grantInvoice(first.customer, singleCreditPrice, 137, {
+      type: "credit_purchase",
+      orgId: first.orgId,
+      userId: first.admin.userId,
+      taskKey: "connector",
+      taskInstance: "builtin:github",
+    }),
+  );
+  await expect(
+    taskProgress(context, first.admin, "connector"),
+  ).resolves.toMatchObject({
+    claimedCount: 1,
+    earnedCredits: 137,
+    rewardAmount: 0,
+  });
+  await expect(
+    taskProgress(context, second, "connector"),
+  ).resolves.toMatchObject({
+    offeredCount: 0,
+    rewardAmount: before?.rewardAmount,
+  });
+});
+
 test("replaces the draft for one task instance and never resurfaces an older offer when the latest one is deleted", async () => {
   const w = await workspace();
   const metadata = {
@@ -714,22 +755,13 @@ test.each([
 
 test("leaves the paid subscription and wallets intact when an older bundled redemption tries to upgrade them", async () => {
   const w = await workspace();
-  const legacyPrice = "price_older_redeem";
-  mockEnv("ATOM_GRANT_PRICE", legacyPrice);
   await runs.grantProEntitlement(w.admin, { customerId: w.customer });
   const before = await w.status();
   const initialMember = await w.credits();
-  const invoice = grantInvoice(w.customer, legacyPrice, 1, {
-    purpose: "atom_grant",
-    source: "atom_redeem_code",
-    planVersion: "usagePack",
+  const invoice = historicalPlanInvoice(w.customer, {
     orgId: w.orgId,
-    userId: w.admin.userId,
     tier: "team",
-    duration: "7d",
-    atomGrantExpiresAt: ends,
-    creditsAmount: "20000",
-    creditsExpiresAt: ends,
+    userId: w.admin.userId,
   });
   await deliver("invoice.paid", invoice);
   await expect(w.status()).resolves.toStrictEqual(before);
@@ -819,16 +851,11 @@ test("the billing reconciliation cron expires legacy and current invoice gifts a
   const secret = "cron-reconcile-invoice-gifts-test";
   mockEnv("CRON_SECRET", secret);
   const legacy = await workspace();
-  const legacyPrice = "price_expiring_legacy_gift";
-  mockEnv("ATOM_GRANT_PRICE", legacyPrice);
   await deliver(
     "invoice.paid",
-    grantInvoice(legacy.customer, legacyPrice, 1, {
-      purpose: "atom_grant",
+    historicalPlanInvoice(legacy.customer, {
       orgId: legacy.orgId,
       tier: "team",
-      duration: "7d",
-      atomGrantExpiresAt: ends,
     }),
   );
   const current = await workspace();
@@ -852,7 +879,7 @@ test("the billing reconciliation cron expires legacy and current invoice gifts a
   });
   await expect(legacy.status()).resolves.toMatchObject({
     tier: "team",
-    subscriptionStatus: "atom_grant",
+    subscriptionStatus: historicalPlanFixture.subscriptionStatus,
   });
   await expect(current.status()).resolves.toMatchObject({
     tier: "pro",

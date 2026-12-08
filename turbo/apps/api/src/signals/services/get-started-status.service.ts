@@ -121,7 +121,7 @@ export const readGetStartedStatus$ = command(
       'paid',(SELECT count(*) FROM paid p WHERE p.quest_key=k.quest_key),
       'credits',COALESCE((SELECT sum(reward_amount) FROM paid p WHERE p.quest_key=k.quest_key),0),
       'covered',(SELECT count(*) FROM latest_offers o WHERE o.quest_key=k.quest_key) +
-        (SELECT count(*) FROM paid p WHERE p.quest_key=k.quest_key AND left(p.reward_key,1)='['),
+        (SELECT count(*) FROM paid p WHERE p.org_id=${orgId} AND p.quest_key=k.quest_key AND left(p.reward_key,1)='['),
       'offer',COALESCE((SELECT credits FROM offers o WHERE o.quest_key=k.quest_key ORDER BY created_at DESC,invoice_id DESC LIMIT 1),0),
       'offeredCount',(SELECT count(*) FROM offers o WHERE o.quest_key=k.quest_key),
       'pending',(SELECT count(*) FROM pending p WHERE p.quest_key=k.quest_key))) FROM keys k),'[]') AS groups,

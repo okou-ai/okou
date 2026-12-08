@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { number, object, record, string } from "zod";
 
 import { apiTestStripeCustomerId } from "../../../../__tests__/mocks";
 import type { TestContext } from "../../../../__tests__/test-context";
@@ -14,6 +16,58 @@ export const singleCreditPrice = "price_single_credit";
 export const thousandCreditPrice = "price_thousand_credits";
 export const ends = "2026-06-08T12:00:00.000Z";
 
+function readHistoricalPlanFixture() {
+  const source = new URL(
+    "../../../../../../../../docs/billing/stripe-contract.md",
+    import.meta.url,
+  );
+  const block =
+    /^```json historical-plan-invoice-fixtures\r?\n([\s\S]*?)\r?\n```$/m.exec(
+      readFileSync(source, "utf8"),
+    );
+  if (!block?.[1]) {
+    throw new Error(
+      "Missing historical plan invoice fixtures in the Stripe contract",
+    );
+  }
+  const fields = record(string(), string());
+  return object({
+    subscriptionStatus: string(),
+    line: object({
+      price: object({ id: string() }),
+      quantity: number().int().positive(),
+      period: object({ start: number().int(), end: number().int() }),
+    }),
+    planMetadata: fields,
+    bundledMetadata: fields,
+  }).parse(JSON.parse(block[1]));
+}
+
+export const historicalPlanFixture = readHistoricalPlanFixture();
+
+export function historicalPlanInvoice(
+  customer: string,
+  recipient: { orgId: string; tier: "pro" | "team"; userId?: string },
+) {
+  const template = recipient.userId
+    ? historicalPlanFixture.bundledMetadata
+    : historicalPlanFixture.planMetadata;
+  return {
+    id: `in_${randomUUID()}`,
+    customer,
+    status: "paid",
+    amount_paid: 0,
+    subtotal: 0,
+    total: 0,
+    metadata: { ...template, ...recipient },
+    parent: null,
+    lines: {
+      has_more: false,
+      data: [{ id: `il_${randomUUID()}`, ...historicalPlanFixture.line }],
+    },
+  };
+}
+
 export function grantInvoice(
   customer: string,
   price: string,
@@ -22,10 +76,7 @@ export function grantInvoice(
   charge: "discounted" | "paid" = "discounted",
 ) {
   const start = Math.floor(now() / 1000);
-  const expiry =
-    metadata.planExpiresAt ??
-    metadata.creditsExpiresAt ??
-    metadata.atomGrantExpiresAt;
+  const expiry = metadata.planExpiresAt ?? metadata.creditsExpiresAt;
   const requestedEnd = expiry ? Date.parse(expiry) / 1000 : start;
   const end = requestedEnd > start ? Math.floor(requestedEnd) : start;
   const unitCents = price === singleCreditPrice ? 0.1 : 100;

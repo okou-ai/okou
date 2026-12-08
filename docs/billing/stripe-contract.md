@@ -32,12 +32,12 @@ A bundle uses separate plan and member-credit invoices with the same expiry. Sto
 
 The task instance comprises the workspace, optional member, `taskKey` and optional `taskInstance`. App supports `connector`, `slack`, `imessage`, `workflow`, `invite` and `checkin`. An optional UUID in `taskSourceEventId` correlates the receipt with a product event. Issuers can keep a separate operation identifier for their own recovery.
 
-| Stripe event                                                        | App behavior                                                                                                                                                                                                                              |
-| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stripe event                                                        | App behavior                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `invoice.created`, `invoice.updated`                                | Re-read the draft from Stripe and display its zero-total credit offer. Stripe can create the draft before the line is attached. The latest draft for an instance supersedes earlier drafts. Removing its valid line removes the advertised amount. |
-| `invoice.finalized`                                                 | An open offer still awaits settlement.                                                                                                                                                                                                    |
-| `invoice.deleted`, `invoice.voided`, `invoice.marked_uncollectible` | Withdraw that invoice. Keep its tombstone so delayed events cannot revive it.                                                                                                                                                             |
-| `invoice.paid`                                                      | The paid reward is terminal for the instance, including a payment observed before the draft. Replay of either the invoice or the same task instance cannot pay twice.                                                                     |
+| `invoice.finalized`                                                 | An open offer still awaits settlement.                                                                                                                                                                                                             |
+| `invoice.deleted`, `invoice.voided`, `invoice.marked_uncollectible` | Withdraw that invoice. Keep its tombstone so delayed events cannot revive it.                                                                                                                                                                      |
+| `invoice.paid`                                                      | The paid reward is terminal for the instance, including a payment observed before the draft. Replay of either the invoice or the same task instance cannot pay twice.                                                                              |
 
 Product events count task completions. The task menu reads advertised amounts from outstanding invoices and earned amounts from committed wallet receipts. An active offer by itself neither completes a task nor puts it into review. During migration, tasks with no invoice history retain their previous advertised amount. After issuers have pre-created offers for the active campaign, set `OKOU_TASK_INVOICE_OFFERS_ONLY=true` to show an amount only when an actual offer exists. A previously withdrawn invoice never falls back to an old amount.
 
@@ -45,7 +45,7 @@ Product events count task completions. The task menu reads advertised amounts fr
 
 1. Apply the App database migration and deploy the App receiver and status readers. Register the environment-specific Prices and subscribe the App webhook endpoint to the invoice events above. Keep the historical grant Price and the ordinary subscription events enabled.
 2. Deploy the issuer with its original reader available. Configure dedicated grant Prices and the credit discount restricted to the intended product. A grant invoice must have a zero total and zero amount due before finalization and payment. Enable new issuance only after App recognizes those Prices. A persisted operation keeps its chosen format across retries and flag changes.
-3. Keep existing subscription IDs, coupon/code quotas and credit lots. Continue pending redemptions in their stored format, including legacy bundled invoices. Existing accepted plans expire on their recorded end dates. The App migration seeds receipts from old plan references and bundled wallet lots. Historical task aliases prevent the same task settling once through each format.
+3. Keep existing subscription IDs, coupon/code quotas and credit lots. Continue pending redemptions in their stored format, including legacy bundled invoices. Existing accepted plans expire on their recorded end dates. The App migration seeds receipts from standalone wallet invoices and member bonus lots. It also preserves standalone entitlement invoice references so a replay can match the original workspace, source and field after a later plan change. Historical task aliases prevent the same task settling once through each format.
 4. Remove the historical readers after old producers and unacknowledged invoice IDs are reconciled. Historical settlement and progress callback queues have their own acknowledgements. Compare both before removing a callback. An issuer that first opens an invoice after task completion can deliver the reward but cannot advertise it in advance. To advertise an offer, create the draft when eligibility is known and later settle or delete that exact invoice.
 
 ## Contract fixtures
@@ -130,5 +130,39 @@ The App contract check reads these examples. Event tests additionally exercise s
       "expected": null
     }
   ]
+}
+```
+
+## Historical plan invoice fixtures
+
+These examples preserve the wire fields of a seven-day grant and a redemption that included 20,000 member credits. The Price ID is the historical Price configured in the App test environment. The compatibility tests supply the workspace's customer and replace the sample recipient and tier. They send the original metadata fields and line period through the billing webhook and verify the stored subscription status through the billing API.
+
+```json historical-plan-invoice-fixtures
+{
+  "subscriptionStatus": "atom_grant",
+  "line": {
+    "price": { "id": "price_bdd_atom_grant" },
+    "quantity": 1,
+    "period": { "start": 1780315200, "end": 1780920000 }
+  },
+  "planMetadata": {
+    "purpose": "atom_grant",
+    "orgId": "org_contract",
+    "tier": "pro",
+    "duration": "7d",
+    "atomGrantExpiresAt": "2026-06-08T12:00:00.000Z"
+  },
+  "bundledMetadata": {
+    "purpose": "atom_grant",
+    "source": "atom_redeem_code",
+    "planVersion": "usagePack",
+    "orgId": "org_contract",
+    "userId": "user_contract",
+    "tier": "team",
+    "duration": "7d",
+    "atomGrantExpiresAt": "2026-06-08T12:00:00.000Z",
+    "creditsAmount": "20000",
+    "creditsExpiresAt": "2026-06-08T12:00:00.000Z"
+  }
 }
 ```
