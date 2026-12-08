@@ -2340,7 +2340,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
             }
         assertEquals(initialBounds.left, barBounds.left)
         assertEquals(initialBounds.top, barBounds.top)
-        assertEquals(initialBounds.height, barBounds.height)
+        assertEquals(initialBounds.bottom, barBounds.bottom)
         assertEquals(barBounds, inputBounds)
         assertEquals(8.dp, allResultsTouchTop - barBounds.bottom)
         compose.onNodeWithText("Recent chats").assertExists()

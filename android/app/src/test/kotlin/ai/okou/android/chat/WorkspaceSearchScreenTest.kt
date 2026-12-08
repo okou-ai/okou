@@ -102,7 +102,7 @@ class WorkspaceSearchScreenTest {
         val barBounds = bar.getUnclippedBoundsInRoot()
         assertEquals(12.dp + 48.dp + 8.dp, barBounds.left)
         assertEquals(400.dp - 16.dp, barBounds.right)
-        assertEquals(48.dp, barBounds.height)
+        assertEquals(48.dp, barBounds.bottom - barBounds.top)
         val field = compose.onNodeWithTag("chat_search_query")
         val bounds = field.getUnclippedBoundsInRoot()
         assertEquals(barBounds, bounds)
