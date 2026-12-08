@@ -746,11 +746,13 @@ in a Custom Tab when upgrades are available.
 
 Use native status cards for Link consent, Link spend approval and hosted
 verification links. Link consent requires a state that supports status readback.
-Open the original provider link in a Custom Tab. Recheck
-typed status on return and on a wallet change for this workspace. Pending approval
-and approved spend have distinct statuses. A provider handoff alone supplies no
-completion evidence. After verified consent, offer an explicit follow-up in the
-source chat using the returned authorization ID as its stable input ID.
+Open the original provider link in a Custom Tab. Recheck typed status on return
+and on a wallet change for this workspace. Use the shared bounded retry policy
+for transient status read failures. If the chat has no available spend status,
+the user can still open the original link for review on Link. Pending approval
+and approved spend have distinct statuses. Completion comes from the verified
+status. After verified consent, offer an explicit follow-up in the source chat
+using the returned authorization ID as its stable input ID.
 
 ## Inline images and video
 

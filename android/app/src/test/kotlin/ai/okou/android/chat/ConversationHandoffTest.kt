@@ -1,9 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.TestChatComposerService
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -82,6 +85,108 @@ class ConversationHandoffTest {
     }
 
     @Test
+    fun walletStatusReadUsesRetryAfterAndStopsAtTheSharedRetryLimit() = runTest {
+        val request = ConversationHandoff.Spend(spend, thread)
+        val attempts = mutableListOf<Long>()
+        val model =
+            ConversationHandoffModel(
+                this,
+                {
+                    attempts += testScheduler.currentTime
+                    when (attempts.size) {
+                        1 -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 1)
+                        2,
+                        3 -> throw ApiFailure.Http(503, null, null, null)
+                        else -> HandoffResult(HandoffStatus.Pending)
+                    }
+                },
+                ChatActionContinuation(TestChatComposerService()),
+                {},
+                { throw it },
+                {},
+            )
+        model.activate(request)
+        advanceUntilIdle()
+        assertEquals(listOf(0L, 1_000L, 4_000L), attempts)
+        assertEquals(true, model.state.value[request]?.failed)
+
+        model.refreshWallet()
+        runCurrent()
+        assertEquals(HandoffStatus.Pending, model.state.value[request]?.result?.status)
+        assertEquals(4, attempts.size)
+    }
+
+    @Test
+    fun leavingTheCardStopsStatusRetriesUntilItIsActiveAgain() = runTest {
+        val request = ConversationHandoff.Spend(spend, thread)
+        var reads = 0
+        val model =
+            ConversationHandoffModel(
+                this,
+                {
+                    if (++reads == 1) throw ApiFailure.Http(503, null, null, retryAfterSeconds = 5)
+                    HandoffResult(HandoffStatus.Pending)
+                },
+                ChatActionContinuation(TestChatComposerService()),
+                {},
+                { throw it },
+                {},
+            )
+        model.activate(request)
+        runCurrent()
+        assertEquals(true, model.state.value[request]?.busy)
+        model.deactivate(request)
+        advanceUntilIdle()
+        assertEquals(1, reads)
+
+        model.activate(request)
+        runCurrent()
+        assertEquals(2, reads)
+        assertEquals(HandoffStatus.Pending, model.state.value[request]?.result?.status)
+    }
+
+    @Test
+    fun consentRechecksTransientStatusButDoesNotReplayAnUnconfirmedSend() = runTest {
+        val request = ConversationHandoff.Consent(consent, thread, state)
+        val sent = mutableListOf<SendRequestVariant1>()
+        val composer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun observeInput(threadId: String, eventId: String) =
+                    InputObservation(threadId, eventId, null)
+
+                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                    sent += request
+                    throw ApiFailure.Http(503, null, null, null)
+                }
+            }
+        var reads = 0
+        val model =
+            ConversationHandoffModel(
+                this,
+                {
+                    if (++reads == 2) throw ApiFailure.Http(503, null, null, retryAfterSeconds = 1)
+                    HandoffResult(HandoffStatus.Authorized, authorizationId = authorization)
+                },
+                ChatActionContinuation(composer),
+                {},
+                { throw it },
+                {},
+            )
+        model.activate(request)
+        runCurrent()
+        model.continueConsent(request, "Please continue")
+        runCurrent()
+        assertEquals(0, sent.size)
+        advanceTimeBy(1_000)
+        runCurrent()
+        advanceUntilIdle()
+
+        assertEquals(3, reads)
+        assertEquals(listOf(authorization), sent.map { it.clientEventId })
+        assertEquals(true, model.state.value[request]?.followupUnconfirmed)
+    }
+
+    @Test
     fun consentWaitsForVerifiedStatusAndUsesTheSameInputIdentity() = runTest {
         val request = ConversationHandoff.Consent(consent, thread, state)
         val sent = mutableListOf<SendRequestVariant1>()
@@ -139,7 +244,7 @@ class ConversationHandoffTest {
                 { throw it },
                 {},
             )
-        restored.refresh(request)
+        restored.activate(request)
         runCurrent()
         assertEquals(HandoffStatus.Continued, restored.state.value[request]?.result?.status)
         assertEquals(1, sent.size)

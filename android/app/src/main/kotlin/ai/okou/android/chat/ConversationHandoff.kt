@@ -8,11 +8,14 @@ import ai.okou.android.api.generated.WalletConnectStatusVariant2
 import ai.okou.android.api.generated.WalletConnectStatusVariant2Status
 import ai.okou.android.api.generated.WalletSpendStatusRequest
 import ai.okou.android.api.generated.WalletSpendStatusStatus
+import ai.okou.android.api.readWithBoundedRetry
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 internal sealed interface ConversationHandoff {
@@ -149,7 +152,8 @@ internal class ConversationHandoffModel(
         }
     }
 
-    fun refresh(request: ConversationHandoff) {
+    private fun refresh(request: ConversationHandoff) {
+        if (request !in active) return
         val entry = mutable.value[request] ?: Entry()
         if (entry.result?.status == HandoffStatus.Continued) return
         if (entry.busy) {
@@ -159,16 +163,18 @@ internal class ConversationHandoffModel(
         put(request, entry.copy(busy = true, failed = false, followupUnconfirmed = false))
         scope.launch {
             try {
-                val result = read(request)
                 val checked =
-                    if (
-                        request is ConversationHandoff.Consent &&
-                            result.authorizationId?.let {
-                                continuation.isRecorded(request.threadId, it)
-                            } == true
-                    )
-                        result.copy(status = HandoffStatus.Continued)
-                    else result
+                    readWithBoundedRetry({ scope.isActive && request in active }) {
+                        val result = read(request)
+                        if (
+                            request is ConversationHandoff.Consent &&
+                                result.authorizationId?.let {
+                                    continuation.isRecorded(request.threadId, it)
+                                } == true
+                        )
+                            result.copy(status = HandoffStatus.Continued)
+                        else result
+                    }
                 put(request, Entry(checked))
                 if (
                     request is ConversationHandoff.Plan &&
@@ -176,6 +182,9 @@ internal class ConversationHandoffModel(
                         entry.result != checked
                 )
                     onPlanChanged()
+            } catch (cancelled: CancellationException) {
+                put(request, entry)
+                throw cancelled
             } catch (failure: ApiFailure) {
                 fail(request, entry, failure)
             } finally {
@@ -191,7 +200,7 @@ internal class ConversationHandoffModel(
         put(request, entry.copy(busy = true, failed = false, followupUnconfirmed = false))
         scope.launch {
             try {
-                val verified = read(request)
+                val verified = readWithBoundedRetry({ scope.isActive }) { read(request) }
                 if (verified.authorizationId != id || verified.status != HandoffStatus.Authorized) {
                     put(request, Entry(verified))
                 } else if (continuation.send(request.threadId, id, prompt)) {

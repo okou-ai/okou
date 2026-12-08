@@ -165,6 +165,24 @@ class WorkspaceConversationActionCardTest {
     }
 
     @Test
+    fun spendApprovalCanOpenInLinkWhenTheChatHasNoStatus() {
+        ChatListApiFixture().use { fixture ->
+            val url = "https://app.link.com/activity/approve/example?signature=a%2Bb_%2f"
+            fixture.commandResponse = { request ->
+                if (request.path == "/api/wallet/spend/status")
+                    jsonResponse("""{"status":"unavailable"}""")
+                else null
+            }
+            render(fixture, "[Review purchase]($url)")
+            waitFor("Unable to check authorization.")
+            tap("Open in browser")
+            val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+            assertEquals(Intent.ACTION_VIEW, intent.action)
+            assertEquals(url, intent.dataString)
+        }
+    }
+
+    @Test
     fun narrowLargeTextResetConfirmsTheExactAccountAndRechecksWithTheOriginalKey() {
         ChatListApiFixture().use { fixture ->
             val writes = CopyOnWriteArrayList<Pair<String, String>>()
