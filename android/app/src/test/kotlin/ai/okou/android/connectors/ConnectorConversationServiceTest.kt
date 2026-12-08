@@ -114,6 +114,25 @@ class ConnectorConversationServiceTest {
         }
     }
 
+    @Test
+    fun permissionReadsAndWritesUseTheServersActiveGrants() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            // The server clock is behind the device and the server still reports an active grant.
+            val active =
+                """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:read","action":"allow","expiresAt":"2000-01-01T01:00:00Z"}]}"""
+            server.enqueue(json(active))
+            server.enqueue(json(active))
+            ApiClient(server.url("/"), { "workspace-token" }, version = "1.0.0").use { api ->
+                val service = ConnectorService(api).conversation
+                val observed = service.grants("github")
+                val saved =
+                    service.patch("github", listOf("repo:read"), true, PermissionDuration.Hour)
+                assertEquals(List(2) { mapOf("repo:read" to true) }, listOf(observed, saved))
+            }
+        }
+    }
+
     private fun account(targetId: String) =
         """{"missingRequiredFields":[],"configuredFieldKeys":[],"id":"$id","target":{"kind":"custom","customConnectorId":"$targetId"},"authMethod":"manual","displayName":"Shared calendar","isDefault":false,"externalId":null,"externalUsername":null,"externalEmail":null,"oauthScopes":null,"connectionStatus":"connected","reconnectReason":null,"tokenExpiresAt":null,"createdAt":"2026-12-08T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z"}"""
 

@@ -50,12 +50,13 @@ class ScreenshotScenario {
             "I need permission to read the repository and its project channel.\n\n[Review permissions]($action)"
         val grants = ConcurrentHashMap(mapOf("github" to "repo:read", "slack" to "messages:read"))
         val writes = CopyOnWriteArrayList<String>()
+        // The fake server's clock is behind the device. It returns only active grants.
         fun rules(slug: String): String {
             val permission = grants[slug]
             val values =
                 if (permission == null) "[]"
                 else
-                    """[{"permission":"$permission","action":"allow","expiresAt":"2099-01-01T00:00:00Z"}]"""
+                    """[{"permission":"$permission","action":"allow","expiresAt":"2000-01-01T01:00:00Z"}]"""
             return """{"target":{"kind":"builtin","connectorSlug":"$slug"},"grants":$values}"""
         }
         fixture.commandResponse = { request ->

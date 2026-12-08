@@ -38,8 +38,6 @@ import ai.okou.android.api.generated.connectorPermissionGrants
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.PermissionDuration
 import java.util.Locale
-import kotlin.time.Clock
-import kotlin.time.Instant
 
 internal data class MemberApprovalReview(val label: String, val enabled: Boolean)
 
@@ -155,7 +153,7 @@ internal class ConnectorConversationService(private val api: ApiClient) {
                     ),
                 )
             }
-            .activeGrants(slug)
+            .grantDecisions(slug)
 
     suspend fun permissionReview(slug: String): ConnectorPermissionReview {
         val metadata = api.read { connectorPermissions(it, slug) }.permissions
@@ -205,24 +203,16 @@ internal class ConnectorConversationService(private val api: ApiClient) {
                     ),
                 )
             }
-            .activeGrants(slug)
+            .grantDecisions(slug)
     }
 
-    private fun ConnectorPermissionGrants.activeGrants(slug: String): Map<String, Boolean> {
+    private fun ConnectorPermissionGrants.grantDecisions(slug: String): Map<String, Boolean> {
         if ((target as? ConnectorPermissionGrantsTargetVariant1)?.connectorSlug != slug) {
             throw ApiFailure.IncompatibleResponse()
         }
-        val now = Clock.System.now()
-        return grants
-            .filter {
-                val expiresAt = it.expiresAt ?: return@filter true
-                val expires =
-                    runCatching { Instant.parse(expiresAt) }.getOrNull()
-                        ?: throw ApiFailure.IncompatibleResponse()
-                expires > now
-            }
-            .associate {
-                it.permission to (it.action == ConnectorPermissionGrantsGrantsItemAction.ALLOW)
-            }
+        // Reads and writes return the server's active permission snapshot.
+        return grants.associate {
+            it.permission to (it.action == ConnectorPermissionGrantsGrantsItemAction.ALLOW)
+        }
     }
 }

@@ -696,8 +696,9 @@ Show single permissions with their connector, permission, and any method,
 path and reason. Group a batch review by connector in the adaptive sheet.
 Show existing explicit decisions. Let the user choose one hour, 24 hours,
 seven days or always for an allow request. Deny requests have no duration
-selector. Save only the reviewed permission rules. Use one review and
-confirmation for the batch and retain confirmed groups during retry.
+selector. Use the server's active permission snapshot and save only the
+reviewed rules. Use one review and confirmation for the batch and retain
+confirmed groups during retry.
 
 When the user chooses Continue on an already satisfied account or permission
 request, refresh the policy. If a write is needed, show the updated review and
