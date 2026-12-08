@@ -25,7 +25,7 @@ import {
   useSet,
 } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Button, DialogBody, LoadErrorRow } from "@okouai/ui";
+import { DialogBody, LoadErrorRow } from "@okouai/ui";
 import {
   remoteResource$,
   closeRemoteResource$,
@@ -232,13 +232,6 @@ function RemoteResourceSummary() {
         onClose={close}
       >
         <PrivateNetworkReadOnlyFields resource={network} />
-        <RemoteDialogFooter>
-          <Button type="button" variant="outline" onClick={close}>
-            {t(($) => {
-              return $.privateNetworkSettings.close;
-            })}
-          </Button>
-        </RemoteDialogFooter>
       </RemoteEditorFrame>
     );
   }

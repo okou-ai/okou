@@ -5811,7 +5811,6 @@
   },
   "privateNetworkSettings": {
     "cancelReplacement": "Ersetzen abbrechen",
-    "close": "Schließen",
     "discard": "Änderungen verwerfen",
     "discardDescription": "Deine Änderungen wurden nicht gespeichert.",
     "discardTitle": "Änderungen verwerfen?",

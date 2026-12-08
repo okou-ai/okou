@@ -5878,7 +5878,6 @@
   },
   "privateNetworkSettings": {
     "cancelReplacement": "Annuler le remplacement",
-    "close": "Fermer",
     "discard": "Abandonner les modifications",
     "discardDescription": "Vos modifications n’ont pas été enregistrées.",
     "discardTitle": "Abandonner les modifications ?",

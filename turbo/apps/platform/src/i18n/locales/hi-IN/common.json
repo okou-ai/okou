@@ -5811,7 +5811,6 @@
   },
   "privateNetworkSettings": {
     "cancelReplacement": "बदलना रद्द करें",
-    "close": "बंद करें",
     "discard": "बदलाव छोड़ें",
     "discardDescription": "आपके बदलाव सेव नहीं हुए हैं।",
     "discardTitle": "बदलाव छोड़ दें?",

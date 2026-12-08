@@ -1,6 +1,7 @@
 import type { ReactNode, Ref } from "react";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
+import { Lock, Trash2 } from "lucide-react";
 import {
   Button,
   Dialog,
@@ -49,42 +50,51 @@ export function PrivateNetworkCredentials({
   const { t } = useTranslation();
   const mount = useSet(mountPrivateNetworkSettingsCredentials$);
   return (
-    <section className="grid gap-4">
-      <div className="flex items-center justify-between gap-4">
-        <div className="grid gap-1">
-          <h3 className="text-sm font-medium">
-            {t(($) => {
-              return $.remoteControlSetup.networkCredentials;
-            })}
-          </h3>
-          {!replacing && (
-            <p className="text-sm text-muted-foreground">
+    <section className="grid gap-2">
+      <h3 className="text-sm font-medium text-foreground">
+        {t(($) => {
+          return $.remoteControlSetup.networkCredentials;
+        })}
+      </h3>
+      <div className="overflow-hidden rounded-xl border border-divider bg-gray-50">
+        <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+          <div className="flex min-w-0 items-center gap-2 text-sm text-foreground">
+            <Lock
+              size={14}
+              className="shrink-0 text-muted-foreground"
+              aria-hidden
+            />
+            <span className="truncate">
               {t(($) => {
                 return $.remoteControlSetup.securelySaved;
               })}
-            </p>
-          )}
+            </span>
+          </div>
+          <Button
+            type="button"
+            variant="quiet"
+            size="sm"
+            className="h-7 px-2 text-xs font-medium text-brand-text hover:text-brand-text"
+            onClick={() => {
+              return onReplace(!replacing);
+            }}
+          >
+            {t(($) => {
+              return replacing
+                ? $.privateNetworkSettings.cancelReplacement
+                : $.privateNetworkSettings.replace;
+            })}
+          </Button>
         </div>
-        <Button
-          type="button"
-          variant={replacing ? "quiet" : "outline"}
-          size="sm"
-          onClick={() => {
-            return onReplace(!replacing);
-          }}
-        >
-          {t(($) => {
-            return replacing
-              ? $.privateNetworkSettings.cancelReplacement
-              : $.privateNetworkSettings.replace;
-          })}
-        </Button>
+        {replacing && (
+          <div
+            ref={mount}
+            className="grid gap-4 border-t border-divider bg-card p-3.5"
+          >
+            {children}
+          </div>
+        )}
       </div>
-      {replacing && (
-        <div ref={mount} className="grid gap-4">
-          {children}
-        </div>
-      )}
     </section>
   );
 }
@@ -107,63 +117,68 @@ export function PrivateNetworkSettingsFooter({
     resource.kind === "cloudflare" &&
     Boolean(resource.config.customConnectors?.length);
   const inUse = privateNetworkHostCount(resource.config) > 0 || hasConnectors;
+  const inUseReason = inUse
+    ? t(($) => {
+        return hasConnectors ? $.cloudflareAccess.inUse : $.vnc.native.inUse;
+      })
+    : undefined;
   return (
     <>
-      <RemoteDialogFooter>
-        <Button
-          type="button"
-          variant="quiet"
-          className="mr-auto text-destructive"
-          disabled={busy || inUse}
-          aria-description={
-            inUse
-              ? t(($) => {
-                  return hasConnectors
-                    ? $.cloudflareAccess.inUse
-                    : $.vnc.native.inUse;
-                })
-              : undefined
-          }
-          onClick={() => {
-            detach(
-              request(
-                resource.kind === "tailscale"
-                  ? {
-                      type: "delete",
-                      provider: "tailscale",
-                      config: resource.config,
-                    }
-                  : {
-                      type: "delete",
-                      provider: "cloudflare",
-                      config: resource.config,
-                    },
-                signal,
-              ),
-              Reason.DomCallback,
-            );
-          }}
-        >
-          {t(($) => {
-            return $.remoteControlSetup.deleteNetwork;
-          })}
-        </Button>
-        <Button type="button" variant="outline" disabled={busy} onClick={close}>
-          {t(($) => {
-            return $.cloudflareAccess.cancel;
-          })}
-        </Button>
-        <Button
-          type="submit"
-          disabled={disabled || !status.dirty || !status.valid}
-        >
-          {t(($) => {
-            return busy
-              ? $.connectors.actions.saving
-              : $.privateNetworkSettings.saveChanges;
-          })}
-        </Button>
-      </RemoteDialogFooter>
+      <div className="grid shrink-0 gap-2">
+        <RemoteDialogFooter>
+          <Button
+            type="button"
+            variant="quiet"
+            className="mr-auto -ml-2 px-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+            disabled={busy || inUse}
+            aria-description={inUseReason}
+            onClick={() => {
+              detach(
+                request(
+                  resource.kind === "tailscale"
+                    ? {
+                        type: "delete",
+                        provider: "tailscale",
+                        config: resource.config,
+                      }
+                    : {
+                        type: "delete",
+                        provider: "cloudflare",
+                        config: resource.config,
+                      },
+                  signal,
+                ),
+                Reason.DomCallback,
+              );
+            }}
+          >
+            <Trash2 size={14} aria-hidden />
+            {t(($) => {
+              return $.remoteControlSetup.deleteNetwork;
+            })}
+          </Button>
+          <Button type="button" variant="quiet" disabled={busy} onClick={close}>
+            {t(($) => {
+              return $.cloudflareAccess.cancel;
+            })}
+          </Button>
+          <Button
+            type="submit"
+            disabled={disabled || !status.dirty || !status.valid}
+          >
+            {t(($) => {
+              return busy
+                ? $.connectors.actions.saving
+                : $.privateNetworkSettings.saveChanges;
+            })}
+          </Button>
+        </RemoteDialogFooter>
+        {inUseReason && (
+          <p className="text-xs leading-5 text-muted-foreground">
+            {inUseReason}
+          </p>
+        )}
+      </div>
       <PrivateNetworkDiscardDialog />
     </>
   );
@@ -240,17 +255,24 @@ export function PrivateNetworkReadOnlyFields({
         disabled
         standard
       />
-      <div className="grid gap-1 text-sm">
-        <h3 className="font-medium">
+      <div className="grid gap-2 text-sm">
+        <h3 className="font-medium text-foreground">
           {t(($) => {
             return $.remoteControlSetup.networkCredentials;
           })}
         </h3>
-        <p className="text-muted-foreground">
-          {t(($) => {
-            return $.remoteControlSetup.securelySaved;
-          })}
-        </p>
+        <div className="flex items-center gap-2 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5 text-foreground">
+          <Lock
+            size={14}
+            className="shrink-0 text-muted-foreground"
+            aria-hidden
+          />
+          <span>
+            {t(($) => {
+              return $.remoteControlSetup.securelySaved;
+            })}
+          </span>
+        </div>
       </div>
       {resource.kind === "tailscale" && (
         <label className="grid gap-2 text-sm font-medium">

@@ -106,16 +106,32 @@ export function RemoteNetworkConnections({
       {showHeading && (
         <h3
           className={
-            standard ? "text-sm font-medium" : "text-base font-semibold"
+            standard
+              ? "flex items-center gap-2 text-sm font-medium"
+              : "text-base font-semibold"
           }
         >
           {t(($) => {
             return $.remoteControlSetup.linkedConnections;
           })}
+          {standard && hosts.length > 0 && (
+            <span
+              aria-hidden
+              className="rounded-full border border-divider bg-gray-50 px-2 text-xs font-medium tabular-nums text-muted-foreground"
+            >
+              {hosts.length}
+            </span>
+          )}
         </h3>
       )}
       {hosts.length === 0 && !config.customConnectors?.length && (
-        <p className="text-sm text-muted-foreground">
+        <p
+          className={
+            standard
+              ? "rounded-xl border border-dashed border-control-border/80 bg-gray-50 px-4 py-6 text-center text-sm text-muted-foreground"
+              : "text-sm text-muted-foreground"
+          }
+        >
           {t(($) => {
             return standard
               ? $.privateNetworkSettings.noConnections
@@ -128,63 +144,102 @@ export function RemoteNetworkConnections({
           aria-label={t(($) => {
             return $.remoteControlSetup.linkedConnections;
           })}
-          className="divide-y divide-divider rounded-lg border border-divider"
+          className={
+            standard
+              ? "divide-y divide-divider overflow-hidden rounded-xl border border-divider bg-card"
+              : "divide-y divide-divider rounded-lg border border-divider"
+          }
         >
           {hosts.map((host) => {
             const owned = host.protocol === "ssh" ? ssh : vnc;
             const canOpen =
               owned.state === "hasData" &&
-              owned.data?.some((item) => {
-                return item.id === host.id;
-              });
-            const row = (
-              <>
-                {host.protocol === "ssh" ? (
-                  <Terminal size={16} aria-hidden />
-                ) : (
-                  <Monitor size={16} aria-hidden />
-                )}
-                <span className="min-w-0 flex-1 truncate">
-                  {host.displayName}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {t(($) => {
-                    return host.protocol === "ssh" ? $.ssh.label : $.vnc.label;
-                  })}
-                </span>
-              </>
-            );
-            const rowClass =
-              "flex min-w-0 items-center gap-3 rounded-lg px-3 py-2 text-sm";
+              Boolean(
+                owned.data?.some((item) => {
+                  return item.id === host.id;
+                }),
+              );
             return (
-              <li
+              <RemoteNetworkConnectionItem
                 key={`${host.protocol}:${host.id}`}
-                aria-label={host.displayName}
-              >
-                {canOpen ? (
-                  <NetworkConnectionLink
-                    params={params}
-                    host={host}
-                    standard={standard}
-                    className={rowClass}
-                  >
-                    {row}
-                    <ChevronRight
-                      size={14}
-                      aria-hidden
-                      className="text-muted-foreground"
-                    />
-                  </NetworkConnectionLink>
-                ) : (
-                  <div className={rowClass}>{row}</div>
-                )}
-              </li>
+                host={host}
+                canOpen={canOpen}
+                params={params}
+                standard={standard}
+              />
             );
           })}
         </ul>
       )}
       <CloudflareConnectorReferences config={config} />
     </section>
+  );
+}
+
+function RemoteNetworkConnectionItem({
+  host,
+  canOpen,
+  params,
+  standard,
+}: {
+  readonly host: {
+    readonly protocol: "ssh" | "vnc";
+    readonly id: string;
+    readonly displayName: string;
+  };
+  readonly canOpen: boolean;
+  readonly params: URLSearchParams;
+  readonly standard: boolean;
+}) {
+  const { t } = useTranslation();
+  const row = (
+    <>
+      <span
+        className={
+          standard
+            ? "flex size-8 shrink-0 items-center justify-center rounded-lg border border-divider bg-gray-50 text-foreground"
+            : "contents"
+        }
+      >
+        {host.protocol === "ssh" ? (
+          <Terminal size={16} aria-hidden />
+        ) : (
+          <Monitor size={16} aria-hidden />
+        )}
+      </span>
+      <span className="min-w-0 flex-1 truncate font-medium">
+        {host.displayName}
+      </span>
+      <span className="text-xs text-muted-foreground">
+        {t(($) => {
+          return host.protocol === "ssh" ? $.ssh.label : $.vnc.label;
+        })}
+      </span>
+    </>
+  );
+  const rowClass = standard
+    ? "flex min-w-0 items-center gap-3 px-3.5 py-2.5 text-sm"
+    : "flex min-w-0 items-center gap-3 rounded-lg px-3 py-2 text-sm";
+  return (
+    <li aria-label={host.displayName}>
+      {canOpen ? (
+        <NetworkConnectionLink
+          params={params}
+          host={host}
+          standard={standard}
+          className={rowClass}
+        >
+          {row}
+          <ChevronRight
+            size={14}
+            aria-hidden
+            className="text-muted-foreground"
+          />
+        </NetworkConnectionLink>
+      ) : (
+        <div className={rowClass}>{row}</div>
+      )}
+    </li>
   );
 }
 

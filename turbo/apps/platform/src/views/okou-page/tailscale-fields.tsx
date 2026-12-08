@@ -95,15 +95,21 @@ export function TailscaleCredentials({
 export function TailscaleTags({
   config,
   disabled = false,
+  hideLabel = false,
 }: {
   readonly config: TailscaleConfig | null;
   readonly disabled?: boolean;
+  readonly hideLabel?: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <div className="grid gap-2">
       <label className="grid gap-2">
-        <span className="text-sm font-medium text-foreground">
+        <span
+          className={
+            hideLabel ? "sr-only" : "text-sm font-medium text-foreground"
+          }
+        >
           {t(($) => {
             return $.remoteControlSetup.allowedTags;
           })}
