@@ -31,9 +31,14 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
     val entries by model.state.collectAsStateWithLifecycle()
     val entry = entries[request] ?: ConversationHandoffModel.Entry(busy = true)
     val status = entry.result?.status
-    val spendWithoutStatus =
-        request is ConversationHandoff.Spend &&
-            (status == HandoffStatus.Unavailable || status == null && entry.failed)
+    val canOpenProviderWithoutStatus =
+        when (status) {
+            null ->
+                entry.failed &&
+                    (request is ConversationHandoff.Consent || request is ConversationHandoff.Spend)
+            HandoffStatus.Unavailable -> request is ConversationHandoff.Spend
+            else -> false
+        }
     val context = LocalContext.current
     var browserFailed by remember(request) { mutableStateOf(false) }
     val callback = stringResource(R.string.handoff_wallet_callback)
@@ -47,7 +52,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
     val notice =
         when {
             entry.failed && request is ConversationHandoff.Plan -> R.string.recovery_read_failed
-            entry.failed || spendWithoutStatus -> R.string.handoff_wallet_check_failed
+            entry.failed || canOpenProviderWithoutStatus -> R.string.handoff_wallet_check_failed
             entry.followupUnconfirmed -> R.string.chat_remote_followup_unconfirmed
             status == HandoffStatus.Pending && request is ConversationHandoff.Spend ->
                 R.string.handoff_wallet_spend_pending
@@ -77,7 +82,7 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
             when {
                 entry.followupUnconfirmed -> R.string.chat_remote_retry_followup
                 status == HandoffStatus.Authorized -> R.string.recovery_continue
-                spendWithoutStatus -> R.string.artifact_open_website
+                canOpenProviderWithoutStatus -> R.string.artifact_open_website
                 status != HandoffStatus.Open && status != HandoffStatus.Pending -> null
                 request is ConversationHandoff.Plan -> R.string.handoff_plan_compare
                 request is ConversationHandoff.Consent -> R.string.handoff_wallet_authorize

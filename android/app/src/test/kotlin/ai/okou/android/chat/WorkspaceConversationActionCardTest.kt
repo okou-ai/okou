@@ -165,6 +165,28 @@ class WorkspaceConversationActionCardTest {
     }
 
     @Test
+    fun walletConsentCanOpenInLinkAfterStatusRetriesAreExhausted() {
+        ChatListApiFixture().use { fixture ->
+            val url = "https://login.link.com/auth?scope=userinfo%3Aread&state=${"a".repeat(43)}"
+            val reads = AtomicInteger()
+            fixture.commandResponse = { request ->
+                if (request.path == "/api/wallet/connect/status") {
+                    reads.incrementAndGet()
+                    MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+                } else null
+            }
+            render(fixture, "[Authorize Link Wallet]($url)")
+            waitFor("Unable to check authorization.")
+            assertEquals(3, reads.get())
+            compose.onNodeWithText("Continue").assertDoesNotExist()
+            tap("Open in browser")
+            val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+            assertEquals(Intent.ACTION_VIEW, intent.action)
+            assertEquals(url, intent.dataString)
+        }
+    }
+
+    @Test
     fun spendApprovalCanOpenInLinkWhenTheChatHasNoStatus() {
         ChatListApiFixture().use { fixture ->
             val url = "https://app.link.com/activity/approve/example?signature=a%2Bb_%2f"
