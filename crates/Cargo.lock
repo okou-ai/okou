@@ -4162,7 +4162,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.259.7"
+version = "0.259.8"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4236,7 +4236,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.29.12"
+version = "0.29.13"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4308,7 +4308,7 @@ dependencies = [
 
 [[package]]
 name = "runner-lifecycle"
-version = "0.19.28"
+version = "0.19.29"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4517,7 +4517,7 @@ dependencies = [
 
 [[package]]
 name = "runner-storage"
-version = "0.13.9"
+version = "0.13.10"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4562,7 +4562,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.32.12"
+version = "0.32.13"
 dependencies = [
  "api-contracts",
  "async-trait",

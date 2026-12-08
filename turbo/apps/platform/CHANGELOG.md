@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1238.1](https://github.com/okou-ai/okou/compare/app-v0.1238.0...app-v0.1238.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **app:** remove capability tray scroll snap and keep scrollbar above composer ([#54986](https://github.com/okou-ai/okou/issues/54986)) ([0f110cd](https://github.com/okou-ai/okou/commit/0f110cdd714cce6f20ad55c7e8d9307c687d6d9a))
+* **app:** skip thread workspace fetch before optimistic creation settles ([#54982](https://github.com/okou-ai/okou/issues/54982)) ([3254f9e](https://github.com/okou-ai/okou/commit/3254f9e9c5fa475363e326ca9118102f06e16f4c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.176.0
+    * @okouai/core bumped to 8.922.4
+    * @okouai/ui bumped to 1.27.4
+
 ## [0.1238.0](https://github.com/okou-ai/okou/compare/app-v0.1237.2...app-v0.1238.0) (2026-12-08)
 
 

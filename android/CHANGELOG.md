@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.99.0](https://github.com/okou-ai/okou/compare/android-v0.98.1...android-v0.99.0) (2026-12-08)
+
+
+### Features
+
+* **android:** add conversation remote device approval cards ([#54919](https://github.com/okou-ai/okou/issues/54919)) ([e5bf8de](https://github.com/okou-ai/okou/commit/e5bf8de84bb42054544f3052bb6d1806caba388d))
+
+
+### Bug Fixes
+
+* **android:** synchronize native scrolling in screenshot recipes ([#54969](https://github.com/okou-ai/okou/issues/54969)) ([aaa5359](https://github.com/okou-ai/okou/commit/aaa535914ec2fa3bb53965bf01594f426f2534b7))
+* **android:** unify settings diagnostics and detail layouts ([#54925](https://github.com/okou-ai/okou/issues/54925)) ([278da4c](https://github.com/okou-ai/okou/commit/278da4c3cc941f6a4438b7437d2c2a2d9ce6b657))
+
 ## [0.98.1](https://github.com/okou-ai/okou/compare/android-v0.98.0...android-v0.98.1) (2026-12-08)
 
 
