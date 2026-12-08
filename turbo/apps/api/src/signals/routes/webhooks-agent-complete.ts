@@ -116,17 +116,6 @@ const completeAgentRunRoute$ = command(
         ),
       );
     }
-    if (result.status === 200) {
-      set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
-      set(
-        scheduleWorkflowProgress$,
-        result.workflowCompletionEventId,
-        result.sideEffects,
-        signal,
-      );
-    }
-    signal.throwIfAborted();
-
     if (result.status === 200 && result.sideEffects?.kind === "terminal") {
       // Delivery failures are logged, never retried: the completion is still
       // acknowledged so the runner does not resend it.
@@ -140,6 +129,16 @@ const completeAgentRunRoute$ = command(
           error: chatCallback.error,
         });
       }
+
+      // Schedule released-slot picks after the terminal chat event lands so a
+      // queued follow-up in the same thread observes run.completed / run.failed.
+      set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
+      set(
+        scheduleWorkflowProgress$,
+        result.workflowCompletionEventId,
+        result.sideEffects,
+        signal,
+      );
 
       const backgroundSignal = new AbortController().signal;
       waitUntil(
@@ -157,18 +156,27 @@ const completeAgentRunRoute$ = command(
           },
         ),
       );
-    } else if (result.status === 200 && result.sideEffects) {
-      waitUntil(
-        tapError(
-          set(dispatchCompleteSideEffects$, result.sideEffects, signal),
-          (error) => {
-            L.error("dispatchCompleteSideEffects failed", {
-              runId: result.sideEffects?.runId,
-              error,
-            });
-          },
-        ),
+    } else if (result.status === 200) {
+      set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
+      set(
+        scheduleWorkflowProgress$,
+        result.workflowCompletionEventId,
+        result.sideEffects,
+        signal,
       );
+      if (result.sideEffects) {
+        waitUntil(
+          tapError(
+            set(dispatchCompleteSideEffects$, result.sideEffects, signal),
+            (error) => {
+              L.error("dispatchCompleteSideEffects failed", {
+                runId: result.sideEffects?.runId,
+                error,
+              });
+            },
+          ),
+        );
+      }
     }
 
     return {

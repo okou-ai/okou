@@ -4,25 +4,24 @@ import {
   asc,
   desc,
   eq,
-  exists,
-  inArray,
   gt,
-  lt,
+  isNotNull,
   ne,
   notExists,
-  or,
+  sql,
 } from "drizzle-orm";
-import { alias, QueryBuilder } from "drizzle-orm/pg-core";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import { performance } from "node:perf_hooks";
 import {
-  CHAT_EVENT_TYPES,
   chatEventCompatibilityRole,
   type ChatEventType,
 } from "@okouai/api-contracts/contracts/chat-events";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { presentationPreferencePrompt } from "@okouai/core/presentation-generation-instructions";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { chatEvents } from "@okouai/db/schema/chat-event";
+import {
+  chatEventTerminalPredicate,
+  chatEvents,
+} from "@okouai/db/schema/chat-event";
 import { now } from "../../../lib/time";
 import { db$ } from "../../external/db";
 import type { ApiDispatchTimingCollector } from "../api-dispatch-timing.service";
@@ -35,11 +34,7 @@ import {
   requiredUserMessageForEvent,
 } from "../chat-user-message.service";
 import { visibleChatEventCondition } from "../chat-event-visibility.service";
-import {
-  chatEventTextCondition,
-  chatEventTypeIn,
-  runOwnedChatEventCondition,
-} from "../chat-event-type.service";
+import { chatEventTextCondition } from "../chat-event-type.service";
 import { isWebChatContextType } from "../chat-queued-event.service";
 import type { PickedThreadInputEvent } from "./types";
 
@@ -48,7 +43,7 @@ type IncompletePromptEvent = Pick<
   "chatThreadId" | "contextType" | "preparation"
 >;
 
-type IncompleteRunStatus = "cancelled" | "failed" | "timeout";
+type IncompleteRunStatus = "cancelled" | "failed";
 
 interface IncompleteRoundEvent {
   readonly eventType: ChatEventType;
@@ -93,8 +88,16 @@ interface IncompleteRound extends IncompleteRoundSelection {
   readonly events: IncompleteRoundEvent[];
 }
 
-function isIncompleteRunStatus(value: string): value is IncompleteRunStatus {
-  return value === "cancelled" || value === "failed" || value === "timeout";
+function incompleteRunStatusFromTerminalEvent(
+  eventType: ChatEventType,
+): IncompleteRunStatus {
+  if (eventType === "run.cancelled") {
+    return "cancelled";
+  }
+  if (eventType === "run.failed") {
+    return "failed";
+  }
+  throw new Error(`Unexpected incomplete terminal event type: ${eventType}`);
 }
 
 function buildWebChatIncompleteContext(
@@ -128,7 +131,7 @@ function buildWebChatIncompleteContext(
     "# Incomplete Rounds Context",
     "",
     "The rounds below were sent in this thread but their runs did not complete",
-    "(cancelled, failed, or timed out), so the CLI session history does not",
+    "(cancelled or failed), so the CLI session history does not",
     "contain them. Treat them as part of the conversation you are having with",
     "the user. RELATIVE_INDEX 0 is the most recent incomplete round.",
     "",
@@ -147,58 +150,28 @@ function truncateIncomplete(value: string): string {
 
 const INCOMPLETE_EVENT_CHAR_CAP = 4000;
 
-function recentRoundAnchors(event: IncompletePromptEvent) {
+function recentTerminalEvents(event: IncompletePromptEvent) {
   const query = new QueryBuilder();
-  const anchor = alias(chatEvents, "incomplete_anchor");
-  const sameRunEvents = and(
-    eq(chatEvents.chatThreadId, event.chatThreadId),
-    eq(chatEvents.runId, anchor.runId),
-    runOwnedChatEventCondition(),
-  );
-  return query.$with("incomplete_round_anchors").as(
+  return query.$with("incomplete_terminal_events").as(
     query
       .select({
-        runId: agentRuns.id,
-        status: agentRuns.status,
-        firstSeq: anchor.seqId,
+        runId: chatEvents.runId,
+        eventType: chatEvents.eventType,
+        terminalSeq: chatEvents.seqId,
       })
-      .from(anchor)
-      .innerJoin(agentRuns, eq(agentRuns.id, anchor.runId))
+      .from(chatEvents)
       .where(
         and(
-          eq(anchor.chatThreadId, event.chatThreadId),
-          ne(anchor.eventType, "control.interrupt"),
-          inArray(agentRuns.status, [
-            "completed",
-            "cancelled",
-            "failed",
-            "timeout",
-          ]),
-          // Even a revoked first event anchors its Run's chronological position.
-          notExists(
-            query
-              .select({ id: chatEvents.id })
-              .from(chatEvents)
-              .where(and(sameRunEvents, lt(chatEvents.seqId, anchor.seqId))),
-          ),
-          exists(
-            query
-              .select({ id: chatEvents.id })
-              .from(chatEvents)
-              .where(
-                and(
-                  sameRunEvents,
-                  visibleChatEventCondition(),
-                  or(
-                    eq(agentRuns.status, "completed"),
-                    chatEventTypeIn(CHAT_EVENT_TYPES),
-                  ),
-                ),
-              ),
-          ),
+          eq(chatEvents.chatThreadId, event.chatThreadId),
+          isNotNull(chatEvents.runId),
+          chatEventTerminalPredicate(chatEvents.eventType),
         ),
       )
-      .orderBy(desc(anchor.seqId))
+      // Match `idx_chat_events_thread_run_terminal_created` DESC NULLS LAST order.
+      .orderBy(
+        sql`${chatEvents.createdAt} DESC NULLS LAST`,
+        desc(chatEvents.seqId),
+      )
       .limit(INCOMPLETE_ROUND_LIMIT),
   );
 }
@@ -226,46 +199,46 @@ export function createIncompletePrompt(
       return "";
     }
     const db = get(db$);
-    const anchors = recentRoundAnchors(event);
+    const terminals = recentTerminalEvents(event);
     const completedBoundary = new QueryBuilder()
-      .select({ firstSeq: anchors.firstSeq })
-      .from(anchors)
-      .where(eq(anchors.status, "completed"))
-      .orderBy(desc(anchors.firstSeq))
+      .select({ terminalSeq: terminals.terminalSeq })
+      .from(terminals)
+      .where(eq(terminals.eventType, "run.completed"))
+      .orderBy(desc(terminals.terminalSeq))
       .limit(1)
       .as("incomplete_completed_boundary");
     const startedAt = performance.now();
     const rows = await db
-      .with(anchors)
+      .with(terminals)
       .select({
-        runId: anchors.runId,
-        status: anchors.status,
+        runId: terminals.runId,
+        terminalEventType: terminals.eventType,
         eventType: chatEvents.eventType,
         content: canonicalChatEventContent(),
         userMessage: canonicalChatEventUserMessage(),
       })
-      .from(anchors)
+      .from(terminals)
       .innerJoin(
         chatEvents,
         and(
           eq(chatEvents.chatThreadId, event.chatThreadId),
-          eq(chatEvents.runId, anchors.runId),
+          eq(chatEvents.runId, terminals.runId),
         ),
       )
       .where(
         and(
-          ne(anchors.status, "completed"),
+          ne(terminals.eventType, "run.completed"),
           notExists(
             new QueryBuilder()
-              .select({ firstSeq: completedBoundary.firstSeq })
+              .select({ terminalSeq: completedBoundary.terminalSeq })
               .from(completedBoundary)
-              .where(gt(completedBoundary.firstSeq, anchors.firstSeq)),
+              .where(gt(completedBoundary.terminalSeq, terminals.terminalSeq)),
           ),
           chatEventTextCondition(),
           visibleChatEventCondition(),
         ),
       )
-      .orderBy(asc(anchors.firstSeq), asc(chatEvents.seqId));
+      .orderBy(asc(terminals.terminalSeq), asc(chatEvents.seqId));
     timing.recordDuration(
       "api_dispatch_prepare_prompt_history_query",
       "nested",
@@ -275,12 +248,15 @@ export function createIncompletePrompt(
     );
     const rounds = new Map<string, IncompleteRound>();
     for (const row of rows) {
-      if (!isIncompleteRunStatus(row.status)) {
-        throw new Error("Unexpected incomplete Run status");
+      if (row.runId === null) {
+        throw new Error("Incomplete terminal event is missing runId");
       }
+      const status = incompleteRunStatusFromTerminalEvent(
+        row.terminalEventType,
+      );
       let round = rounds.get(row.runId);
       if (!round) {
-        round = { runId: row.runId, status: row.status, events: [] };
+        round = { runId: row.runId, status, events: [] };
         rounds.set(row.runId, round);
       }
       round.events.push({

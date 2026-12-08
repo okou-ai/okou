@@ -251,7 +251,6 @@ const cleanupSingleRun$ = command(
       L.debug("Run already transitioned, skipping timeout", { runId: run.id });
       return undefined;
     }
-    set(scheduleReleasedSlotPicks$, committed.releasedSlots, signal);
     const budgetExpired =
       committed.previousStatus === "running" && committed.chatThreadId !== null
         ? await set(
@@ -278,24 +277,30 @@ const cleanupSingleRun$ = command(
       }
     }
 
-    await set(
-      dispatchMaintenanceTerminalSideEffects$,
-      {
-        runId: run.id,
-        orgId: committed.orgId,
-        ...(committed.chatThreadId !== null
-          ? {
-              deliveryNotification: {
-                userId: committed.userId,
-                chatThreadId: committed.chatThreadId,
-                chatEventsAppended: budgetExpired,
-              },
-            }
-          : {}),
-      },
-      signal,
+    const sideEffects = await settle(
+      set(
+        dispatchMaintenanceTerminalSideEffects$,
+        {
+          runId: run.id,
+          orgId: committed.orgId,
+          ...(committed.chatThreadId !== null
+            ? {
+                deliveryNotification: {
+                  userId: committed.userId,
+                  chatThreadId: committed.chatThreadId,
+                  chatEventsAppended: budgetExpired,
+                },
+              }
+            : {}),
+        },
+        signal,
+      ),
     );
     signal.throwIfAborted();
+    set(scheduleReleasedSlotPicks$, committed.releasedSlots, signal);
+    if (!sideEffects.ok) {
+      throw sideEffects.error;
+    }
 
     L.debug("Cleaned up expired run", {
       runId: run.id,

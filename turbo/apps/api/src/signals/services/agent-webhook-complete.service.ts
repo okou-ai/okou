@@ -97,8 +97,8 @@ interface CompletionSuccessResponse {
     readonly success: true;
     readonly status: TerminalStatus;
   };
-  /** Slots the completion transaction released. The caller schedules
-   * `scheduleReleasedSlotPicks$` for them before any side effect. */
+  /** Slots the completion transaction released. Terminal completions persist
+   * their terminal chat event before scheduling `scheduleReleasedSlotPicks$`. */
   readonly releasedSlots: readonly ReleasedRunSlot[];
   readonly sideEffects?: CompleteSideEffectsInput;
   readonly workflowCompletionEventId?: string | null;
