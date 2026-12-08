@@ -1,6 +1,6 @@
 [package]
 name = "guest-agent"
-version = "0.119.3"
+version = "0.119.4"
 edition.workspace = true
 
 [features]

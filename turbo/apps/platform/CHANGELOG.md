@@ -14,6 +14,24 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1238.5](https://github.com/okou-ai/okou/compare/app-v0.1238.4...app-v0.1238.5) (2026-12-08)
+
+
+### Bug Fixes
+
+* **app:** discard stale session output after run completion ([#55012](https://github.com/okou-ai/okou/issues/55012)) ([520b457](https://github.com/okou-ai/okou/commit/520b45704e08373735d518740fedf0b2d5c31c9e))
+* **app:** polish the delivered-deck suggestion chips ([#55026](https://github.com/okou-ai/okou/issues/55026)) ([88ec06d](https://github.com/okou-ai/okou/commit/88ec06d78bf663cb386b2f32518456c1d59f678f))
+* **app:** polish the google drive picker menu and attachment motion ([#55020](https://github.com/okou-ai/okou/issues/55020)) ([9da785e](https://github.com/okou-ai/okou/commit/9da785eecd7fab9ef96ce366922322af62773e7f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.177.0
+    * @okouai/core bumped to 8.922.6
+    * @okouai/ui bumped to 1.27.6
+
 ## [0.1238.4](https://github.com/okou-ai/okou/compare/app-v0.1238.3...app-v0.1238.4) (2026-12-08)
 
 
