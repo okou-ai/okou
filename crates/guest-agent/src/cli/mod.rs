@@ -100,6 +100,7 @@ use heartbeat_monitor::wait_for_heartbeat;
 use process_group::ChildProcessGroup;
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 use std::path::Path;
 use std::pin::Pin;
 use std::process::{ExitStatus, Stdio};
@@ -1464,16 +1465,13 @@ async fn execute_cli_inner(
                                                 pi_rpc_startup_tx.take();
                                                 startup_boundary.discard_remaining();
                                                 active_input_controller.close_terminal();
-                                                exit_state.try_observe(
+                                                if let ControlFlow::Break(error) = exit_state.handle_stdout_ingestion_failure(
                                                     &mut child,
                                                     &active_input_controller,
                                                     &mut termination_runtime,
-                                                )?;
-                                                if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                                     error,
-                                                    exit_state.observed.is_some(),
                                                     termination_deadline.as_mut(),
-                                                ) {
+                                                )? {
                                                     break Err(error);
                                                 }
                                                 continue;
@@ -1488,16 +1486,13 @@ async fn execute_cli_inner(
                                                     .to_string(),
                                             );
                                             active_input_controller.close_terminal();
-                                            exit_state.try_observe(
+                                            if let ControlFlow::Break(error) = exit_state.handle_stdout_ingestion_failure(
                                                 &mut child,
                                                 &active_input_controller,
                                                 &mut termination_runtime,
-                                            )?;
-                                            if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                                 error,
-                                                exit_state.observed.is_some(),
                                                 termination_deadline.as_mut(),
-                                            ) {
+                                            )? {
                                                 break Err(error);
                                             }
                                             continue;
@@ -1516,16 +1511,13 @@ async fn execute_cli_inner(
                                     },
                                     Err(error) => {
                                         active_input_controller.close_terminal();
-                                        exit_state.try_observe(
+                                        if let ControlFlow::Break(error) = exit_state.handle_stdout_ingestion_failure(
                                             &mut child,
                                             &active_input_controller,
                                             &mut termination_runtime,
-                                        )?;
-                                        if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                             error,
-                                            exit_state.observed.is_some(),
                                             termination_deadline.as_mut(),
-                                        ) {
+                                        )? {
                                             break Err(error);
                                         }
                                         continue;
@@ -1553,16 +1545,13 @@ async fn execute_cli_inner(
                                         .to_string(),
                                 );
                                 active_input_controller.close_terminal();
-                                exit_state.try_observe(
+                                if let ControlFlow::Break(error) = exit_state.handle_stdout_ingestion_failure(
                                     &mut child,
                                     &active_input_controller,
                                     &mut termination_runtime,
-                                )?;
-                                if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                     error,
-                                    exit_state.observed.is_some(),
                                     termination_deadline.as_mut(),
-                                ) {
+                                )? {
                                     break Err(error);
                                 }
                                 continue;
@@ -1703,16 +1692,13 @@ async fn execute_cli_inner(
                             pi_rpc_startup_tx.take();
                             let error = pi_rpc::PiRpcStartupBoundary::malformed_record_error();
                             active_input_controller.close_terminal();
-                            exit_state.try_observe(
+                            if let ControlFlow::Break(error) = exit_state.handle_stdout_ingestion_failure(
                                 &mut child,
                                 &active_input_controller,
                                 &mut termination_runtime,
-                            )?;
-                            if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                 error,
-                                exit_state.observed.is_some(),
                                 termination_deadline.as_mut(),
-                            ) {
+                            )? {
                                 break Err(error);
                             }
                         }
@@ -1728,16 +1714,13 @@ async fn execute_cli_inner(
                             }
                             pi_rpc_startup_tx.take();
                             let error = pi_rpc::PiRpcStartupBoundary::missing_error();
-                            exit_state.try_observe(
+                            if let ControlFlow::Break(error) = exit_state.handle_stdout_ingestion_failure(
                                 &mut child,
                                 &active_input_controller,
                                 &mut termination_runtime,
-                            )?;
-                            if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                                 error,
-                                exit_state.observed.is_some(),
                                 termination_deadline.as_mut(),
-                            ) {
+                            )? {
                                 break Err(error);
                             }
                             continue;
@@ -1810,16 +1793,13 @@ async fn execute_cli_inner(
                             }
                         };
 
-                        exit_state.try_observe(
+                        if let ControlFlow::Break(error) = exit_state.handle_stdout_ingestion_failure(
                             &mut child,
                             &active_input_controller,
                             &mut termination_runtime,
-                        )?;
-                        if let Err(error) = termination_runtime.handle_stdout_ingestion_failure(
                             error,
-                            exit_state.observed.is_some(),
                             termination_deadline.as_mut(),
-                        ) {
+                        )? {
                             break Err(error);
                         }
                     }
@@ -2197,6 +2177,29 @@ impl<'a> CliExitState<'a> {
         };
 
         Ok(self.record(status, active_input_controller, termination_runtime))
+    }
+
+    // A probe error propagates out of execution. A break goes through loop teardown.
+    fn handle_stdout_ingestion_failure(
+        &mut self,
+        child: &mut tokio::process::Child,
+        active_input_controller: &ActiveInputController,
+        termination_runtime: &mut CliTerminationRuntime,
+        error: AgentError,
+        termination_deadline: Pin<&mut Sleep>,
+    ) -> Result<ControlFlow<AgentError>, AgentError> {
+        self.try_observe(child, active_input_controller, termination_runtime)?;
+        if self.observed.is_some() {
+            return Ok(ControlFlow::Break(error));
+        }
+
+        let error_log = error.to_string();
+        termination_runtime.begin_control_failure(
+            error,
+            ControlFailure::StdoutIngestionFailed { error: error_log },
+            termination_deadline,
+        );
+        Ok(ControlFlow::Continue(()))
     }
 
     fn record(

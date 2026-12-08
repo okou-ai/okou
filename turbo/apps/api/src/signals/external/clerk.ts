@@ -489,6 +489,52 @@ export async function readClerkInvitationAuthority(
   return result.value;
 }
 
+/** The SDK cannot cancel reads; these authority reads share a real HTTP deadline. */
+export async function verifyClerkComputerUseMembership(
+  identity: {
+    readonly userId: string;
+    readonly orgId: string;
+  },
+  signal: AbortSignal,
+): Promise<boolean> {
+  const deadline = AbortSignal.timeout(3000);
+  const readSignal = AbortSignal.any([signal, deadline]);
+  const context = createClerkReadContext();
+  const result = await settleIncludingAbort(async () => {
+    const query = new URLSearchParams({ user_id: identity.userId, limit: "1" });
+    const membershipsBody = await retryClerkRead(
+      () => {
+        return readClerkAuthorityResource(
+          `organizations/${encodeURIComponent(identity.orgId)}/memberships?${query}`,
+          readSignal,
+        );
+      },
+      context,
+      readSignal,
+    );
+    if (membershipsBody === undefined) {
+      return false;
+    }
+    return computerUseMembershipsSchema
+      .parse(membershipsBody)
+      .data.some((member) => {
+        return member.public_user_data?.user_id === identity.userId;
+      });
+  });
+  signal.throwIfAborted();
+  if (deadline.aborted) {
+    throw new ClerkReadUnavailableError(
+      null,
+      deadline.reason,
+      "deadline_exceeded",
+    );
+  }
+  if (!result.ok) {
+    throw result.error;
+  }
+  return result.value;
+}
+
 /** The SDK cannot cancel reads; these two authority reads share a real HTTP deadline. */
 export async function verifyClerkComputerUseSession(
   identity: {

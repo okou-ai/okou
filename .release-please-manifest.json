@@ -59,5 +59,6 @@
   "crates/rfb-client": "0.25.12",
   "ios": "0.89.1",
   "crates/kerberos-credentials": "0.2.0",
+  "crates/okou-gateway": "0.62.0",
   "desktop": "0.62.0"
 }

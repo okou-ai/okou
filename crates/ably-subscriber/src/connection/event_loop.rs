@@ -11,7 +11,9 @@ use super::auth::exchange_token;
 use super::errors::{
     channel_detached_message, error_or_unknown, protocol_disconnect_reason, protocol_error_message,
 };
-use super::handshake::{encode_attach_for_channel, send_protocol_pong};
+use super::handshake::{
+    encode_attach_for_channel, send_protocol_pong, send_protocol_presence_enter,
+};
 use super::message::{decode_data, message_targets_channel};
 use super::reconnect::{ReconnectContext, ReconnectOutcome, ReconnectTokens, attempt_reconnect};
 use super::session::{SessionState, TokenRenewalFailure};
@@ -77,6 +79,8 @@ pub(crate) struct EventLoopState {
     pub realtime_host: String,
     pub rest_host: String,
     pub heartbeat_interval: Option<Duration>,
+    pub enter_presence: bool,
+    pub next_msg_serial: i64,
     pub http: reqwest::Client,
     pub get_token: Box<dyn Fn() -> TokenFuture + Send + Sync>,
     pub pending_token_renewal: Option<PendingTokenRenewal>,
@@ -124,6 +128,7 @@ async fn run_reconnect_phase<T>(
             realtime_host: &p.realtime_host,
             rest_host: &p.rest_host,
             heartbeat_interval: p.heartbeat_interval,
+            enter_presence: p.enter_presence,
             http: &p.http,
             get_token: p.get_token.as_ref(),
             timing: &p.timing,
@@ -636,6 +641,12 @@ pub(crate) async fn run_event_loop(mut p: EventLoopState, mut close_rx: CloseRec
                     token,
                     transport,
                 }) => {
+                    let resumed = resume_requested
+                        && connected_msg.error.is_none()
+                        && connected_msg.connection_id == previous_connection_id;
+                    if !resumed {
+                        p.next_msg_serial = 0;
+                    }
                     p.session.commit_reconnect_attached(
                         &connected_msg,
                         channel_serial,
@@ -643,12 +654,24 @@ pub(crate) async fn run_event_loop(mut p: EventLoopState, mut close_rx: CloseRec
                         p.timing.token_renewal_margin,
                     );
                     p.transport = Some(transport);
+                    if p.enter_presence {
+                        let client_id = connected_msg
+                            .connection_details
+                            .as_ref()
+                            .and_then(|details| details.client_id.as_deref())
+                            .or_else(|| p.session.client_id())
+                            .map(str::to_owned);
+                        if matches!(
+                            send_presence_enter(&mut p, client_id.as_deref(), &mut close_rx).await,
+                            LoopAction::Stop
+                        ) {
+                            return;
+                        }
+                    }
                     tracing::info!(
                         reconnect_attempt,
                         resume_requested,
-                        resumed = resume_requested
-                            && connected_msg.error.is_none()
-                            && connected_msg.connection_id == previous_connection_id,
+                        resumed,
                         attempt_elapsed_ms = attempt_started_at.elapsed().as_millis(),
                         reconnect_elapsed_ms = reconnect_started_at.elapsed().as_millis(),
                         "Ably reconnect attached"
@@ -758,6 +781,7 @@ async fn send_attach(p: &mut EventLoopState, close_rx: &mut CloseReceiver) -> Lo
         p.channel_params.as_ref(),
         p.session.channel_serial(),
         p.session.attach_mode(),
+        p.enter_presence,
     ) {
         Ok(data) => data,
         Err(e) => {
@@ -817,6 +841,47 @@ async fn send_attach(p: &mut EventLoopState, close_rx: &mut CloseReceiver) -> Lo
     }
 }
 
+async fn send_presence_enter(
+    p: &mut EventLoopState,
+    client_id: Option<&str>,
+    close_rx: &mut CloseReceiver,
+) -> LoopAction {
+    let serial = p.next_msg_serial;
+    let channel = p.channel.clone();
+    let Some(transport) = p.transport.as_mut() else {
+        return LoopAction::Reconnect {
+            disconnected_event: DisconnectedEvent::Pending,
+            refresh_token: false,
+        };
+    };
+    let result = match race_active_write(
+        close_rx,
+        tokio::time::timeout(
+            p.timing.realtime_request_timeout,
+            send_protocol_presence_enter(&mut transport.ws_write, &channel, client_id, serial),
+        ),
+    )
+    .await
+    {
+        ActiveWrite::CloseRequested(request) => {
+            complete_close_request(p, request).await;
+            return LoopAction::Stop;
+        }
+        ActiveWrite::Finished(result) => result,
+    };
+    if matches!(result, Ok(Ok(()))) {
+        p.next_msg_serial = p.next_msg_serial.saturating_add(1);
+        LoopAction::Continue
+    } else {
+        tracing::warn!("Failed to send Ably PRESENCE enter, reconnecting");
+        close_websocket_transport(p, "presence-write-failed");
+        LoopAction::Reconnect {
+            disconnected_event: DisconnectedEvent::Pending,
+            refresh_token: false,
+        }
+    }
+}
+
 async fn send_pong(
     p: &mut EventLoopState,
     id: Option<String>,
@@ -861,7 +926,15 @@ async fn handle_message(
     close_rx: &mut CloseReceiver,
 ) -> LoopAction {
     match msg.action {
-        action::HEARTBEAT | action::PONG => {}
+        action::HEARTBEAT | action::PONG | action::ACK | action::PRESENCE | action::SYNC => {}
+        action::NACK => {
+            let err = error_or_unknown(msg.error);
+            tracing::warn!(
+                code = err.code,
+                message = %protocol_error_message(err.message),
+                "Ably NACK received"
+            );
+        }
         action::PING => {
             return send_pong(p, msg.id, close_rx).await;
         }
@@ -1003,6 +1076,13 @@ async fn handle_message(
                 has_presence,
                 "Channel attached",
             );
+            if p.enter_presence {
+                let client_id = p.session.client_id().map(str::to_owned);
+                let action = send_presence_enter(p, client_id.as_deref(), close_rx).await;
+                if action != LoopAction::Continue {
+                    return action;
+                }
+            }
             if p.session.take_connected_event_pending()
                 && !send_status_event(p, close_rx, Event::Connected, "connected").await
             {

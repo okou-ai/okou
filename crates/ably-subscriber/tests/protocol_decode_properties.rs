@@ -225,6 +225,7 @@ fn protocol_message_strategy() -> BoxedStrategy<ProtocolMessage> {
                 error,
                 auth,
                 messages,
+                presence: None,
                 timestamp: fields.timestamp,
                 params,
             },

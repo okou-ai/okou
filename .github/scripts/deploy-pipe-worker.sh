@@ -3,9 +3,12 @@
 #
 # Usage: .github/scripts/deploy-pipe-worker.sh <test|production>
 # Required environment:
-#   CLOUDFLARE_API_TOKEN    Cloudflare API token with Workers Scripts/Routes Write
-#   CLOUDFLARE_ACCOUNT_ID   Cloudflare account ID
-#   SECRETS_ENCRYPTION_KEY  64-character hex master key used to derive okou-pipe-signing-v1
+#   CLOUDFLARE_API_TOKEN       Cloudflare API token with Workers Scripts/Routes Write
+#   CLOUDFLARE_ACCOUNT_ID      Cloudflare account ID
+#   SECRETS_ENCRYPTION_KEY     64-character hex master key used to derive okou-pipe-signing-v1
+# Optional environment:
+#   CF_PIPE_LOGS_DESTINATION   Preconfigured Cloudflare Workers Observability Logs
+#                              destination slug (e.g. okou-pipe-prod-logs for Axiom)
 set -euo pipefail
 
 if (($# != 1)) || [[ "$1" != test && "$1" != production ]]; then
@@ -21,7 +24,14 @@ pipe_environment=$1
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 umask 077
 pipe_secrets="$(mktemp)"
-trap 'rm -f "$pipe_secrets"' EXIT
+pipe_config=""
+cleanup() {
+  rm -f "$pipe_secrets"
+  if [[ -n "$pipe_config" ]]; then
+    rm -f "$pipe_config"
+  fi
+}
+trap cleanup EXIT
 
 PIPE_SECRETS_FILE="$pipe_secrets" node --input-type=module <<'JS'
 import { hkdfSync } from "node:crypto";
@@ -42,7 +52,53 @@ writeFileSync(
 JS
 unset SECRETS_ENCRYPTION_KEY
 
+deploy_args=(
+  --filter @okouai/pipe-worker
+  exec wrangler deploy
+  --env "$pipe_environment"
+)
+
+logs_destination="${CF_PIPE_LOGS_DESTINATION:-}"
+if [[ -n "$logs_destination" ]]; then
+  if [[ ! "$logs_destination" =~ ^[A-Za-z0-9_-]{1,128}$ ]]; then
+    echo "CF_PIPE_LOGS_DESTINATION must match ^[A-Za-z0-9_-]{1,128}$" >&2
+    exit 2
+  fi
+  pipe_worker_dir="$repo_root/turbo/apps/pipe-worker"
+  pipe_config="$(mktemp "$pipe_worker_dir/.wrangler-deploy-XXXXXX.json")"
+  PIPE_WRANGLER_SRC="$pipe_worker_dir/wrangler.jsonc" \
+    PIPE_WRANGLER_OUT="$pipe_config" \
+    PIPE_LOGS_DESTINATION="$logs_destination" \
+    node --input-type=module <<'JS'
+import { readFileSync, writeFileSync } from "node:fs";
+
+const raw = readFileSync(process.env.PIPE_WRANGLER_SRC, "utf8");
+// Strip trailing commas before closing brackets/braces for JSONC compatibility.
+const normalized = raw.replaceAll(/,\s*([\]}])/g, "$1");
+const config = JSON.parse(normalized);
+const observability = config.observability ?? {};
+const logs = observability.logs ?? {};
+config.observability = {
+  ...observability,
+  enabled: true,
+  redact_query_string: true,
+  logs: {
+    ...logs,
+    enabled: true,
+    invocation_logs: true,
+    persist: true,
+    head_sampling_rate: 1,
+    destinations: [process.env.PIPE_LOGS_DESTINATION],
+  },
+};
+writeFileSync(process.env.PIPE_WRANGLER_OUT, JSON.stringify(config, null, 2), {
+  mode: 0o600,
+});
+JS
+  deploy_args+=(--config "$pipe_config")
+fi
+
+deploy_args+=(--secrets-file "$pipe_secrets")
+
 cd "$repo_root/turbo"
-pnpm --filter @okouai/pipe-worker exec wrangler deploy \
-  --env "$pipe_environment" \
-  --secrets-file "$pipe_secrets"
+pnpm "${deploy_args[@]}"

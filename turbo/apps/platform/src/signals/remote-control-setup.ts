@@ -3,6 +3,8 @@ import {
   remoteDevicesEnabled$,
   moveRemoteDeviceConnection$,
   selectedRemoteDeviceId$,
+  remoteDeviceDirectory$,
+  setLastAddedDeviceConnection$,
 } from "./remote-devices.ts";
 import {
   openRemoteNetworkEditor$,
@@ -437,6 +439,22 @@ export const enterRemoteSetup$ = command(
     );
   },
 );
+export const openDeviceConnectionSetup$ = command(
+  async (
+    { set },
+    kind: "desktop" | "ios" | "ssh" | "vnc",
+    signal: AbortSignal,
+  ) => {
+    if (kind === "desktop" || kind === "ios") {
+      set(enterRemoteSetup$);
+      set(choosePairedConnectionKind$, kind);
+      return;
+    }
+    set(enterRemoteSetup$, kind);
+    await set(openRemoteLogin$, signal);
+  },
+);
+
 export const chooseRemoteProtocol$ = command(
   ({ get, set }, protocol: "ssh" | "vnc") => {
     const current = get(remoteSetup$);
@@ -505,6 +523,16 @@ export const attachPairedConnection$ = command(
     ) {
       return;
     }
+    const devices = await get(remoteDeviceDirectory$);
+    signal.throwIfAborted();
+    const displayName =
+      devices
+        .find((item) => {
+          return item.id === sourceId;
+        })
+        ?.connections.find((item) => {
+          return item.kind === kind && item.id === id;
+        })?.displayName ?? "";
     await set(
       moveRemoteDeviceConnection$,
       { id, kind },
@@ -517,6 +545,14 @@ export const attachPairedConnection$ = command(
       get(searchParams$) === location &&
       get(authenticatedSessionKey$) === owner
     ) {
+      if (displayName) {
+        set(setLastAddedDeviceConnection$, {
+          deviceId: target,
+          kind,
+          id,
+          displayName,
+        });
+      }
       set(leaveRemoteSetup$);
     }
   },
@@ -739,6 +775,14 @@ export const saveRemoteSsh$ = command(
       get(remoteSetup$)?.flowId === current.flowId
     ) {
       if (deviceId && get(selectedRemoteDeviceId$) === deviceId) {
+        if (savedId) {
+          set(setLastAddedDeviceConnection$, {
+            deviceId,
+            kind: "ssh",
+            id: savedId,
+            displayName: name,
+          });
+        }
         set(leaveRemoteSetup$);
         return savedId;
       }
@@ -779,6 +823,14 @@ export const saveRemoteVnc$ = command(
       get(remoteSetup$)?.flowId === current.flowId
     ) {
       if (deviceId && get(selectedRemoteDeviceId$) === deviceId) {
+        if (savedId) {
+          set(setLastAddedDeviceConnection$, {
+            deviceId,
+            kind: "vnc",
+            id: savedId,
+            displayName: name,
+          });
+        }
         set(leaveRemoteSetup$);
         return savedId;
       }

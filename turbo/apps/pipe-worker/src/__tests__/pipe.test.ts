@@ -18,10 +18,74 @@ const TEST_SIGNING_SECRET = Buffer.from(
   ),
 ).toString("hex");
 const PIPE_GRANT_TTL_SECONDS = 3 * 60 * 60;
+const TEST_ORG_ID = "org_test_123";
+const TEST_USER_ID = "user_test_456";
+const TEST_SUBJECT = `${TEST_ORG_ID}:${TEST_USER_ID}`;
+
+interface PipeClosedLog {
+  readonly event: "pipe.closed";
+  readonly pipeId: string;
+  readonly orgId: string;
+  readonly userId: string;
+  readonly closeOutcome: string;
+  readonly closeCode: number;
+  readonly closeReason: string;
+  readonly paired: boolean;
+  readonly pairLatencyMs: number | null;
+  readonly durationMs: number;
+  readonly clientConnects: number;
+  readonly hostConnects: number;
+  readonly clientReconnects: number;
+  readonly hostReconnects: number;
+  readonly clientToHostFrames: number;
+  readonly clientToHostBytes: number;
+  readonly hostToClientFrames: number;
+  readonly hostToClientBytes: number;
+  readonly totalFrames: number;
+  readonly totalBytes: number;
+  readonly droppedFrames: number;
+  readonly droppedBytes: number;
+}
 
 let miniflare: Miniflare;
 let baseUrl: URL;
 let directory: string;
+const capturedLogMessages: string[] = [];
+
+function parsePipeClosedLogs(id: string): PipeClosedLog[] {
+  const matches: PipeClosedLog[] = [];
+  for (const message of capturedLogMessages) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(message);
+    } catch {
+      continue;
+    }
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      "event" in parsed &&
+      parsed.event === "pipe.closed" &&
+      "pipeId" in parsed &&
+      parsed.pipeId === id
+    ) {
+      matches.push(parsed as PipeClosedLog);
+    }
+  }
+  return matches;
+}
+
+async function waitForPipeClosedLog(id: string): Promise<PipeClosedLog> {
+  const deadline = Date.now() + 3000;
+  while (Date.now() < deadline) {
+    const logs = parsePipeClosedLogs(id);
+    if (logs[0]) return logs[0];
+    await new Promise((resolve) => {
+      setTimeout(resolve, 25);
+    });
+  }
+  throw new Error(`Timed out waiting for pipe.closed log for ${id}`);
+}
 
 beforeAll(async () => {
   directory = await mkdtemp(join(tmpdir(), "pipe-worker-"));
@@ -36,6 +100,9 @@ beforeAll(async () => {
       cf: false,
       telemetry: { enabled: false },
       resourcePersistencePath: directory,
+      handleStructuredLogs: (log) => {
+        capturedLogMessages.push(log.message);
+      },
       bindings: {
         PIPE_SIGNING_SECRET: TEST_SIGNING_SECRET,
       },
@@ -62,11 +129,12 @@ function signPipe(
   id: string,
   exp = Math.floor(Date.now() / 1000) + PIPE_GRANT_TTL_SECONDS,
   secretHex = TEST_SIGNING_SECRET,
-): { readonly exp: number; readonly sig: string } {
+  sub = TEST_SUBJECT,
+): { readonly sub: string; readonly exp: number; readonly sig: string } {
   const sig = createHmac("sha256", Buffer.from(secretHex, "hex"))
-    .update(`v1:${id}:${exp}`)
+    .update(`v2:${id}:${sub}:${exp}`)
     .digest("base64url");
-  return { exp, sig };
+  return { sub, exp, sig };
 }
 
 function signedPipeUrl(
@@ -77,6 +145,7 @@ function signedPipeUrl(
 ): URL {
   const url = new URL(`/v1/pipes/${id}`, origin);
   url.searchParams.set("role", role);
+  url.searchParams.set("sub", grant.sub);
   url.searchParams.set("exp", String(grant.exp));
   url.searchParams.set("sig", grant.sig);
   return url;
@@ -522,12 +591,54 @@ describe("pipe relay", () => {
       const nonCanonicalSig = `${validGrant.sig.slice(0, 42)}${alphabet[lastCharIndex ^ 1]!}`;
       const nonCanonical = await authMiniflare.dispatchFetch(
         signedPipeUrl(authBase, id, "client", {
+          sub: validGrant.sub,
           exp: validGrant.exp,
           sig: nonCanonicalSig,
         }).href,
         { headers: { Upgrade: "websocket" } },
       );
       expect(nonCanonical.status).toBe(401);
+
+      const missingSubUrl = signedPipeUrl(authBase, id, "client", validGrant);
+      missingSubUrl.searchParams.delete("sub");
+      const missingSub = await authMiniflare.dispatchFetch(missingSubUrl.href, {
+        headers: { Upgrade: "websocket" },
+      });
+      expect(missingSub.status).toBe(401);
+
+      const swappedSubUrl = signedPipeUrl(authBase, id, "client", validGrant);
+      swappedSubUrl.searchParams.set("sub", "org_other:user_other");
+      const swappedSub = await authMiniflare.dispatchFetch(swappedSubUrl.href, {
+        headers: { Upgrade: "websocket" },
+      });
+      expect(swappedSub.status).toBe(401);
+
+      const duplicateSubUrl = signedPipeUrl(authBase, id, "client", validGrant);
+      duplicateSubUrl.searchParams.append("sub", "org_other:user_other");
+      const duplicateSub = await authMiniflare.dispatchFetch(
+        duplicateSubUrl.href,
+        { headers: { Upgrade: "websocket" } },
+      );
+      expect(duplicateSub.status).toBe(401);
+
+      for (const badSub of [
+        "org_only",
+        "org_a:user_b:extra",
+        ":user_only",
+        "org_a:bad user",
+      ]) {
+        const badSubGrant = signPipe(
+          id,
+          nowSeconds + PIPE_GRANT_TTL_SECONDS,
+          TEST_SIGNING_SECRET,
+          badSub,
+        );
+        const rejected = await authMiniflare.dispatchFetch(
+          signedPipeUrl(authBase, id, "client", badSubGrant).href,
+          { headers: { Upgrade: "websocket" } },
+        );
+        expect(rejected.status).toBe(401);
+      }
 
       await authMiniflare.dispose();
       disposed = true;
@@ -537,5 +648,125 @@ describe("pipe relay", () => {
       if (!disposed) await authMiniflare.dispose();
       await rm(authDir, { recursive: true, force: true });
     }
+  });
+
+  it("emits one structured pipe.closed summary with orgId, userId, directional traffic, reconnects, and latency", async () => {
+    const id = pipeId();
+    const grant = signPipe(
+      id,
+      Math.floor(Date.now() / 1000) + PIPE_GRANT_TTL_SECONDS,
+      TEST_SIGNING_SECRET,
+      "org_acme:user_alice",
+    );
+
+    const client = await connect(id, "client", grant);
+    // Sent before host connects: counted as dropped.
+    client.socket.send(new Uint8Array([10, 20, 30, 40]));
+
+    const firstHost = await connect(id, "host", grant);
+    await client.next();
+    await firstHost.next();
+
+    // Bidirectional traffic before reconnect.
+    client.socket.send(new Uint8Array([1, 2, 3]));
+    expect(new Uint8Array((await firstHost.next()) as ArrayBuffer)).toEqual(
+      new Uint8Array([1, 2, 3]),
+    );
+    firstHost.socket.send(new Uint8Array([4, 5]));
+    expect(new Uint8Array((await client.next()) as ArrayBuffer)).toEqual(
+      new Uint8Array([4, 5]),
+    );
+
+    // Host drops and reconnects; additional traffic flows on the new socket.
+    firstHost.socket.close(1000, "transient drop");
+    await firstHost.closed;
+    const secondHost = await connect(id, "host", grant);
+    await secondHost.next();
+    await client.next();
+
+    client.socket.send(new Uint8Array([6, 7, 8, 9, 10]));
+    expect(new Uint8Array((await secondHost.next()) as ArrayBuffer)).toEqual(
+      new Uint8Array([6, 7, 8, 9, 10]),
+    );
+    secondHost.socket.send(new Uint8Array([11]));
+    expect(new Uint8Array((await client.next()) as ArrayBuffer)).toEqual(
+      new Uint8Array([11]),
+    );
+
+    client.socket.send(JSON.stringify({ type: "close", reason: "done" }));
+    await secondHost.next();
+    await client.next();
+    await Promise.all([client.closed, secondHost.closed]);
+
+    const summary = await waitForPipeClosedLog(id);
+    expect(summary).toMatchObject({
+      event: "pipe.closed",
+      pipeId: id,
+      orgId: "org_acme",
+      userId: "user_alice",
+      closeOutcome: "peer_close",
+      closeCode: 1000,
+      closeReason: "done",
+      paired: true,
+      clientConnects: 1,
+      hostConnects: 2,
+      clientReconnects: 0,
+      hostReconnects: 1,
+      clientToHostFrames: 2,
+      clientToHostBytes: 8,
+      hostToClientFrames: 2,
+      hostToClientBytes: 3,
+      totalFrames: 4,
+      totalBytes: 11,
+      droppedFrames: 1,
+      droppedBytes: 4,
+    });
+    expect(summary.pairLatencyMs).toBeGreaterThanOrEqual(0);
+    expect(summary.durationMs).toBeGreaterThanOrEqual(
+      summary.pairLatencyMs ?? 0,
+    );
+    expect(parsePipeClosedLogs(id)).toHaveLength(1);
+    expect(JSON.stringify(summary)).not.toContain(grant.sig);
+  });
+
+  it("emits an unpaired_disconnect summary when a lone peer disconnects before pairing", async () => {
+    const id = pipeId();
+    const grant = signPipe(
+      id,
+      Math.floor(Date.now() / 1000) + PIPE_GRANT_TTL_SECONDS,
+      TEST_SIGNING_SECRET,
+      "org_solo:user_bob",
+    );
+    const lone = await connect(id, "client", grant);
+    lone.socket.send(new Uint8Array([1, 2, 3, 4]));
+    lone.socket.close(1000, "cancelled");
+    await lone.closed;
+
+    const summary = await waitForPipeClosedLog(id);
+    expect(summary).toMatchObject({
+      event: "pipe.closed",
+      pipeId: id,
+      orgId: "org_solo",
+      userId: "user_bob",
+      closeOutcome: "unpaired_disconnect",
+      closeCode: 1000,
+      closeReason: "cancelled",
+      paired: false,
+      pairLatencyMs: null,
+      clientConnects: 1,
+      hostConnects: 0,
+      clientReconnects: 0,
+      hostReconnects: 0,
+      clientToHostFrames: 0,
+      clientToHostBytes: 0,
+      hostToClientFrames: 0,
+      hostToClientBytes: 0,
+      totalFrames: 0,
+      totalBytes: 0,
+      droppedFrames: 1,
+      droppedBytes: 4,
+    });
+    expect(summary.durationMs).toBeGreaterThanOrEqual(0);
+    expect(parsePipeClosedLogs(id)).toHaveLength(1);
   });
 });

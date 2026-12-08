@@ -291,10 +291,9 @@ test("network search preserves its query when following a linked host and return
   });
   click(await findFastControl("link", /Build login/, settings));
   const connection = await screen.findByRole("dialog", {
-    name: "Connection details",
+    name: host.displayName,
   });
-  await within(connection).findByText(host.displayName);
-  click(await findFastControl("button", "Back", connection));
+  click(await findFastControl("button", "Close", connection));
   const returned = await screen.findByRole("dialog", {
     name: "Private network settings",
   });

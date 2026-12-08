@@ -235,8 +235,8 @@ internal fun <T : Any> ListRowSwipe(
                         awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
                             if (change.id != down.id) return@awaitHorizontalTouchSlopOrCancellation
                             val delta = change.position - down.position
-                            val available = actionOnSide(delta.x * directionSign > 0f) != null
-                            if (available && abs(delta.x) >= SwipeHorizontalRatio * abs(delta.y)) {
+                            // Cancel the row click even on a side without a swipe action.
+                            if (abs(delta.x) >= SwipeHorizontalRatio * abs(delta.y)) {
                                 change.consume()
                             }
                         } ?: return@awaitEachGesture

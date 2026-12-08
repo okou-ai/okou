@@ -20,6 +20,7 @@ export function buildSignedPipeUrl(
   relayUrl = pipeRelayUrl(),
 ): string {
   const url = new URL(`/v1/pipes/${grant.pipeId}`, relayUrl);
+  url.searchParams.set("sub", grant.sub);
   url.searchParams.set("exp", String(grant.exp));
   url.searchParams.set("sig", grant.sig);
   return url.toString();

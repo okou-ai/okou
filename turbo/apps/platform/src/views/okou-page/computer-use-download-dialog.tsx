@@ -1,5 +1,5 @@
 import { useGet, useLoadable, useSet } from "ccstate-react";
-import { RemoteBackButton } from "./remote-form-footer.tsx";
+import { RemoteBackButton, RemoteCancelButton } from "./remote-form-footer.tsx";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, ArrowRight, Download } from "lucide-react";
 import {
@@ -218,7 +218,7 @@ export function ComputerUseGuideContent({
       </DialogBody>
       <div className="flex shrink-0 items-center justify-end gap-3 border-t border-divider px-6 py-4">
         {step === "install" ? (
-          onBack && <RemoteBackButton onClick={onBack} />
+          onBack && <RemoteCancelButton onClick={onBack} />
         ) : (
           <RemoteBackButton
             onClick={() => {

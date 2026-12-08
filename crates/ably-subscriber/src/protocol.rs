@@ -15,6 +15,8 @@ use crate::types::{REDACTED_DEBUG_VALUE, redact_auth_query_params};
 
 pub mod action {
     pub const HEARTBEAT: i32 = 0;
+    pub const ACK: i32 = 1;
+    pub const NACK: i32 = 2;
     pub const CONNECTED: i32 = 4;
     pub const DISCONNECTED: i32 = 6;
     pub const CLOSE: i32 = 7;
@@ -23,10 +25,16 @@ pub mod action {
     pub const ATTACH: i32 = 10;
     pub const ATTACHED: i32 = 11;
     pub const DETACHED: i32 = 13;
+    pub const PRESENCE: i32 = 14;
     pub const MESSAGE: i32 = 15;
+    pub const SYNC: i32 = 16;
     pub const AUTH: i32 = 17;
     pub const PING: i32 = 22;
     pub const PONG: i32 = 23;
+}
+
+pub mod presence_action {
+    pub const ENTER: i32 = 2;
 }
 
 pub mod error_code {
@@ -49,6 +57,7 @@ pub mod flags {
     pub const HAS_BACKLOG: i32 = 2;
     pub const HAS_CHANNEL_RESUMED: i32 = 4;
     pub const ATTACH_RESUME: i32 = 1 << 5; // 32
+    pub const MODE_PRESENCE: i32 = 1 << 16; // 65_536
     pub const MODE_SUBSCRIBE: i32 = 262_144; // bit 18
 }
 
@@ -81,8 +90,17 @@ pub struct ProtocolMessage {
     pub error: Option<ErrorInfo>,
     pub auth: Option<AuthDetails>,
     pub messages: Option<Vec<AblyMessage>>,
+    pub presence: Option<Vec<PresenceMessage>>,
     pub timestamp: Option<i64>,
     pub params: Option<HashMap<String, String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PresenceMessage {
+    pub action: i32,
+    pub client_id: Option<String>,
+    pub data: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Serialize, Deserialize, Default)]
@@ -130,6 +148,7 @@ impl fmt::Debug for ProtocolMessage {
             .field("error", &self.error)
             .field("auth", &self.auth)
             .field("messages", &self.messages)
+            .field("presence", &self.presence)
             .field("timestamp", &self.timestamp)
             .field("params", &self.params)
             .finish()
@@ -343,6 +362,7 @@ fn decode_protocol_message(map: MsgpackMap) -> Result<ProtocolMessage, Error> {
         error: optional_map("error", error, decode_error_info)?,
         auth: optional_map("auth", auth, decode_auth_details)?,
         messages: optional_messages(messages)?,
+        presence: None,
         timestamp: optional_i64("timestamp", timestamp)?,
         params: optional_params(params)?,
     })
@@ -709,11 +729,26 @@ pub fn build_attach_msg(
     channel_serial: Option<&str>,
     attach_mode: AttachMode,
 ) -> ProtocolMessage {
+    build_attach_msg_with_presence(channel, params, channel_serial, attach_mode, false)
+}
+
+pub fn build_attach_msg_with_presence(
+    channel: &str,
+    params: Option<&HashMap<String, String>>,
+    channel_serial: Option<&str>,
+    attach_mode: AttachMode,
+    enter_presence: bool,
+) -> ProtocolMessage {
+    let base_flags = if enter_presence {
+        flags::MODE_SUBSCRIBE | flags::MODE_PRESENCE
+    } else {
+        flags::MODE_SUBSCRIBE
+    };
     let (channel_serial, f) = match attach_mode {
-        AttachMode::Clean => (None, flags::MODE_SUBSCRIBE),
+        AttachMode::Clean => (None, base_flags),
         AttachMode::Resume => (
             channel_serial.map(str::to_string),
-            flags::MODE_SUBSCRIBE | flags::ATTACH_RESUME,
+            base_flags | flags::ATTACH_RESUME,
         ),
     };
     ProtocolMessage {
@@ -722,6 +757,24 @@ pub fn build_attach_msg(
         channel_serial,
         flags: Some(f),
         params: params.cloned(),
+        ..Default::default()
+    }
+}
+
+pub fn build_presence_enter_msg(
+    channel: &str,
+    client_id: Option<&str>,
+    msg_serial: i64,
+) -> ProtocolMessage {
+    ProtocolMessage {
+        action: action::PRESENCE,
+        channel: Some(channel.to_string()),
+        msg_serial: Some(msg_serial),
+        presence: Some(vec![PresenceMessage {
+            action: presence_action::ENTER,
+            client_id: client_id.map(str::to_string),
+            data: None,
+        }]),
         ..Default::default()
     }
 }

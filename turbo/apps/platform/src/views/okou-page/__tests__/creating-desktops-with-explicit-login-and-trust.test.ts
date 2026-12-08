@@ -72,7 +72,7 @@ test("vnc-settings-013 Both saved identity and setup explain the unauthenticated
   await expect(
     screen.findByText(/does not authenticate you to the VNC server/),
   ).resolves.toBeVisible();
-  await press("Back");
+  await press("Cancel");
   await press("Add connection");
   await press(/^VNC/);
   await pick("Login method", /without a VNC password \(X509None\)/);
@@ -129,7 +129,9 @@ test("vnc-settings-016 Reselecting a saved SSH gateway preserves the final devic
   expect(field("Device address")).toHaveValue("second.example.com");
   await press("Continue");
   await press("Choose saved login details");
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Choose saved login details",
+  });
   click(await within(dialog).findByText("Screen access"));
   await fill(field(/^Connection name/), "Desktop via gateway");
   await press("Continue");

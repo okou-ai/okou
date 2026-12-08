@@ -19,7 +19,10 @@ import {
   remoteSetup$,
   chooseComputerScreenService$,
 } from "../../signals/remote-control-setup.ts";
-import { RemoteUsernameHelp } from "./remote-editor-frame.tsx";
+import {
+  RemoteDisclosure,
+  RemoteUsernameHelp,
+} from "./remote-editor-frame.tsx";
 import {
   RemoteAddressHelp,
   RemoteFieldHelp,
@@ -174,38 +177,36 @@ export function VncDisplayNameField({
   const destinationHost = useGet(vncDestinationHost$);
   if (!connection && setup?.fromComputer && setup.protocol === "vnc") {
     return (
-      <details className="text-sm">
-        <summary className="w-fit cursor-default rounded-md py-1 text-muted-foreground hover:text-foreground">
-          {t(($) => {
-            return $.remoteControlSetup.optionalName;
+      <RemoteDisclosure
+        summary={t(($) => {
+          return $.remoteControlSetup.optionalName;
+        })}
+        bodyClassName="gap-2"
+      >
+        <input type="hidden" name="displayName" />
+        <Input
+          name="connectionLabel"
+          maxLength={VNC_DISPLAY_NAME_MAX_LENGTH}
+          aria-label={t(($) => {
+            return $.remoteControlSetup.name;
           })}
-        </summary>
-        <div className="mt-3 grid gap-2">
-          <input type="hidden" name="displayName" />
-          <Input
-            name="connectionLabel"
-            maxLength={VNC_DISPLAY_NAME_MAX_LENGTH}
-            aria-label={t(($) => {
-              return $.remoteControlSetup.name;
-            })}
-            aria-describedby="vnc-connection-name-help"
-            placeholder={
-              destinationHost ||
-              t(($) => {
-                return $.remoteControlSetup.namePlaceholder;
-              })
-            }
-          />
-          <p
-            id="vnc-connection-name-help"
-            className="text-xs text-muted-foreground"
-          >
-            {t(($) => {
-              return $.remoteControlSetup.automaticNameHelp;
-            })}
-          </p>
-        </div>
-      </details>
+          aria-describedby="vnc-connection-name-help"
+          placeholder={
+            destinationHost ||
+            t(($) => {
+              return $.remoteControlSetup.namePlaceholder;
+            })
+          }
+        />
+        <p
+          id="vnc-connection-name-help"
+          className="text-xs text-muted-foreground"
+        >
+          {t(($) => {
+            return $.remoteControlSetup.automaticNameHelp;
+          })}
+        </p>
+      </RemoteDisclosure>
     );
   }
   return (
@@ -292,7 +293,7 @@ export function VncEndpointFields({
           </div>
         ) : (
           <div className="grid min-w-0 gap-2 text-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-h-7 items-center gap-1">
               <label
                 htmlFor="vnc-destination-host"
                 className="text-sm font-medium text-foreground"
@@ -346,16 +347,13 @@ function VncPortSettings({
 }) {
   const { t } = useTranslation();
   return (
-    <details>
-      <summary className="w-fit cursor-default rounded-md py-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        {t(($) => {
-          return $.remoteControlSetup.more;
-        })}
-      </summary>
-      <div className="mt-4">
-        <VncPortField connection={connection} />
-      </div>
-    </details>
+    <RemoteDisclosure
+      summary={t(($) => {
+        return $.remoteControlSetup.more;
+      })}
+    >
+      <VncPortField connection={connection} />
+    </RemoteDisclosure>
   );
 }
 
@@ -738,26 +736,20 @@ function VncProfileGuidance({
         <Info size={16} className="mt-0.5 shrink-0" aria-hidden />
         <p>{description}</p>
       </div>
-      <details>
-        <summary className="cursor-default rounded-md py-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          {t(($) => {
-            return $.remoteConnectionHelp.loginDifferences;
-          })}
-        </summary>
-        <div className="pt-3">
-          <VncLoginDifferences />
-        </div>
-      </details>
-      <details>
-        <summary className="cursor-default rounded-md py-1 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          {t(($) => {
-            return $.remoteConnectionHelp.technicalDetails;
-          })}
-        </summary>
-        <div className="pt-3">
-          <VncSecurityProfileHelp profile={profile} />
-        </div>
-      </details>
+      <RemoteDisclosure
+        summary={t(($) => {
+          return $.remoteConnectionHelp.loginDifferences;
+        })}
+      >
+        <VncLoginDifferences />
+      </RemoteDisclosure>
+      <RemoteDisclosure
+        summary={t(($) => {
+          return $.remoteConnectionHelp.technicalDetails;
+        })}
+      >
+        <VncSecurityProfileHelp profile={profile} />
+      </RemoteDisclosure>
     </>
   );
 }
@@ -860,19 +852,16 @@ export function ComputerScreenService({
               return $.remoteComputerSetup.macScreenReady;
             })}
           </p>
-          <details className="text-sm">
-            <summary className="w-fit cursor-default text-muted-foreground hover:text-foreground">
-              {t(($) => {
-                return $.remoteControlSetup.more;
-              })}
-            </summary>
-            <div className="grid gap-4 pt-4">
-              <VncSecurityProfileField
-                disabled={disabled}
-                showServiceGroup={false}
-              />
-            </div>
-          </details>
+          <RemoteDisclosure
+            summary={t(($) => {
+              return $.remoteControlSetup.more;
+            })}
+          >
+            <VncSecurityProfileField
+              disabled={disabled}
+              showServiceGroup={false}
+            />
+          </RemoteDisclosure>
         </>
       )}
       {setup?.computerScreenService === "other" && (
@@ -1598,10 +1587,7 @@ function VncPasswordInput({
   return (
     <div className="grid content-start gap-2 text-sm">
       <div
-        className={cn(
-          "flex flex-wrap items-center justify-between gap-2",
-          compact && "min-h-7",
-        )}
+        className={cn("flex min-h-7 items-center gap-1", compact && "min-h-7")}
       >
         <label
           htmlFor="vnc-password"
@@ -1669,7 +1655,7 @@ function VncUsernameInput({
   const { t } = useTranslation();
   return (
     <div className="grid content-start gap-2 text-sm">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex min-h-7 items-center gap-1">
         <label
           htmlFor="vnc-username"
           className="text-sm font-medium text-foreground"

@@ -30,23 +30,57 @@ function DeviceName({
     fallback
   );
 }
+const VNC_STEPS = ["profile", "connection", "login", "trust"] as const;
+
+export function RemoteVncStepCounter() {
+  const setup = useGet(remoteSetup$);
+  if (setup?.protocol !== "vnc") {
+    return null;
+  }
+  const current = VNC_STEPS.indexOf(setup.vncStep) + 1;
+  return (
+    <span
+      aria-live="polite"
+      className="shrink-0 text-sm leading-6 tabular-nums text-muted-foreground"
+    >
+      {current} / {VNC_STEPS.length}
+    </span>
+  );
+}
+
+export function RemoteVncStepProgress() {
+  const setup = useGet(remoteSetup$);
+  if (setup?.protocol !== "vnc") {
+    return null;
+  }
+  const current = VNC_STEPS.indexOf(setup.vncStep) + 1;
+  return (
+    <div className="flex gap-2" aria-hidden="true">
+      {VNC_STEPS.map((step, index) => {
+        return (
+          <div
+            key={step}
+            className={
+              index + 1 <= current
+                ? "h-1 flex-1 rounded-full bg-primary"
+                : "h-1 flex-1 rounded-full bg-muted"
+            }
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 export function RemoteSetupCaption({
   description,
 }: {
   readonly description?: string | null;
 }) {
   const id = useGet(selectedRemoteDeviceId$);
-  const setup = useGet(remoteSetup$);
   return (
-    <span className="flex items-center justify-between gap-2 text-left">
+    <span className="flex items-center gap-2 text-left">
       {id ? <DeviceName id={id} fallback={description} /> : description}
-      {setup?.protocol === "vnc" && (
-        <span className="ml-auto shrink-0 tabular-nums">
-          {["profile", "connection", "login", "trust"].indexOf(setup.vncStep) +
-            1}{" "}
-          / 4
-        </span>
-      )}
     </span>
   );
 }

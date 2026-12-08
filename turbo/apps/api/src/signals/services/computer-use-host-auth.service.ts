@@ -7,7 +7,23 @@ import { pgTextDecoder } from "../../lib/db-structured-result";
 
 import { db$, writeDb$ } from "../external/db";
 import { publishUserSignal } from "../external/realtime";
-import { verifyClerkComputerUseSession } from "../external/clerk";
+import {
+  verifyClerkComputerUseMembership,
+  verifyClerkComputerUseSession,
+} from "../external/clerk";
+
+const OAUTH_HOST_SESSION_PREFIX = "oauth:";
+
+export function oauthHostSessionId(clientId: string): string {
+  return `${OAUTH_HOST_SESSION_PREFIX}${clientId}`;
+}
+
+export function isOAuthHostSessionId(sessionId: string): boolean {
+  return (
+    sessionId.startsWith(OAUTH_HOST_SESSION_PREFIX) &&
+    sessionId.length > OAUTH_HOST_SESSION_PREFIX.length
+  );
+}
 
 export interface ComputerUseSessionIdentity {
   readonly userId: string;
@@ -19,6 +35,19 @@ export type ComputerUseHostAuthority = ComputerUseSessionIdentity & {
   readonly hostId: string;
   readonly connectionGeneration: number;
 };
+
+export const verifyComputerUseHostSession$ = command(
+  async (
+    _accessor,
+    identity: ComputerUseSessionIdentity,
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    if (isOAuthHostSessionId(identity.sessionId)) {
+      return await verifyClerkComputerUseMembership(identity, signal);
+    }
+    return await verifyClerkComputerUseSession(identity, signal);
+  },
+);
 
 export function computerUseHostAuthorityCondition(
   authority: ComputerUseHostAuthority,
@@ -60,7 +89,7 @@ export const resolveComputerUseHost$ = command(
     ) {
       return host;
     }
-    if (!(await verifyClerkComputerUseSession(authority, signal))) {
+    if (!(await set(verifyComputerUseHostSession$, authority, signal))) {
       const [stopped] = await set(writeDb$)
         .update(computerUseHosts)
         .set({ status: "offline", updatedAt: now })

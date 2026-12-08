@@ -7,13 +7,18 @@ import { cn } from "@okouai/ui/lib/utils";
 
 export function RemoteDialogFooter({
   children,
+  bordered = false,
 }: {
   readonly children: ReactNode;
+  readonly bordered?: boolean;
 }) {
-  // No rule above the actions: the dialog's spacing already separates them,
-  // matching the shared DialogFooter.
   return (
-    <DialogFooter className="flex-row flex-wrap shrink-0 items-center justify-end gap-2">
+    <DialogFooter
+      className={cn(
+        "flex-row flex-wrap shrink-0 items-center justify-end gap-2",
+        bordered && "border-t border-divider pt-4",
+      )}
+    >
       {children}
     </DialogFooter>
   );
@@ -38,7 +43,7 @@ export function RemoteBackButton({
   );
 }
 
-export function RemoteFormBackButton({
+function RemoteFormBackButton({
   onClick,
   disabled,
 }: {
@@ -66,12 +71,7 @@ export function RemoteCancelButton({
 }: ComponentProps<typeof Button>) {
   const { t } = useTranslation();
   return (
-    <Button
-      {...props}
-      type="button"
-      variant="quiet"
-      className={cn("mr-auto", className)}
-    >
+    <Button {...props} type="button" variant="quiet" className={cn(className)}>
       {t(($) => {
         return $.remoteDevices.cancel;
       })}
@@ -79,10 +79,13 @@ export function RemoteCancelButton({
   );
 }
 
-export function RemoteEditButton(props: ComponentProps<typeof Button>) {
+export function RemoteEditButton({
+  variant = "default",
+  ...props
+}: ComponentProps<typeof Button>) {
   const { t } = useTranslation();
   return (
-    <Button {...props} type="button" variant="outline">
+    <Button {...props} type="button" variant={variant}>
       {t(($) => {
         return $.connectors.actions.edit;
       })}
@@ -95,6 +98,7 @@ export function RemoteFormFooter({
   leading,
   onBack,
   onCancel,
+  rememberDraftOnCancel = false,
   cancelLabel,
   cancelDisabled,
   submitLabel,
@@ -104,13 +108,15 @@ export function RemoteFormFooter({
   readonly leading?: ReactNode;
   readonly onBack?: () => void;
   readonly onCancel?: () => void;
+  readonly rememberDraftOnCancel?: boolean;
   readonly cancelLabel: ReactNode;
   readonly cancelDisabled: boolean;
   readonly submitLabel: ReactNode;
   readonly submitDisabled: boolean;
 }) {
+  const remember = useSet(rememberRemoteFormDraft$);
   return (
-    <RemoteDialogFooter>
+    <RemoteDialogFooter bordered>
       {leading}
       {onBack && (
         <RemoteFormBackButton onClick={onBack} disabled={cancelDisabled} />
@@ -119,9 +125,16 @@ export function RemoteFormFooter({
         <Button
           type="button"
           variant="quiet"
-          className="mr-auto"
           disabled={cancelDisabled}
-          onClick={onCancel}
+          onClick={(event) => {
+            if (rememberDraftOnCancel) {
+              const form = event.currentTarget.closest("form");
+              if (form) {
+                remember(form);
+              }
+            }
+            onCancel();
+          }}
         >
           {cancelLabel}
         </Button>

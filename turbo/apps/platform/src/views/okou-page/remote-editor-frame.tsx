@@ -13,7 +13,8 @@ import {
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import { useGet } from "ccstate-react";
-import { CircleHelp } from "lucide-react";
+import { ChevronRight, CircleHelp } from "lucide-react";
+import { cn } from "@okouai/ui/lib/utils";
 
 export interface RemoteSetupEntry {
   readonly title: ReactNode;
@@ -28,6 +29,7 @@ export function RemoteEditorFrame({
   entry,
   title,
   description,
+  progress,
   actions,
   busy = false,
   onClose,
@@ -38,6 +40,7 @@ export function RemoteEditorFrame({
   readonly entry?: RemoteSetupEntry;
   readonly title: ReactNode;
   readonly description?: ReactNode;
+  readonly progress?: ReactNode;
   readonly actions?: ReactNode;
   readonly busy?: boolean;
   readonly onClose: () => void;
@@ -59,17 +62,14 @@ export function RemoteEditorFrame({
         }
       }}
     >
-      <DialogHeader className="shrink-0 pr-7">
-        {titleActions ? (
-          <div className="flex items-center justify-between gap-3">
-            <DialogTitle className="min-w-0 break-words">
-              {entry?.title ?? title}
-            </DialogTitle>
-            {titleActions}
-          </div>
-        ) : (
-          <DialogTitle>{entry?.title ?? title}</DialogTitle>
-        )}
+      <DialogHeader className="shrink-0 gap-2.5 text-left">
+        <div className="flex items-center justify-between gap-3 pr-8">
+          <DialogTitle className="min-w-0 break-words">
+            {entry?.title ?? title}
+          </DialogTitle>
+          {titleActions}
+        </div>
+        {!entry && progress}
         {!entry && description && (
           <DialogDescription>{description}</DialogDescription>
         )}
@@ -77,6 +77,41 @@ export function RemoteEditorFrame({
       {entry?.content}
       {children}
     </DialogStep>
+  );
+}
+
+export function RemoteDisclosure({
+  summary,
+  children,
+  defaultOpen = false,
+  className,
+  summaryClassName,
+  bodyClassName,
+}: {
+  readonly summary: ReactNode;
+  readonly children: ReactNode;
+  readonly defaultOpen?: boolean;
+  readonly className?: string;
+  readonly summaryClassName?: string;
+  readonly bodyClassName?: string;
+}) {
+  return (
+    <details open={defaultOpen} className={cn("group text-sm", className)}>
+      <summary
+        className={cn(
+          "flex w-fit cursor-default list-none items-center gap-1.5 rounded-md py-1 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden",
+          summaryClassName,
+        )}
+      >
+        <ChevronRight
+          size={14}
+          aria-hidden
+          className="shrink-0 transition-transform group-open:rotate-90"
+        />
+        {summary}
+      </summary>
+      <div className={cn("mt-3 grid gap-4", bodyClassName)}>{children}</div>
+    </details>
   );
 }
 

@@ -4,6 +4,7 @@ import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devic
 import type {
   RemoteDeviceAccess,
   RemoteDeviceConnection,
+  RemoteDeviceConnectionKind,
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { phoneUseDevicesChangedEvent } from "@okouai/api-contracts/validators/phone-use";
@@ -164,7 +165,43 @@ export const selectedRemoteDeviceId$ = computed((get) => {
   return selected.success ? selected.data : undefined;
 });
 
+export interface LastAddedDeviceConnection {
+  readonly deviceId: string;
+  readonly kind: RemoteDeviceConnectionKind;
+  readonly id: string;
+  readonly displayName: string;
+}
+
+const lastAddedConnection$ = state<LastAddedDeviceConnection | null>(null);
+
+export const lastAddedDeviceConnection$ = computed((get) => {
+  return get(lastAddedConnection$);
+});
+
+export const setLastAddedDeviceConnection$ = command(
+  ({ set }, added: LastAddedDeviceConnection | null) => {
+    set(lastAddedConnection$, added);
+  },
+);
+
+const inlineRenameDraft$ = state<{
+  readonly deviceId: string;
+  readonly name: string;
+} | null>(null);
+
+export const inlineDeviceRenameDraft$ = computed((get) => {
+  return get(inlineRenameDraft$);
+});
+
+export const updateInlineDeviceRename$ = command(
+  ({ set }, deviceId: string, name: string) => {
+    set(inlineRenameDraft$, { deviceId, name });
+  },
+);
+
 export const closeDeviceDetails$ = command(({ get, set }) => {
+  set(lastAddedConnection$, null);
+  set(inlineRenameDraft$, null);
   const params = new URLSearchParams(get(searchParams$));
   params.delete("remoteDevice");
   params.delete("remoteResource");
@@ -282,6 +319,30 @@ export const renameRemoteDevice$ = command(
     if (get(renameDraft$) === submittedDraft) {
       set(closeRemoteDeviceRename$);
     }
+  },
+);
+
+export const renameRemoteDeviceInline$ = command(
+  async ({ get, set }, deviceId: string, name: string, signal: AbortSignal) => {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      return;
+    }
+    await accept(
+      get(apiClient$)(remoteDevicesContract).rename({
+        params: { deviceId },
+        body: { displayName: trimmed },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+      { showErrorToast: false },
+    );
+    signal.throwIfAborted();
+    if (get(inlineRenameDraft$)?.deviceId === deviceId) {
+      set(inlineRenameDraft$, null);
+    }
+    set(invalidateRemoteDeviceDirectory$);
   },
 );
 
