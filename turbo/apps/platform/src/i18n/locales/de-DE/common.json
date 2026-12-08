@@ -2515,9 +2515,6 @@
       "add": "Hinzufügen",
       "configureModel": "Modell konfigurieren",
       "create": {
-        "documentPlaceholder": "Was möchtest du in deinem Dokument festhalten?",
-        "imagePlaceholder": "Beschreibe das gewünschte Bild…",
-        "presentationPlaceholder": "Worum geht es in deiner Präsentation?",
         "reportPrompt": "Beschreibe das Thema, die Zielgruppe und die Quellen für deinen Bericht.",
         "slideCount": "Folienanzahl",
         "slideCountAuto": "Automatisch",
@@ -2529,7 +2526,6 @@
       "mentionHint": "Chats oder Projekte suchen…",
       "message": "Nachricht",
       "modelForThisChat": "Modell für diesen Chat",
-      "placeholder": "Bitten Sie mich, Workflows zu automatisieren und Aufgaben zu verwalten...",
       "presentationFormat": {
         "html": "Web-Folien",
         "htmlDescription": "Webfolien schnell und flexibel erstellen.",
@@ -7856,10 +7852,6 @@
       "settings": "Einstellungen",
       "workflow": "Workflow",
       "workflows": "Workflows"
-    },
-    "composer": {
-      "nextMessage": "Geben Sie Ihre nächste Nachricht ein ...",
-      "placeholder": "Bitten Sie mich, Workflows zu automatisieren und Aufgaben zu verwalten..."
     },
     "createDialog": {
       "addAutomation": "Fügen Sie Automatisierung hinzu",

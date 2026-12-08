@@ -88,7 +88,7 @@ struct ChatDetailView: View {
     localCalendar.timeZone = timeZone
     return ConversationRowProjection(
       conversation: conversation, transcript: transcript, window: window,
-      isSending: delivery.isSending, models: models, followup: followup,
+      isSending: delivery.isSending, models: models,
       stacksImages: models?.snapshot.switches?.stacksChatImages == true,
       timeline: ConversationTimeline(now: localDay, calendar: localCalendar, locale: locale)
     ).rows
@@ -314,8 +314,8 @@ struct ChatDetailView: View {
         if let anchor { ConversationRowAnchor(messageID: message.id, anchor: anchor) }
       }
       .padding(EdgeInsets(top: topSpacing, leading: 20, bottom: 0, trailing: 20))
-    case .finished(let label, let followups, let showsAvatar):
-      finishedRow(label: label, followups: followups, avatar: showsAvatar ? motion : nil)
+    case .finished(let label, let showsAvatar):
+      finishedRow(label: label, avatar: showsAvatar ? motion : nil)
     case .earlier:
       ConversationEarlierMessagesButton(conversation: conversation, scrolling: scrolling)
     case .work(let section, let expanded, let showsAvatar, let topSpacing):
@@ -550,11 +550,7 @@ extension ChatDetailView {
     }
   }
 
-  private func finishedRow(
-    label: String, followups: ChatRecommendedFollowupSource?, avatar: OkouAvatar.Motion?
-  )
-    -> some View
-  {
+  private func finishedRow(label: String, avatar: OkouAvatar.Motion?) -> some View {
     VStack(alignment: .leading, spacing: OkouSpace.sm) {
       if let avatar {
         assistantAvatar(avatar).padding(
@@ -563,10 +559,6 @@ extension ChatDetailView {
       ConversationDivider(label: label)
         .padding(.leading, ConversationCollectionRow.messageHorizontalInset + OkouSpace.six)
         .padding(.trailing, ConversationCollectionRow.messageHorizontalInset)
-      if let followups {
-        RecommendedFollowupList(
-          source: followups, select: conversation.composer.editor.selectOrAppendText)
-      }
     }
     .padding(.top, avatar == nil ? OkouSpace.md : OkouSpace.xxl)
   }

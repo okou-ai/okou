@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { test, expect } from "vitest";
 import { setupPage } from "../../../__tests__/page-helper.ts";
@@ -117,10 +116,8 @@ test("chat-run-status-tail-008 retires the completed run's follow-up on a pendin
   await setupPage({
     context,
     path: RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.FollowupPlaceholder]: false },
   });
-  const group = await screen.findByRole("group", { name: "Keep going" });
-  expect(within(group).getByText("Summarize the check")).toBeVisible();
+  await expect(screen.findByText("Summarize the check")).resolves.toBeVisible();
   expect(requests).toContainEqual({
     threadId: RUN_THREAD_ID,
     userEventId: checkEventId,
@@ -132,7 +129,7 @@ test("chat-run-status-tail-008 retires the completed run's follow-up on a pendin
       selector: '[data-role="user"] *',
     }),
   ).toBeVisible();
-  expect(screen.queryByRole("group", { name: "Keep going" })).toBeNull();
+  expect(screen.queryByText("Summarize the check")).toBeNull();
   retainedAnswer();
   gate.resolve();
 });
@@ -147,16 +144,14 @@ test("chat-run-status-tail-009 asks for the follow-up once the running check com
   await setupPage({
     context,
     path: RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.FollowupPlaceholder]: false },
   });
   await screen.findByText("Thinking...");
-  expect(screen.queryByRole("group", { name: "Keep going" })).toBeNull();
+  expect(screen.queryByText("Summarize the check")).toBeNull();
   events.push(completedEvent({ id: "done", seqId: 3, runId }));
   active.splice(0);
   publishRunUpdate();
   changeChatIndicators();
-  const group = await screen.findByRole("group", { name: "Keep going" });
-  expect(within(group).getByText("Summarize the check")).toBeVisible();
+  await expect(screen.findByText("Summarize the check")).resolves.toBeVisible();
   expect(requests).toContainEqual({
     threadId: RUN_THREAD_ID,
     userEventId: checkEventId,

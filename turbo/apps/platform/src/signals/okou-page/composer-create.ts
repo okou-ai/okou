@@ -1,7 +1,6 @@
 import type { PresentationOutputFormat } from "@okouai/core/presentation-output-format";
 import { command, computed, state } from "ccstate";
 import { FREE_PRESENTATION_SLIDE_LIMIT } from "@okouai/core/presentation-generation-instructions";
-import { i18n } from "../../i18n/index.ts";
 import type { WorkflowComposerSignals } from "./tiptap-workflow-composer.ts";
 import type { ComposerUiSignalGroups } from "./chat-composer.ts";
 import { resetSignal } from "../utils.ts";
@@ -40,31 +39,6 @@ export function presentationSlideCountRequiresPaidPlan(
 }
 
 export type ComposerCreateMode = (typeof COMPOSER_CREATE_MODES)[number];
-
-export function composerCreatePlaceholder(mode: ComposerCreateMode): string {
-  switch (mode) {
-    case "document": {
-      return i18n.t(($) => {
-        return $.chat.composer.create.documentPlaceholder;
-      });
-    }
-    case "image": {
-      return i18n.t(($) => {
-        return $.chat.composer.create.imagePlaceholder;
-      });
-    }
-    case "report": {
-      return i18n.t(($) => {
-        return $.workflows.composer.placeholder;
-      });
-    }
-    case "presentation": {
-      return i18n.t(($) => {
-        return $.chat.composer.create.presentationPlaceholder;
-      });
-    }
-  }
-}
 
 function createPresentationSlideCountSignals() {
   const internalPresentationSlideCount$ = state<PresentationSlideCount | null>(

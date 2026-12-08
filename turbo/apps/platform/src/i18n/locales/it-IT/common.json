@@ -2545,9 +2545,6 @@
       "add": "Aggiungi",
       "configureModel": "Configura modello",
       "create": {
-        "documentPlaceholder": "Cosa vorresti includere nel tuo documento?",
-        "imagePlaceholder": "Descrivi l’immagine che vuoi creare…",
-        "presentationPlaceholder": "Di cosa tratta la tua presentazione?",
         "reportPrompt": "Descrivi l’argomento, il pubblico e le fonti del tuo report.",
         "slideCount": "Numero di diapositive",
         "slideCountAuto": "Automatico",
@@ -2559,7 +2556,6 @@
       "mentionHint": "Cerca chat o progetti…",
       "message": "Messaggio",
       "modelForThisChat": "Modello per questa chat",
-      "placeholder": "Chiedimi di automatizzare i flussi di lavoro, gestire le attività...",
       "presentationFormat": {
         "html": "Diapositive web",
         "htmlDescription": "Crea slide con rapidità e flessibilità.",
@@ -7943,10 +7939,6 @@
       "settings": "Impostazioni",
       "workflow": "Flusso di lavoro",
       "workflows": "Flussi di lavoro"
-    },
-    "composer": {
-      "nextMessage": "Digita il tuo prossimo messaggio...",
-      "placeholder": "Chiedimi di automatizzare i flussi di lavoro, gestire le attività..."
     },
     "createDialog": {
       "addAutomation": "Aggiungi automazione",

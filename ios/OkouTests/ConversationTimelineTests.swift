@@ -42,7 +42,7 @@ final class ConversationTimelineTests: XCTestCase {
     XCTAssertEqual(rows[start - 1].content, .dateDivider(before: newest.id, label: "Today"))
     XCTAssertTrue(
       rows.contains {
-        if case .finished(let label, nil, false) = $0.content {
+        if case .finished(let label, false) = $0.content {
           return label.contains("Delivered at")
         }
         return false

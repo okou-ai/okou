@@ -51,7 +51,6 @@ export enum FeatureSwitchKey {
   GoogleDrivePicker = "googleDrivePicker",
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
-  FollowupPlaceholder = "followupPlaceholder",
   ChatReplyNameLine = "chatReplyNameLine",
   CloudBrowserPanel = "cloudBrowserPanel",
   ComposerQuickActions = "composerQuickActions",
