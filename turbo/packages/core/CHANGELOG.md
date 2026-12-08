@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.926.0](https://github.com/okou-ai/okou/compare/core-v8.925.2...core-v8.926.0) (2026-12-08)
+
+
+### Features
+
+* **app:** add checkbox context from artifact previews ([#55102](https://github.com/okou-ai/okou/issues/55102)) ([459a0e5](https://github.com/okou-ai/okou/commit/459a0e501ec41024bd362835b6dad9176dda0cc4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.181.0
+
 ## [8.925.2](https://github.com/okou-ai/okou/compare/core-v8.925.1...core-v8.925.2) (2026-12-08)
 
 

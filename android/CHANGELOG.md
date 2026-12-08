@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.104.0](https://github.com/okou-ai/okou/compare/android-v0.103.0...android-v0.104.0) (2026-12-08)
+
+
+### Features
+
+* **android:** add billing and wallet conversation handoffs ([#55087](https://github.com/okou-ai/okou/issues/55087)) ([97eb0fa](https://github.com/okou-ai/okou/commit/97eb0fa97b87ea80356e83974792093eb67b66ba))
+* **android:** configure feature switches in developer options ([#55081](https://github.com/okou-ai/okou/issues/55081)) ([48fbe42](https://github.com/okou-ai/okou/commit/48fbe42a72b465d07db0f4c92773ef0ca19e559c))
+
 ## [0.103.0](https://github.com/okou-ai/okou/compare/android-v0.102.1...android-v0.103.0) (2026-12-08)
 
 
