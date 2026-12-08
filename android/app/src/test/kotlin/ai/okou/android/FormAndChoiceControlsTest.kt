@@ -8,7 +8,6 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.chat.ChatArtifactActions
-import ai.okou.android.chat.ChatProjectDestination
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConversationInlineImage
@@ -504,8 +503,8 @@ class FormAndChoiceControlsTest {
 
     @Test
     fun projectMovePickerUsesSharedChoiceRowsAndFocusesFirstDestinationInKeyboardMode() {
-        val destinations =
-            listOf(ChatProjectDestination(null, null), ChatProjectDestination("p-1", "Roadmap"))
+        val project =
+            ConfirmedProject("p-1", "Roadmap", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z")
         var movedTo: String? = "unset"
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
@@ -514,9 +513,11 @@ class FormAndChoiceControlsTest {
             compose.setContent {
                 OkouTheme(dark = false) {
                     ProjectMovePicker(
-                        destinations = destinations,
+                        projects = listOf(project),
+                        canMoveOutside = true,
                         dismiss = {},
                         move = { movedTo = it },
+                        nameProject = {},
                     )
                 }
             }

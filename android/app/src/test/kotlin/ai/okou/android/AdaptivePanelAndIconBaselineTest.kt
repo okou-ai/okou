@@ -9,7 +9,6 @@ import ai.okou.android.auth.WorkspaceChooser
 import ai.okou.android.auth.WorkspaceLogo
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.chat.ChatArtifactActions
-import ai.okou.android.chat.ChatProjectDestination
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConnectorOptionRow
 import ai.okou.android.chat.DraftSendDestination
@@ -343,13 +342,19 @@ class AdaptivePanelAndIconBaselineTest {
                     )
                 } else {
                     ProjectMovePicker(
-                        destinations =
+                        projects =
                             listOf(
-                                ChatProjectDestination(null, null),
-                                ChatProjectDestination("proj-1", "Operations"),
+                                ConfirmedProject(
+                                    "proj-1",
+                                    "Operations",
+                                    "2026-12-06T00:00:00Z",
+                                    "2026-12-06T00:00:00Z",
+                                ),
                             ),
+                        canMoveOutside = true,
                         dismiss = {},
                         move = {},
+                        nameProject = {},
                     )
                 }
             }
