@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.89.0](https://github.com/okou-ai/okou/compare/ios-v0.88.3...ios-v0.89.0) (2026-12-08)
+
+
+### Features
+
+* **mail:** send confirmed mail batches with rolling concurrency of 3 ([#55050](https://github.com/okou-ai/okou/issues/55050)) ([309bc0d](https://github.com/okou-ai/okou/commit/309bc0dccf185110bf69ff0a991ef4d09145cc70))
+
 ## [0.88.3](https://github.com/okou-ai/okou/compare/ios-v0.88.2...ios-v0.88.3) (2026-12-08)
 
 
