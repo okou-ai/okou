@@ -1,4 +1,5 @@
 import { command, computed, state } from "ccstate";
+import { startPrivateNetworkDialog$ } from "./private-network-dialog.ts";
 import { remoteNetworkLocation$ } from "./remote-network-location.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { setupPrivateNetworkSettings$ } from "./private-network-settings.ts";
@@ -41,6 +42,8 @@ const restoreNetworkEditor$ = command(
       return;
     }
     if (location.provider === "add") {
+      await set(startPrivateNetworkDialog$, signal);
+      signal.throwIfAborted();
       return;
     }
     const kind = location.id ? "edit" : "create";

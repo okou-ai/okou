@@ -258,6 +258,11 @@ OKOU_PRICE_USAGE_PACK_200=op://Development/stripe/OKOU_PRICE_USAGE_PACK_200
 ATOM_GRANT_PRICE=op://Development/stripe/ATOM_GRANT_PRICE
 OKOU_PRICE_CUSTOM_CREDITS=op://Development/stripe/OKOU_PRICE_CUSTOM_CREDITS
 OKOU_PRICE_CUSTOM_CREDIT_UNIT=op://Development/stripe/OKOU_PRICE_CUSTOM_CREDIT_UNIT
+# Optional Stripe grant contract. Register the same Price IDs with issuers.
+OKOU_PRICE_PLAN_GRANT_PRO=
+OKOU_PRICE_PLAN_GRANT_TEAM=
+OKOU_PRICE_CREDIT_SINGLE=
+OKOU_TASK_INVOICE_OFFERS_ONLY=false
 OKOU_PRICE_CONCURRENCY=op://Development/stripe/OKOU_PRICE_CONCURRENCY
 
 # Optional: AgentPhone (Phone/iMessage Channel)

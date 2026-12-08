@@ -209,7 +209,10 @@ function pasteAccessCredentials(event: ClipboardEvent<HTMLInputElement>) {
   clientSecret.value = credentials.clientSecret;
 }
 
-function AccessCredentialFields() {
+export function AccessCredentialFields({
+  compact = false,
+  disabled = false,
+}: { readonly compact?: boolean; readonly disabled?: boolean } = {}) {
   const { t } = useTranslation();
   return (
     <>
@@ -223,12 +226,13 @@ function AccessCredentialFields() {
               return $.remoteNetworkGuide.clientId;
             })}
           </label>
-          <RemoteNetworkCredentialHelp provider="cloudflare" />
+          {!compact && <RemoteNetworkCredentialHelp provider="cloudflare" />}
         </div>
         <RemoteSecretInput
           id="cloudflare-clientId"
           aria-describedby="cloudflare-clientId-help"
           name="clientId"
+          disabled={disabled}
           placeholder={t(($) => {
             return $.cloudflareAccess.clientIdPlaceholder;
           })}
@@ -241,7 +245,7 @@ function AccessCredentialFields() {
         />
         <p
           id="cloudflare-clientId-help"
-          className="text-xs text-muted-foreground"
+          className={compact ? "sr-only" : "text-xs text-muted-foreground"}
         >
           {t(
             ($) => {
@@ -264,6 +268,7 @@ function AccessCredentialFields() {
           id="cloudflare-clientSecret"
           aria-describedby="cloudflare-clientSecret-help"
           name="clientSecret"
+          disabled={disabled}
           placeholder={t(($) => {
             return $.cloudflareAccess.clientSecretPlaceholder;
           })}
@@ -276,7 +281,7 @@ function AccessCredentialFields() {
         />
         <p
           id="cloudflare-clientSecret-help"
-          className="text-xs text-muted-foreground"
+          className={compact ? "sr-only" : "text-xs text-muted-foreground"}
         >
           {t(
             ($) => {

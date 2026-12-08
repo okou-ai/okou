@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
+import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createBddApi } from "./helpers/api-bdd";
@@ -667,6 +668,37 @@ describe("Stripe billing purpose isolation", () => {
     await expect(workspace.readStatus()).resolves.toStrictEqual(
       workspace.before,
     );
+  });
+
+  it("settles a normal Plan renewal and its concurrency item with a registered one-time credit price on the invoice", async () => {
+    const price = "price_mixed_single_credit";
+    mockEnv("OKOU_PRICE_CREDIT_SINGLE", price);
+    const workspace = await proWorkspace();
+    const { invoice, planEnd } = mixedPlanInvoice(workspace, {});
+    const renewal = {
+      ...invoice,
+      lines: {
+        ...invoice.lines,
+        data: [
+          ...invoice.lines.data,
+          {
+            id: stripeId("il"),
+            price: { id: price },
+            quantity: 123,
+            period: { start: nowSeconds(), end: nowSeconds() },
+            parent: { type: "invoice_item_details" },
+          },
+        ],
+      },
+    };
+    await workspace.deliver("invoice.paid", renewal);
+    await workspace.deliver("invoice.paid", renewal);
+    await expect(workspace.readStatus()).resolves.toMatchObject({
+      tier: "pro",
+      currentPeriodEnd: planEnd,
+      credits: workspace.before.credits + 20_000,
+      concurrencySubscriptions: [{ id: workspace.subscriptionId, quantity: 3 }],
+    });
   });
 
   it("billing-archived-stripe-events-038 grants only Plan and concurrency benefits from a credit-purchase header bound to the retired price", async () => {

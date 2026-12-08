@@ -228,6 +228,21 @@ test("get-started-entry-009 workflow completion appears before payment and the p
   });
   await expect(quest("workflow")).resolves.not.toHaveTextContent("In review");
 });
+test.each([0, 137])(
+  "shows only the current invoice offer in the Slack task introduction (%i credits)",
+  async (amount) => {
+    const data = rewards(["slack"]);
+    Object.assign(record(data, "slack"), { rewardAmount: amount });
+    serve(data);
+    slackStatus({ installed: false, url: null });
+    await home();
+    await open();
+    const dialog = await intro("slack");
+    await findFastControl("button", "Add to Slack", dialog);
+    expect(within(dialog).queryByText("+0")).toBeNull();
+    expect(within(dialog).queryByText("+137") !== null).toBe(amount === 137);
+  },
+);
 function slackStatus(state: {
   installed: boolean;
   url: string | null;

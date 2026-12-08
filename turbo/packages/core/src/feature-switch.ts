@@ -111,6 +111,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.PrivateNetworkDialog]: {
+    maintainer: "ming@okou.ai",
+    description:
+      "Configure a private network in one dialog with optional setup help.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.RemoteDevices]: {
     maintainer: "liangyou@okou.ai",
     description: "Manage remote connections and access at the device level.",

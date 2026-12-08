@@ -13,7 +13,10 @@ import {
   tailscaleReplaceCredentials$,
 } from "../../signals/tailscale.ts";
 
-function TailscaleCredentials() {
+export function TailscaleCredentials({
+  compact = false,
+  disabled = false,
+}: { readonly compact?: boolean; readonly disabled?: boolean } = {}) {
   const { t } = useTranslation();
   const mount = useSet(mountTailscaleSecrets$);
   return (
@@ -28,12 +31,13 @@ function TailscaleCredentials() {
               return $.remoteNetworkGuide.clientId;
             })}
           </label>
-          <RemoteNetworkCredentialHelp provider="tailscale" />
+          {!compact && <RemoteNetworkCredentialHelp provider="tailscale" />}
         </div>
         <RemoteSecretInput
           id="tailscale-tailscaleClientId"
           aria-describedby="tailscale-tailscaleClientId-help"
           name="tailscaleClientId"
+          disabled={disabled}
           required
           maxLength={TAILSCALE_CREDENTIAL_MAX_LENGTH}
           pattern="[!-~]+"
@@ -42,7 +46,7 @@ function TailscaleCredentials() {
         />
         <p
           id="tailscale-tailscaleClientId-help"
-          className="text-xs text-muted-foreground"
+          className={compact ? "sr-only" : "text-xs text-muted-foreground"}
         >
           {t(
             ($) => {
@@ -65,6 +69,7 @@ function TailscaleCredentials() {
           id="tailscale-tailscaleClientSecret"
           aria-describedby="tailscale-tailscaleClientSecret-help"
           name="tailscaleClientSecret"
+          disabled={disabled}
           required
           maxLength={TAILSCALE_CREDENTIAL_MAX_LENGTH}
           pattern="[!-~]+"
@@ -73,7 +78,7 @@ function TailscaleCredentials() {
         />
         <p
           id="tailscale-tailscaleClientSecret-help"
-          className="text-xs text-muted-foreground"
+          className={compact ? "sr-only" : "text-xs text-muted-foreground"}
         >
           {t(
             ($) => {
@@ -87,10 +92,12 @@ function TailscaleCredentials() {
   );
 }
 
-function TailscaleTags({
+export function TailscaleTags({
   config,
+  disabled = false,
 }: {
   readonly config: TailscaleConfig | null;
+  readonly disabled?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -103,6 +110,7 @@ function TailscaleTags({
         </span>
         <Input
           name="tailscaleTags"
+          disabled={disabled}
           required
           maxLength={1200}
           defaultValue={config?.tags.join(", ") ?? "tag:okou"}

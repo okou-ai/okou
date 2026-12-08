@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.101.0](https://github.com/okou-ai/okou/compare/android-v0.100.1...android-v0.101.0) (2026-12-08)
+
+
+### Features
+
+* **android:** move new project to the end of the chat filter menu ([#55042](https://github.com/okou-ai/okou/issues/55042)) ([16d7ea6](https://github.com/okou-ai/okou/commit/16d7ea65acdef0750521a9baf82066ac24c6d603))
+
+
+### Bug Fixes
+
+* **android:** unify connector account policy rows ([#55035](https://github.com/okou-ai/okou/issues/55035)) ([47b6554](https://github.com/okou-ai/okou/commit/47b6554ecf37fcca2bc9b60a3f17cba450baa07d))
+
+
+### Refactoring
+
+* **android:** name wide saved ui state fields ([#55044](https://github.com/okou-ai/okou/issues/55044)) ([e5834fc](https://github.com/okou-ai/okou/commit/e5834fcde5fd794a412809122eab5a18c4a65d80))
+
+
+### Performance Improvements
+
+* **android:** isolate history cache revisions by chat ([#55056](https://github.com/okou-ai/okou/issues/55056)) ([6a731d6](https://github.com/okou-ai/okou/commit/6a731d68c51925e0a3f4818e7e9227f7b4bdb470))
+
 ## [0.100.1](https://github.com/okou-ai/okou/compare/android-v0.100.0...android-v0.100.1) (2026-12-08)
 
 

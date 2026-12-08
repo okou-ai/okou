@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1240.0](https://github.com/okou-ai/okou/compare/app-v0.1239.0...app-v0.1240.0) (2026-12-08)
+
+
+### Features
+
+* **billing:** settle grants by stripe price and protect paid subscriptions ([#55049](https://github.com/okou-ai/okou/issues/55049)) ([91f9a74](https://github.com/okou-ai/okou/commit/91f9a74faeaf1d51264a5f2e0b2ebc3615115444))
+* **mail:** send confirmed mail batches with rolling concurrency of 3 ([#55050](https://github.com/okou-ai/okou/issues/55050)) ([309bc0d](https://github.com/okou-ai/okou/commit/309bc0dccf185110bf69ff0a991ef4d09145cc70))
+
+
+### Bug Fixes
+
+* **app:** clarify local workspace entry icon ([#55052](https://github.com/okou-ai/okou/issues/55052)) ([ad36d50](https://github.com/okou-ai/okou/commit/ad36d507e1447164914c55cd72ab84f22d1f1a72))
+* **platform:** align remote access toolbar controls ([#55053](https://github.com/okou-ai/okou/issues/55053)) ([e3665e5](https://github.com/okou-ai/okou/commit/e3665e50fe0bdbe325724568cad646b1045c892b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.178.0
+    * @okouai/core bumped to 8.923.1
+    * @okouai/ui bumped to 1.27.8
+
 ## [0.1239.0](https://github.com/okou-ai/okou/compare/app-v0.1238.5...app-v0.1239.0) (2026-12-08)
 
 

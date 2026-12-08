@@ -2891,7 +2891,7 @@
         "selectEmail": "選取 {{subject}}",
         "selectReady": "選取所有可傳送郵件",
         "sendEmails_other": "傳送 {{count}} 封郵件",
-        "sendProgress": "正在傳送第 {{current}} 封，共 {{total}} 封…",
+        "sendProgress": "正在傳送 {{done}} / {{total}}…",
         "sendTitle_other": "傳送 {{count}} 封郵件？",
         "sentCount_other": "已傳送 {{count}} 封",
         "separateEmails": "每封草稿將個別傳送。",
@@ -2926,6 +2926,9 @@
         "openEmail": "開啟郵件：{{subject}}",
         "result": "{{succeeded}} 封已完成 · {{failed}} 封失敗",
         "resultAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · {{awaitingConfirmation}} 等待傳送確認",
+        "resultStopped": "{{succeeded}} 封已完成 · 剩餘 {{remaining}} 封未傳送",
+        "resultStoppedAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · {{awaitingConfirmation}} 等待傳送確認 · 剩餘 {{remaining}} 封未傳送",
+        "resultStoppedFailed": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · 剩餘 {{remaining}} 封未傳送",
         "search": "搜尋主旨或寄件者",
         "selectAll": "全選",
         "selected": "已選 {{quantity}} 封",
@@ -5768,6 +5771,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "新增裝置",
+    "description": "儲存網路，以便連接裝置時使用。",
+    "discard": "放棄變更",
+    "discardHelp": "未儲存的憑證和變更將被清除。",
+    "discardTitle": "放棄此次設定？",
+    "done": "完成",
+    "getCredentials": "取得憑證",
+    "hideGuide": "收起指南",
+    "notTested": "尚未測試裝置連線。",
+    "oauthCredentials": "OAuth 憑證",
+    "pasteHelp": "可以將兩行 CF-Access 憑證貼到任一欄位。",
+    "saved": "網路已儲存",
+    "savedHelp": "新增裝置時可使用此網路。"
+  },
   "privateNetworkSettings": {
     "cancelReplacement": "取消取代",
     "close": "關閉",
@@ -6563,6 +6581,18 @@
       "imageModel": {
         "description": "內建圖片生成會在你的任務中使用這個模型。",
         "label": "模型",
+        "modelDescriptions": {
+          "flux31Image": "逼真的 4K 產品圖",
+          "gptImage2": "擅長圖文排版",
+          "gptImage25Flare": "快速製作配圖",
+          "gptImage25Sunburst": "精準局部修圖",
+          "gptImage26Sunburst": "擅長複雜構圖",
+          "nanoBanana21": "換場景，保持主體一致",
+          "nanoBanana2Lite": "省點數出草稿",
+          "qwenImage3": "中文和多語言排版",
+          "recraft41Vector": "可編輯的向量圖",
+          "seedream55": "直接生成透明底圖"
+        },
         "saveError": "圖片模型沒有儲存成功。"
       },
       "loadError": "無法載入你的工具設定。",

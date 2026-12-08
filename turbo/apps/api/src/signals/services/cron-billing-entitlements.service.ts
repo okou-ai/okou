@@ -80,7 +80,7 @@ const PAID_TIERS = ["pro", "team"] as const;
 const ENTITLEMENT_PERIOD_REFRESH_STATUSES = ["active", "trialing"] as const;
 const PAYMENT_FAILED_SUBSCRIPTION_STATUSES = ["past_due", "unpaid"] as const;
 const PAYMENT_FAILURE_DOWNGRADE_GRACE_MS = 24 * 60 * 60 * 1000;
-const ATOM_GRANT_SUBSCRIPTION_STATUS = "atom_grant";
+const INVOICE_GRANT_STATUSES = ["atom_grant", "invoice_grant"] as const;
 const CANCELED_SUBSCRIPTION_TARGET_TIER = "limited-free-1";
 const DISCOVERABLE_STRIPE_SUBSCRIPTION_STATUSES = [
   "active",
@@ -1113,7 +1113,7 @@ const reconcileAtomGrantCandidate$ = command(
     const entitlementArgs: UpsertOrgPlanEntitlementArgs = {
       orgId: candidate.orgId,
       tier: CANCELED_SUBSCRIPTION_TARGET_TIER,
-      source: "stripe_atom_grant",
+      source: "stripe_invoice_grant",
     };
     const values = orgPlanEntitlementValues(
       entitlementArgs,
@@ -1137,7 +1137,9 @@ const reconcileAtomGrantCandidate$ = command(
             eq(orgMetadata.orgId, candidate.orgId),
             inArray(orgMetadata.tier, PAID_TIERS),
             isNull(orgMetadata.stripeSubscriptionId),
-            eq(orgMetadata.subscriptionStatus, ATOM_GRANT_SUBSCRIPTION_STATUS),
+            inArray(orgMetadata.subscriptionStatus, [
+              ...INVOICE_GRANT_STATUSES,
+            ]),
             isNotNull(orgMetadata.currentPeriodEnd),
             lte(orgMetadata.currentPeriodEnd, now),
           ),
@@ -1308,7 +1310,7 @@ function reconcileCandidateReadPlans(now: Date, staleBefore: Date) {
       condition: and(
         inArray(orgMetadata.tier, PAID_TIERS),
         isNull(orgMetadata.stripeSubscriptionId),
-        eq(orgMetadata.subscriptionStatus, ATOM_GRANT_SUBSCRIPTION_STATUS),
+        inArray(orgMetadata.subscriptionStatus, [...INVOICE_GRANT_STATUSES]),
         isNotNull(orgMetadata.currentPeriodEnd),
         lte(orgMetadata.currentPeriodEnd, now),
       ),

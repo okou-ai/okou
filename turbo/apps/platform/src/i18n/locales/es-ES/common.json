@@ -2946,7 +2946,7 @@
         "sendEmails_one": "Enviar {{count}} correo",
         "sendEmails_many": "Enviar {{count}} correos",
         "sendEmails_other": "Enviar {{count}} correos",
-        "sendProgress": "Enviando {{current}} de {{total}}…",
+        "sendProgress": "Enviando {{done}} de {{total}}…",
         "sendTitle_one": "¿Enviar {{count}} correo?",
         "sendTitle_many": "¿Enviar {{count}} correos?",
         "sendTitle_other": "¿Enviar {{count}} correos?",
@@ -2985,6 +2985,9 @@
         "openEmail": "Abrir correo: {{subject}}",
         "result": "{{succeeded}} completados · {{failed}} fallidos",
         "resultAwaiting": "{{succeeded}} completados · {{failed}} fallidos · {{awaitingConfirmation}} Esperando confirmación de envío",
+        "resultStopped": "{{succeeded}} completados · {{remaining}} sin enviar",
+        "resultStoppedAwaiting": "{{succeeded}} completados · {{failed}} fallidos · {{awaitingConfirmation}} Esperando confirmación de envío · {{remaining}} sin enviar",
+        "resultStoppedFailed": "{{succeeded}} completados · {{failed}} fallidos · {{remaining}} sin enviar",
         "search": "Buscar por asunto o remitente",
         "selectAll": "Seleccionar todo",
         "selected": "{{quantity}} seleccionados",
@@ -5862,6 +5865,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Añadir un dispositivo",
+    "description": "Guarda una red para usarla al conectar tus dispositivos.",
+    "discard": "Descartar cambios",
+    "discardHelp": "Se borrarán las credenciales y los cambios sin guardar.",
+    "discardTitle": "¿Descartar esta configuración?",
+    "done": "Listo",
+    "getCredentials": "Obtener credenciales",
+    "hideGuide": "Ocultar guía",
+    "notTested": "No se ha probado la conexión del dispositivo.",
+    "oauthCredentials": "Credenciales OAuth",
+    "pasteHelp": "Puedes pegar ambos encabezados CF-Access en cualquiera de los campos.",
+    "saved": "Red guardada",
+    "savedHelp": "Usa esta red al añadir un dispositivo."
+  },
   "privateNetworkSettings": {
     "cancelReplacement": "Cancelar reemplazo",
     "close": "Cerrar",
@@ -6670,6 +6688,18 @@
       "imageModel": {
         "description": "La generación de imágenes integrada usa este modelo para tus tareas.",
         "label": "Modelo",
+        "modelDescriptions": {
+          "flux31Image": "Fotos de producto realistas en 4K",
+          "gptImage2": "Diseños con texto e imágenes",
+          "gptImage25Flare": "Imágenes rápidas para el día a día",
+          "gptImage25Sunburst": "Edición precisa por zonas",
+          "gptImage26Sunburst": "Composiciones complejas y detalladas",
+          "nanoBanana21": "Conserva el mismo sujeto entre escenas",
+          "nanoBanana2Lite": "Borradores con menos créditos",
+          "qwenImage3": "Texto en chino y otros idiomas",
+          "recraft41Vector": "Gráficos vectoriales editables",
+          "seedream55": "Imágenes con fondo transparente"
+        },
         "saveError": "No se ha guardado tu modelo de imagen."
       },
       "loadError": "No se pudieron cargar tus ajustes.",

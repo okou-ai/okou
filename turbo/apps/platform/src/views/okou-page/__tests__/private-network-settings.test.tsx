@@ -50,6 +50,7 @@ async function open(provider: "cloudflare" | "tailscale", id: string) {
     path: `/connectors?scope=private-network&remoteResource=${provider}:${id}`,
     featureSwitches: {
       [FeatureSwitchKey.PrivateNetworkSettings]: true,
+      [FeatureSwitchKey.PrivateNetworkDialog]: true,
       [FeatureSwitchKey.RemoteDevices]: false,
     },
   });
@@ -57,6 +58,36 @@ async function open(provider: "cloudflare" | "tailscale", id: string) {
     name: "Private network settings",
   });
 }
+
+test("Creation and existing settings remain separate when both switches are enabled", async () => {
+  fixture("cloudflare");
+  await setupPage({
+    context,
+    path: "/connectors?scope=private-network",
+    featureSwitches: {
+      [FeatureSwitchKey.PrivateNetworkSettings]: true,
+      [FeatureSwitchKey.PrivateNetworkDialog]: true,
+      [FeatureSwitchKey.RemoteDevices]: false,
+    },
+  });
+  click(await findFastControl("button", "Add network"));
+  const creation = await screen.findByRole("dialog", {
+    name: "Add a private network",
+  });
+  await screen.findByLabelText("Network name");
+  click(await findFastControl("button", "Cancel", creation));
+  await waitFor(() => {
+    expect(creation).not.toBeInTheDocument();
+  });
+  click(await findFastControl("link", "Office network"));
+  await screen.findByRole("dialog", { name: "Private network settings" });
+  await expect(screen.findByLabelText("Network name")).resolves.toHaveValue(
+    "Office network",
+  );
+  await expect(
+    findFastControl("button", "Save changes"),
+  ).resolves.toBeDisabled();
+});
 
 test.each(["cloudflare", "tailscale"] as const)(
   "%s settings open directly, save the name and close to the network list",

@@ -2891,7 +2891,7 @@
         "selectEmail": "{{subject}} 선택",
         "selectReady": "발송 가능한 이메일 모두 선택",
         "sendEmails_other": "이메일 {{count}}통 보내기",
-        "sendProgress": "{{total}}통 중 {{current}}번째 보내는 중…",
+        "sendProgress": "보내는 중 {{done}} / {{total}}…",
         "sendTitle_other": "이메일 {{count}}통 보낼까요?",
         "sentCount_other": "{{count}}통 전송됨",
         "separateEmails": "각 메일은 개별적으로 전송됩니다.",
@@ -2926,6 +2926,9 @@
         "openEmail": "이메일 열기: {{subject}}",
         "result": "{{succeeded}}개 완료 · {{failed}}개 실패",
         "resultAwaiting": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{awaitingConfirmation}} 전송 확인 대기 중",
+        "resultStopped": "{{succeeded}}개 완료 · {{remaining}}개 미전송",
+        "resultStoppedAwaiting": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{awaitingConfirmation}} 전송 확인 대기 중 · {{remaining}}개 미전송",
+        "resultStoppedFailed": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{remaining}}개 미전송",
         "search": "제목 또는 보낸 사람 검색",
         "selectAll": "모두 선택",
         "selected": "{{quantity}}개 선택됨",
@@ -5768,6 +5771,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "기기 추가",
+    "description": "기기를 연결할 때 사용할 네트워크를 저장하세요.",
+    "discard": "변경 사항 취소",
+    "discardHelp": "저장하지 않은 인증 정보와 변경 사항이 삭제됩니다.",
+    "discardTitle": "이 설정을 취소할까요?",
+    "done": "완료",
+    "getCredentials": "인증 정보 가져오기",
+    "hideGuide": "가이드 닫기",
+    "notTested": "기기 연결은 아직 테스트하지 않았습니다.",
+    "oauthCredentials": "OAuth 인증 정보",
+    "pasteHelp": "두 CF-Access 헤더를 어느 필드에든 함께 붙여넣을 수 있습니다.",
+    "saved": "네트워크 저장됨",
+    "savedHelp": "기기를 추가할 때 이 네트워크를 사용하세요."
+  },
   "privateNetworkSettings": {
     "cancelReplacement": "교체 취소",
     "close": "닫기",
@@ -6563,6 +6581,18 @@
       "imageModel": {
         "description": "내장 이미지 생성은 내 작업에 이 모델을 사용합니다.",
         "label": "모델",
+        "modelDescriptions": {
+          "flux31Image": "사실적인 4K 제품 이미지",
+          "gptImage2": "텍스트와 이미지 배치",
+          "gptImage25Flare": "일상용 이미지 빠르게 제작",
+          "gptImage25Sunburst": "이미지 일부를 정밀하게 편집",
+          "gptImage26Sunburst": "복잡한 구도도 세밀하게 표현",
+          "nanoBanana21": "장면이 바뀌어도 피사체 유지",
+          "nanoBanana2Lite": "적은 크레딧으로 초안 제작",
+          "qwenImage3": "중국어와 다국어 텍스트",
+          "recraft41Vector": "편집 가능한 벡터 그래픽",
+          "seedream55": "투명한 배경의 이미지 생성"
+        },
         "saveError": "이미지 모델이 저장되지 않았습니다."
       },
       "loadError": "도구 설정을 불러올 수 없습니다.",

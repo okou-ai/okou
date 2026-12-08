@@ -2946,7 +2946,7 @@
         "sendEmails_one": "Envoyer {{count}} e-mail",
         "sendEmails_many": "Envoyer {{count}} e-mails",
         "sendEmails_other": "Envoyer {{count}} e-mails",
-        "sendProgress": "Envoi {{current}} sur {{total}}…",
+        "sendProgress": "Envoi {{done}} sur {{total}}…",
         "sendTitle_one": "Envoyer {{count}} e-mail ?",
         "sendTitle_many": "Envoyer {{count}} e-mails ?",
         "sendTitle_other": "Envoyer {{count}} e-mails ?",
@@ -2985,6 +2985,9 @@
         "openEmail": "Ouvrir : {{subject}}",
         "result": "{{succeeded}} terminés · {{failed}} en échec",
         "resultAwaiting": "{{succeeded}} terminés · {{failed}} en échec · {{awaitingConfirmation}} En attente de confirmation d’envoi",
+        "resultStopped": "{{succeeded}} terminés · {{remaining}} non envoyés",
+        "resultStoppedAwaiting": "{{succeeded}} terminés · {{failed}} en échec · {{awaitingConfirmation}} En attente de confirmation d’envoi · {{remaining}} non envoyés",
+        "resultStoppedFailed": "{{succeeded}} terminés · {{failed}} en échec · {{remaining}} non envoyés",
         "search": "Rechercher par objet ou expéditeur",
         "selectAll": "Tout sélectionner",
         "selected": "{{quantity}} sélectionnés",
@@ -5862,6 +5865,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Ajouter un appareil",
+    "description": "Enregistrez un réseau pour connecter vos appareils.",
+    "discard": "Abandonner les modifications",
+    "discardHelp": "Vos identifiants et modifications non enregistrés seront effacés.",
+    "discardTitle": "Abandonner cette configuration ?",
+    "done": "Terminé",
+    "getCredentials": "Obtenir les identifiants",
+    "hideGuide": "Masquer le guide",
+    "notTested": "La connexion de l’appareil n’a pas été testée.",
+    "oauthCredentials": "Identifiants OAuth",
+    "pasteHelp": "Vous pouvez coller les deux en-têtes CF-Access dans l’un des champs.",
+    "saved": "Réseau enregistré",
+    "savedHelp": "Utilisez ce réseau lors de l’ajout d’un appareil."
+  },
   "privateNetworkSettings": {
     "cancelReplacement": "Annuler le remplacement",
     "close": "Fermer",
@@ -6670,6 +6688,18 @@
       "imageModel": {
         "description": "La génération d’images intégrée utilise ce modèle pour vos tâches.",
         "label": "Modèle",
+        "modelDescriptions": {
+          "flux31Image": "Photos de produit réalistes en 4K",
+          "gptImage2": "Mises en page avec texte et images",
+          "gptImage25Flare": "Visuels rapides au quotidien",
+          "gptImage25Sunburst": "Retouches locales précises",
+          "gptImage26Sunburst": "Compositions complexes et détaillées",
+          "nanoBanana21": "Garder le même sujet d’une scène à l’autre",
+          "nanoBanana2Lite": "Brouillons à moindre coût en crédits",
+          "qwenImage3": "Texte en chinois et en plusieurs langues",
+          "recraft41Vector": "Graphismes vectoriels modifiables",
+          "seedream55": "Images à fond transparent"
+        },
         "saveError": "Votre modèle d’image n’a pas été enregistré."
       },
       "loadError": "Impossible de charger vos paramètres.",

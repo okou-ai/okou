@@ -8,6 +8,8 @@ import {
   unknown as zUnknown,
 } from "zod";
 
+import { parseRetryAfterSeconds } from "../../lib/retry-after";
+import { now } from "../../lib/time";
 import { readBoundedResponseText, safeJsonParse } from "../utils";
 
 const gmailErrorDetailTypeSchema = zEnum([
@@ -74,6 +76,16 @@ export class GmailAuthorizationError extends Error {
   constructor() {
     super("Gmail authorization is no longer valid");
     this.name = "GmailAuthorizationError";
+  }
+}
+
+export class GmailRateLimitError extends Error {
+  readonly retryAfterSeconds: number | undefined;
+
+  constructor(retryAfterSeconds?: number) {
+    super("Gmail rate-limited the mail operation");
+    this.name = "GmailRateLimitError";
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -161,6 +173,21 @@ export async function gmailResponseRequiresReconnect(
   );
 }
 
+function isGmailRateLimit(status: number, error: GmailError | null): boolean {
+  if (status === 429) {
+    return true;
+  }
+  if (status !== 403 || !error) {
+    return false;
+  }
+  return [...(error.errors ?? []), ...(error.details ?? [])].some((detail) => {
+    return (
+      detail.reason === "rateLimitExceeded" ||
+      detail.reason === "userRateLimitExceeded"
+    );
+  });
+}
+
 function isDraftRejection(error: GmailError | null): boolean {
   return (
     error !== null &&
@@ -185,28 +212,64 @@ export interface GmailDraftRejection {
   readonly message: string;
 }
 
-export async function gmailDraftReadError(
+export async function handleGmailDraftReadFailure(
   response: Response,
   signal: AbortSignal,
-): Promise<Error> {
-  const body = await readGmailErrorBody(response, signal);
-  return gmailRequestError(
-    "Failed to read Gmail draft",
-    response.status,
-    parseGmailError(body),
-  );
+): Promise<never> {
+  if (response.status === 401) {
+    throw new GmailAuthorizationError();
+  }
+  if (response.status === 429) {
+    throw new GmailRateLimitError(
+      parseRetryAfterSeconds(response.headers.get("Retry-After"), now()),
+    );
+  }
+  if (response.status === 403) {
+    const body = await readGmailErrorBody(response, signal);
+    if (requiresReconnect(response.status, body)) {
+      throw new GmailAuthorizationError();
+    }
+    const error = parseGmailError(body);
+    if (isGmailRateLimit(response.status, error)) {
+      throw new GmailRateLimitError(
+        parseRetryAfterSeconds(response.headers.get("Retry-After"), now()),
+      );
+    }
+    throw new Error(`Failed to read Gmail draft (HTTP ${response.status})`);
+  }
+  if (response.status === 400) {
+    const body = await readGmailErrorBody(response, signal);
+    throw gmailRequestError(
+      "Failed to read Gmail draft",
+      response.status,
+      parseGmailError(body),
+    );
+  }
+  throw new Error(`Failed to read Gmail draft (HTTP ${response.status})`);
 }
 
 export async function handleGmailSendError(
   response: Response,
 ): Promise<GmailDraftRejection> {
-  // A 401 is authoritative even if the error body is absent or unreadable.
-  const body =
-    response.status === 401 ? null : await readGmailErrorBody(response);
+  // A 401 or 429 is authoritative even if the error body is absent or unreadable.
+  if (response.status === 401) {
+    throw new GmailAuthorizationError();
+  }
+  if (response.status === 429) {
+    throw new GmailRateLimitError(
+      parseRetryAfterSeconds(response.headers.get("Retry-After"), now()),
+    );
+  }
+  const body = await readGmailErrorBody(response);
   if (requiresReconnect(response.status, body)) {
     throw new GmailAuthorizationError();
   }
   const error = parseGmailError(body);
+  if (isGmailRateLimit(response.status, error)) {
+    throw new GmailRateLimitError(
+      parseRetryAfterSeconds(response.headers.get("Retry-After"), now()),
+    );
+  }
   if (response.status === 400 && isDraftRejection(error)) {
     return {
       kind: "rejected",

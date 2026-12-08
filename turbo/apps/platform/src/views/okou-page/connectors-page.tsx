@@ -1,5 +1,7 @@
 import { privateNetworkSettingsEnabled$ } from "../../signals/private-network-settings.ts";
 import { remoteNetworkLocation$ } from "../../signals/remote-network-location.ts";
+import { PrivateNetworkDialog } from "./private-network-dialog.tsx";
+import { privateNetworkDialogEnabled$ } from "../../signals/private-network-dialog.ts";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
   remoteDeviceCreation$,
@@ -1181,6 +1183,26 @@ function ConnectorsCurrentScopeContent({
   return <ConnectorsDirectoryContent builtin={<BuiltinDirectoryPanel />} />;
 }
 
+function RemoteNetworkDialogs({
+  compactSettings,
+  network,
+  session,
+}: {
+  readonly compactSettings: boolean;
+  readonly network: boolean;
+  readonly session: string | null;
+}) {
+  return (
+    <DialogFlow
+      key={session}
+      maxWidth={compactSettings ? "lg" : "2xl"}
+      height={compactSettings ? "content" : 600}
+    >
+      {network ? <RemoteNetworkPage /> : <RemoteResourcePage />}
+    </DialogFlow>
+  );
+}
+
 function RemoteAccessDialogs() {
   const settingsEnabled = useLastResolved(privateNetworkSettingsEnabled$);
   const networkLocation = useGet(remoteNetworkLocation$);
@@ -1189,21 +1211,23 @@ function RemoteAccessDialogs() {
   const setup = useGet(remoteSetup$);
   const resource = useGet(remoteResource$);
   const network = useGet(remoteNetworkPage$);
+  const unifiedNetworkDialog = useLastResolved(privateNetworkDialogEnabled$);
   const devices = useLastResolved(remoteDevicesEnabled$);
   const creating = useGet(remoteDeviceCreation$);
   const deviceId = useGet(selectedRemoteDeviceId$);
   const compactSettings = Boolean(
     settingsEnabled && (resource || networkLocation?.id),
   );
+  if (network === "provider" && unifiedNetworkDialog) {
+    return <PrivateNetworkDialog key={session} />;
+  }
   if (network || (scope === "private-network" && resource)) {
     return (
-      <DialogFlow
-        key={session}
-        maxWidth={compactSettings ? "lg" : "2xl"}
-        height={compactSettings ? "content" : 600}
-      >
-        {network ? <RemoteNetworkPage /> : <RemoteResourcePage />}
-      </DialogFlow>
+      <RemoteNetworkDialogs
+        compactSettings={compactSettings}
+        network={Boolean(network)}
+        session={session}
+      />
     );
   }
   if (devices && scope === "remote-control" && (deviceId || creating)) {

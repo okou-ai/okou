@@ -2,10 +2,12 @@ import CCState
 import ChatData
 import Foundation
 
-/// Conversation-owned serial composition of the existing per-ID mail operations.
+/// Conversation-owned bounded-concurrency composition of the existing per-ID mail operations.
 /// Selection and expansion belong to the sheet; only a confirmed ID snapshot enters this owner.
 @MainActor
 final class MailDraftBatchStore {
+  private static let maxConcurrentSends = 3
+
   struct Item: Equatable, Identifiable {
     let id: String
     let draft: ChatMailDraft?
@@ -25,10 +27,12 @@ final class MailDraftBatchStore {
   private let didEndOperation: @MainActor () -> Void
   private var operation: Task<Void, Never>?
   private var operationID: UUID?
+  private var stoppedOperationID: UUID?
   private var active = false
   private var closed = false
 
   var isWorking: Bool { snapshot(workingValue) }
+  var isStopped: Bool { stoppedOperationID != nil && stoppedOperationID == operationID }
   var readyIDs: [String] { snapshot(items).filter(\.isReady).map(\.id) }
 
   init(
@@ -99,6 +103,61 @@ final class MailDraftBatchStore {
     }
   }
 
+  private func canDispatch(operationID: UUID) -> Bool {
+    active && !closed && self.operationID == operationID && stoppedOperationID != operationID
+      && snapshot(enabled) && !Task.isCancelled
+  }
+
+  private func shouldStopBatch(status: Int?, code: String?, isRead: Bool) -> Bool {
+    if let status, [401, 403, 426].contains(status) { return true }
+    if code == MailDraftCardStore.rateLimitedCode { return true }
+    return isRead && status == 429
+  }
+
+  private func sendMember(_ card: MailDraftCardStore, operationID: UUID) async {
+    guard canDispatch(operationID: operationID) else { return }
+    do {
+      // Catch edits, external sends, and failed authorization immediately before each turn.
+      _ = try await card.readFresh()
+      guard canDispatch(operationID: operationID) else { return }
+      guard try stateStore.get(card.review).isReady else { return }
+      await card.send { [weak self] in
+        guard let self else { return false }
+        return canDispatch(operationID: operationID)
+      }
+      guard active, !closed, self.operationID == operationID, !Task.isCancelled else { return }
+      if shouldStopBatch(status: card.failureStatus, code: card.failureCode, isRead: false) {
+        stoppedOperationID = operationID
+      }
+    } catch is CancellationError {
+      return
+    } catch {
+      guard active, !closed, self.operationID == operationID, !Task.isCancelled else { return }
+      let failure = error as? APIClientError
+      if shouldStopBatch(
+        status: failure?.statusCode, code: failure?.serverCode, isRead: true)
+      {
+        stoppedOperationID = operationID
+      }
+    }
+  }
+
+  private func sendCards(_ selected: [MailDraftCardStore], operationID: UUID) async {
+    let limit = Self.maxConcurrentSends
+    await withTaskGroup(of: Void.self) { group in
+      var inFlight = 0
+      for card in selected {
+        while inFlight >= limit {
+          _ = await group.next()
+          inFlight -= 1
+        }
+        guard canDispatch(operationID: operationID) else { break }
+        inFlight += 1
+        group.addTask { await self.sendMember(card, operationID: operationID) }
+      }
+    }
+  }
+
   /// The caller has shown native confirmation for this exact selected/all-ready snapshot.
   func send(ids: [String]) async {
     guard active, !closed, operation == nil, snapshot(enabled), !Task.isCancelled else { return }
@@ -108,6 +167,7 @@ final class MailDraftBatchStore {
     guard !selected.isEmpty else { return }
     let operationID = UUID()
     self.operationID = operationID
+    stoppedOperationID = nil
     setWorking(true)
     didBeginOperation(self)
     let task = Task { @MainActor [weak self] in
@@ -116,32 +176,10 @@ final class MailDraftBatchStore {
         setWorking(false)
         operation = nil
         self.operationID = nil
+        if stoppedOperationID == operationID { stoppedOperationID = nil }
         didEndOperation()
       }
-      for card in selected {
-        guard active, !closed, !Task.isCancelled, snapshot(enabled) else { break }
-        do {
-          // Catch edits, external sends, and failed authorization immediately before each turn.
-          _ = try await card.readFresh()
-          guard active, !closed, !Task.isCancelled, snapshot(enabled) else { break }
-          guard try stateStore.get(card.review).isReady else { continue }
-          await card.send { [weak self] in
-            guard let self else { return false }
-            return active && !closed && self.operationID == operationID && snapshot(enabled)
-          }
-          if let status = card.failureStatus, [401, 403, 426].contains(status) { break }
-        } catch is CancellationError {
-          break
-        } catch {
-          guard let failure = error as? APIClientError,
-            [401, 403, 426].contains(failure.statusCode ?? 0)
-          else {
-            // The original per-ID read owns the error. Other independently ready items may proceed.
-            continue
-          }
-          break
-        }
-      }
+      await sendCards(selected, operationID: operationID)
     }
     operation = task
     await task.value

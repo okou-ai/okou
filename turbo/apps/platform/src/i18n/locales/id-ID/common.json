@@ -2891,7 +2891,7 @@
         "selectEmail": "Pilih {{subject}}",
         "selectReady": "Pilih semua email siap kirim",
         "sendEmails_other": "Kirim {{count}} email",
-        "sendProgress": "Mengirim {{current}} dari {{total}}…",
+        "sendProgress": "Mengirim {{done}} dari {{total}}…",
         "sendTitle_other": "Kirim {{count}} email?",
         "sentCount_other": "{{count}} terkirim",
         "separateEmails": "Setiap draf akan dikirim secara terpisah.",
@@ -2926,6 +2926,9 @@
         "openEmail": "Buka email: {{subject}}",
         "result": "{{succeeded}} selesai · {{failed}} gagal",
         "resultAwaiting": "{{succeeded}} selesai · {{failed}} gagal · {{awaitingConfirmation}} Menunggu konfirmasi pengiriman",
+        "resultStopped": "{{succeeded}} selesai · {{remaining}} belum terkirim",
+        "resultStoppedAwaiting": "{{succeeded}} selesai · {{failed}} gagal · {{awaitingConfirmation}} Menunggu konfirmasi pengiriman · {{remaining}} belum terkirim",
+        "resultStoppedFailed": "{{succeeded}} selesai · {{failed}} gagal · {{remaining}} belum terkirim",
         "search": "Cari berdasarkan subjek atau pengirim",
         "selectAll": "Pilih semua",
         "selected": "{{quantity}} dipilih",
@@ -5768,6 +5771,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Tambahkan perangkat",
+    "description": "Simpan jaringan untuk digunakan saat menghubungkan perangkat Anda.",
+    "discard": "Buang perubahan",
+    "discardHelp": "Kredensial dan perubahan yang belum disimpan akan dihapus.",
+    "discardTitle": "Buang pengaturan ini?",
+    "done": "Selesai",
+    "getCredentials": "Dapatkan kredensial",
+    "hideGuide": "Sembunyikan panduan",
+    "notTested": "Koneksi perangkat belum diuji.",
+    "oauthCredentials": "Kredensial OAuth",
+    "pasteHelp": "Anda dapat menempelkan kedua header CF-Access ke salah satu kolom.",
+    "saved": "Jaringan disimpan",
+    "savedHelp": "Gunakan jaringan ini saat menambahkan perangkat."
+  },
   "privateNetworkSettings": {
     "cancelReplacement": "Batalkan penggantian",
     "close": "Tutup",
@@ -6563,6 +6581,18 @@
       "imageModel": {
         "description": "Pembuatan gambar bawaan menggunakan model ini untuk tugas Anda.",
         "label": "Model",
+        "modelDescriptions": {
+          "flux31Image": "Foto produk 4K yang realistis",
+          "gptImage2": "Tata letak teks dan gambar",
+          "gptImage25Flare": "Buat gambar sehari-hari dengan cepat",
+          "gptImage25Sunburst": "Edit bagian gambar dengan presisi",
+          "gptImage26Sunburst": "Komposisi rumit dengan detail tinggi",
+          "nanoBanana21": "Subjek konsisten di berbagai adegan",
+          "nanoBanana2Lite": "Draf dengan lebih sedikit kredit",
+          "qwenImage3": "Teks Mandarin dan multibahasa",
+          "recraft41Vector": "Grafik vektor yang dapat diedit",
+          "seedream55": "Gambar dengan latar transparan"
+        },
         "saveError": "Model gambar Anda tidak tersimpan."
       },
       "loadError": "Pengaturan alat tidak dapat dimuat.",

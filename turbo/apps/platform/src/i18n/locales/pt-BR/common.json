@@ -2946,7 +2946,7 @@
         "sendEmails_one": "Enviar {{count}} e-mail",
         "sendEmails_many": "Enviar {{count}} e-mails",
         "sendEmails_other": "Enviar {{count}} e-mails",
-        "sendProgress": "Enviando {{current}} de {{total}}…",
+        "sendProgress": "Enviando {{done}} de {{total}}…",
         "sendTitle_one": "Enviar {{count}} e-mail?",
         "sendTitle_many": "Enviar {{count}} e-mails?",
         "sendTitle_other": "Enviar {{count}} e-mails?",
@@ -2985,6 +2985,9 @@
         "openEmail": "Abrir e-mail: {{subject}}",
         "result": "{{succeeded}} concluídos · {{failed}} com falha",
         "resultAwaiting": "{{succeeded}} concluídos · {{failed}} com falha · {{awaitingConfirmation}} Aguardando confirmação de envio",
+        "resultStopped": "{{succeeded}} concluídos · {{remaining}} não enviados",
+        "resultStoppedAwaiting": "{{succeeded}} concluídos · {{failed}} com falha · {{awaitingConfirmation}} Aguardando confirmação de envio · {{remaining}} não enviados",
+        "resultStoppedFailed": "{{succeeded}} concluídos · {{failed}} com falha · {{remaining}} não enviados",
         "search": "Buscar por assunto ou remetente",
         "selectAll": "Selecionar tudo",
         "selected": "{{quantity}} selecionados",
@@ -5862,6 +5865,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Adicionar dispositivo",
+    "description": "Salve uma rede para usar ao conectar seus dispositivos.",
+    "discard": "Descartar alterações",
+    "discardHelp": "Suas credenciais e alterações não salvas serão apagadas.",
+    "discardTitle": "Descartar esta configuração?",
+    "done": "Concluído",
+    "getCredentials": "Obter credenciais",
+    "hideGuide": "Ocultar guia",
+    "notTested": "A conexão do dispositivo ainda não foi testada.",
+    "oauthCredentials": "Credenciais OAuth",
+    "pasteHelp": "Você pode colar os dois cabeçalhos CF-Access em qualquer um dos campos.",
+    "saved": "Rede salva",
+    "savedHelp": "Use esta rede ao adicionar um dispositivo."
+  },
   "privateNetworkSettings": {
     "cancelReplacement": "Cancelar substituição",
     "close": "Fechar",
@@ -6670,6 +6688,18 @@
       "imageModel": {
         "description": "A geração de imagens integrada usa este modelo nas suas tarefas.",
         "label": "Modelo",
+        "modelDescriptions": {
+          "flux31Image": "Fotos de produto realistas em 4K",
+          "gptImage2": "Layouts com texto e imagem",
+          "gptImage25Flare": "Imagens rápidas para o dia a dia",
+          "gptImage25Sunburst": "Edições precisas em partes da imagem",
+          "gptImage26Sunburst": "Composições complexas e detalhadas",
+          "nanoBanana21": "Mantenha o mesmo elemento entre cenas",
+          "nanoBanana2Lite": "Rascunhos com menos créditos",
+          "qwenImage3": "Texto em chinês e outros idiomas",
+          "recraft41Vector": "Gráficos vetoriais editáveis",
+          "seedream55": "Imagens com fundo transparente"
+        },
         "saveError": "Seu modelo de imagem não foi salvo."
       },
       "loadError": "Não foi possível carregar suas configurações.",

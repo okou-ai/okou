@@ -2905,7 +2905,7 @@
         "selectReady": "सभी तैयार ईमेल चुनें",
         "sendEmails_one": "{{count}} ईमेल भेजें",
         "sendEmails_other": "{{count}} ईमेल भेजें",
-        "sendProgress": "{{total}} में से {{current}} भेजा जा रहा है…",
+        "sendProgress": "{{total}} में से {{done}} भेजे जा रहे हैं…",
         "sendTitle_one": "{{count}} ईमेल भेजें?",
         "sendTitle_other": "{{count}} ईमेल भेजें?",
         "sentCount_one": "{{count}} भेजे गए",
@@ -2942,6 +2942,9 @@
         "openEmail": "ईमेल खोलें: {{subject}}",
         "result": "{{succeeded}} पूरे · {{failed}} विफल",
         "resultAwaiting": "{{succeeded}} पूरे · {{failed}} विफल · {{awaitingConfirmation}} भेजने की पुष्टि की प्रतीक्षा",
+        "resultStopped": "{{succeeded}} पूरे · {{remaining}} नहीं भेजे गए",
+        "resultStoppedAwaiting": "{{succeeded}} पूरे · {{failed}} विफल · {{awaitingConfirmation}} भेजने की पुष्टि की प्रतीक्षा · {{remaining}} नहीं भेजे गए",
+        "resultStoppedFailed": "{{succeeded}} पूरे · {{failed}} विफल · {{remaining}} नहीं भेजे गए",
         "search": "विषय या भेजने वाले से खोजें",
         "selectAll": "सभी चुनें",
         "selected": "{{quantity}} चुने गए",
@@ -5795,6 +5798,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "डिवाइस जोड़ें",
+    "description": "अपने डिवाइस कनेक्ट करते समय इस्तेमाल करने के लिए नेटवर्क सहेजें।",
+    "discard": "बदलाव छोड़ें",
+    "discardHelp": "आपके बिना सहेजे क्रेडेंशियल और बदलाव मिटा दिए जाएँगे।",
+    "discardTitle": "यह सेटअप छोड़ दें?",
+    "done": "हो गया",
+    "getCredentials": "क्रेडेंशियल प्राप्त करें",
+    "hideGuide": "गाइड छिपाएँ",
+    "notTested": "डिवाइस कनेक्शन का अभी परीक्षण नहीं हुआ है।",
+    "oauthCredentials": "OAuth क्रेडेंशियल",
+    "pasteHelp": "आप दोनों CF-Access हेडर किसी भी एक फ़ील्ड में पेस्ट कर सकते हैं।",
+    "saved": "नेटवर्क सहेजा गया",
+    "savedHelp": "डिवाइस जोड़ते समय इस नेटवर्क का इस्तेमाल करें।"
+  },
   "privateNetworkSettings": {
     "cancelReplacement": "बदलना रद्द करें",
     "close": "बंद करें",
@@ -6593,6 +6611,18 @@
       "imageModel": {
         "description": "अंतर्निहित इमेज जनरेशन आपके कार्यों के लिए इस मॉडल का उपयोग करता है।",
         "label": "मॉडल",
+        "modelDescriptions": {
+          "flux31Image": "वास्तविक दिखने वाली 4K उत्पाद तस्वीरें",
+          "gptImage2": "टेक्स्ट और चित्र की सजावट",
+          "gptImage25Flare": "रोज़मर्रा के लिए तेज़ी से चित्र बनाएँ",
+          "gptImage25Sunburst": "चित्र के चुने हिस्से में सटीक बदलाव",
+          "gptImage26Sunburst": "विस्तार वाली जटिल रचनाएँ",
+          "nanoBanana21": "दृश्य बदलें, मुख्य विषय वही रखें",
+          "nanoBanana2Lite": "कम क्रेडिट में ड्राफ़्ट बनाएँ",
+          "qwenImage3": "चीनी और कई भाषाओं में टेक्स्ट",
+          "recraft41Vector": "संपादन योग्य वेक्टर ग्राफ़िक्स",
+          "seedream55": "पारदर्शी पृष्ठभूमि वाले चित्र"
+        },
         "saveError": "आपका इमेज मॉडल सेव नहीं हुआ।"
       },
       "loadError": "आपकी टूल सेटिंग लोड नहीं हो सकीं।",

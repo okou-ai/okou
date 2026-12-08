@@ -2891,7 +2891,7 @@
         "selectEmail": "选择 {{subject}}",
         "selectReady": "选择所有可发送邮件",
         "sendEmails_other": "发送 {{count}} 封邮件",
-        "sendProgress": "正在发送第 {{current}} 封，共 {{total}} 封…",
+        "sendProgress": "正在发送 {{done}} / {{total}}…",
         "sendTitle_other": "发送 {{count}} 封邮件？",
         "sentCount_other": "已发送 {{count}} 封",
         "separateEmails": "每封草稿将单独发送。",
@@ -2926,6 +2926,9 @@
         "openEmail": "打开邮件：{{subject}}",
         "result": "{{succeeded}} 封已完成 · {{failed}} 封失败",
         "resultAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失败 · {{awaitingConfirmation}} 等待发送确认",
+        "resultStopped": "{{succeeded}} 封已完成 · 剩余 {{remaining}} 封未发送",
+        "resultStoppedAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失败 · {{awaitingConfirmation}} 等待发送确认 · 剩余 {{remaining}} 封未发送",
+        "resultStoppedFailed": "{{succeeded}} 封已完成 · {{failed}} 封失败 · 剩余 {{remaining}} 封未发送",
         "search": "搜索主题或发件人",
         "selectAll": "全选",
         "selected": "已选 {{quantity}} 封",
@@ -5768,6 +5771,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "添加设备",
+    "description": "保存网络，以便连接设备时使用。",
+    "discard": "放弃更改",
+    "discardHelp": "未保存的凭据和更改将被清除。",
+    "discardTitle": "放弃此次配置？",
+    "done": "完成",
+    "getCredentials": "获取凭据",
+    "hideGuide": "收起指南",
+    "notTested": "尚未测试设备连通性。",
+    "oauthCredentials": "OAuth 凭据",
+    "pasteHelp": "可以将两行 CF-Access 凭据粘贴到任一字段。",
+    "saved": "网络已保存",
+    "savedHelp": "添加设备时可使用此网络。"
+  },
   "privateNetworkSettings": {
     "cancelReplacement": "取消替换",
     "close": "关闭",
@@ -6563,6 +6581,18 @@
       "imageModel": {
         "description": "内置图片生成会在你的任务中使用这个模型。",
         "label": "模型",
+        "modelDescriptions": {
+          "flux31Image": "逼真的 4K 产品图",
+          "gptImage2": "擅长图文排版",
+          "gptImage25Flare": "快速出配图",
+          "gptImage25Sunburst": "精准局部修图",
+          "gptImage26Sunburst": "擅长复杂构图",
+          "nanoBanana21": "换场景，保持主体一致",
+          "nanoBanana2Lite": "省积分出草稿",
+          "qwenImage3": "中文和多语言排版",
+          "recraft41Vector": "可编辑的矢量图",
+          "seedream55": "直接生成透明底图"
+        },
         "saveError": "图片模型没有保存成功。"
       },
       "loadError": "无法加载你的工具设置。",

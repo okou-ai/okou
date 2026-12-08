@@ -2905,7 +2905,7 @@
         "selectReady": "Alle sendebereiten E-Mails auswählen",
         "sendEmails_one": "{{count}} E-Mail senden",
         "sendEmails_other": "{{count}} E-Mails senden",
-        "sendProgress": "{{current}} von {{total}} wird gesendet…",
+        "sendProgress": "Senden {{done}} von {{total}}…",
         "sendTitle_one": "{{count}} E-Mail senden?",
         "sendTitle_other": "{{count}} E-Mails senden?",
         "sentCount_one": "{{count}} gesendet",
@@ -2942,6 +2942,9 @@
         "openEmail": "E-Mail öffnen: {{subject}}",
         "result": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen",
         "resultAwaiting": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen · {{awaitingConfirmation}} Sendebestätigung ausstehend",
+        "resultStopped": "{{succeeded}} abgeschlossen · {{remaining}} nicht gesendet",
+        "resultStoppedAwaiting": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen · {{awaitingConfirmation}} Sendebestätigung ausstehend · {{remaining}} nicht gesendet",
+        "resultStoppedFailed": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen · {{remaining}} nicht gesendet",
         "search": "Nach Betreff oder Absender suchen",
         "selectAll": "Alle auswählen",
         "selected": "{{quantity}} ausgewählt",
@@ -5795,6 +5798,21 @@
       }
     }
   },
+  "privateNetworkDialog": {
+    "addDevice": "Gerät hinzufügen",
+    "description": "Speichere ein Netzwerk, um deine Geräte damit zu verbinden.",
+    "discard": "Änderungen verwerfen",
+    "discardHelp": "Deine ungespeicherten Zugangsdaten und Änderungen werden gelöscht.",
+    "discardTitle": "Diese Einrichtung verwerfen?",
+    "done": "Fertig",
+    "getCredentials": "Zugangsdaten abrufen",
+    "hideGuide": "Anleitung ausblenden",
+    "notTested": "Die Geräteverbindung wurde noch nicht getestet.",
+    "oauthCredentials": "OAuth-Zugangsdaten",
+    "pasteHelp": "Du kannst beide CF-Access-Header in eines der Felder einfügen.",
+    "saved": "Netzwerk gespeichert",
+    "savedHelp": "Verwende dieses Netzwerk beim Hinzufügen eines Geräts."
+  },
   "privateNetworkSettings": {
     "cancelReplacement": "Ersetzen abbrechen",
     "close": "Schließen",
@@ -6593,6 +6611,18 @@
       "imageModel": {
         "description": "Die integrierte Bildgenerierung verwendet dieses Modell für deine Aufgaben.",
         "label": "Modell",
+        "modelDescriptions": {
+          "flux31Image": "Realistische 4K-Produktbilder",
+          "gptImage2": "Layouts mit Text und Bild",
+          "gptImage25Flare": "Schnelle Bilder für den Alltag",
+          "gptImage25Sunburst": "Einzelne Bildbereiche präzise bearbeiten",
+          "gptImage26Sunburst": "Detailreiche, komplexe Bildkompositionen",
+          "nanoBanana21": "Gleiche Motive in verschiedenen Szenen",
+          "nanoBanana2Lite": "Entwürfe für weniger Guthaben",
+          "qwenImage3": "Chinesischer und mehrsprachiger Text",
+          "recraft41Vector": "Bearbeitbare Vektorgrafiken",
+          "seedream55": "Bilder mit transparentem Hintergrund"
+        },
         "saveError": "Dein Bildmodell wurde nicht gespeichert."
       },
       "loadError": "Deine Tool-Einstellungen konnten nicht geladen werden.",

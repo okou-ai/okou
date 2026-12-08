@@ -1905,7 +1905,10 @@ function canStartUsagePackCheckout(
 function canConfigureGrantedUsagePackPlan(
   status: BillingStatusResponse | null,
 ): boolean {
-  return status?.subscriptionStatus === "atom_grant";
+  return (
+    status?.subscriptionStatus === "atom_grant" ||
+    status?.subscriptionStatus === "invoice_grant"
+  );
 }
 
 function usagePackMigrationInProgress(
