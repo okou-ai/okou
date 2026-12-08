@@ -119,9 +119,7 @@ export function PrivateNetworkSettingsFooter({
   const inUse = privateNetworkHostCount(resource.config) > 0 || hasConnectors;
   const inUseReason = inUse
     ? t(($) => {
-        return hasConnectors
-          ? $.cloudflareAccess.inUse
-          : $.vnc.native.inUse;
+        return hasConnectors ? $.cloudflareAccess.inUse : $.vnc.native.inUse;
       })
     : undefined;
   return (

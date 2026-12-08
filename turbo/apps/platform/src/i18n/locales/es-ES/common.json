@@ -5882,7 +5882,6 @@
   },
   "privateNetworkSettings": {
     "cancelReplacement": "Cancelar reemplazo",
-    "close": "Cerrar",
     "discard": "Descartar cambios",
     "discardDescription": "Tus cambios no se han guardado.",
     "discardTitle": "¿Descartar los cambios?",

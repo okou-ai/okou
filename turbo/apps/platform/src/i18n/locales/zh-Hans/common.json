@@ -5788,7 +5788,6 @@
   },
   "privateNetworkSettings": {
     "cancelReplacement": "取消替换",
-    "close": "关闭",
     "discard": "放弃更改",
     "discardDescription": "你的更改尚未保存。",
     "discardTitle": "放弃更改？",

@@ -62,37 +62,44 @@ function PrivateNetworkProvider({
   const { t } = useTranslation();
   const provider = useGet(privateNetworkProvider$);
   return (
-    <RadioGroup
-      aria-label={t(($) => {
-        return $.remoteControlSetup.networkProviderHelp;
-      })}
-      value={provider}
-      disabled={disabled}
-      className="grid gap-3 sm:grid-cols-2"
-      onValueChange={(value) => {
-        if (value === "tailscale" || value === "cloudflare") {
-          choose(value);
-        }
-      }}
-    >
-      {(["tailscale", "cloudflare"] as const).map((value) => {
-        return (
-          <label
-            key={value}
-            className="flex cursor-default items-center gap-3 rounded-lg border border-control-border p-3 hover:bg-gray-50 has-data-checked:border-primary has-data-checked:bg-gray-50 has-data-disabled:opacity-50"
-          >
-            <Radio value={value} />
-            <span className="text-sm font-medium">
-              {t(($) => {
-                return value === "tailscale"
-                  ? $.tailscale.title
-                  : $.cloudflareAccess.title;
-              })}
-            </span>
-          </label>
-        );
-      })}
-    </RadioGroup>
+    <fieldset className="grid gap-2">
+      <legend className="mb-2 text-sm font-medium text-foreground">
+        {t(($) => {
+          return $.connectors.catalog.remoteControl.type;
+        })}
+      </legend>
+      <RadioGroup
+        aria-label={t(($) => {
+          return $.remoteControlSetup.networkProviderHelp;
+        })}
+        value={provider}
+        disabled={disabled}
+        className="grid gap-3 sm:grid-cols-2"
+        onValueChange={(value) => {
+          if (value === "tailscale" || value === "cloudflare") {
+            choose(value);
+          }
+        }}
+      >
+        {(["tailscale", "cloudflare"] as const).map((value) => {
+          return (
+            <label
+              key={value}
+              className="flex cursor-default items-center gap-3 rounded-lg border border-control-border p-3 hover:bg-gray-50 has-data-checked:border-primary has-data-checked:bg-gray-50 has-data-disabled:opacity-50"
+            >
+              <Radio value={value} />
+              <span className="text-sm font-medium">
+                {t(($) => {
+                  return value === "tailscale"
+                    ? $.tailscale.title
+                    : $.cloudflareAccess.title;
+                })}
+              </span>
+            </label>
+          );
+        })}
+      </RadioGroup>
+    </fieldset>
   );
 }
 
@@ -118,9 +125,9 @@ function PrivateNetworkFields({ disabled }: { readonly disabled: boolean }) {
           })}
         />
       </label>
-      <div className="grid gap-4">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-sm font-medium">
+      <div className="overflow-hidden rounded-xl border border-divider bg-gray-50">
+        <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+          <span className="text-sm font-medium text-foreground">
             {t(($) => {
               return provider === "tailscale"
                 ? $.privateNetworkDialog.oauthCredentials
@@ -131,6 +138,7 @@ function PrivateNetworkFields({ disabled }: { readonly disabled: boolean }) {
             type="button"
             variant="quiet"
             size="xs"
+            className="text-brand-text hover:text-brand-text"
             aria-expanded={help.open}
             onClick={toggle}
           >
@@ -142,36 +150,38 @@ function PrivateNetworkFields({ disabled }: { readonly disabled: boolean }) {
             })}
           </Button>
         </div>
-        <fieldset
-          hidden={provider !== "tailscale"}
-          aria-label={t(($) => {
-            return $.tailscale.title;
-          })}
-          disabled={disabled || provider !== "tailscale"}
-        >
-          <TailscaleCredentials
-            compact
-            disabled={disabled || provider !== "tailscale"}
-          />
-        </fieldset>
-        <fieldset
-          hidden={provider !== "cloudflare"}
-          aria-label={t(($) => {
-            return $.cloudflareAccess.title;
-          })}
-          disabled={disabled || provider !== "cloudflare"}
-          className={provider === "cloudflare" ? "grid gap-4" : "hidden"}
-        >
-          <AccessCredentialFields
-            compact
-            disabled={disabled || provider !== "cloudflare"}
-          />
-          <p className="text-xs leading-5 text-muted-foreground">
-            {t(($) => {
-              return $.privateNetworkDialog.pasteHelp;
+        <div className="border-t border-divider bg-card p-3.5">
+          <fieldset
+            hidden={provider !== "tailscale"}
+            aria-label={t(($) => {
+              return $.tailscale.title;
             })}
-          </p>
-        </fieldset>
+            disabled={disabled || provider !== "tailscale"}
+          >
+            <TailscaleCredentials
+              compact
+              disabled={disabled || provider !== "tailscale"}
+            />
+          </fieldset>
+          <fieldset
+            hidden={provider !== "cloudflare"}
+            aria-label={t(($) => {
+              return $.cloudflareAccess.title;
+            })}
+            disabled={disabled || provider !== "cloudflare"}
+            className={provider === "cloudflare" ? "grid gap-4" : "hidden"}
+          >
+            <AccessCredentialFields
+              compact
+              disabled={disabled || provider !== "cloudflare"}
+            />
+            <p className="text-xs leading-5 text-muted-foreground">
+              {t(($) => {
+                return $.privateNetworkDialog.pasteHelp;
+              })}
+            </p>
+          </fieldset>
+        </div>
       </div>
       <RemoteNetworkScopeField
         provider={provider}
@@ -195,18 +205,16 @@ function PrivateNetworkFields({ disabled }: { readonly disabled: boolean }) {
             event.currentTarget.open = true;
           }}
         >
-          <summary className="flex cursor-default list-none items-center justify-between gap-2 px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-nested-fill [&::-webkit-details-marker]:hidden">
-            <span>
-              {t(($) => {
-                return $.remoteControlSetup.allowedTags;
-              })}{" "}
-              <span className="ml-2 font-mono text-xs font-normal text-muted-foreground">
-                {help.tags}
-              </span>
+          <summary className="flex cursor-default list-none items-center gap-2 px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-nested-fill [&::-webkit-details-marker]:hidden">
+            {t(($) => {
+              return $.remoteControlSetup.allowedTags;
+            })}{" "}
+            <span className="font-mono text-xs font-normal text-muted-foreground">
+              {help.tags}
             </span>
             <ChevronRight
               size={14}
-              className="shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
+              className="ml-auto shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
               aria-hidden
             />
           </summary>
@@ -214,6 +222,7 @@ function PrivateNetworkFields({ disabled }: { readonly disabled: boolean }) {
             <TailscaleTags
               config={null}
               disabled={disabled || provider !== "tailscale"}
+              hideLabel
             />
           </div>
         </details>
@@ -355,31 +364,35 @@ function PrivateNetworkSaved() {
   }
   return (
     <>
-      <DialogBody className="grid gap-4">
-        <div className="grid gap-1 rounded-xl border border-divider bg-gray-50 p-4 text-sm">
-          <strong className="font-medium">{saved.name}</strong>
-          <span className="text-xs text-muted-foreground">
+      <DialogBody>
+        <div className="overflow-hidden rounded-xl border border-divider bg-gray-50 text-sm">
+          <div className="grid gap-1 px-4 py-3.5">
+            <strong className="font-medium text-foreground">
+              {saved.name}
+            </strong>
+            <span className="text-xs text-muted-foreground">
+              {t(($) => {
+                return saved.provider === "tailscale"
+                  ? $.tailscale.title
+                  : $.cloudflareAccess.title;
+              })}{" "}
+              ·{" "}
+              {t(($) => {
+                return saved.scope === "personal"
+                  ? $.remoteNetworkScope.onlyMe
+                  : $.remoteNetworkScope.members;
+              })}
+            </span>
+          </div>
+          <p className="border-t border-divider px-4 py-2.5 text-xs text-muted-foreground">
             {t(($) => {
-              return saved.provider === "tailscale"
-                ? $.tailscale.title
-                : $.cloudflareAccess.title;
-            })}{" "}
-            ·{" "}
-            {t(($) => {
-              return saved.scope === "personal"
-                ? $.remoteNetworkScope.onlyMe
-                : $.remoteNetworkScope.members;
+              return $.privateNetworkDialog.notTested;
             })}
-          </span>
+          </p>
         </div>
-        <p className="text-xs text-muted-foreground">
-          {t(($) => {
-            return $.privateNetworkDialog.notTested;
-          })}
-        </p>
       </DialogBody>
       <RemoteDialogFooter>
-        <Button variant="neutral" onClick={close}>
+        <Button variant="quiet" onClick={close}>
           {t(($) => {
             return $.privateNetworkDialog.done;
           })}
@@ -465,12 +478,16 @@ export function PrivateNetworkDialog() {
         contentClassName="flex flex-col gap-5"
       >
         <DialogHeader className="shrink-0 pr-7">
-          {saved && (
-            <span className="mb-2 flex size-10 items-center justify-center rounded-lg bg-gray-50 text-brand-text">
-              <Check size={22} aria-hidden />
-            </span>
-          )}
-          <DialogTitle>
+          <DialogTitle
+            className={saved ? "flex items-center gap-2" : undefined}
+          >
+            {saved && (
+              <Check
+                size={18}
+                className="shrink-0 text-brand-text"
+                aria-hidden
+              />
+            )}
             {t(($) => {
               return saved
                 ? $.privateNetworkDialog.saved

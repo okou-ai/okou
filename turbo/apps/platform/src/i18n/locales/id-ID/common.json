@@ -5788,7 +5788,6 @@
   },
   "privateNetworkSettings": {
     "cancelReplacement": "Batalkan penggantian",
-    "close": "Tutup",
     "discard": "Buang perubahan",
     "discardDescription": "Perubahan Anda belum disimpan.",
     "discardTitle": "Buang perubahan?",
