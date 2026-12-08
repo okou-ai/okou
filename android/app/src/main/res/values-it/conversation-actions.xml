@@ -14,4 +14,5 @@
     <string name="conversation_reset_no_credit">Non ci sono crediti di azzeramento disponibili.</string>
     <string name="conversation_reset_done">Utilizzo di Codex azzerato</string>
     <string name="conversation_reset_nothing">Non c’era alcun utilizzo da azzerare.</string>
+    <string name="conversation_reset_already_redeemed">Questa richiesta di ripristino è già stata utilizzata.</string>
 </resources>

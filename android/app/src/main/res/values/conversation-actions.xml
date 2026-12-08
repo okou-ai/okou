@@ -14,4 +14,5 @@
     <string name="conversation_reset_no_credit">There are no reset credits available.</string>
     <string name="conversation_reset_done">Codex usage reset</string>
     <string name="conversation_reset_nothing">There was no usage to reset.</string>
+    <string name="conversation_reset_already_redeemed">This reset request has already been redeemed.</string>
 </resources>

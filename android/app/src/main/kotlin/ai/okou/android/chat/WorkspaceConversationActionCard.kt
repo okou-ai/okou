@@ -127,6 +127,7 @@ private fun CodexResetCard(
     modifier: Modifier,
 ) {
     val account = entry.account
+    val refreshing = entry.phase == Phase.Reading
     val canReset = entry.phase == Phase.Ready && account?.canReset() == true
     var reviewed by
         remember(request, model) { mutableStateOf<RecoverySubscriptionsSubscriptionsItem?>(null) }
@@ -162,9 +163,9 @@ private fun CodexResetCard(
             Phase.RetryApply -> R.string.recovery_reset_unknown
             Phase.ResetDone ->
                 when (entry.outcome) {
-                    ResetSubscriptionResultOutcome.RESET,
+                    ResetSubscriptionResultOutcome.RESET -> R.string.conversation_reset_done
                     ResetSubscriptionResultOutcome.ALREADYREDEEMED ->
-                        R.string.conversation_reset_done
+                        R.string.conversation_reset_already_redeemed
                     ResetSubscriptionResultOutcome.NOTHINGTORESET ->
                         R.string.conversation_reset_nothing
                     ResetSubscriptionResultOutcome.NOCREDIT -> R.string.recovery_no_credit
@@ -177,14 +178,23 @@ private fun CodexResetCard(
         modifier,
         testTag = "conversation_codex_reset",
     ) {
-        if (entry.phase == Phase.Reading) {
-            ConversationActionSkeleton(request, "conversation_reset_skeleton")
+        when (entry.phase) {
+            Phase.Reading,
+            Phase.Ready,
+            Phase.ReadFailed ->
+                if (account != null) CodexResetInformation(account)
+                else if (refreshing)
+                    ConversationActionSkeleton(request, "conversation_reset_skeleton")
+            else -> Unit
         }
-        if (account != null && entry.phase == Phase.Ready) CodexResetInformation(account)
         status?.let { RecoveryNote(stringResource(it), announced = true) }
         when {
-            canReset ->
-                Button(onClick = { reviewed = account }, Modifier.padding(top = 8.dp)) {
+            canReset || refreshing && account?.canReset() == true ->
+                Button(
+                    onClick = { reviewed = account },
+                    modifier = Modifier.padding(top = 8.dp),
+                    enabled = canReset,
+                ) {
                     Text(stringResource(R.string.recovery_reset_title))
                 }
             entry.phase == Phase.ReadFailed ->

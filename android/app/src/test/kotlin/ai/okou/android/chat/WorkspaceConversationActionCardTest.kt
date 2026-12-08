@@ -17,6 +17,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -28,8 +30,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -50,8 +55,8 @@ import org.robolectric.annotation.Config
 class WorkspaceConversationActionCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
-    private val otherThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ff"
+    private val threadId = "10000000-0000-7000-8000-000000000001"
+    private val otherThreadId = "10000000-0000-7000-8000-000000000002"
     private val authorizationId = "11111111-1111-4111-8111-111111111111"
     private val browserToken = "vm0_browser_authorization_request_${"A".repeat(43)}"
     private val otherToken = "vm0_browser_authorization_request_${"B".repeat(43)}"
@@ -182,13 +187,60 @@ class WorkspaceConversationActionCardTest {
             tap("Reset usage", fromDialog = true)
             waitFor("The original reset is still unconfirmed.")
             tap("Check original reset")
-            waitFor("Codex usage reset")
+            waitFor("This reset request has already been redeemed.")
             assertEquals(
                 List(2) {
                     "/api/me/model-provider-accounts/$accountId/subscription-reset" to resetKey
                 },
                 writes,
             )
+        }
+    }
+
+    @Test
+    fun resetKeepsAccountVisibleDuringRefreshAndOffersRetryOnReadFailure() {
+        ChatListApiFixture().use { fixture ->
+            val reads = AtomicInteger()
+            val releaseRefresh = CountDownLatch(1)
+            val replacement = "updated@example.test"
+            fixture.commandResponse = { request ->
+                if (request.path != "/api/me/subscriptions/$accountId") null
+                else {
+                    when (reads.incrementAndGet()) {
+                        1 -> subscriptionResponse(1)
+                        2 -> {
+                            check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                            MockResponse().setResponseCode(400)
+                        }
+                        else -> subscriptionResponse(1, replacement)
+                    }
+                }
+            }
+            try {
+                render(fixture, "[Reset usage]($resetLink)")
+                waitFor(identity)
+                val account = compose.onNodeWithText(identity)
+                val reset = compose.onNode(hasText("Reset usage") and hasClickAction())
+                reset.assertIsEnabled()
+
+                val scenario = compose.activityRule.scenario
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                compose.waitUntil(5_000) { reads.get() == 2 }
+                account.assertIsDisplayed()
+                reset.assertIsNotEnabled()
+
+                releaseRefresh.countDown()
+                waitFor("Recovery options are unavailable.")
+                account.assertIsDisplayed()
+                reset.assertDoesNotExist()
+                tap("Try again")
+                waitFor(replacement)
+                account.assertDoesNotExist()
+                reset.assertIsEnabled()
+            } finally {
+                releaseRefresh.countDown()
+            }
         }
     }
 

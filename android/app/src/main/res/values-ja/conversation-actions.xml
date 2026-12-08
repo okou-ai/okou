@@ -14,4 +14,5 @@
     <string name="conversation_reset_no_credit">利用できるリセットクレジットがありません。</string>
     <string name="conversation_reset_done">Codex の使用量をリセットしました</string>
     <string name="conversation_reset_nothing">リセットする使用量がありませんでした。</string>
+    <string name="conversation_reset_already_redeemed">このリセット要求はすでに使用されています。</string>
 </resources>

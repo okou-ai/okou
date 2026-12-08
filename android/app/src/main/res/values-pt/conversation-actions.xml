@@ -14,4 +14,5 @@
     <string name="conversation_reset_no_credit">Não há créditos de redefinição disponíveis.</string>
     <string name="conversation_reset_done">Uso do Codex redefinido</string>
     <string name="conversation_reset_nothing">Não havia uso para redefinir.</string>
+    <string name="conversation_reset_already_redeemed">Esta solicitação de redefinição já foi resgatada.</string>
 </resources>

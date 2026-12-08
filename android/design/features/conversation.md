@@ -722,11 +722,14 @@ send or reconcile the optional follow-up. Read back an uncertain
 authorization before offering another action.
 
 Show the linked Codex account's live usage windows, renewal and reset credits.
+Keep the last account details visible during refresh and on a retryable read
+failure. Disable reset during refresh and offer a read retry on failure.
 Use the shared reset confirmation with the account label and verify the
 account again before submitting. If the workspace reauthorizes while verifying
 the account, reload the card and require another confirmation. Once submission
 starts, an uncertain result can be checked with the link's original idempotency
-key, including when the account has since used its last credit.
+key, including when the account has since used its last credit. Show a distinct
+outcome when the request was already redeemed.
 
 ## Inline images and video
 

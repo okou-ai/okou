@@ -14,4 +14,5 @@
     <string name="conversation_reset_no_credit">Tidak ada kredit reset yang tersedia.</string>
     <string name="conversation_reset_done">Penggunaan Codex direset</string>
     <string name="conversation_reset_nothing">Tidak ada penggunaan yang perlu direset.</string>
+    <string name="conversation_reset_already_redeemed">Permintaan reset ini sudah digunakan.</string>
 </resources>

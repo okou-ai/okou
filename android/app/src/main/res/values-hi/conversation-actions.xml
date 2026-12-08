@@ -14,4 +14,5 @@
     <string name="conversation_reset_no_credit">कोई रीसेट क्रेडिट उपलब्ध नहीं है।</string>
     <string name="conversation_reset_done">Codex का इस्तेमाल रीसेट हो गया</string>
     <string name="conversation_reset_nothing">रीसेट करने के लिए कोई इस्तेमाल नहीं था।</string>
+    <string name="conversation_reset_already_redeemed">यह रीसेट अनुरोध पहले ही इस्तेमाल किया जा चुका है।</string>
 </resources>

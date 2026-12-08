@@ -14,4 +14,5 @@
     <string name="conversation_reset_no_credit">Aucun crédit de réinitialisation disponible.</string>
     <string name="conversation_reset_done">Utilisation de Codex réinitialisée</string>
     <string name="conversation_reset_nothing">Aucune utilisation à réinitialiser.</string>
+    <string name="conversation_reset_already_redeemed">Cette demande de réinitialisation a déjà été utilisée.</string>
 </resources>

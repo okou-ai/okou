@@ -14,4 +14,5 @@
     <string name="conversation_reset_no_credit">Es sind keine Rücksetzungen verfügbar.</string>
     <string name="conversation_reset_done">Codex-Nutzung zurückgesetzt</string>
     <string name="conversation_reset_nothing">Es gab keine Nutzung zum Zurücksetzen.</string>
+    <string name="conversation_reset_already_redeemed">Diese Zurücksetzungsanfrage wurde bereits eingelöst.</string>
 </resources>

@@ -14,4 +14,5 @@
     <string name="conversation_reset_no_credit">沒有可用的重設次數。</string>
     <string name="conversation_reset_done">已重設 Codex 用量</string>
     <string name="conversation_reset_nothing">沒有需要重設的用量。</string>
+    <string name="conversation_reset_already_redeemed">此重設請求已經兌換。</string>
 </resources>
