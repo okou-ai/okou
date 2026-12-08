@@ -2604,7 +2604,7 @@ internal fun OkouApp(
             }
         }
     }
-    fun rowAction(id: String, action: ChatRowAction, fromConversation: Boolean = false) {
+    fun rowAction(id: String, action: ChatRowAction, fromConversation: Boolean = false): Boolean {
         val feedbackFromConversation = action == ChatRowAction.Delete && fromConversation
         val started =
             chats?.performRowAction(
@@ -2628,6 +2628,7 @@ internal fun OkouApp(
                 else -> returnToList()
             }
         }
+        return started
     }
     val inputMode = LocalInputModeManager.current
     var moveFocus by remember(chats) { mutableStateOf<ProjectMoveFocus?>(null) }
