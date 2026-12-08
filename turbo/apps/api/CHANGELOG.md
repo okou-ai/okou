@@ -11,6 +11,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.187.2](https://github.com/okou-ai/okou/compare/api-v2.187.1...api-v2.187.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **api:** retain connector credential refresh diagnostics ([#54978](https://github.com/okou-ai/okou/issues/54978)) ([c5cb9ba](https://github.com/okou-ai/okou/commit/c5cb9ba2e2df3cf8dea09dcc112a4eed65c00a3f))
+* **api:** retain telegram callback delivery failure stages ([#54979](https://github.com/okou-ai/okou/issues/54979)) ([6e3009d](https://github.com/okou-ai/okou/commit/6e3009d198236ee906617161f8087c89d786fba7))
+
+
+### Refactoring
+
+* **api:** dispatch terminal run delivery by chat_events context_type ([#54975](https://github.com/okou-ai/okou/issues/54975)) ([81e108a](https://github.com/okou-ai/okou/commit/81e108a4cf02f1ca9b74bacd50f71a59365d4186))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.176.0
+    * @okouai/core bumped to 8.922.4
+    * @okouai/db bumped to 2.86.1
+    * @okouai/pi-agent-runtime bumped to 1.53.12
+
 ## [2.187.1](https://github.com/okou-ai/okou/compare/api-v2.187.0...api-v2.187.1) (2026-12-08)
 
 
