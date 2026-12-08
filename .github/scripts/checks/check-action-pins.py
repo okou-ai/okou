@@ -10,6 +10,7 @@ import sys
 # Upgrade this allowlist and every workflow/composite reference in the same PR.
 # Action subpaths are explicit so a new action needs approval, even in a known repo.
 APPROVED_ACTIONS = {
+    "actions/attest-build-provenance": "e8998f949152b193b063cb0ec769d69d929409be",  # v2
     "actions/cache": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",  # v6.1.0
     "actions/cache/restore": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",  # v6.1.0
     "actions/cache/save": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",  # v6.1.0

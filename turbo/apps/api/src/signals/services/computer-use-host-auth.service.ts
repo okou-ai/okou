@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { command } from "ccstate";
 import { and, eq, isNull, getTableColumns, sql } from "drizzle-orm";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
@@ -12,16 +13,36 @@ import {
   verifyClerkComputerUseSession,
 } from "../external/clerk";
 
-const OAUTH_HOST_SESSION_PREFIX = "oauth:";
+const GATEWAY_CREDENTIAL_PREFIX = "okou_gw_";
+const GATEWAY_HOST_SESSION_PREFIX = "gateway:";
 
-export function oauthHostSessionId(clientId: string): string {
-  return `${OAUTH_HOST_SESSION_PREFIX}${clientId}`;
+export function isGatewayHostCredential(token: string): boolean {
+  return (
+    token.startsWith(GATEWAY_CREDENTIAL_PREFIX) &&
+    token.length > GATEWAY_CREDENTIAL_PREFIX.length
+  );
 }
 
-export function isOAuthHostSessionId(sessionId: string): boolean {
+export function hashGatewayHostCredential(credential: string): string {
+  return createHash("sha256").update(credential).digest("hex");
+}
+
+export function generateGatewayHostCredential(): {
+  readonly credential: string;
+  readonly hash: string;
+} {
+  const credential = `${GATEWAY_CREDENTIAL_PREFIX}${randomBytes(32).toString("base64url")}`;
+  return { credential, hash: hashGatewayHostCredential(credential) };
+}
+
+export function gatewayHostSessionId(hostId: string): string {
+  return `${GATEWAY_HOST_SESSION_PREFIX}${hostId}`;
+}
+
+export function isGatewayHostSessionId(sessionId: string): boolean {
   return (
-    sessionId.startsWith(OAUTH_HOST_SESSION_PREFIX) &&
-    sessionId.length > OAUTH_HOST_SESSION_PREFIX.length
+    sessionId.startsWith(GATEWAY_HOST_SESSION_PREFIX) &&
+    sessionId.length > GATEWAY_HOST_SESSION_PREFIX.length
   );
 }
 
@@ -36,13 +57,56 @@ export type ComputerUseHostAuthority = ComputerUseSessionIdentity & {
   readonly connectionGeneration: number;
 };
 
+export interface GatewayHostIdentity extends ComputerUseSessionIdentity {
+  readonly boundHostId: string;
+  readonly credentialHash: string;
+}
+
+export const resolveGatewayHostByCredential$ = command(
+  async (
+    { get },
+    credential: string,
+    signal: AbortSignal,
+  ): Promise<GatewayHostIdentity | null> => {
+    if (!isGatewayHostCredential(credential)) {
+      return null;
+    }
+    const credentialHash = hashGatewayHostCredential(credential);
+    const [host] = await get(db$)
+      .select({
+        id: computerUseHosts.id,
+        orgId: computerUseHosts.orgId,
+        userId: computerUseHosts.userId,
+      })
+      .from(computerUseHosts)
+      .where(
+        and(
+          eq(computerUseHosts.gatewayCredentialHash, credentialHash),
+          isNull(computerUseHosts.revokedAt),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!host) {
+      return null;
+    }
+    return {
+      userId: host.userId,
+      orgId: host.orgId,
+      sessionId: gatewayHostSessionId(host.id),
+      boundHostId: host.id,
+      credentialHash,
+    };
+  },
+);
+
 export const verifyComputerUseHostSession$ = command(
   async (
     _accessor,
     identity: ComputerUseSessionIdentity,
     signal: AbortSignal,
   ): Promise<boolean> => {
-    if (isOAuthHostSessionId(identity.sessionId)) {
+    if (isGatewayHostSessionId(identity.sessionId)) {
       return await verifyClerkComputerUseMembership(identity, signal);
     }
     return await verifyClerkComputerUseSession(identity, signal);

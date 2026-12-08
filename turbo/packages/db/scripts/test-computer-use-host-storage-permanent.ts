@@ -145,16 +145,27 @@ export async function validatePermanentComputerUseHostStorage(
     );
     const [revoked] = await db
       .update(computerUseHosts)
-      .set({ status: "offline", revokedAt: new Date() })
+      .set({
+        status: "offline",
+        revokedAt: new Date(),
+        gatewayCredentialHash: null,
+      })
       .where(eq(computerUseHosts.id, created.id))
       .returning();
     assert.equal(revoked?.status, "offline");
     assert.equal(revoked?.connectionGeneration, 1);
+    assert.equal(revoked?.gatewayCredentialHash, null);
+    const credentialHash = `gw-hash-${randomUUID()}`;
     const [replacement] = await db
       .insert(computerUseHosts)
-      .values({ ...values, remoteDeviceId: device.id })
+      .values({
+        ...values,
+        remoteDeviceId: device.id,
+        gatewayCredentialHash: credentialHash,
+      })
       .returning();
     assert.ok(replacement);
+    assert.equal(replacement.gatewayCredentialHash, credentialHash);
     assert.notEqual(
       replacement.id,
       created.id,

@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
-use std::fs;
+use std::fs::{self, DirBuilder};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -13,6 +13,7 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::api::CommandErrorPayload;
+use crate::config::write_private_file_new;
 use crate::shell_pty::{
     DEFAULT_SHELL_COLS, DEFAULT_SHELL_ROWS, ShellExitStatus, poll_shell_exit, read_nonblocking,
     spawn_pty_shell, stop_shell_session, write_nonblocking,
@@ -211,6 +212,30 @@ impl ShellSessions {
         }
         inner.sessions.clear();
         inner.permission_id = None;
+    }
+
+    /// Kill all live PTY sessions immediately (e.g. on server access revocation)
+    /// and rotate `shell_permission_id` so stale queued commands cannot reuse
+    /// the previous permission while keeping the daemon ready for future grants.
+    pub async fn retire_active_sessions(&self, reason: &str) -> Option<String> {
+        let mut inner = self.inner.lock().await;
+        let ids: Vec<String> = inner
+            .sessions
+            .values()
+            .filter(|s| s.is_live())
+            .map(|s| s.id.clone())
+            .collect();
+        for id in ids {
+            close_session(&mut inner.sessions, &id, reason);
+        }
+        inner.sessions.clear();
+        if inner.permission_id.is_some() {
+            let rotated = Uuid::new_v4().to_string();
+            inner.permission_id = Some(rotated.clone());
+            Some(rotated)
+        } else {
+            None
+        }
     }
 
     pub async fn execute(
@@ -479,16 +504,18 @@ impl ShellSessions {
                 let cmd_file = session
                     .directory
                     .join(format!("command-{}.{ext}", Uuid::new_v4()));
-                fs::write(&cmd_file, command).map_err(|err| CommandErrorPayload {
-                    code: "shell_unavailable".to_string(),
-                    message: format!("Failed to write shell command file: {err}"),
+                write_private_file_new(&cmd_file, command.as_bytes()).map_err(|err| {
+                    CommandErrorPayload {
+                        code: "shell_unavailable".to_string(),
+                        message: format!("Failed to write shell command file: {err}"),
+                    }
                 })?;
-                let _ = fs::set_permissions(&cmd_file, fs::Permissions::from_mode(0o600));
                 session.phase = "running".to_string();
                 session.command_state = "running".to_string();
                 session.exit_code = None;
                 session.finished = None;
-                let source_line = format!("builtin source '{}'\n", cmd_file.display());
+                let escaped_path = cmd_file.to_string_lossy().replace('\'', "'\\''");
+                let source_line = format!("builtin source '{escaped_path}'\n");
                 Some(source_line.into_bytes())
             } else if let Some(ref input) = payload.input {
                 prepare_input(session);
@@ -675,16 +702,18 @@ fn create_session(
 
     let (shell_path, flavor) = detect_shell();
     let directory = std::env::temp_dir().join(format!("okou-shell-{}", Uuid::new_v4()));
-    fs::create_dir_all(&directory).map_err(|err| CommandErrorPayload {
-        code: "shell_unavailable".to_string(),
-        message: format!("Failed to create shell temp dir: {err}"),
-    })?;
-    let _ = fs::set_permissions(&directory, fs::Permissions::from_mode(0o700));
+    DirBuilder::new()
+        .mode(0o700)
+        .create(&directory)
+        .map_err(|err| CommandErrorPayload {
+            code: "shell_unavailable".to_string(),
+            message: format!("Failed to create shell temp dir: {err}"),
+        })?;
 
     let (args, extra_env) = match flavor {
         ShellFlavor::Zsh => {
             let rc_path = directory.join(".zshrc");
-            if let Err(err) = fs::write(&rc_path, ZSH_RC) {
+            if let Err(err) = write_private_file_new(&rc_path, ZSH_RC.as_bytes()) {
                 let _ = fs::remove_dir_all(&directory);
                 return Err(CommandErrorPayload {
                     code: "shell_unavailable".to_string(),
@@ -698,7 +727,7 @@ fn create_session(
         }
         ShellFlavor::Bash => {
             let rc_path = directory.join(".bashrc");
-            if let Err(err) = fs::write(&rc_path, BASH_RC) {
+            if let Err(err) = write_private_file_new(&rc_path, BASH_RC.as_bytes()) {
                 let _ = fs::remove_dir_all(&directory);
                 return Err(CommandErrorPayload {
                     code: "shell_unavailable".to_string(),

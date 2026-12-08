@@ -86,6 +86,12 @@ final class AblyCommandNotifications: CommandNotifications {
         continuation?.yield(.refresh)
       }
     }
+    channel.subscribe("accessRevoked") { [weak self] _ in
+      Task { @MainActor [weak self] in
+        guard let self, generation == expected else { return }
+        continuation?.yield(.accessRevoked)
+      }
+    }
     channel.on { [weak self] change in
       let state = change.current
       let message = change.reason?.message

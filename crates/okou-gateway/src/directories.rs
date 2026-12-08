@@ -11,20 +11,27 @@ const DEFAULT_MAX_DIRECTORIES: usize = 200;
 
 pub struct DirectoryBrowser {
     home: PathBuf,
+    root_boundary: Option<PathBuf>,
     max_directories: usize,
 }
 
 impl DirectoryBrowser {
-    pub fn new(home: PathBuf) -> Self {
+    pub fn new(home: PathBuf, root_boundary: Option<PathBuf>) -> Self {
         Self {
             home,
+            root_boundary,
             max_directories: DEFAULT_MAX_DIRECTORIES,
         }
     }
 
     pub fn list(&self, raw_path: Option<&str>) -> Result<Value, CommandErrorPayload> {
         let home_normalized = normalize_lexical(&self.home);
-        let home_str = home_normalized.to_string_lossy().to_string();
+        let default_root = self
+            .root_boundary
+            .as_deref()
+            .map(normalize_lexical)
+            .unwrap_or_else(|| home_normalized.clone());
+        let home_str = default_root.to_string_lossy().to_string();
         let trimmed = raw_path.map(str::trim).unwrap_or("");
         if trimmed.contains('\0') {
             return Err(CommandErrorPayload {
@@ -34,10 +41,10 @@ impl DirectoryBrowser {
         }
 
         let expanded = if trimmed.is_empty() || trimmed == "~" {
-            home_normalized.clone()
+            default_root.clone()
         } else if let Some(suffix) = trimmed.strip_prefix("~/") {
             if suffix.is_empty() {
-                home_normalized.clone()
+                default_root.clone()
             } else {
                 home_normalized.join(suffix)
             }
@@ -53,6 +60,15 @@ impl DirectoryBrowser {
         let resolved = normalize_lexical(&expanded);
         let resolved_str = resolved.to_string_lossy().to_string();
 
+        let boundary_canonical = if let Some(ref boundary) = self.root_boundary {
+            Some(
+                fs::canonicalize(boundary)
+                    .map_err(|err| map_fs_error(&err, "Allowed root directory does not exist"))?,
+            )
+        } else {
+            None
+        };
+
         let meta = match fs::metadata(&resolved) {
             Ok(meta) => meta,
             Err(err) => return Err(map_fs_error(&err, "Directory does not exist")),
@@ -62,6 +78,17 @@ impl DirectoryBrowser {
                 code: "invalid_arguments".to_string(),
                 message: "Path is not a directory".to_string(),
             });
+        }
+
+        if let Some(ref boundary_real) = boundary_canonical {
+            let resolved_real = fs::canonicalize(&resolved)
+                .map_err(|err| map_fs_error(&err, "Directory does not exist"))?;
+            if !resolved_real.starts_with(boundary_real) {
+                return Err(CommandErrorPayload {
+                    code: "permission_denied".to_string(),
+                    message: "Directory is outside the allowed root".to_string(),
+                });
+            }
         }
 
         let read_dir = match fs::read_dir(&resolved) {
@@ -79,12 +106,21 @@ impl DirectoryBrowser {
                 continue;
             }
             let entry_path = entry.path();
-            // Follow symlinks so symlinked directories appear, matching Desktop DirectoryBrowser.
+            // Follow symlinks so symlinked directories appear, matching Desktop DirectoryBrowser,
+            // while enforcing the configured root boundary when present.
             let Ok(target_meta) = fs::metadata(&entry_path) else {
                 continue;
             };
             if !target_meta.is_dir() {
                 continue;
+            }
+            if let Some(ref boundary_real) = boundary_canonical {
+                let Ok(entry_real) = fs::canonicalize(&entry_path) else {
+                    continue;
+                };
+                if !entry_real.starts_with(boundary_real) {
+                    continue;
+                }
             }
             let logical = normalize_lexical(&resolved.join(name));
             entries.push((name.to_string(), logical.to_string_lossy().to_string()));
@@ -104,14 +140,15 @@ impl DirectoryBrowser {
             .map(|(name, path)| json!({ "name": name, "path": path }))
             .collect();
 
-        let parent_path = if resolved_str == "/" {
-            Value::Null
-        } else {
-            resolved
-                .parent()
-                .map(|p| Value::String(p.to_string_lossy().to_string()))
-                .unwrap_or(Value::Null)
-        };
+        let parent_path =
+            if resolved_str == "/" || resolved == default_root && self.root_boundary.is_some() {
+                Value::Null
+            } else {
+                resolved
+                    .parent()
+                    .map(|p| Value::String(p.to_string_lossy().to_string()))
+                    .unwrap_or(Value::Null)
+            };
 
         Ok(json!({
             "path": resolved_str,
@@ -172,7 +209,7 @@ mod tests {
         fs::create_dir(dir.path().join(".hidden")).unwrap();
         fs::write(dir.path().join("file.txt"), b"hi").unwrap();
 
-        let browser = DirectoryBrowser::new(dir.path().to_path_buf());
+        let browser = DirectoryBrowser::new(dir.path().to_path_buf(), None);
         let result = browser.list(Some("~")).unwrap();
         let dirs = result.get("directories").and_then(Value::as_array).unwrap();
         let names: Vec<&str> = dirs
@@ -189,8 +226,22 @@ mod tests {
     #[test]
     fn rejects_relative_paths() {
         let dir = tempfile::tempdir().unwrap();
-        let browser = DirectoryBrowser::new(dir.path().to_path_buf());
+        let browser = DirectoryBrowser::new(dir.path().to_path_buf(), None);
         let err = browser.list(Some("relative/path")).unwrap_err();
         assert_eq!(err.code, "invalid_arguments");
+    }
+
+    #[test]
+    fn enforces_root_boundary_when_configured() {
+        let outer = tempfile::tempdir().unwrap();
+        let allowed = outer.path().join("allowed");
+        let outside = outer.path().join("outside");
+        fs::create_dir(&allowed).unwrap();
+        fs::create_dir(&outside).unwrap();
+        let browser = DirectoryBrowser::new(allowed.clone(), Some(allowed.clone()));
+
+        assert!(browser.list(Some("~")).is_ok());
+        let err = browser.list(Some(outside.to_str().unwrap())).unwrap_err();
+        assert_eq!(err.code, "permission_denied");
     }
 }

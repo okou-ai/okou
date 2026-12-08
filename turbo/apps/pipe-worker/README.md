@@ -9,19 +9,22 @@ verbatim.
 
 The Worker authenticates WebSocket upgrade requests at the edge before routing
 to any Durable Object. An authorized Run calls `POST /api/computer-use/shell/pipes`
-to obtain a fresh 256-bit `pipeId` and an HMAC-SHA256 presigned grant
-(`?sub=<orgId>:<userId>&exp=<unixSeconds>&sig=<base64url>`, valid for 3 hours to
-match the maximum pipe lifetime). The signature covers
-`v2:<pipeId>:<orgId>:<userId>:<exp>` under the `PIPE_SIGNING_SECRET` Worker
-secret (64 hex digits, derived via HKDF-SHA256 with info `okou-pipe-signing-v1`
-from `SECRETS_ENCRYPTION_KEY`). Missing, malformed, expired, or mismatched
-grants receive `401 Unauthorized` without instantiating `PipeRendezvous`. The
-signed URL is delivered to the computer only through Desktop Shell, which
-already checks that the Run may use that computer. A pipe only carries TCP
-streams to the computer's loopback interface; servers behind it (an rsync
-daemon, a dev server) are started separately, for example through Desktop Shell.
+with the target host and loopback `port` to obtain a fresh 256-bit `pipeId` and
+role-separated HMAC-SHA256 presigned grants (`clientSig` and `hostSig`,
+`?role=<client|host>&sub=<orgId>:<userId>&port=<1..65535>&exp=<unixSeconds>&sig=<base64url>`,
+valid for at most 1 hour and capped by any remaining host approval TTL). Each
+signature covers `v3:<pipeId>:<orgId>:<userId>:<role>:<port>:<exp>` under the
+`PIPE_SIGNING_SECRET` Worker secret (64 hex digits, derived via HKDF-SHA256 with
+info `okou-pipe-signing-v1` from `SECRETS_ENCRYPTION_KEY`). Missing, malformed,
+expired, cross-role, or mismatched grants receive `401 Unauthorized` without
+instantiating `PipeRendezvous`. The host-role signed URL is delivered to the
+computer over stdin through Desktop Shell, and the host refuses any stream
+targeting a port other than the signed `port`. A pipe only carries TCP streams
+to the computer's loopback interface; servers behind it (an rsync daemon, a dev
+server) are started separately, for example through Desktop Shell.
 Multiplexing, flow control and reliability live in the CLI
-(`turbo/apps/cli/src/lib/pipe`); the relay never parses binary frames.
+(`turbo/apps/cli/src/lib/pipe`) and `okou-gateway pipe-host`; the relay never
+parses binary frames.
 
 ## Observability
 
@@ -71,7 +74,7 @@ them, so a dropped connection loses nothing. The relay supports that:
 | --------------- | ----- | -------------------------------------------- |
 | Pair timeout    | 90 s  | Desktop Shell wake plus Node startup on host |
 | Reconnect grace | 90 s  | Peers retry for 60 s after a drop            |
-| Pipe lifetime   | 3 h   | A Run lasts at most two hours                |
+| Pipe lifetime   | 1 h   | Bounded by host approval TTL (max 1 hour)    |
 
 ## Environments
 

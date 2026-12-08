@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Server } from "node:net";
 import { Command, InvalidArgumentError } from "commander";
 import { createDesktopShellPipeGrant } from "../../lib/api/domains/computer-use";
@@ -62,7 +63,7 @@ Examples:
 Notes:
   Start the server on the computer first, for example with
   "okou computer-use shell cmd". Only the computer's loopback addresses are
-  reachable. Requires Desktop Shell access and Node.js 22+ on the computer.
+  reachable. Requires Desktop Shell access and okou-gateway or Node.js 22+ on the computer.
   Runs until interrupted or the pipe closes, and reconnects on its own if the
   network drops for up to a minute.`,
     )
@@ -73,15 +74,18 @@ Notes:
           options: ConnectionOptions & { readonly remotePort?: number },
         ) => {
           const remotePort = options.remotePort ?? port;
-          const pipeUrl = buildSignedPipeUrl(
-            await createDesktopShellPipeGrant(),
-          );
+          const grant = await createDesktopShellPipeGrant({
+            hostId: options.connectionId,
+            port: remotePort,
+          });
+          const clientUrl = buildSignedPipeUrl(grant, "client");
+          const hostUrl = buildSignedPipeUrl(grant, "host");
           const connection = await connectPipe(
-            pipeUrl,
-            (targetUrl) => {
+            clientUrl,
+            () => {
               return wakeDesktopHost(
                 options.connectionId,
-                targetUrl,
+                hostUrl,
                 commandOptions.hostScript,
               );
             },
@@ -116,11 +120,14 @@ Notes:
 
   const hostCommand = new Command("host")
     .description(
-      "Serve the computer end of a pipe (started on the computer by forward)",
+      "Serve the computer end of a pipe (reads signed pipe URL from stdin)",
     )
-    .argument("<url>", "Pipe relay URL")
     .action(
-      withErrorHandler(async (url: string) => {
+      withErrorHandler(async () => {
+        const url = readFileSync(0, "utf8").trim();
+        if (!url) {
+          throw new InvalidArgumentError("Expected a signed pipe URL on stdin");
+        }
         const reason = await runPipeHost(url, log);
         log(`pipe closed: ${reason}`);
       }),

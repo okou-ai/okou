@@ -52,11 +52,11 @@ public actor CommandExecutor {
     ]
   }
 
-  public func retireShellSessions() async {
+  public func retireShellSessions(reason: String = "host_stopped") async {
     shellPermissionId = shellPermissionId.map { _ in UUID().uuidString.lowercased() }
     shellConfigurationRevision += 1
     await shells.configure(
-      permissionId: shellPermissionId, revision: shellConfigurationRevision, reason: "host_stopped")
+      permissionId: shellPermissionId, revision: shellConfigurationRevision, reason: reason)
   }
 
   public func permissions() async -> JSONValue {

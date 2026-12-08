@@ -10,6 +10,7 @@
 #   OKOU_GATEWAY_INSTALL_DIR  Destination directory (default: $HOME/.local/bin)
 #   OKOU_GATEWAY_BASE_URL     Override release asset base URL
 #   OKOU_GATEWAY_MANIFEST_URL Override .release-please-manifest.json URL
+#   OKOU_GATEWAY_VERIFY_ATTESTATION Set to 1 to require `gh attestation verify`
 set -eu
 
 REPO="okou-ai/okou"
@@ -17,6 +18,7 @@ VERSION="${OKOU_GATEWAY_VERSION:-}"
 INSTALL_DIR="${OKOU_GATEWAY_INSTALL_DIR:-${HOME}/.local/bin}"
 BASE_URL="${OKOU_GATEWAY_BASE_URL:-}"
 MANIFEST_URL="${OKOU_GATEWAY_MANIFEST_URL:-https://raw.githubusercontent.com/${REPO}/main/.release-please-manifest.json}"
+VERIFY_ATTESTATION="${OKOU_GATEWAY_VERIFY_ATTESTATION:-0}"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -29,6 +31,10 @@ while [ "$#" -gt 0 ]; do
       [ "$#" -ge 2 ] || { echo "install.sh: --dir requires a value" >&2; exit 2; }
       INSTALL_DIR="$2"
       shift 2
+      ;;
+    --verify-attestation)
+      VERIFY_ATTESTATION=1
+      shift 1
       ;;
     -h|--help)
       sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
@@ -149,6 +155,16 @@ if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
   echo "  expected: ${EXPECTED_SHA}" >&2
   echo "  actual:   ${ACTUAL_SHA}" >&2
   exit 1
+fi
+
+if [ "$VERIFY_ATTESTATION" = "1" ]; then
+  require_cmd gh
+  echo "Verifying GitHub build provenance attestation..."
+  gh attestation verify "${TMP_DIR}/${ASSET}" --repo "${REPO}"
+elif [ -z "${OKOU_GATEWAY_BASE_URL:-}" ] && command -v gh >/dev/null 2>&1; then
+  if gh attestation verify "${TMP_DIR}/${ASSET}" --repo "${REPO}" >/dev/null 2>&1; then
+    echo "Verified GitHub build provenance attestation."
+  fi
 fi
 
 mkdir -p "$INSTALL_DIR"

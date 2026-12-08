@@ -90,20 +90,27 @@ export const desktopShellContract = initContract().router({
     method: "POST",
     path: "/api/computer-use/shell/pipes",
     headers: authHeadersSchema,
-    body: object({}),
+    body: object({
+      hostId: uuid().optional(),
+      port: number().int().min(1).max(65_535),
+    }),
     responses: {
       200: object({
         pipeId: string().regex(/^[A-Za-z0-9_-]{43}$/),
         sub: string().regex(/^[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/),
+        port: number().int().min(1).max(65_535),
         exp: number().int().positive(),
-        sig: string().regex(/^[A-Za-z0-9_-]{43}$/),
+        clientSig: string().regex(/^[A-Za-z0-9_-]{43}$/),
+        hostSig: string().regex(/^[A-Za-z0-9_-]{43}$/),
       }),
       400: apiErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,
+      404: apiErrorSchema,
+      409: apiErrorSchema,
     },
     summary:
-      "Mint a time-bounded signed pipe grant for connecting a Run sandbox and Desktop host to the pipe relay",
+      "Mint a role- and port-bound signed pipe grant for connecting a Run sandbox and Desktop host to the pipe relay",
   },
 });
 

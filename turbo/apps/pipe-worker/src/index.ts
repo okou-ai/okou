@@ -3,11 +3,12 @@ import { DurableObject } from "cloudflare:workers";
 // Rendezvous relay for `okou pipe`: a sandbox (client) and a user's computer
 // (host) each dial out to the same unguessable pipe ID, and this Worker pairs
 // one socket per role and forwards binary messages verbatim. Admission is
-// authenticated at the Worker edge before reaching Durable Objects via an
-// HMAC-SHA256 presigned grant (`?sub=<orgId>:<userId>&exp=<unixSeconds>&sig=<base64url>`)
+// authenticated at the Worker edge before reaching Durable Objects via a
+// role- and port-bound HMAC-SHA256 presigned grant
+// (`?role=<client|host>&sub=<orgId>:<userId>&port=<1..65535>&exp=<unixSeconds>&sig=<base64url>`)
 // minted by the Okou API using the `okou-pipe-signing-v1` HKDF subkey. Desktop
-// Shell delivers the signed URL to the host, which enforces what a stream may
-// access.
+// Shell delivers the host-scoped URL over stdin to the host, which enforces
+// loopback-only access to the granted port.
 //
 // Peers own reliability: every data frame is sequenced and kept until the
 // other side acknowledges it, so a peer whose connection drops reconnects to
@@ -55,6 +56,7 @@ interface PipeMetrics {
   readonly pipeId: string;
   readonly orgId: string;
   readonly userId: string;
+  readonly port: number;
   readonly createdAt: number;
   readonly firstPairedAt: number | null;
   readonly clientConnects: number;
@@ -78,16 +80,17 @@ type PipeCloseOutcome =
 const PIPE_PATH = /^\/v1\/pipes\/([A-Za-z0-9_-]{43})$/;
 const PIPE_SUBJECT_PATTERN = /^([A-Za-z0-9_-]{1,128}):([A-Za-z0-9_-]{1,128})$/;
 const PIPE_EXP_PATTERN = /^[1-9]\d{0,11}$/;
+const PIPE_PORT_PATTERN = /^[1-9]\d{0,4}$/;
 const PIPE_SIG_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const PIPE_SECRET_PATTERN = /^[0-9a-f]{64}$/i;
 
 // The host is woken through Desktop Shell after the client connects; allow
-// for queueing, Desktop claim latency, and Node startup on the host.
+// for queueing, Desktop claim latency, and host startup.
 const PAIR_TIMEOUT_MS = 90_000;
 // How long the surviving side waits for a dropped peer to reconnect.
 const PEER_RECONNECT_GRACE_MS = 90_000;
-// A Run lasts at most two hours; close forgotten pipes after that.
-const MAX_PIPE_LIFETIME_MS = 3 * 60 * 60 * 1000;
+// Matches the one-hour device/shell approval window; close pipes after that.
+const MAX_PIPE_LIFETIME_MS = 60 * 60 * 1000;
 const MAX_PIPE_GRANT_TTL_SECONDS = MAX_PIPE_LIFETIME_MS / 1000;
 const MAX_CLOCK_SKEW_SECONDS = 5 * 60;
 const EXPIRES_AT_KEY = "expiresAt";
@@ -235,6 +238,7 @@ function recordConnectMetrics(
   existing: PipeMetrics | undefined,
   pipeId: string,
   subject: PipeSubject,
+  port: number,
   role: Role,
   now: number,
 ): PipeMetrics | null {
@@ -243,6 +247,7 @@ function recordConnectMetrics(
       pipeId,
       orgId: subject.orgId,
       userId: subject.userId,
+      port,
       createdAt: now,
       firstPairedAt: null,
       clientConnects: role === "client" ? 1 : 0,
@@ -255,7 +260,11 @@ function recordConnectMetrics(
       droppedBytes: 0,
     };
   }
-  if (existing.orgId !== subject.orgId || existing.userId !== subject.userId) {
+  if (
+    existing.orgId !== subject.orgId ||
+    existing.userId !== subject.userId ||
+    existing.port !== port
+  ) {
     return null;
   }
   return {
@@ -326,9 +335,15 @@ export class PipeRendezvous extends DurableObject<Env> {
       return new Response("Invalid role", { status: 400 });
     }
     const subject = parseGrantSubject(requestUrl);
+    const grantPort = parseGrantPort(requestUrl);
     const grantExp = parseGrantExpiry(requestUrl);
     const now = Date.now();
-    if (!subject || grantExp === null || grantExp * 1000 <= now) {
+    if (
+      !subject ||
+      grantPort === null ||
+      grantExp === null ||
+      grantExp * 1000 <= now
+    ) {
       return new Response("Unauthorized", { status: 401 });
     }
     const maxExpiresAt = Math.min(now + MAX_PIPE_LIFETIME_MS, grantExp * 1000);
@@ -339,6 +354,7 @@ export class PipeRendezvous extends DurableObject<Env> {
       existingMetrics,
       pipeId,
       subject,
+      grantPort,
       role,
       now,
     );
@@ -627,6 +643,13 @@ function parseGrantExpiry(url: URL): number | null {
   return exp !== null && PIPE_EXP_PATTERN.test(exp) ? Number(exp) : null;
 }
 
+function parseGrantPort(url: URL): number | null {
+  const raw = singleSearchParam(url, "port");
+  if (raw === null || !PIPE_PORT_PATTERN.test(raw)) return null;
+  const port = Number(raw);
+  return Number.isInteger(port) && port >= 1 && port <= 65_535 ? port : null;
+}
+
 async function getSigningKey(
   secret: string | undefined,
 ): Promise<CryptoKey | null> {
@@ -649,11 +672,14 @@ async function getSigningKey(
 
 async function verifyPipeGrant(
   pipeId: string,
+  role: Role,
   url: URL,
   env: Env,
 ): Promise<boolean> {
   const subject = parseGrantSubject(url);
   if (!subject) return false;
+  const port = parseGrantPort(url);
+  if (port === null) return false;
   const exp = parseGrantExpiry(url);
   const nowSeconds = Math.floor(Date.now() / 1000);
   if (
@@ -669,7 +695,9 @@ async function verifyPipeGrant(
   if (!signature) return false;
   const key = await getSigningKey(env.PIPE_SIGNING_SECRET);
   if (!key) return false;
-  const message = UTF8_ENCODER.encode(`v2:${pipeId}:${subject.raw}:${exp}`);
+  const message = UTF8_ENCODER.encode(
+    `v3:${pipeId}:${subject.raw}:${role}:${port}:${exp}`,
+  );
   return crypto.subtle.verify("HMAC", key, signature, message);
 }
 
@@ -694,10 +722,11 @@ export default {
     ) {
       return new Response("WebSocket upgrade required", { status: 426 });
     }
-    if (!parseRole(singleSearchParam(url, "role"))) {
+    const role = parseRole(singleSearchParam(url, "role"));
+    if (!role) {
       return new Response("Invalid role", { status: 400 });
     }
-    if (!(await verifyPipeGrant(match[1], url, env))) {
+    if (!(await verifyPipeGrant(match[1], role, url, env))) {
       return new Response("Unauthorized", { status: 401 });
     }
     const stub = env.PIPE_RENDEZVOUS.get(

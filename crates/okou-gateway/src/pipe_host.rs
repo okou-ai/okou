@@ -1,8 +1,9 @@
 use std::collections::{HashMap, VecDeque};
-use std::fs::OpenOptions;
+use std::fs::{self, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
-use std::path::Path;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
@@ -13,6 +14,10 @@ use tokio::sync::{Notify, mpsc};
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use url::Url;
 
+use crate::config::{
+    ensure_private_dir, pipe_pids_dir, validate_wss_or_loopback, write_private_file_new,
+};
+
 const PIPE_PROTOCOL_VERSION: u32 = 1;
 const FRAME_HEADER_BYTES: usize = 9;
 const MAX_FRAME_PAYLOAD_BYTES: usize = 64 * 1024;
@@ -21,6 +26,7 @@ const WINDOW_UPDATE_THRESHOLD_BYTES: usize = 256 * 1024;
 const CONNECTION_WINDOW_BYTES: usize = 4 * 1024 * 1024;
 const ACK_THRESHOLD_BYTES: usize = 256 * 1024;
 const MAX_STREAMS: usize = 128;
+const STREAM_INBOUND_CHANNEL_CAPACITY: usize = 128;
 
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(10);
 const RELAY_SILENCE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -121,6 +127,126 @@ fn is_terminal_close(code: u16) -> bool {
     (4400..=4499).contains(&code)
 }
 
+/// Wrapping u32 comparison (`a < b` in modular sequence space).
+fn seq_lt(a: u32, b: u32) -> bool {
+    let diff = b.wrapping_sub(a);
+    diff > 0 && diff < (u32::MAX / 2)
+}
+
+fn seq_gt(a: u32, b: u32) -> bool {
+    seq_lt(b, a)
+}
+
+fn seq_le(a: u32, b: u32) -> bool {
+    a == b || seq_lt(a, b)
+}
+
+fn parse_allowed_port(url: &Url) -> Result<u16, String> {
+    let raw = url
+        .query_pairs()
+        .find_map(|(k, v)| (k == "port").then(|| v.into_owned()))
+        .ok_or_else(|| "Pipe URL is missing required `port` parameter".to_string())?;
+    let port = raw
+        .parse::<u16>()
+        .map_err(|_| "Pipe URL contains invalid `port` parameter".to_string())?;
+    if port == 0 {
+        return Err("Pipe URL `port` must be between 1 and 65535".to_string());
+    }
+    Ok(port)
+}
+
+fn close_fds_from_3() {
+    #[cfg(target_os = "linux")]
+    let fd_dir = "/proc/self/fd";
+    #[cfg(target_os = "macos")]
+    let fd_dir = "/dev/fd";
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if let Ok(entries) = fs::read_dir(fd_dir) {
+        let mut to_close: Vec<libc::c_int> = Vec::new();
+        for entry in entries.flatten() {
+            if let Some(name) = entry.file_name().to_str()
+                && let Ok(fd) = name.parse::<libc::c_int>()
+                && fd >= 3
+            {
+                to_close.push(fd);
+            }
+        }
+        for fd in to_close {
+            // SAFETY: closing inherited file descriptors after fork.
+            unsafe {
+                libc::close(fd);
+            }
+        }
+        return;
+    }
+
+    // Fallback when /proc/self/fd or /dev/fd is unavailable.
+    for fd in 3..=1024 {
+        // SAFETY: closing inherited file descriptors after fork.
+        unsafe {
+            libc::close(fd);
+        }
+    }
+}
+
+struct PipePidGuard {
+    path: Option<PathBuf>,
+}
+
+impl PipePidGuard {
+    fn register() -> Self {
+        let Ok(dir) = pipe_pids_dir() else {
+            return Self { path: None };
+        };
+        if ensure_private_dir(&dir).is_err() {
+            return Self { path: None };
+        }
+        let pid = std::process::id();
+        let path = dir.join(format!("{pid}.pid"));
+        let _ = fs::remove_file(&path);
+        if write_private_file_new(&path, format!("{pid}\n").as_bytes()).is_ok() {
+            Self { path: Some(path) }
+        } else {
+            Self { path: None }
+        }
+    }
+}
+
+impl Drop for PipePidGuard {
+    fn drop(&mut self) {
+        if let Some(ref path) = self.path {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// Terminate all tracked `okou-gateway pipe-host` processes belonging to this user
+/// (called when server access is revoked or the gateway daemon shuts down).
+pub fn terminate_active_pipe_hosts(pids_dir: &Path) {
+    let Ok(entries) = fs::read_dir(pids_dir) else {
+        return;
+    };
+    let self_pid = std::process::id();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("pid") {
+            continue;
+        }
+        if let Ok(raw) = fs::read_to_string(&path)
+            && let Ok(pid) = raw.trim().parse::<u32>()
+            && pid > 0
+            && pid != self_pid
+        {
+            // SAFETY: signaling a pipe-host process owned by the same user.
+            unsafe {
+                libc::kill(pid as libc::pid_t, libc::SIGTERM);
+            }
+        }
+        let _ = fs::remove_file(&path);
+    }
+}
+
 /// Detach the current process into its own session (`setsid`), redirect stdio to
 /// `log_path` (or `/dev/null`), and close inherited extra file descriptors so a
 /// parent Desktop Shell session never keeps its metadata pipe open.
@@ -130,7 +256,7 @@ pub fn daemonize_before_runtime(log_path: Option<&Path>) -> io::Result<bool> {
     if let Some(path) = log_path
         && let Some(parent) = path.parent()
     {
-        std::fs::create_dir_all(parent)?;
+        ensure_private_dir(parent)?;
     }
 
     // SAFETY: called single-threaded before Tokio runtime initialization.
@@ -153,7 +279,11 @@ pub fn daemonize_before_runtime(log_path: Option<&Path>) -> io::Result<bool> {
         .write(true)
         .open("/dev/null")?;
     let log_file = match log_path {
-        Some(path) => OpenOptions::new().create(true).append(true).open(path)?,
+        Some(path) => OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .open(path)?,
         None => devnull.try_clone()?,
     };
 
@@ -164,12 +294,10 @@ pub fn daemonize_before_runtime(log_path: Option<&Path>) -> io::Result<bool> {
         libc::dup2(devnull_fd, 0);
         libc::dup2(log_fd, 1);
         libc::dup2(log_fd, 2);
-        for fd in 3..=64 {
-            libc::close(fd);
-        }
     }
     drop(devnull);
     drop(log_file);
+    close_fds_from_3();
 
     Ok(false)
 }
@@ -189,7 +317,8 @@ enum OutboundEvent {
 }
 
 struct StreamSlot {
-    to_local_tx: mpsc::UnboundedSender<StreamCommand>,
+    to_local_tx: mpsc::Sender<StreamCommand>,
+    inbound_buffered: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     credit: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     credit_notify: std::sync::Arc<Notify>,
     closed: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -206,7 +335,7 @@ impl StreamSlot {
         self.closed
             .store(true, std::sync::atomic::Ordering::Release);
         self.credit_notify.notify_waiters();
-        let _ = self.to_local_tx.send(StreamCommand::Reset);
+        let _ = self.to_local_tx.try_send(StreamCommand::Reset);
     }
 }
 
@@ -215,15 +344,18 @@ struct ReplayEntry {
     frame: Vec<u8>,
 }
 
-/// Connect to the pipe relay as `role=host` and serve loopback TCP streams until
-/// the pipe closes.
+/// Connect to the pipe relay as `role=host` and serve loopback TCP streams for
+/// the single port authorized by the signed pipe URL until the pipe closes.
 pub async fn run_pipe_host(pipe_url: &str) -> Result<String, String> {
-    let mut target = Url::parse(pipe_url).map_err(|err| format!("Invalid pipe URL: {err}"))?;
-    {
+    let mut target = validate_wss_or_loopback(pipe_url)?;
+    let allowed_port = parse_allowed_port(&target)?;
+    let has_role = target.query_pairs().any(|(k, _)| k == "role");
+    if !has_role {
         let mut pairs = target.query_pairs_mut();
         pairs.append_pair("role", "host");
     }
     let dial_url = target.to_string();
+    let _pid_guard = PipePidGuard::register();
 
     let (outbound_tx, mut outbound_rx) = mpsc::unbounded_channel::<OutboundEvent>();
     let conn_window_notify = std::sync::Arc::new(Notify::new());
@@ -412,7 +544,7 @@ pub async fn run_pipe_host(pipe_url: &str) -> Result<String, String> {
                             let Some(count) = decode_u32(&frame.payload) else {
                                 break "Pipe peer lost data it had acknowledged".to_string();
                             };
-                            if count < acknowledged {
+                            if seq_lt(count, acknowledged) {
                                 let reason = "Pipe peer lost data it had acknowledged";
                                 let _ = ws.send(WsMessage::Text(
                                     serde_json::json!({ "type": "close", "reason": reason }).to_string().into()
@@ -461,8 +593,11 @@ pub async fn run_pipe_host(pipe_url: &str) -> Result<String, String> {
                                 }
                                 let request = serde_json::from_slice::<OpenRequest>(&frame.payload).ok();
                                 match request {
-                                    Some(req) if req.v == PIPE_PROTOCOL_VERSION && req.port >= 1 => {
-                                        let (to_local_tx, to_local_rx) = mpsc::unbounded_channel();
+                                    Some(req) if req.v == PIPE_PROTOCOL_VERSION && req.port == allowed_port => {
+                                        let (to_local_tx, to_local_rx) =
+                                            mpsc::channel(STREAM_INBOUND_CHANNEL_CAPACITY);
+                                        let inbound_buffered =
+                                            std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
                                         let credit = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(STREAM_WINDOW_BYTES));
                                         let credit_notify = std::sync::Arc::new(Notify::new());
                                         let closed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -470,6 +605,7 @@ pub async fn run_pipe_host(pipe_url: &str) -> Result<String, String> {
                                             frame.stream_id,
                                             StreamSlot {
                                                 to_local_tx,
+                                                inbound_buffered: inbound_buffered.clone(),
                                                 credit: credit.clone(),
                                                 credit_notify: credit_notify.clone(),
                                                 closed: closed.clone(),
@@ -479,6 +615,7 @@ pub async fn run_pipe_host(pipe_url: &str) -> Result<String, String> {
                                             frame.stream_id,
                                             req.port,
                                             to_local_rx,
+                                            inbound_buffered,
                                             outbound_tx.clone(),
                                             credit,
                                             credit_notify,
@@ -487,6 +624,12 @@ pub async fn run_pipe_host(pipe_url: &str) -> Result<String, String> {
                                             conn_window_notify.clone(),
                                             conn_closed.clone(),
                                         ));
+                                    }
+                                    Some(req) if req.v == PIPE_PROTOCOL_VERSION => {
+                                        let _ = outbound_tx.send(OutboundEvent::Reset {
+                                            stream_id: frame.stream_id,
+                                            message: "Port not authorized by pipe grant".to_string(),
+                                        });
                                     }
                                     _ => {
                                         let _ = outbound_tx.send(OutboundEvent::Reset {
@@ -497,8 +640,28 @@ pub async fn run_pipe_host(pipe_url: &str) -> Result<String, String> {
                                 }
                             }
                             FRAME_DATA => {
-                                if let Some(slot) = streams.get(&frame.stream_id) {
-                                    let _ = slot.to_local_tx.send(StreamCommand::Data(frame.payload));
+                                let payload_len = frame.payload.len();
+                                let overflow = if let Some(slot) = streams.get(&frame.stream_id) {
+                                    let new_buffered = slot
+                                        .inbound_buffered
+                                        .fetch_add(payload_len, std::sync::atomic::Ordering::AcqRel)
+                                        .saturating_add(payload_len);
+                                    new_buffered > STREAM_WINDOW_BYTES
+                                        || slot
+                                            .to_local_tx
+                                            .try_send(StreamCommand::Data(frame.payload))
+                                            .is_err()
+                                } else {
+                                    false
+                                };
+                                if overflow {
+                                    if let Some(slot) = streams.remove(&frame.stream_id) {
+                                        slot.close_with_reset();
+                                    }
+                                    let _ = outbound_tx.send(OutboundEvent::Reset {
+                                        stream_id: frame.stream_id,
+                                        message: "Flow control window exceeded".to_string(),
+                                    });
                                 }
                             }
                             FRAME_WINDOW => {
@@ -511,7 +674,7 @@ pub async fn run_pipe_host(pipe_url: &str) -> Result<String, String> {
                             }
                             FRAME_END => {
                                 if let Some(slot) = streams.get(&frame.stream_id) {
-                                    let _ = slot.to_local_tx.send(StreamCommand::End);
+                                    let _ = slot.to_local_tx.try_send(StreamCommand::End);
                                 }
                             }
                             FRAME_RST => {
@@ -588,15 +751,15 @@ fn acknowledge_frames(
     let Some(count) = count else {
         return Err("Pipe peer acknowledged frames that were never sent".to_string());
     };
-    if count > next_seq {
+    if seq_gt(count, next_seq) {
         return Err("Pipe peer acknowledged frames that were never sent".to_string());
     }
-    if count <= *acknowledged {
+    if seq_le(count, *acknowledged) {
         return Ok(());
     }
     *acknowledged = count;
     while let Some(front) = replay.front() {
-        if front.seq >= count {
+        if !seq_lt(front.seq, count) {
             break;
         }
         if let Some(dropped) = replay.pop_front() {
@@ -669,7 +832,8 @@ async fn connect_loopback(port: u16) -> io::Result<TcpStream> {
 async fn serve_loopback_stream(
     stream_id: u32,
     port: u16,
-    mut to_local_rx: mpsc::UnboundedReceiver<StreamCommand>,
+    mut to_local_rx: mpsc::Receiver<StreamCommand>,
+    inbound_buffered: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     outbound_tx: mpsc::UnboundedSender<OutboundEvent>,
     credit: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     credit_notify: std::sync::Arc<Notify>,
@@ -702,7 +866,9 @@ async fn serve_loopback_stream(
         while let Some(cmd) = to_local_rx.recv().await {
             match cmd {
                 StreamCommand::Data(chunk) => {
+                    let len = chunk.len();
                     if let Err(err) = writer.write_all(&chunk).await {
+                        inbound_buffered.fetch_sub(len, std::sync::atomic::Ordering::AcqRel);
                         let _ = outbound_tx_write.send(OutboundEvent::Reset {
                             stream_id,
                             message: format!("localhost:{port} failed: {err}"),
@@ -710,7 +876,8 @@ async fn serve_loopback_stream(
                         stream_closed_write.store(true, std::sync::atomic::Ordering::Release);
                         return;
                     }
-                    unacked = unacked.saturating_add(chunk.len());
+                    inbound_buffered.fetch_sub(len, std::sync::atomic::Ordering::AcqRel);
+                    unacked = unacked.saturating_add(len);
                     if unacked >= WINDOW_UPDATE_THRESHOLD_BYTES {
                         let inc = u32::try_from(unacked).unwrap_or(u32::MAX);
                         unacked = 0;
@@ -873,12 +1040,80 @@ mod tests {
             (saw_open_ok, received_data)
         });
 
-        let url = format!("ws://127.0.0.1:{relay_port}/v1/pipes/test-pipe?exp=9999999999&sig=abc");
+        let url = format!(
+            "ws://127.0.0.1:{relay_port}/v1/pipes/test-pipe?role=host&port={echo_port}&exp=9999999999&sig=abc"
+        );
         let close_reason = run_pipe_host(&url).await.unwrap();
         assert_eq!(close_reason, "test done");
 
         let (saw_open_ok, echoed) = relay_task.await.unwrap();
         assert!(saw_open_ok);
         assert_eq!(echoed, b"ping-over-pipe");
+    }
+
+    #[tokio::test]
+    async fn rejects_unauthorized_port_and_plaintext_remote_ws() {
+        let insecure_remote = format!(
+            "{}://pipe.example.com/v1/pipes/x?port=3000&exp=9999999999&sig=a",
+            "ws"
+        );
+        let err = run_pipe_host(&insecure_remote).await.unwrap_err();
+        assert!(err.contains("wss://"), "unexpected error: {err}");
+
+        let relay_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let relay_port = relay_listener.local_addr().unwrap().port();
+        let relay_task = tokio::spawn(async move {
+            let (tcp, _) = relay_listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            ws.send(WsMessage::Text(r#"{"type":"paired"}"#.into()))
+                .await
+                .unwrap();
+            while let Some(Ok(msg)) = ws.next().await {
+                if let WsMessage::Binary(bin) = msg
+                    && let Some(frame) = decode_frame(&bin)
+                    && frame.frame_type == FRAME_RESUME
+                {
+                    break;
+                }
+            }
+            ws.send(WsMessage::Binary(
+                encode_frame(FRAME_RESUME, 0, 0, &encode_u32(0)).into(),
+            ))
+            .await
+            .unwrap();
+            // Request a different port (9999) than the granted port (3000).
+            let open_payload = serde_json::json!({ "v": 1, "port": 9999 })
+                .to_string()
+                .into_bytes();
+            ws.send(WsMessage::Binary(
+                encode_frame(FRAME_OPEN, 1, 0, &open_payload).into(),
+            ))
+            .await
+            .unwrap();
+            let mut rst_msg = None;
+            while let Some(Ok(msg)) = ws.next().await {
+                if let WsMessage::Binary(bin) = msg
+                    && let Some(frame) = decode_frame(&bin)
+                    && frame.frame_type == FRAME_RST
+                    && frame.stream_id == 1
+                {
+                    rst_msg = Some(decode_reset(&frame.payload));
+                    break;
+                }
+            }
+            ws.send(WsMessage::Text(
+                r#"{"type":"closed","reason":"done"}"#.into(),
+            ))
+            .await
+            .unwrap();
+            rst_msg
+        });
+
+        let url = format!(
+            "ws://127.0.0.1:{relay_port}/v1/pipes/test-pipe?role=host&port=3000&exp=9999999999&sig=abc"
+        );
+        let _ = run_pipe_host(&url).await.unwrap();
+        let rst = relay_task.await.unwrap();
+        assert_eq!(rst.as_deref(), Some("Port not authorized by pipe grant"));
     }
 }

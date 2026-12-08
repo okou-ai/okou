@@ -19,6 +19,7 @@ import {
   getComputerUseCommandScreenshotUrl$,
   computerUseAuditEvents,
   listComputerUseHosts$,
+  resolvePipeGrantAccess$,
 } from "../services/computer-use.service";
 import { computerUseSessionHostRoutes } from "./computer-use-session-hosts";
 import { createComputerUseResultSubscription } from "../external/realtime";
@@ -488,11 +489,41 @@ const pipeCreateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!parsed.ok) {
     return parsed.response;
   }
-  const { orgId, userId } = get(organizationAuthContext$);
+  const auth = get(organizationAuthContext$);
+  if (auth.tokenType !== "agent") {
+    return computerUseHostNotAuthorized;
+  }
+  const target = await set(commandTarget$, parsed.data.hostId, signal);
+  if (!target.targetHostId || !target.runId) {
+    return computerUseHostNotAuthorized;
+  }
+  const access = await set(
+    resolvePipeGrantAccess$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      runId: target.runId,
+      deviceMode: target.deviceMode ?? false,
+      targetHostId: target.targetHostId,
+    },
+    signal,
+  );
+  signal.throwIfAborted();
+  if (access.status === "not_authorized") {
+    return computerUseHostNotAuthorized;
+  }
+  if (access.status === "host_offline") {
+    return conflict("The authorized computer is offline");
+  }
   set(setResHeader$, "Cache-Control", "private, no-store");
   return {
     status: 200 as const,
-    body: createPipeGrant({ orgId, userId }),
+    body: createPipeGrant({
+      orgId: auth.orgId,
+      userId: auth.userId,
+      port: parsed.data.port,
+      maxTtlSeconds: access.maxTtlSeconds,
+    }),
   };
 });
 

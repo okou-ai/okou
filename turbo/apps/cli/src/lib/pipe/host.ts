@@ -1,4 +1,5 @@
 import { connect, type Socket } from "node:net";
+import { isAllowedPipeRelayUrl } from "./client";
 import {
   PipeConnection,
   type PipeConnectionOptions,
@@ -75,14 +76,32 @@ function startTcp(
   );
 }
 
+function parseAllowedPort(rawUrl: string): number {
+  const parsed = new URL(rawUrl);
+  const rawPort = parsed.searchParams.get("port");
+  if (!rawPort || !/^[1-9]\d{0,4}$/.test(rawPort)) {
+    throw new Error("Pipe URL is missing a valid authorized port");
+  }
+  const port = Number(rawPort);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error("Pipe URL is missing a valid authorized port");
+  }
+  return port;
+}
+
 export function serveOpenRequest(
   connection: PipeConnection,
   stream: PipeStream,
   request: OpenRequest | null,
   log: Log,
+  allowedPort?: number,
 ): void {
   if (!request || request.v !== PIPE_PROTOCOL_VERSION) {
     stream.reset("Unsupported okou pipe request");
+    return;
+  }
+  if (allowedPort !== undefined && request.port !== allowedPort) {
+    stream.reset("Port not authorized by pipe grant");
     return;
   }
   startTcp(connection, stream, request.port, log);
@@ -94,12 +113,18 @@ export async function runPipeHost(
   log: Log,
   options: PipeConnectionOptions = {},
 ): Promise<string> {
+  if (!isAllowedPipeRelayUrl(url)) {
+    throw new Error(
+      "Pipe relay URL must use wss:// (or loopback plain WebSocket)",
+    );
+  }
+  const allowedPort = parseAllowedPort(url);
   const connection = await PipeConnection.open(url, "host", {
     ...options,
     log,
   });
   connection.onOpenRequest = (stream, request) => {
-    serveOpenRequest(connection, stream, request, log);
+    serveOpenRequest(connection, stream, request, log, allowedPort);
   };
   await connection.waitForPeer(PIPE_PAIR_TIMEOUT_MS);
   log("paired");

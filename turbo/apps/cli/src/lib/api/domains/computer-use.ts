@@ -89,12 +89,15 @@ export async function createDesktopShellCommand(
   handleError(result, "Failed to submit Shell operation");
 }
 
-export async function createDesktopShellPipeGrant(): Promise<DesktopShellPipeGrant> {
+export async function createDesktopShellPipeGrant(body: {
+  readonly hostId?: string;
+  readonly port: number;
+}): Promise<DesktopShellPipeGrant> {
   const client = initClient(
     desktopShellContract,
     await getComputerUseClientConfig(),
   );
-  const result = await client.createPipe({ body: {} });
+  const result = await client.createPipe({ body });
   if (result.status === 200) return result.body;
   handleError(result, "Failed to authorize pipe relay connection");
 }

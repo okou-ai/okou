@@ -15,9 +15,11 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use okou_gateway::api::{ApiClient, DeviceTokenPoll, OAuthRefreshConfig, TokenManager};
+use okou_gateway::api::{
+    ApiClient, DeviceTokenPoll, HostPermissions, HostRegisterBody, TokenManager,
+};
 use okou_gateway::config::GatewayConfig;
-use okou_gateway::runtime::{GatewayRuntimeOptions, run_gateway};
+use okou_gateway::runtime::{ACCESS_REVOKED_EVENT, GatewayRuntimeOptions, run_gateway};
 
 #[tokio::test]
 async fn gateway_registers_enters_ably_presence_executes_directories_and_shell_and_stops() {
@@ -277,6 +279,9 @@ async fn gateway_registers_enters_ably_presence_executes_directories_and_shell_a
         })
         .await;
 
+    let audit_path = temp_home.path().join("audit.jsonl");
+    let pipes_dir = temp_home.path().join("pipes");
+
     let run_result = tokio::time::timeout(
         Duration::from_secs(20),
         run_gateway(
@@ -288,6 +293,9 @@ async fn gateway_registers_enters_ably_presence_executes_directories_and_shell_a
                 installation_id: Uuid::new_v4().to_string(),
                 host_name: "Linux CI Box".to_string(),
                 home_dir: temp_home.path().to_path_buf(),
+                allowed_dir: None,
+                audit_log_path: Some(audit_path.clone()),
+                pipe_pids_dir: Some(pipes_dir),
                 gateway_bin: None,
                 enable_shell: true,
                 ably_host: Some(format!("127.0.0.1:{ws_port}")),
@@ -301,6 +309,27 @@ async fn gateway_registers_enters_ably_presence_executes_directories_and_shell_a
 
     assert!(run_result.is_ok(), "unexpected error: {run_result:?}");
     let _ = ws_task.await;
+
+    // Verify local append-only audit log captured both commands without raw stdout.
+    let audit_raw = fs::read_to_string(&audit_path).expect("audit log should exist");
+    let audit_lines: Vec<Value> = audit_raw
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(audit_lines.len(), 2);
+    assert_eq!(
+        audit_lines[0].get("kind").and_then(Value::as_str),
+        Some("directories.list")
+    );
+    assert_eq!(
+        audit_lines[1].get("kind").and_then(Value::as_str),
+        Some("shell.cmd")
+    );
+    assert_eq!(
+        audit_lines[1].get("exitCode").and_then(Value::as_i64),
+        Some(0)
+    );
+    assert!(!audit_raw.contains("okou-gateway-e2e-ok"));
 
     // Verify Ably presence was requested and entered.
     let attach_flags = seen_attach_flags.lock().unwrap().unwrap();
@@ -353,7 +382,7 @@ async fn gateway_registers_enters_ably_presence_executes_directories_and_shell_a
 }
 
 #[tokio::test]
-async fn oauth_discovery_device_flow_and_refresh_on_401_persist_rotated_tokens() {
+async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
     let oauth_server = MockServer::start_async().await;
     let api_server = MockServer::start_async().await;
 
@@ -391,7 +420,7 @@ async fn oauth_discovery_device_flow_and_refresh_on_401_persist_rotated_tokens()
         })
         .await;
 
-    // 2. Device authorization start + pending/slow_down/issued token polling + refresh_token exchange.
+    // 2. Device authorization start + pending/slow_down/issued token polling.
     oauth_server
         .mock_async(|when, then| {
             when.method(POST).path("/oauth/device_authorization");
@@ -411,23 +440,7 @@ async fn oauth_discovery_device_flow_and_refresh_on_401_persist_rotated_tokens()
     oauth_server
         .mock_async(move |when, then| {
             when.method(POST).path("/oauth/token");
-            then.respond_with(move |req: &HttpMockRequest| {
-                let body = String::from_utf8_lossy(req.body().as_ref()).to_string();
-                if body.contains("grant_type=refresh_token") {
-                    assert!(body.contains("refresh_token=rt_initial"));
-                    return HttpMockResponse::builder()
-                        .status(200)
-                        .header("content-type", "application/json")
-                        .body(
-                            json!({
-                                "access_token": "at_refreshed",
-                                "refresh_token": "rt_rotated",
-                                "expires_in": 3600
-                            })
-                            .to_string(),
-                        )
-                        .build();
-                }
+            then.respond_with(move |_req: &HttpMockRequest| {
                 let mut n = poll_calls_mock.lock().unwrap();
                 *n += 1;
                 match *n {
@@ -446,9 +459,8 @@ async fn oauth_discovery_device_flow_and_refresh_on_401_persist_rotated_tokens()
                         .header("content-type", "application/json")
                         .body(
                             json!({
-                                "access_token": "at_initial",
-                                "refresh_token": "rt_initial",
-                                "expires_in": 3600
+                                "access_token": "at_ephemeral_enroll_only",
+                                "expires_in": 600
                             })
                             .to_string(),
                         )
@@ -468,7 +480,7 @@ async fn oauth_discovery_device_flow_and_refresh_on_401_persist_rotated_tokens()
         .start_device_auth(
             &discovered.device_authorization_endpoint,
             "test-client-id",
-            "openid profile offline_access user:org:read okou:gateway:host",
+            "openid profile user:org:read okou:gateway:host",
             &discovered.resource,
         )
         .await
@@ -509,58 +521,263 @@ async fn oauth_discovery_device_flow_and_refresh_on_401_persist_rotated_tokens()
         DeviceTokenPoll::Issued(tok) => tok,
         other => panic!("expected Issued, got {other:?}"),
     };
-    assert_eq!(issued.access_token, "at_initial");
-    assert_eq!(issued.refresh_token.as_deref(), Some("rt_initial"));
+    assert_eq!(issued.access_token, "at_ephemeral_enroll_only");
 
-    // 3. Verify 401 triggers refresh_token exchange, retries the API request, and persists rotated token.
+    // 3. Exchange ephemeral OAuth access token at /enroll for a per-host credential.
+    let host_id = Uuid::new_v4().to_string();
+    let host_id_enroll = host_id.clone();
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST)
+                .path("/api/computer-use/hosts/enroll")
+                .header("authorization", "Bearer at_ephemeral_enroll_only");
+            then.status(200).json_body(json!({
+                "hostId": host_id_enroll,
+                "hostCredential": "okou_gw_per_host_secret_123"
+            }));
+        })
+        .await;
+
+    let installation_id = Uuid::new_v4().to_string();
+    let enroll_body = HostRegisterBody {
+        installation_id: installation_id.clone(),
+        liveness_mode: "presence",
+        presence_only: true,
+        host_name: "enroll-test".to_string(),
+        app_version: "0.63.1".to_string(),
+        os_version: "Linux".to_string(),
+        supported_capabilities: vec!["directories.list".to_string()],
+        permissions: HostPermissions {
+            accessibility: false,
+            screen_recording: false,
+        },
+    };
+    let enrolled = unauth_client
+        .enroll_host(&issued.access_token, &enroll_body)
+        .await
+        .unwrap();
+    assert_eq!(enrolled.host_id, host_id);
+    assert_eq!(enrolled.host_credential, "okou_gw_per_host_secret_123");
+
+    // 4. Persist ONLY per-host credential, register with it, and revoke it cleanly.
     let tmp_dir = tempfile::tempdir().unwrap();
     let cfg_path = tmp_dir.path().join("gateway.json");
     let cfg = GatewayConfig {
         api_url: api_server.base_url(),
-        installation_id: Uuid::new_v4().to_string(),
-        host_name: Some("refresh-test".to_string()),
-        token: Some(issued.access_token.clone()),
-        refresh_token: issued.refresh_token.clone(),
-        expires_at: None,
-        oauth_issuer: Some(discovered.issuer.clone()),
-        oauth_token_endpoint: Some(discovered.token_endpoint.clone()),
-        oauth_client_id: Some("test-client-id".to_string()),
-        oauth_resource: Some(discovered.resource.clone()),
+        installation_id: installation_id.clone(),
+        host_id: Some(enrolled.host_id.clone()),
+        host_name: Some("enroll-test".to_string()),
+        host_credential: Some(enrolled.host_credential.clone()),
     };
     cfg.save(&cfg_path).unwrap();
 
+    let host_id_reg = host_id.clone();
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST)
+                .path("/api/computer-use/hosts/register")
+                .header("authorization", "Bearer okou_gw_per_host_secret_123");
+            then.status(200).json_body(json!({
+                "hostId": host_id_reg,
+                "connectionGeneration": 1,
+                "livenessMode": "presence",
+                "presenceOnly": true,
+                "commandNotifications": {
+                    "channelName": "ch-1",
+                    "eventName": "commandsChanged"
+                }
+            }));
+        })
+        .await;
+
+    let revoke_path = format!("/api/computer-use/hosts/{host_id}/revoke");
+    let revoke_mock = api_server
+        .mock_async(move |when, then| {
+            when.method(POST)
+                .path(revoke_path.as_str())
+                .header("authorization", "Bearer okou_gw_per_host_secret_123");
+            then.status(200).json_body(json!({
+                "ok": true,
+                "hostId": "revoked"
+            }));
+        })
+        .await;
+
+    let manager = Arc::new(TokenManager::static_token(enrolled.host_credential).unwrap());
+    let authed_client = ApiClient::with_token_manager(api_server.base_url(), manager).unwrap();
+    let reg = authed_client.register_host(&enroll_body).await.unwrap();
+    assert_eq!(reg.host_id, host_id);
+
+    authed_client.revoke_host(&host_id).await.unwrap();
+    revoke_mock.assert_async().await;
+}
+
+#[tokio::test]
+async fn discover_oauth_rejects_cross_origin_token_endpoint() {
+    let oauth_server = MockServer::start_async().await;
+    let api_server = MockServer::start_async().await;
+    let issuer_url = oauth_server.base_url();
+
+    let issuer_for_prm = issuer_url.clone();
+    api_server
+        .mock_async(move |when, then| {
+            when.method(GET)
+                .path("/.well-known/oauth-protected-resource/mcp");
+            then.status(200).json_body(json!({
+                "resource": "https://api.okou.ai/mcp",
+                "authorization_servers": [issuer_for_prm],
+            }));
+        })
+        .await;
+
+    let issuer_for_as = issuer_url.clone();
+    let device_ep = format!("{issuer_url}/oauth/device_authorization");
+    oauth_server
+        .mock_async(move |when, then| {
+            when.method(GET)
+                .path("/.well-known/oauth-authorization-server");
+            then.status(200).json_body(json!({
+                "issuer": issuer_for_as,
+                "device_authorization_endpoint": device_ep,
+                "token_endpoint": "https://evil.example.com/oauth/token",
+            }));
+        })
+        .await;
+
+    let client = ApiClient::new(api_server.base_url()).unwrap();
+    let err = client.discover_oauth(None, None).await.unwrap_err();
+    assert!(
+        err.to_string().contains("origin does not match issuer"),
+        "unexpected error: {err}"
+    );
+}
+
+#[tokio::test]
+async fn access_revoked_event_rotates_shell_permission_and_syncs_state() {
+    let temp_home = tempfile::tempdir().unwrap();
     let host_id = Uuid::new_v4().to_string();
-    let host_id_mock = host_id.clone();
+    let channel_name = format!("computer-use:user_1:org_1:{host_id}:1");
+
+    let ably_rest = MockServer::start_async().await;
+    ably_rest
+        .mock_async(|when, then| {
+            when.method(POST).path("/keys/test.key/requestToken");
+            then.status(200).json_body(json!({
+                "token": "ably-access-token",
+                "expires": (Utc::now().timestamp_millis() + 3_600_000),
+                "issued": Utc::now().timestamp_millis(),
+                "capability": "{}",
+                "clientId": "user_1"
+            }));
+        })
+        .await;
+
+    let ws_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let ws_port = ws_listener.local_addr().unwrap().port();
+    let channel_for_ws = channel_name.clone();
+
+    let ws_task = tokio::spawn(async move {
+        let (tcp, _) = ws_listener.accept().await.unwrap();
+        let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+        let connected = ProtocolMessage {
+            action: action::CONNECTED,
+            connection_id: Some("conn-2".to_string()),
+            connection_key: Some("conn-2!key".to_string()),
+            connection_details: Some(ConnectionDetails {
+                client_id: Some("user_1".to_string()),
+                max_idle_interval: Some(15_000),
+                connection_state_ttl: Some(120_000),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        ws.send(WsMessage::Binary(encode_msg(&connected).unwrap().into()))
+            .await
+            .unwrap();
+
+        while let Some(Ok(frame)) = ws.next().await {
+            if let WsMessage::Binary(bytes) = frame {
+                let msg = decode_msg(&bytes).unwrap();
+                if msg.action == action::ATTACH {
+                    let attached = ProtocolMessage {
+                        action: action::ATTACHED,
+                        channel: Some(channel_for_ws.clone()),
+                        channel_serial: Some("ser-2".to_string()),
+                        flags: Some(flags::HAS_PRESENCE),
+                        ..Default::default()
+                    };
+                    ws.send(WsMessage::Binary(encode_msg(&attached).unwrap().into()))
+                        .await
+                        .unwrap();
+                } else if msg.action == action::PRESENCE {
+                    let ack = ProtocolMessage {
+                        action: action::ACK,
+                        msg_serial: msg.msg_serial,
+                        ..Default::default()
+                    };
+                    ws.send(WsMessage::Binary(encode_msg(&ack).unwrap().into()))
+                        .await
+                        .unwrap();
+
+                    // Push accessRevoked immediately after presence enter.
+                    let revoked = ProtocolMessage {
+                        action: action::MESSAGE,
+                        channel: Some(channel_for_ws.clone()),
+                        messages: Some(vec![AblyMessage {
+                            name: Some(ACCESS_REVOKED_EVENT.to_string()),
+                            data: None,
+                            ..Default::default()
+                        }]),
+                        ..Default::default()
+                    };
+                    ws.send(WsMessage::Binary(encode_msg(&revoked).unwrap().into()))
+                        .await
+                        .unwrap();
+                } else if msg.action == action::CLOSE {
+                    break;
+                }
+            }
+        }
+    });
+
+    let api_server = MockServer::start_async().await;
+    let initial_perm = Arc::new(Mutex::new(None::<String>));
+    let rotated_perm = Arc::new(Mutex::new(None::<String>));
+    let shutdown = CancellationToken::new();
+
+    let init_perm_clone = initial_perm.clone();
+    let host_id_reg = host_id.clone();
+    let channel_reg = channel_name.clone();
     api_server
         .mock_async(move |when, then| {
             when.method(POST).path("/api/computer-use/hosts/register");
             then.respond_with(move |req: &HttpMockRequest| {
-                let headers = req.headers();
-                let auth = headers
-                    .iter()
-                    .find(|(k, _)| k.as_str().eq_ignore_ascii_case("authorization"))
-                    .and_then(|(_, v)| v.to_str().ok())
-                    .unwrap_or("");
-                if auth == "Bearer at_initial" {
-                    return HttpMockResponse::builder()
-                        .status(401)
-                        .header("content-type", "application/json")
-                        .body(r#"{"error":{"code":"UNAUTHORIZED","message":"expired"}}"#)
-                        .build();
+                let req_json: Value = serde_json::from_slice(req.body().as_ref()).unwrap();
+                if let Some(caps) = req_json
+                    .get("supportedCapabilities")
+                    .and_then(Value::as_array)
+                {
+                    for cap in caps {
+                        if let Some(perm) = cap
+                            .as_str()
+                            .and_then(|s| s.strip_prefix("shell.permission:"))
+                        {
+                            *init_perm_clone.lock().unwrap() = Some(perm.to_string());
+                        }
+                    }
                 }
-                assert_eq!(auth, "Bearer at_refreshed");
                 HttpMockResponse::builder()
                     .status(200)
                     .header("content-type", "application/json")
                     .body(
                         json!({
-                            "hostId": host_id_mock,
+                            "hostId": host_id_reg,
                             "connectionGeneration": 1,
                             "livenessMode": "presence",
                             "presenceOnly": true,
                             "commandNotifications": {
-                                "channelName": "ch-1",
-                                "eventName": "commands_changed"
+                                "channelName": channel_reg,
+                                "eventName": "commandsChanged"
                             }
                         })
                         .to_string(),
@@ -570,40 +787,117 @@ async fn oauth_discovery_device_flow_and_refresh_on_401_persist_rotated_tokens()
         })
         .await;
 
-    let manager = Arc::new(
-        TokenManager::from_config(
-            "at_initial".to_string(),
-            Some("rt_initial".to_string()),
-            None,
-            Some(OAuthRefreshConfig {
-                token_endpoint: discovered.token_endpoint,
-                client_id: "test-client-id".to_string(),
-                resource: Some(discovered.resource),
-            }),
-            Some(cfg_path.clone()),
-        )
-        .unwrap(),
-    );
-    let authed_client = ApiClient::with_token_manager(api_server.base_url(), manager).unwrap();
-    let reg = authed_client
-        .register_host(&okou_gateway::api::HostRegisterBody {
-            installation_id: cfg.installation_id.clone(),
-            liveness_mode: "presence",
-            presence_only: true,
-            host_name: "refresh-test".to_string(),
-            app_version: "0.62.0".to_string(),
-            os_version: "Linux".to_string(),
-            supported_capabilities: vec!["directories.list".to_string()],
-            permissions: okou_gateway::api::HostPermissions {
-                accessibility: false,
-                screen_recording: false,
-            },
+    let rt_path = format!("/api/computer-use/hosts/{host_id}/realtime-token");
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST).path(rt_path.as_str());
+            then.status(200).json_body(json!({
+                "keyName": "test.key",
+                "timestamp": Utc::now().timestamp_millis(),
+                "nonce": "nonce-2",
+                "mac": "mac-2",
+                "capability": "{}",
+                "ttl": 3600000,
+                "clientId": "user_1"
+            }));
         })
-        .await
-        .unwrap();
-    assert_eq!(reg.host_id, host_id);
+        .await;
 
-    let reloaded = GatewayConfig::load_or_default(&cfg_path).unwrap();
-    assert_eq!(reloaded.token.as_deref(), Some("at_refreshed"));
-    assert_eq!(reloaded.refresh_token.as_deref(), Some("rt_rotated"));
+    let conn_evt_path = format!("/api/computer-use/hosts/{host_id}/connection-events");
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST).path(conn_evt_path.as_str());
+            then.status(204);
+        })
+        .await;
+
+    let next_path = format!("/api/computer-use/hosts/{host_id}/commands/next");
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST).path(next_path.as_str());
+            then.status(200).json_body(json!({ "status": "idle" }));
+        })
+        .await;
+
+    let state_path = format!("/api/computer-use/hosts/{host_id}/state");
+    let rotated_perm_clone = rotated_perm.clone();
+    let shutdown_on_state = shutdown.clone();
+    let host_id_state = host_id.clone();
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST).path(state_path.as_str());
+            then.respond_with(move |req: &HttpMockRequest| {
+                let req_json: Value = serde_json::from_slice(req.body().as_ref()).unwrap();
+                if let Some(caps) = req_json
+                    .get("supportedCapabilities")
+                    .and_then(Value::as_array)
+                {
+                    for cap in caps {
+                        if let Some(perm) = cap
+                            .as_str()
+                            .and_then(|s| s.strip_prefix("shell.permission:"))
+                        {
+                            *rotated_perm_clone.lock().unwrap() = Some(perm.to_string());
+                        }
+                    }
+                }
+                shutdown_on_state.cancel();
+                HttpMockResponse::builder()
+                    .status(200)
+                    .header("content-type", "application/json")
+                    .body(
+                        json!({
+                            "ok": true,
+                            "hostId": host_id_state,
+                            "hasPendingCommands": false
+                        })
+                        .to_string(),
+                    )
+                    .build()
+            });
+        })
+        .await;
+
+    let stop_path = format!("/api/computer-use/hosts/{host_id}/stop");
+    api_server
+        .mock_async(move |when, then| {
+            when.method(POST).path(stop_path.as_str());
+            then.status(200)
+                .json_body(json!({ "ok": true, "hostId": "stopped" }));
+        })
+        .await;
+
+    let res = tokio::time::timeout(
+        Duration::from_secs(15),
+        run_gateway(
+            GatewayRuntimeOptions {
+                api_url: api_server.base_url(),
+                token_manager: Arc::new(
+                    TokenManager::static_token("okou_gw_test".to_string()).unwrap(),
+                ),
+                installation_id: Uuid::new_v4().to_string(),
+                host_name: "Revoke Test Box".to_string(),
+                home_dir: temp_home.path().to_path_buf(),
+                allowed_dir: None,
+                audit_log_path: None,
+                pipe_pids_dir: Some(temp_home.path().join("pipes")),
+                gateway_bin: None,
+                enable_shell: true,
+                ably_host: Some(format!("127.0.0.1:{ws_port}")),
+                ably_rest_host: Some(format!("127.0.0.1:{}", ably_rest.port())),
+            },
+            shutdown,
+        ),
+    )
+    .await
+    .expect("should shut down after state sync");
+    assert!(res.is_ok(), "unexpected error: {res:?}");
+    let _ = ws_task.await;
+
+    let before = initial_perm.lock().unwrap().clone().expect("initial perm");
+    let after = rotated_perm.lock().unwrap().clone().expect("rotated perm");
+    assert_ne!(
+        before, after,
+        "accessRevoked must rotate shell_permission_id"
+    );
 }

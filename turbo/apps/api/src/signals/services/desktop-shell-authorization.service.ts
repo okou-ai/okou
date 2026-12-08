@@ -27,6 +27,7 @@ import { parseRawRows } from "../../lib/db-raw-rows";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
+import { publishComputerUseAccessRevokedSafely } from "../external/realtime";
 import {
   queuedShellCommandCondition,
   queuedShellAccessDeniedValues,
@@ -333,7 +334,7 @@ export const approveDesktopShellAuthorization$ = command(
 
 export const retireDesktopShellAuthorization$ = command(
   async (
-    { set },
+    { get, set },
     owner: Owner,
     id: string,
     action: "deny" | "revoke",
@@ -355,7 +356,10 @@ export const retireDesktopShellAuthorization$ = command(
           ),
         ),
       )
-      .returning({ id: desktopShellAuthorizations.id });
+      .returning({
+        id: desktopShellAuthorizations.id,
+        computerUseHostId: desktopShellAuthorizations.computerUseHostId,
+      });
     const failed = db
       .update(computerUseCommands)
       .set(queuedShellAccessDeniedValues(now))
@@ -369,12 +373,39 @@ export const retireDesktopShellAuthorization$ = command(
         ),
       );
     const retiredRows = parseRawRows(
-      object({ id: uuid() }),
+      object({ id: uuid(), computer_use_host_id: uuid() }),
       await db.execute(
-        sql`WITH retired AS (${retired.getSQL()}), failed AS (${failed.getSQL()}) SELECT id FROM retired`,
+        sql`WITH retired AS (${retired.getSQL()}), failed AS (${failed.getSQL()}) SELECT id, computer_use_host_id FROM retired`,
       ),
     );
     signal.throwIfAborted();
+    if (action === "revoke" && retiredRows[0]) {
+      const [host] = await get(db$)
+        .select({
+          id: computerUseHosts.id,
+          connectionGeneration: computerUseHosts.connectionGeneration,
+        })
+        .from(computerUseHosts)
+        .where(
+          and(
+            eq(computerUseHosts.id, retiredRows[0].computer_use_host_id),
+            eq(computerUseHosts.orgId, owner.orgId),
+            eq(computerUseHosts.userId, owner.userId),
+            eq(computerUseHosts.status, "online"),
+            isNull(computerUseHosts.revokedAt),
+          ),
+        )
+        .limit(1);
+      signal.throwIfAborted();
+      if (host) {
+        publishComputerUseAccessRevokedSafely({
+          userId: owner.userId,
+          orgId: owner.orgId,
+          hostId: host.id,
+          connectionGeneration: host.connectionGeneration,
+        });
+      }
+    }
     return retiredRows.length > 0;
   },
 );

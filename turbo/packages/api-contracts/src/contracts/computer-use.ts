@@ -781,6 +781,22 @@ const sessionHostCompleteConflictSchema = object({
   }),
 });
 export const computerUseSessionHostsContract = c.router({
+  enroll: {
+    method: "POST",
+    path: "/api/computer-use/hosts/enroll",
+    headers: authHeadersSchema,
+    body: computerUseHostStartBodySchema,
+    responses: {
+      200: object({
+        hostId: uuid(),
+        hostCredential: string().min(1),
+      }),
+      426: desktopUpgradeRequiredSchema,
+      ...sessionHostResponses,
+    },
+    summary:
+      "Enroll a gateway host using Clerk OAuth and issue a per-host credential",
+  },
   register: {
     method: "POST",
     path: "/api/computer-use/hosts/register",
@@ -874,6 +890,18 @@ export const computerUseSessionHostsContract = c.router({
       ...sessionHostResponses,
     },
     summary: "Stop the current session's computer-use host connection",
+  },
+  revoke: {
+    method: "POST",
+    path: "/api/computer-use/hosts/:hostId/revoke",
+    headers: authHeadersSchema,
+    pathParams: sessionHostPathParamsSchema,
+    body: object({}),
+    responses: {
+      200: computerUseHostStopResponseSchema,
+      ...sessionHostResponses,
+    },
+    summary: "Revoke a gateway host credential and take the host offline",
   },
   next: {
     method: "POST",
