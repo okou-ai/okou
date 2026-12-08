@@ -6554,13 +6554,11 @@
         "description": "내장 이미지 생성은 내 작업에 이 모델을 사용합니다.",
         "label": "모델",
         "modelDescriptions": {
-          "flux2Pro": "여러 참조 이미지 합성",
           "flux31Image": "사실적인 4K 제품 이미지",
           "gptImage2": "텍스트와 이미지 배치",
           "gptImage25Flare": "일상용 이미지 빠르게 제작",
           "gptImage25Sunburst": "이미지 일부를 정밀하게 편집",
           "gptImage26Sunburst": "복잡한 구도도 세밀하게 표현",
-          "nanoBanana2": "이미지 빠르게 수정",
           "nanoBanana21": "장면이 바뀌어도 피사체 유지",
           "nanoBanana2Lite": "적은 크레딧으로 초안 제작",
           "qwenImage3": "중국어와 다국어 텍스트",

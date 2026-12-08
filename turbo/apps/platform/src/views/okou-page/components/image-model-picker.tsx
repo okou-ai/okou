@@ -139,9 +139,6 @@ function useImageModelDescriptions(): Partial<Record<ImageModel, string>> {
       return $.settings.paidTools.imageModel.modelDescriptions
         .gptImage26Sunburst;
     }),
-    "fal-ai/nano-banana-2": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.nanoBanana2;
-    }),
     "google/nano-banana-2-lite": t(($) => {
       return $.settings.paidTools.imageModel.modelDescriptions.nanoBanana2Lite;
     }),
@@ -156,9 +153,6 @@ function useImageModelDescriptions(): Partial<Record<ImageModel, string>> {
     }),
     "alibaba/qwen-image-3/text-to-image": t(($) => {
       return $.settings.paidTools.imageModel.modelDescriptions.qwenImage3;
-    }),
-    "fal-ai/flux-2-pro": t(($) => {
-      return $.settings.paidTools.imageModel.modelDescriptions.flux2Pro;
     }),
     "black-forest-labs/flux-3-1-image": t(($) => {
       return $.settings.paidTools.imageModel.modelDescriptions.flux31Image;
@@ -182,12 +176,20 @@ function ImageModelOption({
   return (
     <SelectItem
       value={model}
-      label={label}
+      label={description ? label : undefined}
       aria-description={description}
-      className="*:min-w-0"
+      className={description ? "*:min-w-0" : undefined}
     >
-      <span className="flex min-w-0 items-center gap-2 leading-4">
-        <span className="truncate">{label}</span>
+      <span
+        className={
+          description
+            ? "flex min-w-0 items-center gap-2 leading-4"
+            : "flex min-w-0 flex-1 items-center gap-2"
+        }
+      >
+        <span className={description ? "truncate" : "min-w-0 flex-1 truncate"}>
+          {label}
+        </span>
         <span
           className="shrink-0 text-xs font-medium text-muted-foreground"
           aria-description={getMediaModelPriceTierLabel(tier)}
@@ -308,7 +310,11 @@ export function ImageModelPicker({
           <SelectValue>{current && imageModelLabel(current)}</SelectValue>
         </SelectTrigger>
         <SelectContent
-          className="max-h-72 w-72 max-w-[calc(100vw-2rem)]"
+          className={
+            expandedModelsEnabled
+              ? "max-h-72 w-72 max-w-[calc(100vw-2rem)]"
+              : "max-h-72"
+          }
           side={composer ? "top" : "bottom"}
           align={composer ? "start" : "center"}
         >
@@ -318,7 +324,9 @@ export function ImageModelPicker({
                 key={value}
                 model={value}
                 label={modelLabel}
-                description={descriptions[value]}
+                description={
+                  expandedModelsEnabled ? descriptions[value] : undefined
+                }
                 restricted={isRestricted(value)}
               />
             );

@@ -96,13 +96,13 @@ test.each([
     enabled: false,
     selectedLabel: "GPT Image 2",
     expectedOptions: [
-      ["GPT Image 2 $$$", "Text and image layouts"],
-      ["GPT Image 2.5 Flare $$$ Pro", "Quick everyday images"],
-      ["GPT Image 2.5 Sunburst $$$ Pro", "Precise edits to part of an image"],
-      ["Nano Banana 2 $$$ Pro", "Quick image revisions"],
-      ["Nano Banana 2 Lite $$", "Drafts for fewer credits"],
-      ["Qwen Image 3 $$", "Chinese and multilingual text"],
-      ["FLUX.2 Pro $$", "Combine multiple reference images"],
+      ["GPT Image 2 $$$", ""],
+      ["GPT Image 2.5 Flare $$$ Pro", ""],
+      ["GPT Image 2.5 Sunburst $$$ Pro", ""],
+      ["Nano Banana 2 $$$ Pro", ""],
+      ["Nano Banana 2 Lite $$", ""],
+      ["Qwen Image 3 $$", ""],
+      ["FLUX.2 Pro $$", ""],
     ],
   },
   {
@@ -146,7 +146,9 @@ test.each([
     for (const [index, [name, description]] of expectedOptions.entries()) {
       expect(options[index]).toHaveAccessibleName(name);
       expect(options[index]).toHaveAccessibleDescription(description);
-      expect(options[index]).toHaveTextContent(description);
+      expect(options[index]).toHaveTextContent(
+        description || name.split(" $")[0],
+      );
     }
   },
 );

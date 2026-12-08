@@ -6554,13 +6554,11 @@
         "description": "內建圖片生成會在你的任務中使用這個模型。",
         "label": "模型",
         "modelDescriptions": {
-          "flux2Pro": "合成多張參考圖",
           "flux31Image": "逼真的 4K 產品圖",
           "gptImage2": "擅長圖文排版",
           "gptImage25Flare": "快速製作配圖",
           "gptImage25Sunburst": "精準局部修圖",
           "gptImage26Sunburst": "擅長複雜構圖",
-          "nanoBanana2": "快速反覆改圖",
           "nanoBanana21": "換場景，保持主體一致",
           "nanoBanana2Lite": "省點數出草稿",
           "qwenImage3": "中文和多語言排版",

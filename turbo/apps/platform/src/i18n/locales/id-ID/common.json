@@ -6554,13 +6554,11 @@
         "description": "Pembuatan gambar bawaan menggunakan model ini untuk tugas Anda.",
         "label": "Model",
         "modelDescriptions": {
-          "flux2Pro": "Gabungkan beberapa gambar referensi",
           "flux31Image": "Foto produk 4K yang realistis",
           "gptImage2": "Tata letak teks dan gambar",
           "gptImage25Flare": "Buat gambar sehari-hari dengan cepat",
           "gptImage25Sunburst": "Edit bagian gambar dengan presisi",
           "gptImage26Sunburst": "Komposisi rumit dengan detail tinggi",
-          "nanoBanana2": "Revisi gambar dengan cepat",
           "nanoBanana21": "Subjek konsisten di berbagai adegan",
           "nanoBanana2Lite": "Draf dengan lebih sedikit kredit",
           "qwenImage3": "Teks Mandarin dan multibahasa",

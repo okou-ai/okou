@@ -6661,13 +6661,11 @@
         "description": "La generación de imágenes integrada usa este modelo para tus tareas.",
         "label": "Modelo",
         "modelDescriptions": {
-          "flux2Pro": "Combina varias imágenes de referencia",
           "flux31Image": "Fotos de producto realistas en 4K",
           "gptImage2": "Diseños con texto e imágenes",
           "gptImage25Flare": "Imágenes rápidas para el día a día",
           "gptImage25Sunburst": "Edición precisa por zonas",
           "gptImage26Sunburst": "Composiciones complejas y detalladas",
-          "nanoBanana2": "Retoques rápidos de imágenes",
           "nanoBanana21": "Conserva el mismo sujeto entre escenas",
           "nanoBanana2Lite": "Borradores con menos créditos",
           "qwenImage3": "Texto en chino y otros idiomas",

@@ -6582,13 +6582,11 @@
         "description": "Built-in image generation uses this model for your tasks.",
         "label": "Model",
         "modelDescriptions": {
-          "flux2Pro": "Combine multiple reference images",
           "flux31Image": "Realistic 4K product shots",
           "gptImage2": "Text and image layouts",
           "gptImage25Flare": "Quick everyday images",
           "gptImage25Sunburst": "Precise edits to part of an image",
           "gptImage26Sunburst": "Detailed, complex compositions",
-          "nanoBanana2": "Quick image revisions",
           "nanoBanana21": "Keep subjects consistent across scenes",
           "nanoBanana2Lite": "Drafts for fewer credits",
           "qwenImage3": "Chinese and multilingual text",
