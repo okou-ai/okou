@@ -301,7 +301,7 @@ class ConnectorSheetLayoutTest {
                     val searchBar =
                         compose.onNodeWithTag("chat_search_bar").getUnclippedBoundsInRoot()
                     val skeletonBounds = skeleton.getUnclippedBoundsInRoot()
-                    assertEquals(searchBar.left, skeletonBounds.left)
+                    assertEquals(16.dp, skeletonBounds.left)
                     assertEquals(searchBar.right, skeletonBounds.right)
                     val bars =
                         compose.onAllNodes(

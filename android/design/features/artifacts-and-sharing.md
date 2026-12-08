@@ -4,7 +4,7 @@
 
 Host the artifact catalog inside the `Artifacts` category of the unified
 [workspace search](inbox.md#workspace-search) omnibox hub, using the shared
-integrated search pill (labeled `Search artifacts` while on `Artifacts`) and
+search field (labeled `Search artifacts` while on `Artifacts`) and
 the [shared directory](../shared/components.md#tool-directory-and-actions)
 rows. Expose type filtering from the trailing `filter_list` `WorkspaceMenu` on
 the category strip in order: `All`, `Files`, `Websites`, `Images`, and

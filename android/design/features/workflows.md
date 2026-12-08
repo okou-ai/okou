@@ -4,7 +4,7 @@
 
 Host the workflow catalog inside the `Workflows` category of the unified
 [workspace search](inbox.md#workspace-search) omnibox hub, using the shared
-integrated search pill to filter by name, purpose, or command and the
+search field to filter by name, purpose, or command and the
 [shared tool directory](../shared/components.md#tool-directory-and-actions)
 rows and memory cache. Filter scope from the trailing `filter_list`
 `WorkspaceMenu` on the category strip in order: `All`, `Only me` (private
@@ -31,7 +31,7 @@ The start slot shows the leading section or scope heading (`Only me`,
 and content states, disabled in place during cold start until workspace
 readiness. Catalog rows and their loading placeholders use 16dp-inset Material
 3 segmented [list rows](../shared/components.md#list-rows) so their outer card
-edges align flush with the search pill edges and row content sits at a 32dp
+trailing edges align with the expanded search field and row content sits at a 32dp
 inset.
 
 Tapping a workflow row from `Workflows` or from an `All` keyword result opens

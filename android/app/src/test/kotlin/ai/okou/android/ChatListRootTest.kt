@@ -2222,6 +2222,71 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = ChatListApplication::class)
+internal class WorkspaceSearchTransitionRootTest : ChatListRootTestFixture() {
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun phoneSearchExpandsAndContractsInPlace() {
+        verifyTransition { compose.onNodeWithContentDescription("Back").performClick() }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun wideSearchExpandsInTheListPaneAndContractsOnSystemBack() {
+        verifyTransition {
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        }
+    }
+
+    private fun verifyTransition(closeSearch: () -> Unit) {
+        val app = compose.activity.application as ChatListApplication
+        app.responseGate.countDown()
+        awaitListAndNames()
+        val entry = compose.onNodeWithTag("workspace_search_entry")
+        val field = compose.onNodeWithTag("chat_search_bar")
+        val closed = entry.getUnclippedBoundsInRoot()
+        compose.mainClock.autoAdvance = false
+        try {
+            entry.performClick()
+            compose.mainClock.advanceTimeBy(96)
+            val opening = field.getUnclippedBoundsInRoot()
+            compose.mainClock.advanceTimeBy(250)
+            val open = field.getUnclippedBoundsInRoot()
+
+            closeSearch()
+            compose.mainClock.advanceTimeBy(96)
+            val closing = entry.getUnclippedBoundsInRoot()
+            compose.mainClock.advanceTimeBy(250)
+            assertEquals(closed, entry.getUnclippedBoundsInRoot())
+
+            for (frame in listOf(opening, open, closing)) {
+                assertEquals(closed.left, frame.left)
+                assertEquals(closed.top, frame.top)
+                assertEquals(closed.bottom, frame.bottom)
+            }
+            assertTrue(
+                "Opening width $opening lies between $closed and $open",
+                opening.right > closed.right && opening.right < open.right,
+            )
+            assertTrue(
+                "Closing width $closing lies between $open and $closed",
+                closing.right > closed.right && closing.right < open.right,
+            )
+
+            compose.runOnIdle { animationScale.floatValue = 0f }
+            entry.performClick()
+            compose.mainClock.advanceTimeBy(48)
+            assertEquals(open, field.getUnclippedBoundsInRoot())
+            closeSearch()
+            compose.mainClock.advanceTimeBy(48)
+            assertEquals(closed, entry.getUnclippedBoundsInRoot())
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS", application = ChatListApplication::class)
 internal class ChatSearchRootTest : ChatListRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
@@ -2273,11 +2338,11 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
                     .top
                     .toDp()
             }
-        assertEquals(16.dp, barBounds.left)
+        assertEquals(initialBounds.left, barBounds.left)
         assertEquals(initialBounds.top, barBounds.top)
-        assertEquals(56.dp, barBounds.bottom - barBounds.top)
-        assertEquals(56.dp, inputBounds.bottom - inputBounds.top)
-        assertEquals(4.dp, allResultsTouchTop - barBounds.bottom)
+        assertEquals(initialBounds.height, barBounds.height)
+        assertEquals(barBounds, inputBounds)
+        assertEquals(8.dp, allResultsTouchTop - barBounds.bottom)
         compose.onNodeWithText("Recent chats").assertExists()
         query.performTextInput("project")
         query.performTextInputSelection(TextRange(3))
@@ -3874,7 +3939,7 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             failure.assertDoesNotExist()
             compose
                 .onNode(
-                    hasContentDescription("Back") and hasAnyAncestor(hasTestTag("chat_search_bar")),
+                    hasContentDescription("Back") and hasAnyAncestor(hasTestTag("chat_search")),
                 )
                 .performClick()
             row.assertIsDisplayed()

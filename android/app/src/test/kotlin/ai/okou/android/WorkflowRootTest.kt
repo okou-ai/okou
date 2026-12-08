@@ -368,7 +368,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
         val searchBar = compose.onNodeWithTag("chat_search_bar").getUnclippedBoundsInRoot()
         val newLabel =
             compose.onNodeWithText("New", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(720.dp - 32.dp, searchBar.width)
+        assertEquals(720.dp - 32.dp - 48.dp - 8.dp, searchBar.width)
         assertEquals(searchBar.right, newLabel.right)
     }
 
