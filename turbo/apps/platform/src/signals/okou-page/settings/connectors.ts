@@ -38,9 +38,11 @@ import type {
 } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
   connectorCatalogItemForSlug,
+  createDebouncedConnectorKeyword,
   relatedConnectorCatalog,
   withConnectorCompletion,
 } from "../../external/connectors.ts";
+import { pageSignal$ } from "../../page-signal.ts";
 import { replaceSearchParams$, searchParams$ } from "../../route.ts";
 import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
 import {
@@ -512,8 +514,12 @@ export const setConnectorsCategoryFilter$ = command(
   },
 );
 
+const connectorsSearchDebounce = createDebouncedConnectorKeyword();
+const debouncedConnectorsSearch$ =
+  connectorsSearchDebounce.debouncedFor(connectorsSearch$);
+
 export const connectorCatalogDiscovery$ = relatedConnectorCatalog(
-  connectorsSearch$,
+  debouncedConnectorsSearch$,
   connectorsCategoryFilter$,
 );
 
@@ -570,11 +576,21 @@ export const filteredConnectorCatalogItems$ = computed(async (get) => {
 });
 
 export const setConnectorsSearch$ = command(({ get, set }, value: string) => {
+  const normalized = value.trim() ? value : "";
+  if (normalized === get(connectorsSearch$)) {
+    return;
+  }
   const params = new URLSearchParams(get(searchParams$));
-  if (value.trim()) {
-    params.set(CONNECTORS_SEARCH_PARAM, value);
+  if (normalized) {
+    params.set(CONNECTORS_SEARCH_PARAM, normalized);
+    set(
+      connectorsSearchDebounce.scheduleKeyword$,
+      normalized,
+      get(pageSignal$),
+    );
   } else {
     params.delete(CONNECTORS_SEARCH_PARAM);
+    set(connectorsSearchDebounce.cancel$);
   }
   set(replaceSearchParams$, params);
 });
