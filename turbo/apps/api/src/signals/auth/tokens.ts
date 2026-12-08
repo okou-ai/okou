@@ -29,6 +29,7 @@ import { safeJsonParse } from "../utils";
 import {
   AgentAuth,
   CliAuth,
+  DesktopHostAuth,
   FirewallAuth,
   SandboxAuth,
   SkillImportAuth,
@@ -40,6 +41,10 @@ const SKILL_IMPORT_SESSION_TTL_SECONDS = 24 * 60 * 60;
 const SANDBOX_TOKEN_PREFIX = "vm0_sandbox_";
 const FIREWALL_TOKEN_PREFIX = "vm0_firewall_";
 const PAT_TOKEN_PREFIX = "vm0_pat_";
+// Desktop host credentials carry their own prefix so only the computer-use
+// session-host routes accept them. They are never registered as a general auth
+// token type, so no other route can be reached with one.
+const DESKTOP_HOST_TOKEN_PREFIX = "vm0_host_";
 // Skill import sessions carry their own prefix so the upload handler is the
 // only code that can accept them. They are never registered as a general auth
 // token type, so no other route can be reached with one.
@@ -131,6 +136,12 @@ const cliTokenPayloadSchema = jwtBaseSchema.extend({
   tokenId: string().min(1),
 });
 
+const desktopHostTokenPayloadSchema = jwtBaseSchema.extend({
+  scope: literal("desktop-host"),
+  orgId: string().min(1),
+  tokenId: string().min(1),
+});
+
 const composeJobTokenPayloadSchema = jwtBaseSchema.extend({
   scope: literal("compose-job"),
   jobId: string().min(1),
@@ -148,6 +159,7 @@ type JwtPayloadInput =
   | input<typeof firewallTokenPayloadSchema>
   | input<typeof okouTokenPayloadSchema>
   | input<typeof cliTokenPayloadSchema>
+  | input<typeof desktopHostTokenPayloadSchema>
   | input<typeof composeJobTokenPayloadSchema>
   | input<typeof skillImportTokenPayloadSchema>;
 
@@ -311,6 +323,10 @@ export function isPatToken(token: string): boolean {
   return token.startsWith(PAT_TOKEN_PREFIX);
 }
 
+export function isDesktopHostToken(token: string): boolean {
+  return token.startsWith(DESKTOP_HOST_TOKEN_PREFIX);
+}
+
 export function verifySandboxToken(token: string): SandboxAuth | null {
   const parsed = sandboxTokenPayloadSchema.safeParse(
     verifyPrefixedToken(token, SANDBOX_TOKEN_PREFIX),
@@ -381,6 +397,22 @@ export function verifyOkouToken(token: string): AgentAuth | null {
 export function verifyCliToken(token: string): CliAuth | null {
   const parsed = cliTokenPayloadSchema.safeParse(
     verifyPrefixedToken(token, PAT_TOKEN_PREFIX),
+  );
+
+  if (!parsed.success) {
+    return null;
+  }
+
+  return {
+    userId: parsed.data.userId,
+    orgId: parsed.data.orgId,
+    tokenId: parsed.data.tokenId,
+  };
+}
+
+export function verifyDesktopHostToken(token: string): DesktopHostAuth | null {
+  const parsed = desktopHostTokenPayloadSchema.safeParse(
+    verifyPrefixedToken(token, DESKTOP_HOST_TOKEN_PREFIX),
   );
 
   if (!parsed.success) {
@@ -550,6 +582,24 @@ export function generateCliToken(
   };
 
   return PAT_TOKEN_PREFIX + signJwt(payload);
+}
+
+export function generateDesktopHostToken(
+  userId: string,
+  orgId: string,
+  tokenId: string,
+): string {
+  const nowSeconds = Math.floor(now() / 1000);
+  const payload: zInfer<typeof desktopHostTokenPayloadSchema> = {
+    scope: "desktop-host",
+    userId,
+    orgId,
+    tokenId,
+    iat: nowSeconds,
+    exp: nowSeconds + 90 * 24 * 60 * 60,
+  };
+
+  return DESKTOP_HOST_TOKEN_PREFIX + signJwt(payload);
 }
 
 function phoneUseTokenClaims(

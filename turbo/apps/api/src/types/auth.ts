@@ -120,6 +120,17 @@ export interface CliAuth {
 }
 
 /**
+ * A desktop-host credential. Deliberately absent from `AuthContext`: only
+ * the computer-use host session routes verify this credential, so it cannot
+ * authenticate any other API route.
+ */
+export interface DesktopHostAuth {
+  readonly userId: string;
+  readonly orgId: string;
+  readonly tokenId: string;
+}
+
+/**
  * A skill import session. Deliberately absent from `AuthContext`: only the
  * skill import upload handler verifies this credential, so it cannot
  * authenticate any other route.

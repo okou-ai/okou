@@ -88,6 +88,10 @@ impl SessionState {
         self.conn_state.token_renewal_at
     }
 
+    pub(super) fn client_id(&self) -> Option<&str> {
+        self.conn_state.token.client_id.as_deref()
+    }
+
     pub(super) fn max_idle_interval(&self) -> Option<Duration> {
         self.conn_state.max_idle_interval
     }

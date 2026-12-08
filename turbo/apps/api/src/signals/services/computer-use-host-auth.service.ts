@@ -1,5 +1,6 @@
 import { command } from "ccstate";
-import { and, eq, isNull, getTableColumns, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, getTableColumns, sql } from "drizzle-orm";
+import { cliTokens } from "@okouai/db/schema/cli-tokens";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 
 import { nowDate } from "../../lib/time";
@@ -7,7 +8,24 @@ import { pgTextDecoder } from "../../lib/db-structured-result";
 
 import { db$, writeDb$ } from "../external/db";
 import { publishUserSignal } from "../external/realtime";
-import { verifyClerkComputerUseSession } from "../external/clerk";
+import {
+  verifyClerkComputerUseMembership,
+  verifyClerkComputerUseSession,
+} from "../external/clerk";
+
+const DESKTOP_HOST_SESSION_PREFIX = "host:";
+
+export function desktopHostSessionId(tokenId: string): string {
+  return `${DESKTOP_HOST_SESSION_PREFIX}${tokenId}`;
+}
+
+export function parseDesktopHostTokenId(sessionId: string): string | null {
+  if (!sessionId.startsWith(DESKTOP_HOST_SESSION_PREFIX)) {
+    return null;
+  }
+  const tokenId = sessionId.slice(DESKTOP_HOST_SESSION_PREFIX.length);
+  return tokenId.length > 0 ? tokenId : null;
+}
 
 export interface ComputerUseSessionIdentity {
   readonly userId: string;
@@ -19,6 +37,35 @@ export type ComputerUseHostAuthority = ComputerUseSessionIdentity & {
   readonly hostId: string;
   readonly connectionGeneration: number;
 };
+
+export const verifyComputerUseHostSession$ = command(
+  async (
+    { get },
+    identity: ComputerUseSessionIdentity,
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const tokenId = parseDesktopHostTokenId(identity.sessionId);
+    if (tokenId !== null) {
+      const [record] = await get(db$)
+        .select({ id: cliTokens.id })
+        .from(cliTokens)
+        .where(
+          and(
+            eq(cliTokens.id, tokenId),
+            eq(cliTokens.userId, identity.userId),
+            gt(cliTokens.expiresAt, nowDate()),
+          ),
+        )
+        .limit(1);
+      signal.throwIfAborted();
+      if (!record) {
+        return false;
+      }
+      return await verifyClerkComputerUseMembership(identity, signal);
+    }
+    return await verifyClerkComputerUseSession(identity, signal);
+  },
+);
 
 export function computerUseHostAuthorityCondition(
   authority: ComputerUseHostAuthority,
@@ -60,7 +107,7 @@ export const resolveComputerUseHost$ = command(
     ) {
       return host;
     }
-    if (!(await verifyClerkComputerUseSession(authority, signal))) {
+    if (!(await set(verifyComputerUseHostSession$, authority, signal))) {
       const [stopped] = await set(writeDb$)
         .update(computerUseHosts)
         .set({ status: "offline", updatedAt: now })

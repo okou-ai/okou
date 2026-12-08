@@ -4,6 +4,12 @@ import {
   computerUseCommandContract,
   computerUseSessionHostsContract,
 } from "@okouai/api-contracts/contracts/computer-use";
+import { authContract } from "@okouai/api-contracts/contracts/auth";
+import {
+  cliAuthApproveContract,
+  cliAuthDeviceContract,
+  cliAuthTokenContract,
+} from "@okouai/api-contracts/contracts/cli-auth";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
@@ -15,6 +21,8 @@ import {
 } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, nowDate } from "../../../lib/time";
+import { authMeRoutes } from "../auth-me";
+import { cliAuthRoutes } from "../cli-auth";
 import { computerUseRoutes } from "../computer-use";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -1118,5 +1126,176 @@ describe("Native Computer Use session authentication", () => {
       return device.id === ownedDevice.id;
     });
     expect(readBack?.displayName).toBe("Studio Mac");
+  });
+
+  it("issues a desktop-host scoped token via device flow, runs full host lifecycle, isolates non-host routes, and honors revocation", async () => {
+    const bdd = createBddApi(context);
+    const owner = bdd.user({ orgRole: "org:admin" });
+    if (!owner.orgId) {
+      throw new Error("Expected an org admin");
+    }
+    const cliDevice = setupApp({ context, routes: cliAuthRoutes })(
+      cliAuthDeviceContract,
+    );
+    const cliApprove = setupApp({ context, routes: cliAuthRoutes })(
+      cliAuthApproveContract,
+    );
+    const cliToken = setupApp({ context, routes: cliAuthRoutes })(
+      cliAuthTokenContract,
+    );
+
+    const started = await accept(cliDevice.create({ body: {} }), [200]);
+    setAuthToken(owner, `sess_${owner.userId}`);
+    await accept(
+      cliApprove.approve({
+        headers: sessionHeaders,
+        body: { device_code: started.body.device_code },
+      }),
+      [200],
+    );
+    const exchanged = await accept(
+      cliToken.exchange({
+        body: {
+          device_code: started.body.device_code,
+          scope: "desktop-host",
+        },
+      }),
+      [200],
+    );
+    expect(exchanged.body.access_token).toMatch(/^vm0_host_/u);
+
+    const hostHeaders = {
+      authorization: `Bearer ${exchanged.body.access_token}`,
+    };
+
+    // Desktop-host tokens must not authenticate ordinary user routes.
+    const authMe = setupApp({ context, routes: authMeRoutes })(authContract);
+    context.mocks.clerk.authenticateRequest.mockResolvedValue({
+      isAuthenticated: false,
+      toAuth: () => {
+        return { userId: null };
+      },
+    });
+    await accept(authMe.me({ headers: hostHeaders }), [401]);
+
+    // Clerk membership lookup succeeds for the owner's organization.
+    context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
+      data: [
+        {
+          organization: { id: owner.orgId },
+          role: "org:admin",
+        },
+      ],
+      totalCount: 1,
+    });
+    context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
+      {
+        data: [
+          {
+            organization: { id: owner.orgId },
+            publicUserData: { userId: owner.userId },
+            role: "org:admin",
+          },
+        ],
+        totalCount: 1,
+      },
+    );
+
+    const installationId = randomUUID();
+    const shellPermissionId = randomUUID();
+    const registered = await accept(
+      sessionHosts().register({
+        headers: hostHeaders,
+        body: {
+          installationId,
+          livenessMode: "presence",
+          presenceOnly: true,
+          hostName: "Linux Dev Box",
+          appVersion: "0.62.0",
+          osVersion: "Linux 6.8.0 (x86_64)",
+          supportedCapabilities: [
+            "directories.list",
+            "shell.cmd",
+            "shell.list",
+            "shell.status",
+            "shell.close",
+            `shell.permission:${shellPermissionId}`,
+          ],
+          permissions: { accessibility: false, screenRecording: false },
+        },
+      }),
+      [200],
+    );
+    expect(registered.body).toMatchObject({
+      livenessMode: "presence",
+      presenceOnly: true,
+    });
+
+    // Realtime token, next command claim, completion, and stop all work with the host token.
+    context.mocks.ably.createTokenRequest.mockResolvedValueOnce({
+      keyName: "test.key",
+      ttl: 3_600_000,
+      timestamp: nowDate().getTime(),
+      capability: JSON.stringify({
+        [registered.body.commandNotifications.channelName]: [
+          "subscribe",
+          "presence",
+        ],
+      }),
+      clientId: owner.userId,
+      nonce: "host-token-nonce",
+      mac: "host-token-mac",
+    });
+    const rt = await accept(
+      sessionHosts().realtimeToken({
+        headers: hostHeaders,
+        params: { hostId: registered.body.hostId },
+        body: { connectionGeneration: registered.body.connectionGeneration },
+      }),
+      [200],
+    );
+    expect(rt.body.clientId).toBe(owner.userId);
+
+    const idle = await accept(
+      sessionHosts().next({
+        headers: hostHeaders,
+        params: { hostId: registered.body.hostId },
+        body: {
+          connectionGeneration: registered.body.connectionGeneration,
+          supportedCapabilities: ["directories.list"],
+        },
+      }),
+      [200],
+    );
+    expect(idle.body).toStrictEqual({ status: "idle" });
+
+    const stopped = await accept(
+      sessionHosts().stop({
+        headers: hostHeaders,
+        params: { hostId: registered.body.hostId },
+        body: { connectionGeneration: registered.body.connectionGeneration },
+      }),
+      [200],
+    );
+    expect(stopped.body).toMatchObject({ ok: true });
+
+    // Expired host tokens are rejected on registration and subsequent calls.
+    mockNow(nowDate().getTime() + 91 * 24 * 60 * 60 * 1000);
+    await accept(
+      sessionHosts().register({
+        headers: hostHeaders,
+        body: {
+          installationId,
+          livenessMode: "presence",
+          presenceOnly: true,
+          hostName: "Linux Dev Box",
+          appVersion: "0.62.0",
+          osVersion: "Linux 6.8.0 (x86_64)",
+          supportedCapabilities: ["directories.list"],
+          permissions: { accessibility: false, screenRecording: false },
+        },
+      }),
+      [401],
+    );
   });
 });

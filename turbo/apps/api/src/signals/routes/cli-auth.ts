@@ -138,12 +138,17 @@ const exchangeTokenInner$ = command(
           );
         }
 
+        const scope = bodyResult.data.scope ?? "cli";
         const issued = await set(
           issueCliToken$,
           {
             userId: session.userId,
             orgId: session.orgId,
-            name: "CLI Device Flow Authentication",
+            name:
+              scope === "desktop-host"
+                ? "Okou Gateway Device Host"
+                : "CLI Device Flow Authentication",
+            scope,
           },
           signal,
         );

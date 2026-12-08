@@ -20,10 +20,11 @@ const DETACHED_LAUNCHER = [
 ].join(";");
 
 /**
- * Builds the Desktop Shell command that writes the self-contained host
- * script and starts it detached, so the pipe outlives the Shell session.
- * The command then exits the shell: the one-off session ends on the computer
- * even when the CLI never receives the result. Only Node.js 22+ is required.
+ * Builds the Desktop Shell command that starts the pipe host detached, so the
+ * pipe outlives the Shell session. Prefers a local `okou-gateway` binary
+ * (`OKOU_GATEWAY_BIN` or on `PATH`, no Node.js required) and falls back to the
+ * self-contained Node.js 22+ `pipe-host.js` script on machines running only
+ * the macOS GUI Desktop app.
  */
 export function buildHostLaunchCommand(
   hostScript: string,
@@ -37,14 +38,19 @@ export function buildHostLaunchCommand(
     .digest("hex")
     .slice(0, 16);
   const directory = '"$HOME/.okou/pipe"';
+  const logFile = '"$HOME/.okou/pipe/host.log"';
   const script = `"$HOME/.okou/pipe/host-${digest}.mjs"`;
   const temp = `"$HOME/.okou/pipe/host-${digest}.mjs.$$"`;
-  const command = [
-    `mkdir -p ${directory}`,
-    `printf %s '${Buffer.from(hostScript).toString("base64")}' | base64 --decode > ${temp} && mv -f ${temp} ${script}`,
-    `node -e '${DETACHED_LAUNCHER}' ${script} '${pipeUrl}' "$HOME/.okou/pipe/host.log"`,
-    STARTED_ECHO,
-  ]
+  const launch = [
+    `if [ -n "\${OKOU_GATEWAY_BIN:-}" ] && [ -x "$OKOU_GATEWAY_BIN" ]; then`,
+    `"$OKOU_GATEWAY_BIN" pipe-host --daemonize --log ${logFile} '${pipeUrl}';`,
+    `elif command -v okou-gateway >/dev/null 2>&1; then`,
+    `okou-gateway pipe-host --daemonize --log ${logFile} '${pipeUrl}';`,
+    `else`,
+    `printf %s '${Buffer.from(hostScript).toString("base64")}' | base64 --decode > ${temp} && mv -f ${temp} ${script} && node -e '${DETACHED_LAUNCHER}' ${script} '${pipeUrl}' ${logFile};`,
+    `fi`,
+  ].join(" ");
+  const command = [`mkdir -p ${directory}`, launch, STARTED_ECHO]
     .join(" && ")
     .concat("; exit");
   if (command.length > MAX_SHELL_COMMAND_LENGTH) {
