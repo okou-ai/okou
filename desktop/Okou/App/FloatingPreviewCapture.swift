@@ -182,14 +182,10 @@ final class FloatingPreviewCapture {
       guard !Task.isCancelled, self.generation == activeGeneration else { return }
 
       let targetId = CGWindowID(target.windowNumber)
-      let matched =
-        content.windows.first(where: { $0.windowID == targetId })
-        ?? content.windows.first(where: {
-          $0.owningApplication?.processID == target.pid
-            && $0.windowLayer == 0
-            && $0.frame.width >= 80 && $0.frame.height >= 80
-        })
-      guard let window = matched, window.frame.width > 0, window.frame.height > 0 else { return }
+      guard
+        let window = content.windows.first(where: { $0.windowID == targetId }),
+        window.frame.width > 0, window.frame.height > 0
+      else { return }
 
       currentWindowFrame = window.frame
       onWindowAspectChanged?(window.frame.size)

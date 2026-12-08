@@ -367,8 +367,8 @@ final class FloatingPreviewPanel {
   }
 
   private func showAnimated() {
+    guard let targetFrame = panelFrame(for: corner) else { return }
     isShown = true
-    let targetFrame = panelFrame(for: corner)
     panel.setFrame(targetFrame, display: false)
     layoutLayers(in: targetFrame.size)
 
@@ -422,7 +422,7 @@ final class FloatingPreviewPanel {
   }
 
   private func layoutPanel(animated: Bool) {
-    let targetFrame = panelFrame(for: corner)
+    guard let targetFrame = panelFrame(for: corner) else { return }
     if animated {
       NSAnimationContext.runAnimationGroup { ctx in
         ctx.duration = 0.24
@@ -581,7 +581,7 @@ final class FloatingPreviewPanel {
   }
 
   private func snapToNearestCorner(velocity: CGPoint) {
-    let screen = activeScreen()
+    guard let screen = activeScreen() else { return }
     let visible = screen.visibleFrame
     let currentCenter = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
     // Velocity-projected landing point (feels natural like Codex's spring throw).
@@ -620,15 +620,16 @@ final class FloatingPreviewPanel {
     }
   }
 
-  private func activeScreen() -> NSScreen {
+  private func activeScreen() -> NSScreen? {
     if let screen = panel.screen { return screen }
     let center = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
     if let match = NSScreen.screens.first(where: { $0.frame.contains(center) }) { return match }
-    return NSScreen.main ?? NSScreen.screens[0]
+    return NSScreen.main ?? NSScreen.screens.first
   }
 
-  private func panelFrame(for corner: FloatingPreviewCorner) -> CGRect {
-    let visible = activeScreen().visibleFrame
+  private func panelFrame(for corner: FloatingPreviewCorner) -> CGRect? {
+    guard let screen = activeScreen() else { return nil }
+    let visible = screen.visibleFrame
     let size = cardSize
     let pad = Self.shadowPadding
     let totalWidth = size.width + pad * 2

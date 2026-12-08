@@ -20,6 +20,7 @@ final class FloatingPreviewController {
   private var pollTask: Task<Void, Never>?
   private var activeCaptureTarget: AgentDesktopWindowTarget?
   private var enabled: Bool
+  private var stopped = false
 
   init(
     preferences: Preferences,
@@ -54,16 +55,22 @@ final class FloatingPreviewController {
     let now = Date()
     switch event {
     case .opened(let shellSessionId, let agentDesktopHome):
+      guard !stopped else { return }
       tracker.registerShell(sessionId: shellSessionId, agentDesktopHome: agentDesktopHome, now: now)
       ensurePolling()
     case .activity(let shellSessionId):
+      guard !stopped else { return }
       tracker.noteShellActivity(sessionId: shellSessionId, now: now)
       pollNow()
-    case .closed(let shellSessionId, _, _):
+    case .closed(let shellSessionId, let agentDesktopHome, _):
       let cleanup = tracker.closeShell(sessionId: shellSessionId, now: now)
-      if let home = cleanup.agentDesktopHome {
-        cleanupOrphanSessions(stateRoot: home, unendedIds: cleanup.unendedAgentSessionIds)
-      }
+      let stateRoot = cleanup.agentDesktopHome ?? agentDesktopHome
+      let unendedIds =
+        cleanup.agentDesktopHome != nil
+        ? cleanup.unendedAgentSessionIds
+        : AgentDesktopStateReader.unendedSessionIds(stateRoot: stateRoot)
+      cleanupOrphanSessions(stateRoot: stateRoot, unendedIds: unendedIds)
+      guard !stopped else { return }
       syncUI()
       if tracker.hasLiveShells || tracker.hasTrackedItems {
         ensurePolling()
@@ -72,6 +79,7 @@ final class FloatingPreviewController {
   }
 
   func stopAll() {
+    stopped = true
     pollTask?.cancel()
     pollTask = nil
     stopCaptureAndHide()
@@ -191,6 +199,7 @@ final class FloatingPreviewController {
           return
         }
       }
+      return
     }
     if let first = windows.first {
       AXUIElementPerformAction(first, kAXRaiseAction as CFString)
