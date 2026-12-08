@@ -1,0 +1,192 @@
+package ai.okou.android.chat
+
+import ai.okou.android.FeedbackReceipt
+import ai.okou.android.R
+import ai.okou.android.api.CoalescedWriteAttempt
+import ai.okou.android.api.attemptCoalescedWrite
+import ai.okou.android.api.definitivelyRejectedWrite
+import ai.okou.android.api.generated.CanonicalOptional
+import ai.okou.android.api.generated.SetThreadModelRequest
+import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier
+import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
+import ai.okou.android.settings.ModelEffort
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/** Owns the per-chat edit queues and settles them against the workspace list projection. */
+internal class ChatModelEditOwner(
+    private val service: ChatListService,
+    private val projection: ChatListProjection,
+    private val mutable: MutableStateFlow<ChatListUiState>,
+    private val scope: CoroutineScope,
+    private val current: () -> Boolean,
+    private val requireCurrent: suspend () -> Unit,
+    private val remoteAccessVerified: () -> Boolean,
+    private val onFailure: (Exception) -> Unit,
+    private val publishRows: (ChatListUiState) -> Unit,
+) {
+    fun save(
+        threadId: String,
+        model: String?,
+        effort: ModelEffort?,
+        fast: Boolean?,
+        selectingModel: Boolean = false,
+    ) {
+        if (!current() || !remoteAccessVerified()) return
+        val state = mutable.value
+        val chat =
+            state.confirmedThreads.firstOrNull { it.id == threadId && it.hidden != true } ?: return
+        val edits = state.conversationModelEdits[threadId] ?: ConversationModelEdits()
+        val expected =
+            if (selectingModel) null else chat.withModelEdits(edits).selectedModel ?: return
+        val request =
+            SetThreadModelRequest(
+                model = model,
+                reasoningEffort =
+                    effort?.let { SetThreadModelRequestReasoningEffort.valueOf(it.name) },
+                codexServiceTier =
+                    if (fast == null) CanonicalOptional.Absent
+                    else
+                        CanonicalOptional.Present(
+                            SetThreadModelRequestCodexServiceTier.FAST.takeIf { fast },
+                        ),
+                eventId = UUID.randomUUID().toString(),
+                serviceTierEventId = UUID.randomUUID().toString(),
+            )
+        val edit = ConversationModelEdit(request, expected)
+        mutable.value =
+            state.withModelEdits(threadId, edits.copy(pending = edits.pending.enqueue(edit)))
+        if (edits.pending.isEmpty()) scope.launch { saveConversationModelEdits(threadId) }
+    }
+
+    private class StaleConversationModelEdit : Exception()
+
+    private suspend fun saveConversationModelEdits(threadId: String) {
+        var hasUnresolvedWrite = false
+        while (true) {
+            requireCurrent()
+            val edit =
+                mutable.value.conversationModelEdits[threadId]?.pending?.firstOrNull() ?: return
+            val confirmed =
+                mutable.value.confirmedThreads.firstOrNull {
+                    it.id == threadId && it.hidden != true
+                }
+            if (
+                confirmed != null &&
+                    !hasUnresolvedWrite &&
+                    edit.appliesTo(confirmed) &&
+                    edit.matchesConfirmed(confirmed)
+            ) {
+                if (!dropSupersededConversationModelEdit(threadId, edit, coalesceTail = false))
+                    return
+                continue
+            }
+            when (val outcome = sendConversationModelEdit(threadId, edit)) {
+                is CoalescedWriteAttempt.Confirmed -> {
+                    hasUnresolvedWrite = false
+                    if (!finishConversationModelWrite(threadId, edit, accepted = true)) return
+                }
+                CoalescedWriteAttempt.Superseded -> {
+                    if (!dropSupersededConversationModelEdit(threadId, edit, coalesceTail = true))
+                        return
+                }
+                is CoalescedWriteAttempt.Rejected,
+                is CoalescedWriteAttempt.Unresolved -> {
+                    if (outcome is CoalescedWriteAttempt.Unresolved) hasUnresolvedWrite = true
+                    if (!finishConversationModelWrite(threadId, edit, accepted = false)) return
+                }
+                null -> return
+            }
+        }
+    }
+
+    private suspend fun sendConversationModelEdit(
+        threadId: String,
+        edit: ConversationModelEdit,
+    ): CoalescedWriteAttempt<Unit>? {
+        fun isSupersededIn(state: ChatListUiState): Boolean {
+            val pending = state.conversationModelEdits[threadId]?.pending ?: return true
+            return pending.firstOrNull() !== edit || edit.isSupersededBy(pending.drop(1))
+        }
+        return attemptCoalescedWrite(
+            canWrite = current,
+            isSuperseded = { isSupersededIn(mutable.value) },
+            awaitSuperseded = { mutable.first(::isSupersededIn) },
+            onError = { error -> if (error !is StaleConversationModelEdit) onFailure(error) },
+            isDefinitivelyRejected = {
+                it is StaleConversationModelEdit || it.definitivelyRejectedWrite()
+            },
+        ) {
+            if (
+                !remoteAccessVerified() ||
+                    mutable.value.confirmedThreads.none {
+                        it.id == threadId && it.hidden != true && edit.appliesTo(it)
+                    }
+            ) {
+                throw StaleConversationModelEdit()
+            }
+            service.setThreadModel(threadId, edit.request)
+        }
+    }
+
+    private fun dropSupersededConversationModelEdit(
+        threadId: String,
+        edit: ConversationModelEdit,
+        coalesceTail: Boolean,
+    ): Boolean {
+        val state = mutable.value
+        val edits = state.conversationModelEdits[threadId] ?: return false
+        if (edits.pending.firstOrNull() !== edit) return edits.pending.isNotEmpty()
+        val chat =
+            projection.confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
+        val nextPending =
+            if (coalesceTail) edits.pending.coalesceSupersededInFlight(edit)
+            else edits.pending.drop(1)
+        val remaining = chat?.let { nextPending.rebaseOn(it) }.orEmpty()
+        mutable.value = state.withModelEdits(threadId, edits.copy(pending = remaining))
+        return remaining.isNotEmpty()
+    }
+
+    fun dismissFailure(threadId: String, receipt: FeedbackReceipt<Int>) {
+        if (!current()) return
+        val state = mutable.value
+        val edits = state.conversationModelEdits[threadId] ?: return
+        if (receipt in edits.failures) {
+            mutable.value =
+                state.withModelEdits(threadId, edits.copy(failures = edits.failures - receipt))
+        }
+    }
+
+    private fun finishConversationModelWrite(
+        threadId: String,
+        edit: ConversationModelEdit,
+        accepted: Boolean,
+    ): Boolean {
+        val state = mutable.value
+        val edits = checkNotNull(state.conversationModelEdits[threadId])
+        val rowsChanged = accepted && projection.acknowledgeModel(threadId, edit)
+        val chat =
+            projection.confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
+        val remaining = chat?.let { edits.pending.drop(1).rebaseOn(it) }.orEmpty()
+        val failures =
+            if (accepted || edits.failures.isNotEmpty()) edits.failures
+            else edits.failures + FeedbackReceipt(R.string.chat_model_save_failed)
+        val settled = state.withModelEdits(threadId, ConversationModelEdits(remaining, failures))
+        if (rowsChanged) publishRows(settled) else mutable.value = settled
+        return remaining.isNotEmpty()
+    }
+
+    private fun ChatListUiState.withModelEdits(
+        threadId: String,
+        edits: ConversationModelEdits,
+    ): ChatListUiState {
+        val updates =
+            if (edits.pending.isEmpty() && edits.failures.isEmpty())
+                conversationModelEdits - threadId
+            else conversationModelEdits + (threadId to edits)
+        return copy(conversationModelEdits = updates)
+    }
+}
