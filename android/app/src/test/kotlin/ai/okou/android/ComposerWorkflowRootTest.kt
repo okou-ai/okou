@@ -2,6 +2,7 @@ package ai.okou.android
 
 import android.graphics.Insets
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowInsets
 import androidx.activity.ComponentDialog
@@ -47,7 +48,9 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -262,6 +265,114 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         search.performTouchInput { swipeUp() }
         compose.onNodeWithText("/daily-digest").assertIsDisplayed().performTouchInput { click() }
         input.assertTextContains("/daily-digest ")
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h180dp")
+    fun slashOpensTheFullScreenPickerWhenInlineRowsCannotFit() {
+        val app = compose.activity.application as ComposerRootApplication
+        val workflows = ComposerWorkflowApiFixture(app.fixture)
+        app.contextGate.countDown()
+        compose.onNodeWithText("New chat").performClick()
+        val input = readyInput()
+        val draft = "Run /rel later"
+        val caret = TextRange(draft.lastIndexOf(' '))
+        input.performClick().performTextInput(draft)
+        input.performTextInputSelection(caret)
+        val searchTag = hasTestTag("composer-workflow-search")
+        val inlineTag = hasTestTag("composer-workflow-popup")
+        compose.waitUntilExactlyOneExists(searchTag or inlineTag, 8_000)
+        compose.onNode(inlineTag).assertDoesNotExist()
+        compose.onNode(searchTag).assertIsDisplayed().assertTextContains("rel")
+        compose.waitUntilExactlyOneExists(
+            hasText("/release-check") and hasAnyAncestor(isDialog()),
+            8_000,
+        )
+        compose.runOnIdle {
+            val dialog = ShadowDialog.getLatestDialog()
+            dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
+            dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
+        }
+        compose.onNode(searchTag).assertDoesNotExist()
+        input.assertIsFocused().assertTextContains(draft)
+        assertEquals(
+            caret,
+            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
+        assertEquals(1, workflows.catalogReads.size)
+
+        input.performTextReplacement("Run /dai")
+        compose.waitUntilExactlyOneExists(
+            hasText("/daily-digest") and hasAnyAncestor(isDialog()),
+            8_000,
+        )
+        compose.onNode(hasText("/daily-digest") and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(searchTag).assertDoesNotExist()
+        input.assertTextContains("Run /daily-digest ")
+    }
+
+    @Test
+    fun fullScreenSlashPickerShowsConversationFeedbackThatArrivesAfterOpening() {
+        val app = compose.activity.application as ComposerRootApplication
+        ComposerWorkflowApiFixture(app.fixture)
+        app.contextGate.countDown()
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 8_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        val input = readyInput()
+        val requested = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val api = app.fixture.chats
+        val respond = api.commandResponse
+        api.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/chat-threads/$CHAT_PERSONAL/mark-read",
+                "/api/chat-threads/$CHAT_PERSONAL/mark-unread" -> {
+                    requested.countDown()
+                    check(release.await(10, TimeUnit.SECONDS))
+                    MockResponse().setResponseCode(400)
+                }
+                else -> respond(request)
+            }
+        }
+        try {
+            compose.onNodeWithContentDescription("Chat actions").performClick()
+            compose.onNode(hasText("Mark as read") or hasText("Mark as unread")).performClick()
+            compose.waitUntil(8_000) { requested.count == 0L }
+
+            input.performClick().assertIsFocused()
+            compose.runOnIdle {
+                val decor = compose.activity.window.decorView
+                val keyboardHeight = decor.height - with(compose.density) { 200.dp.roundToPx() }
+                val ime = WindowInsets.Type.ime()
+                decor.dispatchApplyWindowInsets(
+                    WindowInsets.Builder()
+                        .setInsets(ime, Insets.of(0, 0, 0, keyboardHeight))
+                        .setVisible(ime, true)
+                        .build(),
+                )
+            }
+            input.performTextInput("Run /rel")
+            val search = hasTestTag("composer-workflow-search") and hasAnyAncestor(isDialog())
+            compose.waitUntilExactlyOneExists(search, 8_000)
+
+            release.countDown()
+            val feedback = hasText("Couldn’t update the read status.")
+            compose.waitUntilExactlyOneExists(feedback, 8_000)
+            compose.onNode(feedback and hasAnyAncestor(isDialog())).assertIsDisplayed()
+            compose.onNode(search).assertExists()
+
+            compose
+                .onNode(hasContentDescription("Back") and hasAnyAncestor(isDialog()))
+                .performClick()
+            compose.onNode(search).assertDoesNotExist()
+            val conversationFeedback =
+                feedback and hasAnyAncestor(hasTestTag("conversation_feedback"))
+            compose.waitUntilExactlyOneExists(conversationFeedback, 8_000)
+            compose.onNode(conversationFeedback).assertIsDisplayed()
+            input.assertTextContains("Run /rel").assertIsFocused()
+        } finally {
+            release.countDown()
+        }
     }
 
     @Test

@@ -54,7 +54,8 @@ Use `DropdownMenu`. Its four filter items use the shared 24dp icons, 12dp
 gap and trailing check for current selection. Put `Mark all as read` at the top,
 with matching alignment. After filter selection return focus to Filter or
 More, whichever opened the menu. System Back in the Filter submenu returns
-to its item in More. Toolbar actions have identical chrome across filters.
+to its item in More. Tap outside or press Tab to close the entire menu.
+Toolbar actions have identical chrome across filters.
 
 Enable Mark all read when the current indicators show an eligible unread
 chat in the workspace, including inside a collapsed Project. The action

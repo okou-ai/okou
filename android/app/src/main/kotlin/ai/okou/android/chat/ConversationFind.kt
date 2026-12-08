@@ -703,10 +703,11 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                     state = visit.position,
                     contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
-                    if (keyword.isNotEmpty() && results.isEmpty() && visit.hasLoadedMessages) {
+                    if (results.isEmpty()) {
                         item(key = "find_empty") {
                             ContentEmpty(
-                                R.string.conversation_find_no_match,
+                                if (keyword.isEmpty()) R.string.conversation_find_empty
+                                else R.string.conversation_find_no_match,
                                 viewport,
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 supportingText = R.string.conversation_find_loaded_scope,
@@ -716,16 +717,12 @@ internal fun ConversationFind(visit: ConversationFindVisit, onClose: () -> Unit)
                     }
                     item {
                         Column(
-                            Modifier.padding(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 8.dp),
+                            Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 8.dp),
                         ) {
                             Text(
                                 when {
-                                    keyword.isEmpty() && results.isEmpty() ->
-                                        stringResource(R.string.conversation_find_empty)
                                     keyword.isEmpty() ->
                                         stringResource(R.string.conversation_find_turns)
-                                    results.isEmpty() ->
-                                        stringResource(R.string.conversation_find_no_match)
                                     else ->
                                         pluralStringResource(
                                             R.plurals.conversation_find_matches,
