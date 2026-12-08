@@ -499,7 +499,7 @@ class ChatListModel(
                 viewModelScope,
                 history = { shareHistory(threadId) },
                 authorized = { current() && remoteAccessVerified() },
-                onFailure = onFailure,
+                onSessionFailure = onFailure,
                 onCreated = {
                     viewModelScope.launch {
                         artifactChanges.emit(ChatChanges(artifactThreads = setOf(threadId)))

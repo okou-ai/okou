@@ -14,7 +14,9 @@ internal const val SHARE_ANSWER_ID = "51385000-0000-4000-8000-000000000002"
 internal class ConversationShareApiFixture(fixture: ChatListApiFixture) {
     private val json = Json { ignoreUnknownKeys = true }
     val creates = CopyOnWriteArrayList<CreateConversationShareRequest>()
+    val visibilityReads = CopyOnWriteArrayList<String>()
     val edits = CopyOnWriteArrayList<UpdateConversationShareVisibilityRequest>()
+    @Volatile var linkAvailable = true
 
     init {
         fixture.setHistoryEvents(
@@ -49,13 +51,18 @@ internal class ConversationShareApiFixture(fixture: ChatListApiFixture) {
                     creates += body
                     jsonResponse("""{"id":"${body.id}"}""").setResponseCode(201)
                 }
+                id != null && path == "/api/shared-threads/$id/visibility" && !linkAvailable ->
+                    jsonResponse(
+                            """{"error":{"code":"NOT_FOUND","message":"Shared conversation not found"}}""",
+                        )
+                        .setResponseCode(404)
                 id != null && path == "/api/shared-threads/$id/visibility" -> {
                     if (request.method == "PUT") {
                         edits +=
                             json.decodeFromString<UpdateConversationShareVisibilityRequest>(
                                 request.body.readUtf8(),
                             )
-                    }
+                    } else visibilityReads += id
                     val scope =
                         (edits.lastOrNull()?.audience?.name ?: creates.last().audience.name)
                             .lowercase()

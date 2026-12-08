@@ -407,9 +407,10 @@ class ApiClient(
     internal suspend fun createConversationShare(
         threadId: String,
         request: CreateConversationShareRequest,
-    ) = write {
-        createConversationShare(it, threadId, request)
-    }
+    ) =
+        write(201) {
+            createConversationShare(it, threadId, request)
+        }
 
     internal suspend fun conversationShareVisibility(id: String) = read {
         conversationShareVisibility(it, id)

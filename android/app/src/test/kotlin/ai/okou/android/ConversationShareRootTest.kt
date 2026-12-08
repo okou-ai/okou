@@ -29,14 +29,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun createsAReviewedLinkEditsAccessAndReturnsToTheDraft() {
         val sharing = ConversationShareApiFixture(app.fixture)
-        app.responseGate.countDown()
-        awaitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
-        awaitText(SHARE_ANSWER, partial = true)
-        awaitText("Keep this draft")
-        compose.onNodeWithContentDescription("Chat actions").performClick()
-        compose.onNodeWithText("Share conversation").performClick()
-        awaitText("Selected: 0")
+        openShareSelection()
         val title = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText("Share conversation").performSemanticsAction(
             SemanticsActions.GetTextLayoutResult,
@@ -57,6 +50,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         val created = sharing.creates.single()
         assertEquals(listOf(SHARE_QUESTION_ID, SHARE_ANSWER_ID), created.eventIds)
         assertEquals(CreateConversationShareRequestAudience.PRIVATE, created.audience)
+        assertTrue(sharing.visibilityReads.isEmpty())
 
         compose.onNodeWithText("Manage access").performScrollTo().performClick()
         awaitText("Who can view")
@@ -71,5 +65,37 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Keep this draft")
         compose.onNodeWithContentDescription("Chat actions").assertIsDisplayed()
         assertEquals(1, sharing.creates.size)
+    }
+
+    @Test
+    fun aDeletedLinkClearsLinkActionsAndKeepsTheChatDraftAvailable() {
+        val sharing = ConversationShareApiFixture(app.fixture)
+        openShareSelection()
+        compose.onNodeWithText("Select all").performClick()
+        compose.onNodeWithTag("conversation_share_preview").performClick()
+        compose.onNodeWithText("Create link").performClick()
+        awaitText("Link created")
+        compose.onNodeWithText("Manage access").performScrollTo().performClick()
+        sharing.linkAvailable = false
+        compose.onNodeWithText("Workspace members").performScrollTo().performClick()
+        compose.onNodeWithText("Save").performClick()
+
+        awaitText("Link access is unavailable.")
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        compose.onNodeWithText("Done").performClick()
+        awaitText("Keep this draft")
+        compose.onNodeWithContentDescription("Chat actions").assertIsDisplayed()
+        assertTrue(sharing.edits.isEmpty())
+    }
+
+    private fun openShareSelection() {
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        awaitText(SHARE_ANSWER, partial = true)
+        awaitText("Keep this draft")
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Share conversation").performClick()
+        awaitText("Selected: 0")
     }
 }

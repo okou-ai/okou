@@ -8,7 +8,7 @@ conversation-only typography exception for dynamic chat titles, the chat title
 uses 18/24sp (`FontWeight.Medium`, weight 500, `0sp` tracking) and Project
 subtitle uses default `labelMedium` (12/16sp, weight 500, `OnSurfaceVariant`).
 Keep each to one visible line with full accessible names. In an existing chat,
-More lists Find messages, Conversation resources, and eligible Share
+More lists Find messages, Chat resources, and eligible Share
 conversation before the divider and management actions.
 The [queue and stop layout](composer.md#send-and-queue) owns the other end slots.
 
@@ -595,8 +595,9 @@ Earlier releases use `Reply copied` once in a Snackbar.
 Open selection from More in a confirmed chat with shareable content. Keep the
 chat in the same pane and start at its current reading position. Use the small
 app bar with Close, the default `titleLarge` for Share conversation, and a
-`TextButton` for Select all or Deselect all. Replace the composer with a bottom action row showing the
-number selected and a filled Preview button. Preview is disabled at zero.
+`TextButton` for Select all or Deselect all. Replace the composer with a bottom
+action row showing the number selected and a filled Preview button. Preview is
+disabled at zero.
 Preserve the composer draft and the original reading anchor on exit.
 
 Start with no selection. Users can independently select prompts and visible
@@ -630,8 +631,9 @@ selection is too large, let Back return to edit it. Present the confirmed link
 and its scope, with Copy link and Manage access. For a link that others can
 view, Share link opens the Android chooser with the confirmed address.
 Scope edits retain the same link and take effect in the UI after server
-confirmation. Completed links also appear in Conversation resources. Closing
-the preview before creation returns to selection. Closing an unconfirmed
+confirmation. If the link becomes unavailable, clear its actions and keep the
+original chat accessible. Completed links also appear in Chat resources.
+Closing the preview before creation returns to selection. Closing an unconfirmed
 operation or the link result returns to the original chat.
 
 ### Share acceptance
@@ -645,6 +647,8 @@ operation or the link result returns to the original chat.
 - Create one link, show its confirmed scope, copy it and open the native
   chooser. Change access on the same link. Finish and recover the original
   reading anchor and keyboard focus.
+- Open Manage access, remove the link from another client, and try to save.
+  Show that the link is unavailable and return to the original chat and draft.
 - Hold creation pending, then lose its response. Verify that the selection
   and audience remain fixed and Try again checks the original share ID before
   any safe resend. Verify a size rejection stays visible when changing the

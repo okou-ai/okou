@@ -134,7 +134,7 @@ internal class ConversationShareVisit(
     private val scope: CoroutineScope,
     private val history: () -> HistoryTranscript?,
     private val authorized: () -> Boolean,
-    private val onFailure: (Exception) -> Unit,
+    private val onSessionFailure: (Exception) -> Unit,
     private val onCreated: () -> Unit,
 ) {
     private val mutable = MutableStateFlow(ConversationShareState())
@@ -384,8 +384,15 @@ internal class ConversationShareVisit(
                 throw cancelled
             } catch (error: Exception) {
                 if (!active()) return@operation
-                onFailure(error)
                 val status = (error as? ApiFailure.Http)?.status
+                if (
+                    status == 401 ||
+                        error is ApiFailure.Unauthenticated ||
+                        error is ApiFailure.UpdateRequired
+                ) {
+                    onSessionFailure(error)
+                    if (!active()) return@operation
+                }
                 val checking = mutable.value.progress == ConversationShareProgress.Checking
                 val editingAccess = mutable.value.panel == ConversationSharePanel.Access
                 val problem =
