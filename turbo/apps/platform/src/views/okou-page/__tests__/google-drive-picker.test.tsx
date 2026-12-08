@@ -447,7 +447,7 @@ test("hovering a remembered Drive action names the account it will use", async (
   expect(tooltip).toHaveTextContent(personalDrive.externalEmail);
 
   // The tooltip only names the account; clicking it does not upload.
-  await user.click(tooltip);
+  click(tooltip);
   expect(add).toHaveAttribute("aria-expanded", "true");
 
   await user.keyboard("{Escape}");
