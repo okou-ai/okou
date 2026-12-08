@@ -176,7 +176,8 @@ test("integrations-wechat-004 verifies a WeChat account and removes its connecti
   click(
     await findAction("button", "Verify", await screen.findByRole("dialog")),
   );
-  await within(card).findByText("Connected (WeChat Workspace · wechat-owner)");
+  await within(card).findByText("Connected (WeChat Workspace)");
+  expect(within(card).queryByText(/wechat-owner/u)).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
   click(await findAction("button", "More options", card));
   click(await findAction("button", "Disconnect"));

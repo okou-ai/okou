@@ -40,6 +40,7 @@ export function WechatCard() {
   const status =
     statusLoadable.state === "hasData" ? statusLoadable.data : null;
   const connected = status?.status === "active";
+  const workspaceName = status?.binding?.workspace.name;
   const startConnection = () => {
     return detach(connect("start", signal), Reason.DomCallback);
   };
@@ -78,10 +79,8 @@ export function WechatCard() {
                   : t(($) => {
                       return $.works.channelExamples.wechat;
                     })}
-              {status?.binding && !connected ? (
-                <p className="mt-1 break-all">
-                  {status.binding.workspace.name} · {status.binding.accountId}
-                </p>
+              {workspaceName && !connected ? (
+                <p className="mt-1 break-words">{workspaceName}</p>
               ) : null}
             </>
           }
@@ -91,11 +90,7 @@ export function WechatCard() {
                 <ConnectedIndicator
                   variant="text"
                   wrap
-                  connectedDetail={
-                    status?.binding
-                      ? `${status.binding.workspace.name} · ${status.binding.accountId}`
-                      : null
-                  }
+                  connectedDetail={workspaceName}
                 />
               ) : (
                 <DialogTrigger
