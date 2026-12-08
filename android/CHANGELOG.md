@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.100.0](https://github.com/okou-ai/okou/compare/android-v0.99.3...android-v0.100.0) (2026-12-08)
+
+
+### Features
+
+* **android:** support connector actions in conversations ([#54996](https://github.com/okou-ai/okou/issues/54996)) ([224bfa8](https://github.com/okou-ai/okou/commit/224bfa8b992d21bf1bb791d1c69da92539bf7605))
+
+
+### Bug Fixes
+
+* **android:** discard stale previews after run completion ([#55021](https://github.com/okou-ai/okou/issues/55021)) ([0822401](https://github.com/okou-ai/okou/commit/0822401943694e04b148d24844792fde1a33ab84))
+* **android:** use the Okou accent for chat notifications ([#55024](https://github.com/okou-ai/okou/issues/55024)) ([1251859](https://github.com/okou-ai/okou/commit/125185912b91d574b00120f886ff7c7a7bb6fa25))
+
+
+### Refactoring
+
+* **android:** extract chat list mutation owners ([#55017](https://github.com/okou-ai/okou/issues/55017)) ([bd85b75](https://github.com/okou-ai/okou/commit/bd85b75505edeab1b6a1a12d8142f36e0bd0ac45))
+
 ## [0.99.3](https://github.com/okou-ai/okou/compare/android-v0.99.2...android-v0.99.3) (2026-12-08)
 
 

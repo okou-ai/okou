@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.259.12](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.11...runner-rs-v0.259.12) (2026-12-08)
+
+
+### Refactoring
+
+* **runner:** centralize charged-memory window ownership checks ([#55033](https://github.com/okou-ai/okou/issues/55033)) ([932128d](https://github.com/okou-ai/okou/commit/932128d3abe1699d08c92cf8379c1e9d31e3859c))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.259.11](https://github.com/okou-ai/okou/compare/runner-rs-v0.259.10...runner-rs-v0.259.11) (2026-12-08)
 
 

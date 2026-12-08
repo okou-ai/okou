@@ -11,6 +11,18 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.187.6](https://github.com/okou-ai/okou/compare/api-v2.187.5...api-v2.187.6) (2026-12-08)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 2.177.0
+    * @okouai/core bumped to 8.922.6
+    * @okouai/db bumped to 2.86.3
+    * @okouai/pi-agent-runtime bumped to 1.53.14
+
 ## [2.187.5](https://github.com/okou-ai/okou/compare/api-v2.187.4...api-v2.187.5) (2026-12-08)
 
 
