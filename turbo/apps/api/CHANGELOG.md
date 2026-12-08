@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [2.187.5](https://github.com/okou-ai/okou/compare/api-v2.187.4...api-v2.187.5) (2026-12-08)
+
+
+### Bug Fixes
+
+* keep ios sends working in chats bound to a direct host ([#54997](https://github.com/okou-ai/okou/issues/54997)) ([6266ace](https://github.com/okou-ai/okou/commit/6266ace96d311f23311d587740d6f95e56f43b04))
+
 ## [2.187.4](https://github.com/okou-ai/okou/compare/api-v2.187.3...api-v2.187.4) (2026-12-08)
 
 

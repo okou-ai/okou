@@ -1,10 +1,10 @@
 {
-  "android": "0.99.2",
+  "android": "0.99.3",
   "turbo/apps/browser-extension": "0.5.7",
   "turbo/packages/browser-extension-client": "0.4.5",
   "turbo/packages/core": "8.922.5",
   "turbo/apps/cli": "10.63.2",
-  "turbo/apps/api": "2.187.4",
+  "turbo/apps/api": "2.187.5",
   "turbo/apps/platform": "0.1238.4",
   "turbo/apps/app-worker": "1.15.41",
   "turbo/apps/host-worker": "1.11.37",
@@ -57,7 +57,7 @@
   "crates/linux-mountinfo": "0.2.0",
   "crates/kerberos-worker": "0.3.11",
   "crates/rfb-client": "0.25.12",
-  "ios": "0.88.2",
+  "ios": "0.88.3",
   "crates/kerberos-credentials": "0.2.0",
   "desktop": "0.62.0"
 }
