@@ -302,9 +302,6 @@ class RunOutputModelTest {
         )
         assertNull(owner.model.target.value)
         assertTrue(owner.current.controlRunIds(owner.model.state.value).isEmpty())
-        assertEquals(
-            "prefix continuation",
-            owner.model.state.value.messages.single().blocks.single().text,
-        )
+        assertTrue(owner.model.state.value.messages.isEmpty())
     }
 }
