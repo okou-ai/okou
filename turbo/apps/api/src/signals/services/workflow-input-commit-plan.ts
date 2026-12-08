@@ -51,7 +51,8 @@ function workflowInputCtes(row: PreparedChatEventRow, additionalInput: SQL) {
   return sql`
     input AS MATERIALIZED (
       SELECT * FROM jsonb_to_recordset(${input}::jsonb) AS event(
-        id uuid, "chatThreadId" uuid, "runId" uuid, "revokesEventId" uuid,
+        id uuid, "chatThreadId" uuid, "userId" text, "orgId" text, "autonomyBudget" integer,
+        "runId" uuid, "revokesEventId" uuid,
         "eventType" text, payload jsonb, "modelSelection" jsonb, "failureReason" text,
         "requiredOfficialWorkflowIds" uuid[], "contextType" text, "contextId" uuid,
         "runEventSequenceNumber" integer, "runEventId" text,
@@ -107,8 +108,14 @@ function pendingTicksCtes(args: {
 }
 
 /** Match the existing JS Date truncation and one-millisecond revoke ordering. */
-function pendingTickInputSql(chatThreadId: string, currentTime: Date) {
+function pendingTickInputSql(
+  chatThreadId: string,
+  userId: string | null | undefined,
+  orgId: string | null | undefined,
+  currentTime: Date,
+) {
   return sql`SELECT gen_random_uuid(), ${chatThreadId}::uuid,
+    ${userId ?? null}::text, ${orgId ?? null}::text, NULL::integer,
     NULL::uuid, target.id, 'control.revoke', NULL::jsonb, NULL::jsonb,
     NULL::text, NULL::uuid[], target.context_type, target.context_id,
     NULL::integer, NULL::text,
@@ -194,7 +201,7 @@ export function workflowInputCommitSql(args: {
     workflowInputCtes(
       plan.row,
       args.replacePendingTicks
-        ? sql`UNION ALL ${pendingTickInputSql(chatThreadId, currentTime)}`
+        ? sql`UNION ALL ${pendingTickInputSql(chatThreadId, plan.row.userId, plan.row.orgId, currentTime)}`
         : sql.empty(),
     ),
   );

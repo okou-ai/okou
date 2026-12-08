@@ -25,7 +25,7 @@ import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatDiscordContext } from "@okouai/db/schema/chat-discord-context";
 import { eq, sql, type SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import { object, string, uuid } from "zod";
+import { number, object, string, uuid } from "zod";
 import { pgTimestampWithoutTimezoneToDateSchema } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import type {
@@ -45,6 +45,8 @@ type CanonicalChatEventInsert = typeof chatEvents.$inferInsert;
 type ChatEventIdentity = {
   readonly id?: string;
   readonly chatThreadId: string;
+  readonly userId?: string | null;
+  readonly orgId?: string | null;
   readonly runId?: string | null;
   readonly createdAt?: Date;
 };
@@ -258,6 +260,7 @@ type InputPromptEvent = ChatEventIdentity &
   ChatEventInputPayload & {
     readonly eventType: "input.prompt";
     readonly modelSelection?: ChatInputModelSelection;
+    readonly autonomyBudget?: number | null;
     readonly content?: null;
     readonly contextType?: "web" | "agent_run";
     readonly contextId?: string;
@@ -268,6 +271,7 @@ type InputAutomationEvent = ChatEventIdentity &
   Pick<ChatEventInputPayload, "userMessage"> & {
     readonly eventType: "input.automation";
     readonly modelSelection?: ChatInputModelSelection;
+    readonly autonomyBudget?: number | null;
     readonly content?: null;
     readonly automationId: string;
     readonly workflowName?: string;
@@ -308,11 +312,6 @@ type OutputErrorEvent = ChatEventIdentity &
     readonly content: string | null;
     readonly error: string;
   };
-
-type OutputFollowupsEvent = ChatEventIdentity & {
-  readonly eventType: "output.followups";
-  readonly content: string;
-};
 
 type RunCompletedEvent = ChatEventIdentity & {
   readonly eventType: "run.completed";
@@ -358,7 +357,6 @@ export type NewChatEvent =
   | InputRejectedEvent
   | OutputMessageEvent
   | OutputErrorEvent
-  | OutputFollowupsEvent
   | RunCompletedEvent
   | RunFailedEvent
   | RunCancelledEvent
@@ -388,6 +386,7 @@ interface StoredChatEventContextPointer {
 
 export interface LoadedChatEventReplacementTarget extends StoredChatEventContextPointer {
   readonly modelSelection?: ChatInputModelSelection | null;
+  readonly autonomyBudget?: number | null;
   readonly id: string;
   readonly chatThreadId: string;
   readonly createdAt: Date;
@@ -735,6 +734,10 @@ function canonicalChatEventValues(
   return {
     id: overrides?.id ?? values.id,
     chatThreadId: values.chatThreadId,
+    userId: values.userId,
+    orgId: values.orgId,
+    autonomyBudget:
+      "autonomyBudget" in values ? values.autonomyBudget : undefined,
     runId:
       values.eventType === "control.interrupt"
         ? values.interruptsRunId
@@ -895,6 +898,7 @@ export const chatEventReplacementTargetSchema = object({
   contextType: string().nullable(),
   contextId: uuid().nullable(),
   modelSelection: chatInputModelSelectionSchema.nullable(),
+  autonomyBudget: number().int().nullable(),
 });
 
 /** Execute on the caller's transaction when replacement needs its snapshot. */
@@ -908,6 +912,7 @@ export function chatEventReplacementTargetSql(eventId: string): SQL {
       contextType: sql`${chatEvents.contextType}`.as("contextType"),
       contextId: sql`${chatEvents.contextId}`.as("contextId"),
       modelSelection: canonicalChatInputModelSelection().as("modelSelection"),
+      autonomyBudget: sql`${chatEvents.autonomyBudget}`.as("autonomyBudget"),
     })
     .from(chatEvents)
     .where(eq(chatEvents.id, eventId))
@@ -971,6 +976,15 @@ export function prepareChatEventReplacement(
           : replacement.eventType === "input.prompt" ||
               replacement.eventType === "input.automation"
             ? target.modelSelection
+            : undefined,
+      autonomyBudget:
+        "autonomyBudget" in replacement &&
+        replacement.autonomyBudget !== undefined
+          ? replacement.autonomyBudget
+          : replacement.eventType === "input.prompt" ||
+              replacement.eventType === "input.automation" ||
+              replacement.eventType === "input.rejected"
+            ? target.autonomyBudget
             : undefined,
       id: replacementId,
       createdAt,

@@ -158,6 +158,18 @@ const cronRetainChatEventsResponseSchema = object({
   durationMs: number().int().nonnegative(),
 });
 
+const cronBackfillChatEventsV9ResponseSchema = object({
+  success: literal(true),
+  ownerBackfillBatchLimit: number().int().positive(),
+  followupsDeleteBatchLimit: number().int().positive(),
+  backfilledOwnerRows: number().int().nonnegative(),
+  deletedFollowupsRows: number().int().nonnegative(),
+  hasRemainingOwnerBackfill: boolean(),
+  hasRemainingFollowups: boolean(),
+  hasRemaining: boolean(),
+  durationMs: number().int().nonnegative(),
+});
+
 const cronCompactUsageEventsResponseSchema = object({
   success: literal(true),
   cutoff: string(),
@@ -342,6 +354,21 @@ export const cronRetainChatEventsContract = c.router({
       500: object({ error: string() }),
     },
     summary: "Physically retain the 30-day PostgreSQL chat event window",
+  },
+});
+
+export const cronBackfillChatEventsV9Contract = c.router({
+  backfill: {
+    method: "GET",
+    path: "/api/cron/backfill-chat-events-v9",
+    headers: authHeadersSchema,
+    responses: {
+      200: cronBackfillChatEventsV9ResponseSchema,
+      401: apiErrorSchema,
+      500: object({ error: string() }),
+    },
+    summary:
+      "Temporary Release 1 cron to backfill chat_events owner columns and delete historical output.followups",
   },
 });
 

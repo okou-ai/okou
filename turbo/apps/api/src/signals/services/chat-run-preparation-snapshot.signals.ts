@@ -152,7 +152,12 @@ function buildPreparationTables(
           canonicalChatInputModelSelection(modelSelection).as(
             "model_selection",
           ),
-        sourceAutonomyBudget: agentRuns.autonomyBudget,
+        autonomyBudget: sql`${chatEvents.autonomyBudget}`
+          .mapWith(nullableDriverValueDecoder(chatEvents.autonomyBudget))
+          .as("event_autonomy_budget"),
+        sourceAutonomyBudget: sql`${agentRuns.autonomyBudget}`
+          .mapWith(nullableDriverValueDecoder(agentRuns.autonomyBudget))
+          .as("source_autonomy_budget"),
       })
       .from(chatEvents)
       .leftJoin(
@@ -568,6 +573,9 @@ function materializePreparationSnapshot(
     chatThreadId: thread.id,
     sourceAutonomyBudget:
       owned?.sourceAutonomyBudget ?? picked.sourceAutonomyBudget,
+    autonomyBudget: owned
+      ? (owned.sourceAutonomyBudget ?? null)
+      : picked.autonomyBudget,
     userMessage: owned ? owned.userMessage : picked.userMessage,
     modelSelection: owned ? owned.modelSelection : picked.modelSelection,
     requiredOfficialWorkflowIds: owned
@@ -745,6 +753,7 @@ export function materializeEnqueuedChatPreparation(
           ...event,
           id: input.id,
           eventType: "input.prompt",
+          autonomyBudget: input.sourceAutonomyBudget ?? null,
           sourceAutonomyBudget: null,
           userMessage: null,
           modelSelection: null,
