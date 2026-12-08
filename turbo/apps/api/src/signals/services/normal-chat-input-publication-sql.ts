@@ -229,7 +229,7 @@ export function normalChatInputPublicationSql(
     : undefined;
   ctes.push(
     canonicalChatEventAppendCtes(
-      plan.row ? [plan.row] : [],
+      plan.row ? [{ ...plan.row, userId: plan.userId, orgId: plan.orgId }] : [],
       plan.conflict,
       eligible,
     ),

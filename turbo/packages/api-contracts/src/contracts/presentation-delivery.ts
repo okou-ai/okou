@@ -45,25 +45,3 @@ export const presentationDeliveryContentSchema = object({
     sourceEventId: uuid().optional(),
   }),
 });
-
-export type PresentationDelivery = zInfer<
-  typeof presentationDeliveryContentSchema
->["presentation"];
-
-export function parsePresentationDelivery(
-  content: string | null,
-): PresentationDelivery | null {
-  if (content === null) {
-    return null;
-  }
-  try {
-    const parsed: unknown = JSON.parse(content);
-    const result = presentationDeliveryContentSchema.safeParse(parsed);
-    return result.success ? result.data.presentation : null;
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      return null;
-    }
-    throw error;
-  }
-}

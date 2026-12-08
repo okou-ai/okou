@@ -1490,6 +1490,7 @@ function normalSendEvent(params: {
   readonly userMessage: UserMessageDocument;
   readonly triggerSource: "web" | "agent";
   readonly chatRunSource: ChatRunSourceAnnotation | null;
+  readonly sourceAutonomyBudget: number | null;
   readonly requiredOfficialWorkflowIds: readonly string[] | undefined;
 }): Extract<
   NewChatEvent,
@@ -1519,16 +1520,21 @@ function normalSendEvent(params: {
         }
       : {}),
     ...(params.triggerSource === "agent" && params.chatRunSource
-      ? params.requiredOfficialWorkflowIds === undefined
-        ? {
-            agentRunContext: {
-              sourceRunId: params.chatRunSource.runId,
-            },
-          }
-        : {
-            contextType: "agent_run",
-            contextId: webChatContextId(),
-          }
+      ? {
+          ...(params.sourceAutonomyBudget === null
+            ? {}
+            : { autonomyBudget: params.sourceAutonomyBudget }),
+          ...(params.requiredOfficialWorkflowIds === undefined
+            ? {
+                agentRunContext: {
+                  sourceRunId: params.chatRunSource.runId,
+                },
+              }
+            : {
+                contextType: "agent_run",
+                contextId: webChatContextId(),
+              }),
+        }
       : {}),
   };
 }
@@ -2580,9 +2586,10 @@ function preparedNormalSendEvent(
   prepared: {
     readonly inputId: string;
     readonly modelBootstrap: ModelSelectionBootstrap;
+    readonly sourceAutonomyBudget: number | null;
   },
 ) {
-  const { inputId, modelBootstrap } = prepared;
+  const { inputId, modelBootstrap, sourceAutonomyBudget } = prepared;
   return normalSendEvent({
     modelSelection,
     id: inputId,
@@ -2593,6 +2600,7 @@ function preparedNormalSendEvent(
     }),
     triggerSource: normalSendTriggerSource(args.auth),
     chatRunSource,
+    sourceAutonomyBudget,
     requiredOfficialWorkflowIds: args.requiredOfficialWorkflowIds,
   });
 }
@@ -3777,6 +3785,7 @@ const validateNormalRevocationTarget$ = command(
         contextType: target.contextType,
         contextId: target.contextId,
         modelSelection: target.modelSelection,
+        autonomyBudget: null,
       },
     };
   },

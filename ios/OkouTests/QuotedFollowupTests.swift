@@ -150,6 +150,75 @@ final class QuotedFollowupTests: XCTestCase {
     XCTAssertEqual(feedback.note?.map(\.displayText).joined(), "拼音")
   }
 
+  func testNativeQuoteAndForkExpandInlineCodeChipsInsteadOfReplacementCharacters() async throws {
+    let baseURL = try XCTUnwrap(URL(string: "https://quotes.invalid"))
+    let text = "Keep `first_chip`. Read `chat_threads` and drop `agent_runs` safely."
+    let message = ChatMessage(
+      id: "assistant-event", role: .assistant, text: text, createdAt: Date(), runID: "run-1",
+      isQueued: false, isError: false)
+    let bodyHost = UIHostingController(
+      rootView: MessageBodyView(
+        text: text, baseURL: baseURL, markdown: MessageMarkdownCache(baseURL: baseURL)))
+    let host = UIViewController()
+    host.addChild(bodyHost)
+    let cell = MessageSelectionCell(frame: CGRect(x: 0, y: 0, width: 390, height: 180))
+    cell.message = message
+    var quoted: ChatFeedbackSelection?
+    var forked: ChatFeedbackSelection?
+    cell.quote = { quoted = $0 }
+    cell.fork = { forked = $0 }
+    host.view.addSubview(cell)
+    cell.showPrefetchedContent(try XCTUnwrap(bodyHost.view))
+    bodyHost.didMove(toParent: host)
+
+    func selectPassage() -> (UIView & UITextInput, UITextRange)? {
+      for case let input as (UIView & UITextInput) in nativeViews(in: cell) {
+        let beginning = input.beginningOfDocument
+        guard let document = input.textRange(from: beginning, to: input.endOfDocument),
+          let visible = input.text(in: document)
+        else { continue }
+        let rawPassage = (visible as NSString).range(of: "Read \u{FFFC} and drop \u{FFFC} safely.")
+        guard rawPassage.location != NSNotFound,
+          let lower = input.position(from: beginning, offset: rawPassage.location),
+          let upper = input.position(from: beginning, offset: NSMaxRange(rawPassage)),
+          let range = input.textRange(from: lower, to: upper)
+        else { continue }
+        return (input, range)
+      }
+      return nil
+    }
+
+    let window = try await mountNativeHost(host) { _ in selectPassage() != nil }
+    defer { unmount(window) }
+
+    let (input, range) = try XCTUnwrap(selectPassage())
+    XCTAssertTrue(input.becomeFirstResponder())
+    input.selectedTextRange = range
+
+    let quoteAction = try XCTUnwrap(cell.quoteAction())
+    let quoteControl = UIControl()
+    quoteControl.addAction(quoteAction, for: .primaryActionTriggered)
+    quoteControl.sendActions(for: .primaryActionTriggered)
+
+    let expectedQuote = "Read chat_threads and drop agent_runs safely."
+    let expectedRange = NSRange(
+      location: ("Keep first_chip. " as NSString).length,
+      length: (expectedQuote as NSString).length)
+    let quotedSelection = try XCTUnwrap(quoted)
+    XCTAssertEqual(quotedSelection.quote, expectedQuote)
+    XCTAssertEqual(quotedSelection.range, expectedRange)
+
+    XCTAssertTrue(input.becomeFirstResponder())
+    input.selectedTextRange = range
+    let forkAction = try XCTUnwrap(cell.forkAction())
+    let forkControl = UIControl()
+    forkControl.addAction(forkAction, for: .primaryActionTriggered)
+    forkControl.sendActions(for: .primaryActionTriggered)
+
+    let forkedSelection = try XCTUnwrap(forked)
+    XCTAssertEqual(forkedSelection, quotedSelection)
+  }
+
   func testQuotedOnlyRetryKeepsItsCanonicalSourceAndTheNextDraft() async throws {
     let fixture = AttachmentFlowFixture(failSend: true)
     let conversation = fixture.conversation()

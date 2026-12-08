@@ -525,6 +525,7 @@ function workflowQueueArgs(
     workflowName: args.automationContext.workflowName,
     displayPrompt: workflowAutomationDisplayMessage(args.automationContext),
     chatRunSource: args.chatRunSource,
+    sourceAutonomyBudget: args.sourceAutonomyBudget,
     workflowAutomationEventType: args.automationContext.eventType,
     workflowAutomationEventPayload: persistedWorkflowAutomationEventPayload(
       args.automationContext.event,

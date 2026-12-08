@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.40](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.39...nbd-cow-v0.5.40) (2026-12-08)
+
+
+### Refactoring
+
+* **nbd-cow:** share create disconnect result handling ([#54962](https://github.com/okou-ai/okou/issues/54962)) ([bafe0b1](https://github.com/okou-ai/okou/commit/bafe0b18ca69a19708f7cbc00d3ddd09f59b856f)) [#54951](https://github.com/okou-ai/okou/issues/54951)
+
 ## [0.5.39](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.38...nbd-cow-v0.5.39) (2026-12-07)
 
 ## [0.5.38](https://github.com/okou-ai/okou/compare/nbd-cow-v0.5.37...nbd-cow-v0.5.38) (2026-12-05)

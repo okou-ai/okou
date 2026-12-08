@@ -21,6 +21,7 @@ export type PickedThreadInputEvent = Readonly<
     | "contextId"
     | "requiredOfficialWorkflowIds"
     | "modelSelection"
+    | "autonomyBudget"
   > &
     Pick<typeof chatThreads.$inferSelect, "userId"> & {
       readonly thread: PickedChatThread;

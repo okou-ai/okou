@@ -877,8 +877,107 @@ async function validateChatEventContextPointerConstraints(
       values: [threadId],
     });
 
+    const autonomyConstraint = await client.query<{ validated: boolean }>(`
+      SELECT convalidated AS validated
+      FROM pg_constraint
+      WHERE conrelid = 'public.chat_events'::regclass
+        AND conname = 'chat_events_autonomy_budget_check'
+    `);
+    assert.equal(autonomyConstraint.rows.length, 1);
+    assert.equal(autonomyConstraint.rows[0]?.validated, true);
+
+    await client.query(
+      `
+        INSERT INTO "chat_events" (
+          "id",
+          "chat_thread_id",
+          "user_id",
+          "org_id",
+          "autonomy_budget",
+          "event_type",
+          "context_type",
+          "payload",
+          "seq_id"
+        )
+        VALUES
+          (
+            '00000000-0000-4000-8000-000000074519',
+            $1,
+            'user_context_check',
+            'org_context_check',
+            0,
+            'input.prompt',
+            'agent_run',
+            '{"userMessage":{"version":1,"parts":[{"type":"text","text":"zero budget"}]}}'::jsonb,
+            100
+          ),
+          (
+            '00000000-0000-4000-8000-000000074520',
+            $1,
+            'user_context_check',
+            'org_context_check',
+            128,
+            'input.prompt',
+            'agent_run',
+            '{"userMessage":{"version":1,"parts":[{"type":"text","text":"ceiling budget"}]}}'::jsonb,
+            101
+          )
+      `,
+      [threadId],
+    );
+    await expectDatabaseError(client, {
+      code: "23514",
+      messageIncludes: "chat_events_autonomy_budget_check",
+      query: `
+        INSERT INTO "chat_events" (
+          "id",
+          "chat_thread_id",
+          "autonomy_budget",
+          "event_type",
+          "context_type",
+          "payload",
+          "seq_id"
+        )
+        VALUES (
+          '00000000-0000-4000-8000-000000074521',
+          $1,
+          -1,
+          'input.prompt',
+          'agent_run',
+          '{"userMessage":{"version":1,"parts":[{"type":"text","text":"negative budget"}]}}'::jsonb,
+          102
+        )
+      `,
+      values: [threadId],
+    });
+    await expectDatabaseError(client, {
+      code: "23514",
+      messageIncludes: "chat_events_autonomy_budget_check",
+      query: `
+        INSERT INTO "chat_events" (
+          "id",
+          "chat_thread_id",
+          "autonomy_budget",
+          "event_type",
+          "context_type",
+          "payload",
+          "seq_id"
+        )
+        VALUES (
+          '00000000-0000-4000-8000-000000074522',
+          $1,
+          129,
+          'input.prompt',
+          'agent_run',
+          '{"userMessage":{"version":1,"parts":[{"type":"text","text":"overflow budget"}]}}'::jsonb,
+          103
+        )
+      `,
+      values: [threadId],
+    });
+
     console.log(
-      "   ✅ Chat event contexts require input discriminators, including rejected inputs\n",
+      "   ✅ Chat event contexts require input discriminators, including rejected inputs, and enforce autonomy_budget bounds\n",
     );
   } finally {
     await client.query(`DELETE FROM "chat_threads" WHERE "id" = $1`, [
