@@ -63,6 +63,7 @@
     <string name="chat_project_name">Nama proyek</string>
     <string name="chat_project_create">Proyek baru</string>
     <string name="chat_project_create_confirm">Buat</string>
+    <string name="chat_project_create_and_move">Buat dan pindahkan</string>
     <string name="chat_project_creating">Sedang membuat…</string>
     <string name="chat_project_checking">Sedang memeriksa…</string>
     <string name="chat_project_create_checking_status">Memeriksa apakah proyek berhasil dibuat</string>
@@ -72,8 +73,6 @@
     <string name="chat_project_rename_save">Simpan</string>
     <string name="chat_project_rename_pending">Mengganti nama proyek…</string>
     <string name="chat_move_project">Pindahkan chat</string>
-    <string name="chat_move_project_outside">Pindahkan ke luar proyek</string>
-    <string name="chat_move_project_named">Pindahkan ke %1$s</string>
     <string name="chat_project_outside">Di luar proyek</string>
     <string name="chat_project_archive">Arsipkan proyek</string>
     <string name="chat_project_restore">Pulihkan proyek</string>

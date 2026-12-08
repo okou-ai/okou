@@ -27,7 +27,11 @@ interface ChatListService : ConversationHistoryService {
 
     suspend fun deleteThread(threadId: String, eventId: String)
 
-    suspend fun createProject(projectId: String, name: String): ConfirmedProject
+    suspend fun createProject(
+        projectId: String,
+        name: String,
+        fromThreadId: String?,
+    ): ConfirmedProject
 
     suspend fun projectDetail(projectId: String): ConfirmedProject
 
