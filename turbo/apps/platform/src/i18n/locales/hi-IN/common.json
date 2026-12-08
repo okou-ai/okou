@@ -6100,6 +6100,7 @@
     "usedBy": "इस क्रेडेंशियल का उपयोग करने वाले कनेक्शन"
   },
   "remoteDevices": {
+    "accessImmediateHelp": "इस डिवाइस के सभी कनेक्शन पर तुरंत लागू होता है।",
     "add": "डिवाइस जोड़ें",
     "addConnection": "कनेक्शन जोड़ें",
     "addConnectionTo": "{{device}} में कनेक्शन जोड़ें",
@@ -6112,6 +6113,8 @@
     "authorizedCount": "{{value}} अधिकृत",
     "cancel": "रद्द करें",
     "choosePaired": "पेयर किया गया कनेक्शन चुनें",
+    "connectionAddedAccessNudge": "{{connection}} सहेजा गया। जब आप चाहें कि Okou इस डिवाइस का उपयोग करे, तो ऊपर एक्सेस बदलें।",
+    "connectionAddedBadge": "जोड़ा गया",
     "connectionCount_one": "{{count}} कनेक्शन",
     "connectionCount_other": "{{count}} कनेक्शन",
     "connections": "कनेक्शन",
@@ -6135,8 +6138,10 @@
     "moveToDevice": "डिवाइस पर ले जाएँ",
     "name": "डिवाइस का नाम",
     "noConnections": "कोई कनेक्शन नहीं",
+    "noConnectionsHelp": "इस डिवाइस तक पहुँचने के लिए एक कनेक्शन जोड़ें।",
     "noMatches": "कोई मेल खाता डिवाइस नहीं",
     "noMatchingConnections": "कोई मेल खाता कनेक्शन नहीं मिला",
+    "noPairedMacTitle": "अभी कोई पेयर किया गया Mac उपलब्ध नहीं है",
     "off": "बंद",
     "pairDesktopHelp": "अपने Mac पर Okou Desktop में साइन इन करें। इस डिवाइस में जोड़े जा सकने वाले Computer Use कनेक्शन यहाँ दिखाई देंगे।",
     "policy": "{{device}} की पहुँच, {{status}}",

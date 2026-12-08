@@ -71,21 +71,57 @@ export function AccountPolicyControl({
   );
 }
 
+function useAccessPolicyOptions(): readonly (readonly [
+  ConnectorAccountPolicyChoice,
+  string,
+])[] {
+  const { t } = useTranslation();
+  return [
+    [
+      "allow-always",
+      t(($) => {
+        return $.connectors.permissions.allowDuration.always;
+      }),
+    ],
+    [
+      "allow-1h",
+      t(($) => {
+        return $.connectors.permissions.allowDuration.oneHour;
+      }),
+    ],
+    [
+      "allow-24h",
+      t(($) => {
+        return $.connectors.permissions.allowDuration.twentyFourHours;
+      }),
+    ],
+    [
+      "allow-7d",
+      t(($) => {
+        return $.connectors.permissions.allowDuration.sevenDays;
+      }),
+    ],
+  ];
+}
+
 export function AccessPolicyDropdown({
   policy,
   accessLabel,
   pending,
   error,
+  fullWidth = false,
   onChange,
 }: {
   readonly policy: NonNullable<AccountPolicyControlProps["policy"]>;
   readonly accessLabel: string;
   readonly pending: boolean;
   readonly error?: string;
+  readonly fullWidth?: boolean;
   readonly onChange: (choice: ConnectorAccountPolicyChoice) => void;
 }) {
   const { t } = useTranslation();
   const durationUnits = useGet(durationUnitFormats$);
+  const options = useAccessPolicyOptions();
   const allow = t(($) => {
     return $.connectors.permissions.actions.allow;
   });
@@ -104,35 +140,14 @@ export function AccessPolicyDropdown({
   const visibleDuration = policy.expiresAt
     ? permissionGrantExpiryText(policy.expiresAt, nowMs, durationUnits)
     : duration;
-  const options: readonly (readonly [ConnectorAccountPolicyChoice, string])[] =
-    [
-      [
-        "allow-always",
-        t(($) => {
-          return $.connectors.permissions.allowDuration.always;
-        }),
-      ],
-      [
-        "allow-1h",
-        t(($) => {
-          return $.connectors.permissions.allowDuration.oneHour;
-        }),
-      ],
-      [
-        "allow-24h",
-        t(($) => {
-          return $.connectors.permissions.allowDuration.twentyFourHours;
-        }),
-      ],
-      [
-        "allow-7d",
-        t(($) => {
-          return $.connectors.permissions.allowDuration.sevenDays;
-        }),
-      ],
-    ];
   return (
-    <div className="flex min-w-0 flex-col items-end gap-1">
+    <div
+      className={
+        fullWidth
+          ? "flex min-w-0 w-full flex-col items-stretch gap-1"
+          : "flex min-w-0 flex-col items-end gap-1"
+      }
+    >
       <DropdownMenu>
         <DropdownMenuTrigger
           aria-label={[accessLabel, status, duration]
@@ -142,20 +157,30 @@ export function AccessPolicyDropdown({
           render={
             <Button
               type="button"
-              size="xs"
+              size={fullWidth ? "default" : "xs"}
               variant="neutral"
-              className="max-w-full"
+              className={
+                fullWidth
+                  ? "w-full justify-between border-[hsl(var(--gray-400))] bg-input px-3 font-normal"
+                  : "max-w-full"
+              }
               pending={pending}
             />
           }
         >
-          <span>{status}</span>
-          {visibleDuration && (
-            <span className="min-w-0 max-w-28 truncate text-xs text-muted-foreground">
-              {visibleDuration}
-            </span>
-          )}
-          <ChevronDown size={14} aria-hidden />
+          <span className="flex min-w-0 items-center gap-2">
+            <span>{status}</span>
+            {visibleDuration && (
+              <span className="min-w-0 max-w-28 truncate text-xs text-muted-foreground">
+                {visibleDuration}
+              </span>
+            )}
+          </span>
+          <ChevronDown
+            size={fullWidth ? 16 : 14}
+            className={fullWidth ? "shrink-0 opacity-50" : undefined}
+            aria-hidden
+          />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {options.map(([value, text]) => {

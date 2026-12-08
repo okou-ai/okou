@@ -318,17 +318,17 @@ test("an SSH connection added inside a device saves to that device and opens its
       deviceId,
     featureSwitches: { [FeatureSwitchKey.RemoteDevices]: true },
   });
+  const user = userEvent.setup({ delay: null });
   const device = await screen.findByRole("dialog", { name: "Studio Mac" });
-  click(await findFastControl("button", "Add connection", device));
-  const chooser = await screen.findByRole("dialog", {
-    name: "Add a connection to Studio Mac",
-  });
-  click(await findFastControl("button", /^SSH/, chooser));
+  await user.click(await findFastControl("button", "Add connection", device));
+  await user.click(
+    await findFastControl("menuitem", /^SSH/, await screen.findByRole("menu")),
+  );
   await credentials();
   click(await findFastControl("button", "Add connection"));
   const returned = await screen.findByRole("dialog", { name: "Studio Mac" });
   await within(returned).findByText("Editing station");
-  const user = userEvent.setup({ delay: null });
+  await within(returned).findByText("Added");
   await user.click(
     await findFastControl(
       "button",
@@ -344,11 +344,11 @@ test("an SSH connection added inside a device saves to that device and opens its
   });
   await user.click(edit);
   const editor = await screen.findByRole("dialog", { name: "Edit connection" });
-  await user.click(await findFastControl("button", "Back", editor));
+  await user.click(await findFastControl("button", "Cancel", editor));
   const details = await screen.findByRole("dialog", {
     name: "Connection details",
   });
-  click(await findFastControl("button", "Back", details));
+  click(await findFastControl("button", "Close", details));
   const owner = await screen.findByRole("dialog", { name: "Studio Mac" });
   await user.click(
     await findFastControl("button", "More options for Editing station", owner),

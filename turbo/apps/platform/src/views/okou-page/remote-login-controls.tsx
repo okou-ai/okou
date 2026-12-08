@@ -28,7 +28,10 @@ import {
   type RemoteLoginProtocol,
 } from "../../signals/remote-login.ts";
 import { ConnectorDirectorySearch } from "./connector-directory-controls.tsx";
-import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
+import {
+  RemoteCancelButton,
+  RemoteDialogFooter,
+} from "./remote-form-footer.tsx";
 
 interface SavedLoginChoice {
   readonly value: string;
@@ -110,9 +113,9 @@ export function RemoteLoginPicker({
         render={
           <Button
             type="button"
-            variant="quiet"
+            variant="link"
             size="sm"
-            className="h-auto min-h-9 whitespace-normal text-left text-sm"
+            className="h-auto px-0 text-sm"
             disabled={disabled}
           />
         }
@@ -120,6 +123,7 @@ export function RemoteLoginPicker({
         {t(($) => {
           return $.remoteControlSetup.useSavedLogin;
         })}
+        <ChevronRight size={14} aria-hidden />
       </DialogTrigger>
       <DialogContent
         maxWidth="lg"
@@ -174,7 +178,7 @@ export function RemoteLoginPicker({
           })}
         </DialogBody>
         <RemoteDialogFooter>
-          <RemoteBackButton
+          <RemoteCancelButton
             onClick={() => {
               setOpen(null);
             }}
@@ -231,7 +235,7 @@ export function RemoteLoginConfirmation({
           </ul>
         </DialogBody>
         <RemoteDialogFooter>
-          <RemoteBackButton onClick={cancel} />
+          <RemoteCancelButton onClick={cancel} />
           <Button
             type="submit"
             form={`remote-${protocol}-edit-form`}

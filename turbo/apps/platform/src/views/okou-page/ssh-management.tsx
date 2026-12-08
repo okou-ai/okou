@@ -19,10 +19,8 @@ import {
   useSet,
 } from "ccstate-react";
 import { RemoteResourceConnectionMenu } from "./remote-device-connection-actions.tsx";
-import {
-  RemoteFormBackButton,
-  RemoteFormFooter,
-} from "./remote-form-footer.tsx";
+import { RemoteFormFooter } from "./remote-form-footer.tsx";
+import { selectedRemoteDeviceId$ } from "../../signals/remote-devices.ts";
 import {
   RemoteLoginPicker,
   RemoteSelectedLogin,
@@ -1459,6 +1457,18 @@ function useSshFormSubmission(
   };
 }
 
+function useSshWizardBack(dialog: SshDialogState, inline: boolean) {
+  const setup = useGet(remoteSetup$);
+  const selectedDeviceId = useGet(selectedRemoteDeviceId$);
+  const directDeviceCreate =
+    inline &&
+    dialog.kind === "create" &&
+    selectedDeviceId !== undefined &&
+    !setup?.fromComputer &&
+    !setup?.sourceNetwork;
+  return inline && dialog.kind === "create" && !directDeviceCreate;
+}
+
 function SshHostForm({
   dialog,
   saveAction,
@@ -1484,6 +1494,9 @@ function SshHostForm({
   const draftRoute = useGet(sshEndpointDraftRoute$);
   const { title, description } = useDialogCopy(dialog, inline);
   const hostEditor = dialog.kind === "create" || dialog.kind === "edit";
+  const showWizardBack = useSshWizardBack(dialog, inline);
+  const rememberDraftOnCancel =
+    inline && (dialog.kind === "edit" || dialog.kind === "edit-credential");
   return (
     <RemoteEditorFrame
       wide={inline}
@@ -1554,14 +1567,12 @@ function SshHostForm({
         </DialogBody>
         <RemoteFormFooter
           leading={
-            inline && dialog.kind === "create" ? (
+            showWizardBack ? (
               <RemoteSetupNavigation saving={isSaving} />
-            ) : inline &&
-              (dialog.kind === "edit" || dialog.kind === "edit-credential") ? (
-              <RemoteFormBackButton onClick={dismiss} disabled={isSaving} />
             ) : undefined
           }
-          onCancel={inline ? undefined : dismiss}
+          onCancel={showWizardBack ? undefined : dismiss}
+          rememberDraftOnCancel={rememberDraftOnCancel}
           cancelLabel={t(($) => {
             return $.ssh.cancel;
           })}

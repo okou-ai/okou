@@ -178,7 +178,7 @@ test("Back during an edit lookup leaves the next connection on its own details",
     });
     await press("Edit connection");
     await started.promise;
-    await press("Back");
+    await press("Close");
     click(await findFastControl("link", next.displayName));
     const details = await screen.findByRole("dialog", {
       name: "Connection details",

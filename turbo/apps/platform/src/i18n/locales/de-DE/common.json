@@ -6100,6 +6100,7 @@
     "usedBy": "Verbindungen mit diesen Zugangsdaten"
   },
   "remoteDevices": {
+    "accessImmediateHelp": "Gilt sofort für alle Verbindungen auf diesem Gerät.",
     "add": "Gerät hinzufügen",
     "addConnection": "Verbindung hinzufügen",
     "addConnectionTo": "Verbindung zu {{device}} hinzufügen",
@@ -6112,6 +6113,8 @@
     "authorizedCount": "{{value}} freigegeben",
     "cancel": "Abbrechen",
     "choosePaired": "Gekoppelte Verbindung auswählen",
+    "connectionAddedAccessNudge": "{{connection}} gespeichert. Ändere oben den Zugriff, wenn Okou dieses Gerät verwenden soll.",
+    "connectionAddedBadge": "Hinzugefügt",
     "connectionCount_one": "{{count}} Verbindung",
     "connectionCount_other": "{{count}} Verbindungen",
     "connections": "Verbindungen",
@@ -6135,8 +6138,10 @@
     "moveToDevice": "Auf ein anderes Gerät verschieben",
     "name": "Gerätename",
     "noConnections": "Keine Verbindungen",
+    "noConnectionsHelp": "Füge eine Verbindung hinzu, um dieses Gerät zu erreichen.",
     "noMatches": "Keine passenden Geräte",
     "noMatchingConnections": "Keine passenden Verbindungen",
+    "noPairedMacTitle": "Noch kein gekoppelter Mac verfügbar",
     "off": "Aus",
     "pairDesktopHelp": "Melde dich auf deinem Mac bei Okou Desktop an. Verfügbare Computer-Use-Verbindungen erscheinen hier.",
     "policy": "Zugriff für {{device}}, {{status}}",

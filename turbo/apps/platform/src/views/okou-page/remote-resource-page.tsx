@@ -191,20 +191,21 @@ function RemoteResourceSummary() {
       <DialogBody>
         <RemoteResourceDetails {...records} canManage={canManage} />
       </DialogBody>
-      <RemoteDialogFooter>
-        <RemoteBackButton onClick={close} />
-        {sshHost && (
-          <RemoteConnectionEditButton
-            resource={{ kind: "ssh", connection: sshHost }}
-          />
-        )}
-        {vncHost && (
-          <RemoteConnectionEditButton
-            resource={{ kind: "vnc", connection: vncHost }}
-          />
-        )}
-        {network && canManage && <NetworkEditButton resource={network} />}
-      </RemoteDialogFooter>
+      {(sshHost || vncHost || (network && canManage)) && (
+        <RemoteDialogFooter>
+          {sshHost && (
+            <RemoteConnectionEditButton
+              resource={{ kind: "ssh", connection: sshHost }}
+            />
+          )}
+          {vncHost && (
+            <RemoteConnectionEditButton
+              resource={{ kind: "vnc", connection: vncHost }}
+            />
+          )}
+          {network && canManage && <NetworkEditButton resource={network} />}
+        </RemoteDialogFooter>
+      )}
       <SshDialog />
       <VncDialog />
       <TailscaleDialog />

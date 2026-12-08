@@ -29,7 +29,10 @@ import {
   RemoteActionsMenu,
   RemoteDeleteMenuItem,
 } from "./remote-actions-menu.tsx";
-import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
+import {
+  RemoteCancelButton,
+  RemoteDialogFooter,
+} from "./remote-form-footer.tsx";
 import { now } from "../../lib/time.ts";
 import { durationUnitFormats$ } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -227,7 +230,7 @@ function MoveConnectionForm({
           )}
         </DialogBody>
         <RemoteDialogFooter>
-          <DialogClose render={<RemoteBackButton disabled={busy} />} />
+          <DialogClose render={<RemoteCancelButton disabled={busy} />} />
           <Button type="submit" pending={busy} disabled={!destinations.length}>
             {t(($) => {
               return $.remoteDevices.move;

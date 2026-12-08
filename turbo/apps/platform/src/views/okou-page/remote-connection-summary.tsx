@@ -45,30 +45,36 @@ export function RemoteConnectionSummary({
         </div>
         {actions}
       </header>
-      <dl className="grid grid-cols-[minmax(6rem,auto)_minmax(0,1fr)] gap-x-6 gap-y-4 text-sm sm:grid-cols-[7.25rem_minmax(0,1fr)]">
-        <dt className="text-muted-foreground">
-          {t(($) => {
-            return $.remoteControlSetup.address;
-          })}
-        </dt>
-        <dd className="break-all">
-          {connection.host}:{connection.port}
-        </dd>
-        <dt className="text-muted-foreground">
-          {t(($) => {
-            return $.remoteControlSetup.connectionSettings;
-          })}
-        </dt>
-        <dd>{route}</dd>
+      <dl className="divide-y divide-divider rounded-xl border border-divider bg-gray-50 px-3.5 text-sm">
+        <div className="flex items-baseline justify-between gap-4 py-2.5">
+          <dt className="shrink-0 text-muted-foreground">
+            {t(($) => {
+              return $.remoteControlSetup.address;
+            })}
+          </dt>
+          <dd className="min-w-0 break-all text-right font-medium">
+            {connection.host}:{connection.port}
+          </dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-4 py-2.5">
+          <dt className="shrink-0 text-muted-foreground">
+            {t(($) => {
+              return $.remoteControlSetup.connectionSettings;
+            })}
+          </dt>
+          <dd className="min-w-0 text-right font-medium">{route}</dd>
+        </div>
         {account && (
-          <>
-            <dt className="text-muted-foreground">
+          <div className="flex items-baseline justify-between gap-4 py-2.5">
+            <dt className="shrink-0 text-muted-foreground">
               {t(($) => {
                 return $.remoteControlSetup.loginHeading;
               })}
             </dt>
-            <dd className="break-all">{account}</dd>
-          </>
+            <dd className="min-w-0 break-all text-right font-medium">
+              {account}
+            </dd>
+          </div>
         )}
       </dl>
     </div>

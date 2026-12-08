@@ -157,17 +157,20 @@ test("creates an empty device and moves an existing connection from the director
   directoryRefresh.resolve();
   const personal = await screen.findByRole("dialog", { name: "Personal Mac" });
   expect(personal).toBe(createDialog);
-  click(await findFastControl("button", "Add connection", personal));
-  const attach = await screen.findByRole("dialog", {
-    name: "Add a connection to Personal Mac",
-  });
-  expect(within(attach).getByText("SSH")).toBeInTheDocument();
-  expect(within(attach).getByText("VNC")).toBeInTheDocument();
-  expect(attach).toBe(personal);
-  expect(within(attach).getByText("Computer use")).toBeInTheDocument();
-  click(await findFastControl("button", "Back", attach));
-  const returned = await screen.findByRole("dialog", { name: "Personal Mac" });
-  click(await findFastControl("button", "Close", returned));
+  await user.click(await findFastControl("button", "Add connection", personal));
+  const addMenu = await screen.findByRole("menu");
+  await expect(
+    findFastControl("menuitem", /^SSH/, addMenu),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    findFastControl("menuitem", /^VNC/, addMenu),
+  ).resolves.toBeInTheDocument();
+  await expect(
+    findFastControl("menuitem", /^Computer use/, addMenu),
+  ).resolves.toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  expect(queryFastControl("button", "Back", personal)).toBeNull();
+  click(await findFastControl("button", "Close", personal));
 
   const search = await screen.findByRole("textbox", { name: "Search devices" });
   await fill(search, "build login");
@@ -266,8 +269,14 @@ test("a Mac that signs in during setup can be explicitly attached to the selecte
   const dialog = await screen.findByRole("dialog", {
     name: target.displayName,
   });
-  click(await findFastControl("button", "Add connection", dialog));
-  click(await findFastControl("button", /Computer use/, dialog));
+  await user.click(await findFastControl("button", "Add connection", dialog));
+  await user.click(
+    await findFastControl(
+      "menuitem",
+      /^Computer use/,
+      await screen.findByRole("menu"),
+    ),
+  );
   click(await findFastControl("button", "Install and sign in", dialog));
   await within(dialog).findByText(/requires an Apple silicon Mac/i);
   await user.keyboard("{Escape}");
@@ -292,7 +301,8 @@ test("a Mac that signs in during setup can be explicitly attached to the selecte
   await expect(
     screen.findByRole("dialog", { name: desktop.displayName }),
   ).resolves.toBe(dialog);
-  click(await findFastControl("button", "Back", dialog));
+  expect(queryFastControl("button", "Back", dialog)).toBeNull();
+  click(await findFastControl("button", "Close", dialog));
   await within(dialog).findByRole("heading", { name: target.displayName });
   expect(attached).toStrictEqual({
     deviceId,
@@ -301,7 +311,7 @@ test("a Mac that signs in during setup can be explicitly attached to the selecte
   });
 });
 
-test("renames a device from the detail header and retains the draft after a failed save", async () => {
+test("renames a device inline in device details and retains the draft after a failed save", async () => {
   enableRemoteDevices();
   let device = {
     id: deviceId,
@@ -338,57 +348,35 @@ test("renames a device from the detail header and retains the draft after a fail
     path: `/connectors?scope=remote-control&remoteDevice=${deviceId}`,
   });
   const user = userEvent.setup({ delay: null });
-  const trigger = await findFastControl("button", "More options for Build Mac");
-  trigger.focus();
-  await user.keyboard("{Enter}");
-  await user.click(await findFastControl("menuitem", "Rename"));
-  const dialog = await screen.findByRole("dialog", { name: "Rename device" });
+  const dialog = await screen.findByRole("dialog", { name: "Build Mac" });
   const input = within(dialog).getByRole("textbox", { name: "Device name" });
-  const save = await findFastControl("button", "Save", dialog);
   expect(input).toHaveValue("Build Mac");
-  await waitFor(() => {
-    expect(input).toHaveFocus();
-  });
-  expect(save).toBeDisabled();
+  expect(queryFastControl("button", "Save", dialog)).toBeNull();
   await fill(input, "  ");
-  expect(save).toBeDisabled();
-  await user.keyboard("{Escape}");
-  await waitFor(() => {
-    expect(trigger).toHaveFocus();
-  });
+  expect(queryFastControl("button", "Save", dialog)).toBeNull();
 
-  await user.click(trigger);
-  await user.click(await findFastControl("menuitem", "Rename"));
-  const reopened = await screen.findByRole("dialog", { name: "Rename device" });
-  const draft = within(reopened).getByRole("textbox", { name: "Device name" });
-  const submit = await findFastControl("button", "Save", reopened);
-  expect(draft).toHaveValue("Build Mac");
-  await fill(draft, "  Studio Mac  ");
+  await fill(input, "  Studio Mac  ");
+  const submit = await findFastControl("button", "Save", dialog);
   expect(
-    fireEvent.keyDown(draft, { key: "Enter", isComposing: true }),
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true }),
   ).toBeFalsy();
-  expect(fireEvent.keyDown(draft, { key: "Enter", keyCode: 229 })).toBeFalsy();
+  expect(fireEvent.keyDown(input, { key: "Enter", keyCode: 229 })).toBeFalsy();
   await user.keyboard("{Enter}");
   await waitFor(() => {
     expect(submit).toHaveAttribute("aria-busy", "true");
   });
-  await user.keyboard("{Escape}");
-  expect(reopened).toBeVisible();
   rejectFirstSave.resolve();
-  await expect(within(reopened).findByRole("alert")).resolves.toHaveTextContent(
+  await expect(within(dialog).findByRole("alert")).resolves.toHaveTextContent(
     "Could not save the device change.",
   );
-  expect(draft).toHaveValue("  Studio Mac  ");
+  expect(input).toHaveValue("  Studio Mac  ");
   await user.click(submit);
   const renamed = await screen.findByRole("dialog", { name: "Studio Mac" });
-  await waitFor(() => {
-    expect(trigger).toHaveFocus();
-  });
   click(await findFastControl("button", "Close", renamed));
   await findFastControl("link", "Studio Mac");
 });
 
-test("deletes a device from the detail header only after confirming", async () => {
+test("deletes a device from the detail footer only after confirming", async () => {
   enableRemoteDevices();
   let devices = [
     {
@@ -421,13 +409,17 @@ test("deletes a device from the detail header only after confirming", async () =
     path: `/connectors?scope=remote-control&remoteDevice=${deviceId}`,
   });
 
+  const detail = await screen.findByRole("dialog", { name: "Build Mac" });
   await expect(
-    findFastControl("button", /Build Mac access, Deny/),
+    findFastControl("button", /Build Mac access, Deny/, detail),
   ).resolves.toBeVisible();
-  const trigger = await findFastControl("button", "More options for Build Mac");
+  const deleteTrigger = await findFastControl(
+    "button",
+    "Delete device",
+    detail,
+  );
   const user = userEvent.setup({ delay: null });
-  await user.click(trigger);
-  await user.click(await findFastControl("menuitem", "Delete device…"));
+  await user.click(deleteTrigger);
   const confirmation = await screen.findByRole("dialog", {
     name: "Delete Build Mac?",
   });
@@ -442,8 +434,7 @@ test("deletes a device from the detail header only after confirming", async () =
   });
   expect(deleted).toStrictEqual([]);
 
-  await user.click(trigger);
-  await user.click(await findFastControl("menuitem", "Delete device…"));
+  await user.click(deleteTrigger);
   const reopened = await screen.findByRole("dialog", {
     name: "Delete Build Mac?",
   });

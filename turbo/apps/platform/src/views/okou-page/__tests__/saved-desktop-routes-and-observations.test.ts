@@ -313,12 +313,12 @@ test("Returning to a VNC editor restores its address only for the same SSH tunne
   };
   const address = await editSettings();
   await fill(address, "draft.studio.internal");
-  await press("Back");
+  await press("Cancel");
   const restored = await editSettings();
   expect(restored).toHaveValue("draft.studio.internal");
   await select(/SSH host/, /^Lab gateway/);
   await fill(restored, "display.lab.internal");
-  await press("Back");
+  await press("Cancel");
   const reopened = await editSettings();
   expect(screen.getByRole("combobox", { name: /SSH host/ })).toHaveTextContent(
     savedTunnel.displayName,

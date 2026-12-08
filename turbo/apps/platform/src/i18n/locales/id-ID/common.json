@@ -6071,6 +6071,7 @@
     "usedBy": "Koneksi yang menggunakan kredensial ini"
   },
   "remoteDevices": {
+    "accessImmediateHelp": "Langsung berlaku untuk semua koneksi di perangkat ini.",
     "add": "Tambahkan perangkat",
     "addConnection": "Tambahkan koneksi",
     "addConnectionTo": "Tambahkan koneksi ke {{device}}",
@@ -6083,6 +6084,8 @@
     "authorizedCount": "{{value}} diizinkan",
     "cancel": "Batal",
     "choosePaired": "Pilih koneksi yang telah dipasangkan",
+    "connectionAddedAccessNudge": "{{connection}} tersimpan. Ubah akses di atas saat Anda ingin Okou menggunakan perangkat ini.",
+    "connectionAddedBadge": "Ditambahkan",
     "connectionCount_one": "{{count}} koneksi",
     "connectionCount_other": "{{count}} koneksi",
     "connections": "Koneksi",
@@ -6106,8 +6109,10 @@
     "moveToDevice": "Pindahkan ke perangkat",
     "name": "Nama perangkat",
     "noConnections": "Tidak ada koneksi",
+    "noConnectionsHelp": "Tambahkan koneksi untuk menjangkau perangkat ini.",
     "noMatches": "Tidak ada perangkat yang cocok",
     "noMatchingConnections": "Tidak ada koneksi yang cocok",
+    "noPairedMacTitle": "Belum ada Mac yang dipasangkan",
     "off": "Nonaktif",
     "pairDesktopHelp": "Masuk ke Okou Desktop di Mac Anda. Koneksi Computer Use yang dapat ditambahkan ke perangkat ini akan muncul di sini.",
     "policy": "Akses untuk {{device}}, {{status}}",

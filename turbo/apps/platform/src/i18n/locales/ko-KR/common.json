@@ -6071,6 +6071,7 @@
     "usedBy": "이 자격 증명을 사용하는 연결"
   },
   "remoteDevices": {
+    "accessImmediateHelp": "변경 사항은 이 기기의 모든 연결에 즉시 적용됩니다.",
     "add": "기기 추가",
     "addConnection": "연결 추가",
     "addConnectionTo": "{{device}}에 연결 추가",
@@ -6083,6 +6084,8 @@
     "authorizedCount": "{{value}}대 허용됨",
     "cancel": "취소",
     "choosePaired": "페어링된 연결 선택",
+    "connectionAddedAccessNudge": "{{connection}}이(가) 저장되었습니다. Okou가 이 기기를 사용하도록 하려면 위에서 액세스 권한을 변경하세요.",
+    "connectionAddedBadge": "추가됨",
     "connectionCount_one": "연결 {{count}}개",
     "connectionCount_other": "연결 {{count}}개",
     "connections": "연결",
@@ -6106,8 +6109,10 @@
     "moveToDevice": "다른 기기로 이동",
     "name": "기기 이름",
     "noConnections": "연결 없음",
+    "noConnectionsHelp": "이 기기에 연결하려면 연결을 추가하세요.",
     "noMatches": "일치하는 기기가 없습니다",
     "noMatchingConnections": "일치하는 연결이 없습니다",
+    "noPairedMacTitle": "아직 페어링된 Mac이 없습니다",
     "off": "꺼짐",
     "pairDesktopHelp": "Mac에서 Okou Desktop에 로그인하세요. 이 기기에 추가할 수 있는 컴퓨터 사용 연결이 여기에 표시됩니다.",
     "policy": "{{device}} 액세스, {{status}}",
