@@ -59,8 +59,8 @@ event arrives through the normal event stream:
    earlier one that never persisted must not override it when the projection
    replays optimistic events after persistent ones.
 
-This persistent-event match is the only in-session cleanup path for optimistic
-events. The persistent event remains authoritative even if it arrives through a
+Persistent events drive in-session reconciliation, including the session-output
+completion rule below. They remain authoritative even if they arrive through a
 later sync rather than the mutation response.
 
 ### Failure Semantics
@@ -98,8 +98,10 @@ when that optimistic event exists. A persistent event with the same ID always
 wins, including over late packets. Chunk indices have no gap detection or
 replay semantics. Refreshing after missing chunk zero waits for the normal
 durable output. Deltas are never written to the database, IndexedDB, or an
-event log. The API publishes deltas through the shared Ably REST client;
-publication does not depend on frontend subscriptions.
+event log. When persisted `run.completed` arrives, the client also removes any
+unmatched previews from that run. An abandoned preview must not take the place
+of the final persisted reply. The API publishes deltas through the shared Ably
+REST client; publication does not depend on frontend subscriptions.
 
 ### Review Checklist
 
@@ -109,6 +111,8 @@ publication does not depend on frontend subscriptions.
 - Persistent events are the only normal trigger for removing matching
   optimistic events and the earlier optimistic edits of the same field they
   supersede.
+- A persisted `run.completed` settles unmatched session-output previews for
+  that run.
 - Failure, cancellation, timeout, and missing-event paths do not imperatively
   remove optimistic events.
 - A page refresh remains the recovery path for rare exceptional inconsistency.
