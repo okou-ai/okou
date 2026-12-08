@@ -91,7 +91,7 @@ class WorkspaceSearchDirectoryTest {
         assertTrue(coldBounds.all { abs(it.width.value - coldBounds.first().width.value) <= 1f })
         val heading = compose.onNodeWithText("Recently opened").assertIsDisplayed()
         val headingBounds = heading.getUnclippedBoundsInRoot()
-        assertTrue(coldBounds.all { it.bottom <= headingBounds.top })
+        assertEquals(8.dp, headingBounds.top - coldBounds.first().bottom)
         compose.onNodeWithText("Release checklist").assertIsDisplayed()
 
         compose.runOnIdle {

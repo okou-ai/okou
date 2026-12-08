@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -226,6 +227,7 @@ private fun WorkspaceSearchDirectoryCard(
             Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             Text(
                 subtitle,
+                color = if (enabled) colors.onSurfaceVariant else Color.Unspecified,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

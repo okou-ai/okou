@@ -508,7 +508,7 @@ private fun <T> MutableList<SearchItem>.addGroup(
             type,
             title,
             more = compact && (more || rows.size > GroupedSearchResultLimit),
-            separated = isNotEmpty(),
+            separated = isNotEmpty() && last() != SearchItem.Directories,
         ),
     )
     val count = if (compact) minOf(rows.size, GroupedSearchResultLimit) else rows.size

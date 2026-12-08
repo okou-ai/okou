@@ -187,7 +187,8 @@ shared keyboard focus outline. Place each 20dp glyph in a 28dp tonal
 container. Workflows uses `TertiaryContainer`, Connectors uses
 `PrimaryContainer`, and Artifacts uses `SecondaryContainer`, each paired
 with its matching foreground. Use a single line each of `labelLarge` and
-`bodySmall` for the title and subtitle.
+`bodySmall` for the title and subtitle, with `OnSurfaceVariant` for the
+enabled subtitle.
 
 If the inset content width is less than 19 times the dp equivalent of
 scaled 16sp, or a translated title needs more room than its card offers,
