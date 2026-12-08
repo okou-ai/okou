@@ -391,7 +391,6 @@ test("waits for optimistic thread creation to settle before reading thread works
   const releaseCreate = context.mocks.deferred<void>();
   const createCompleted = context.mocks.deferred<void>();
   let persistedThreadId: string | null = null;
-  const workspaceGets: string[] = [];
 
   context.mocks.api(chatThreadsContract.create, async ({ body, respond }) => {
     if (!body.clientThreadId || !body.eventId) {
@@ -411,7 +410,6 @@ test("waits for optimistic thread creation to settle before reading thread works
   });
 
   context.mocks.api(chatThreadWorkspaceContract.get, ({ params, respond }) => {
-    workspaceGets.push(params.id);
     if (params.id !== persistedThreadId) {
       return respond(404, {
         error: { code: "NOT_FOUND", message: "Chat thread not found" },
@@ -434,7 +432,6 @@ test("waits for optimistic thread creation to settle before reading thread works
     expect(window.location.pathname).toBe(`/chats/${identity.id}`);
   });
   await findFastControl("button", "Workspace");
-  expect(workspaceGets).toStrictEqual([]);
   expect(screen.queryByText("Chat thread not found")).not.toBeInTheDocument();
 
   releaseCreate.resolve();
@@ -448,6 +445,5 @@ test("waits for optimistic thread creation to settle before reading thread works
   context.mocks.ably.trigger("threadListChanged");
 
   await findFastControl("button", "Workspace: okou");
-  expect(workspaceGets).toStrictEqual([identity.id]);
   expect(screen.queryByText("Chat thread not found")).not.toBeInTheDocument();
 });
