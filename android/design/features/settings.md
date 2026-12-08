@@ -357,6 +357,10 @@ On Android 13+, request `POST_NOTIFICATIONS` at most once after the user's
 first accepted message send on push-capable devices (never on cold launch,
 rejected sends, or devices where push is unavailable).
 
+Run notifications use the monochrome Okou mark as the small icon and brand
+orange (`#FFA500`) as the system notification accent. Android controls the
+final tint on each notification surface.
+
 Tapping a run completion or failure notification routes into the matching
 authenticated account, automatically switching to the target workspace if
 needed (including during fast-path startup before remaining memberships finish

@@ -111,6 +111,7 @@ object PushNotificationRenderer {
             }
         return NotificationCompat.Builder(context, CHANNEL_ID_CHAT_RUNS)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(context, R.color.okou_notification_accent))
             .setContentTitle(payload.title)
             .setContentText(payload.body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(payload.body))
