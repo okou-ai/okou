@@ -74,7 +74,6 @@ export function CreateRemoteCredentialDialog({
     >
       <DialogContent
         maxWidth="lg"
-        height={720}
         scrollable={false}
         contentClassName="flex flex-col"
       >
@@ -113,7 +112,7 @@ export function CreateRemoteCredentialDialog({
               >
                 <fieldset
                   disabled={inactive || disabled}
-                  className="grid min-w-0 gap-5"
+                  className="grid min-w-0 gap-4"
                 >
                   {kind === "ssh" ? (
                     <SshCredentialFields
@@ -135,7 +134,11 @@ export function CreateRemoteCredentialDialog({
           })}
         </DialogBody>
         <RemoteDialogFooter>
-          <RemoteCancelButton onClick={close} disabled={pending} />
+          <RemoteCancelButton
+            className="mr-0"
+            onClick={close}
+            disabled={pending}
+          />
           <Button
             type="submit"
             form={`remote-credential-create-${protocol}`}

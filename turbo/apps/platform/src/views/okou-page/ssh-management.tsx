@@ -66,7 +66,7 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { cn } from "@okouai/ui/lib/utils";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Upload } from "lucide-react";
 import {
   Button,
   DialogBody,
@@ -443,10 +443,11 @@ function PrivateKeyFields({
           </div>
           <label
             className={cn(
-              buttonVariants({ variant: "outline", size: "sm" }),
+              buttonVariants({ variant: "quiet", size: "xs" }),
               "has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2",
             )}
           >
+            <Upload size={14} aria-hidden />
             {t(($) => {
               return $.ssh.chooseFile;
             })}
@@ -471,6 +472,7 @@ function PrivateKeyFields({
           aria-describedby="ssh-private-key-help"
           ref={mountPrivateKey}
           name="privateKey"
+          className="resize-none font-mono text-xs placeholder:font-sans placeholder:text-sm"
           placeholder={t(($) => {
             return $.ssh.placeholders.privateKey;
           })}
@@ -507,25 +509,31 @@ function PrivateKeyFields({
           </p>
         )}
       </div>
-      <div className="grid gap-2">
-        <label
-          htmlFor="ssh-passphrase"
-          className="text-sm font-medium text-foreground"
-        >
+      <details
+        onInvalidCapture={(event) => {
+          event.currentTarget.open = true;
+        }}
+      >
+        <summary className="w-fit cursor-default rounded-lg py-1 text-sm text-muted-foreground hover:bg-gray-50 hover:text-foreground">
           {t(($) => {
             return $.ssh.passphrase;
           })}
-        </label>
-        <RemoteSecretInput
-          id="ssh-passphrase"
-          name="passphrase"
-          placeholder={t(($) => {
-            return $.ssh.placeholders.passphrase;
-          })}
-          maxLength={SSH_PASSPHRASE_MAX_LENGTH}
-          autoComplete="new-password"
-        />
-      </div>
+        </summary>
+        <div className="pt-2">
+          <RemoteSecretInput
+            id="ssh-passphrase"
+            name="passphrase"
+            aria-label={t(($) => {
+              return $.ssh.passphrase;
+            })}
+            placeholder={t(($) => {
+              return $.ssh.placeholders.passphrase;
+            })}
+            maxLength={SSH_PASSPHRASE_MAX_LENGTH}
+            autoComplete="new-password"
+          />
+        </div>
+      </details>
     </>
   );
 }
