@@ -100,6 +100,37 @@ test("chat-selection-actions-004 Fork carries the original passage after pointer
   expect(document.querySelector("[aria-keyshortcuts=q]")).toBeNull();
 });
 
+test("quoting part of a displayed formula sends and renders the complete formula", async () => {
+  const tex = String.raw`\frac{42}{x_1}`;
+  const formula = String.raw`\[` + `\n${tex}\n` + String.raw`\]`;
+  const sent = context.mocks.deferred<UserMessageDocument | undefined>();
+  createChatRunFixtures(context).installRunChat({
+    chatEvents: completedConversation(formula),
+    onSendRequest(body) {
+      sent.resolve(body.userMessage);
+    },
+  });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await screen.findByText("42", { selector: "mn" });
+  await selectPassage("42");
+  click(await findButton("Quote"));
+  const note = await screen.findByRole("textbox", {
+    name: "Ask or comment on this quote",
+  });
+  await userEvent.setup({ delay: null }).type(note, "Explain this fraction");
+  click(await findEnabledButton("Send"));
+
+  expect((await sent.promise)?.parts).toContainEqual(
+    expect.objectContaining({ type: "feedback", quote: formula }),
+  );
+  const quote = await screen.findByText(tex, {
+    selector: "blockquote annotation",
+  });
+  const math = quote.closest("math");
+  expect(math?.getAttribute("display")).toBe("block");
+  expect(math?.querySelector("mfrac")?.textContent).toBe("42x1");
+});
+
 test("chat-composer-feedback-selection-001 ArrowDown at the end keeps the next character in the quote note", async () => {
   const passage = "The launch plan has three careful stages.",
     comment = "Keep this review in the quote.";
