@@ -1091,7 +1091,12 @@ const requestedThreadComputerAccess$ = command(
     if (!requestedHostId) {
       return { computerUseHostId: null, cloudBrowserEnabled };
     }
-    if (!explicitHost) {
+    // Installed iOS clients echo the thread's stored host on every send. An
+    // unchanged binding stays sticky instead of being looked up as a new
+    // selection, which Remote Devices rejects for direct hosts. Surface: old
+    // iOS app -> API. Remove the equality check once the iOS client-version
+    // floor excludes builds that echo the stored host.
+    if (!explicitHost || requestedHostId === params.current.computerUseHostId) {
       return { computerUseHostId: requestedHostId, cloudBrowserEnabled: false };
     }
     const [host] = await db

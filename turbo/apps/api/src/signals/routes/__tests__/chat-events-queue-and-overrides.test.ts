@@ -6,6 +6,7 @@ import {
   type ChatEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { cronSteerRunTimeBudgetContract } from "@okouai/api-contracts/contracts/cron";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -36,6 +37,7 @@ import {
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createPublicComputerUseHosts } from "./helpers/public-computer-use-hosts";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { readThreadModelCredits } from "./helpers/public-thread-usage";
@@ -671,6 +673,54 @@ describe("chat-events-identity", () => {
         );
       });
       expect(reconnectedWrite.status).toBe(200);
+    },
+  );
+
+  it(
+    "chat-events-identity-004 keeps an echoed thread host sticky after Remote Devices is enabled",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const hosts = createPublicComputerUseHosts(context);
+      const { actor, owner } = await prepareLimitedFreeActor({
+        openrouterKey: "bdd-openrouter-key",
+        afterRuns: () => {
+          return hosts.cleanup();
+        },
+      });
+      const actorOrgId = actor.orgId;
+      if (!actorOrgId) {
+        throw new Error("Expected organization ID for the chat actor");
+      }
+      const startedHost = await hosts.start(actor, owner.run, {
+        hostName: "Direct Desk Mac",
+      });
+
+      const boundRun = await fixture.sendChatRun(actor, {
+        prompt: "Bind the thread to a direct computer-use host",
+        model: null,
+        computerUseHostId: startedHost.hostId,
+      });
+      const boundExecution = await owner.executionInput(boundRun.runId);
+      await fixture.completeChatRunOk(
+        boundRun.runId,
+        { authorization: `Bearer ${boundExecution.sandboxToken}` },
+        { cliAgentType: "pi", cliAgentSessionId: boundRun.threadId },
+      );
+
+      await updateFeatureSwitchesForUser(
+        context,
+        { userId: actor.userId, orgId: actorOrgId, orgRole: actor.orgRole },
+        { [FeatureSwitchKey.RemoteDevices]: true },
+      );
+
+      // Installed iOS builds resend the thread's stored host with every message.
+      const echoedRun = await fixture.sendChatRun(actor, {
+        threadId: boundRun.threadId,
+        prompt: "Continue from a client that echoes the stored host",
+        computerUseHostId: startedHost.hostId,
+        cloudBrowserEnabled: false,
+      });
+      expect(echoedRun.threadId).toBe(boundRun.threadId);
     },
   );
 });

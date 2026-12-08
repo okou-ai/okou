@@ -109,7 +109,9 @@ public actor ChatCommands {
   }
 
   /// Like Web, a message carries no model settings: the chat's saved model, effort and Fast
-  /// setting apply, and the member default changes only through `saveDefault`.
+  /// setting apply, and the member default changes only through `saveDefault`. It carries
+  /// Computer Use or cloud browser access only for an explicit `computerAccess` choice;
+  /// otherwise the chat keeps its saved access.
   public func send(
     threadID: String, text: String, attachments: [ChatAttachment] = [],
     document: ChatDraftDocument? = nil,
@@ -133,8 +135,6 @@ public actor ChatCommands {
     }
     defer { sendingThreads.remove(threadID) }
 
-    let metadata = try await loadThreadSettings(
-      threadID: threadID)
     let body = SendBody(
       threadId: threadID,
       prompt: prompt.isEmpty
@@ -155,10 +155,7 @@ public actor ChatCommands {
             }),
       hasTextContent: !prompt.isEmpty || document?.hasTextContent == true,
       sourceRunId: sourceRunID,
-      computerAccess: computerAccess
-        ?? ChatComputerAccess(
-          computerUseHostId: metadata.computerUseHostId,
-          cloudBrowserEnabled: metadata.cloudBrowserEnabled))
+      computerAccess: computerAccess)
     do {
       let result: ChatSendResponse = try await client.request(
         "/api/chat/events", method: "POST", body: JSONEncoder().encode(body))
@@ -326,17 +323,6 @@ public actor ChatCommands {
     try await client.data("/api/chat-threads/\(threadID)/rename", method: "POST", body: body)
   }
 
-  private func loadThreadSettings(threadID: String) async throws
-    -> ThreadMetadata
-  {
-    let metadata: ThreadMetadata = try await client.request(
-      "/api/chat-threads/\(threadID)/metadata")
-    guard metadata.id.lowercased() == threadID.lowercased() else {
-      throw APIClientError.incompatibleData
-    }
-    return metadata
-  }
-
   private struct CreateThreadBody: Encodable {
     let clientThreadId: String
     let eventId: String
@@ -372,7 +358,7 @@ public actor ChatCommands {
     let userMessage: ChatDraftDocument
     let hasTextContent: Bool
     let sourceRunId: String?
-    let computerAccess: ChatComputerAccess
+    let computerAccess: ChatComputerAccess?
     enum Keys: String, CodingKey {
       case threadId, prompt, clientEventId, chatThreadSortEventId, userMessage
       case hasTextContent, sourceRunId, computerUseHostId, cloudBrowserEnabled
@@ -386,8 +372,11 @@ public actor ChatCommands {
       try container.encode(userMessage, forKey: .userMessage)
       try container.encode(hasTextContent, forKey: .hasTextContent)
       try container.encodeIfPresent(sourceRunId, forKey: .sourceRunId)
-      try container.encode(computerAccess.computerUseHostId, forKey: .computerUseHostId)
-      try container.encode(computerAccess.cloudBrowserEnabled, forKey: .cloudBrowserEnabled)
+      // An omitted pair keeps the chat's saved access; explicit null clears the host.
+      if let computerAccess {
+        try container.encode(computerAccess.computerUseHostId, forKey: .computerUseHostId)
+        try container.encode(computerAccess.cloudBrowserEnabled, forKey: .cloudBrowserEnabled)
+      }
     }
   }
   private struct InterruptBody: Encodable {

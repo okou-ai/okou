@@ -25,7 +25,9 @@ final class ComputerAuthorizationTests: XCTestCase {
       XCTAssertEqual(input["clientEventId"]?.string, ComputerAuthorizationFixture.requestID)
       XCTAssertEqual(input["chatThreadSortEventId"]?.string, ComputerAuthorizationFixture.requestID)
       XCTAssertEqual(input["prompt"]?.string, "Continue + screenshot")
-      XCTAssertEqual(input["cloudBrowserEnabled"], .bool(kind == .browser))
+      // The approval already saved the chat's access; the continuation does not restate it.
+      XCTAssertNil(input["cloudBrowserEnabled"])
+      XCTAssertNil(input["computerUseHostId"])
       XCTAssertEqual(fixture.state.withLock { $0.grantWrites }, 1)
     }
   }
