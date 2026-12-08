@@ -17,7 +17,7 @@ import { createRouteMocks } from "./helpers/route-test";
 import { createPublicSlackOrgApi } from "./helpers/slack-public-install";
 import {
   postConcurrencyEntitlementsInvoicePaid,
-  postOneTimePurchaseCompleted,
+  postCreditPurchaseInvoicePaid,
   postSubscriptionInvoicePaid,
 } from "./helpers/stripe-billing-webhook";
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
@@ -266,12 +266,10 @@ test("org-delete-billing-012 deletes an organization without paid subscriptions 
 
 test("org-delete-billing-013 does not refund a one-time credit purchase", async () => {
   const workspace = await adminWorkspace();
-  await expect(
-    postOneTimePurchaseCompleted(context.signal, {
-      orgId: workspace.orgId,
-      credits: 100_000,
-    }),
-  ).resolves.toBeTruthy();
+  await postCreditPurchaseInvoicePaid(context.signal, {
+    orgId: workspace.orgId,
+    credits: 100_000,
+  });
 
   const response = await workspace.deleteOrg();
 

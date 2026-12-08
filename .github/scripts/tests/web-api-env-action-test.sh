@@ -264,7 +264,6 @@ BASE_REPO_VARS_JSON="$(jq -cn '{
   OKOU_PUBLIC_ARTIFACTS_BASE_URL: "https://cdn.okou.test",
   OKOU_PUBLIC_HOST_DOMAIN: "okou.app",
   OKOU_HOST_SCHEME: "https",
-  OKOU_ONE_TIME_CAMPAIGN: "test-campaign",
   APNS_KEY_ID: "TESTKEY001",
   APNS_TEAM_ID: "TESTTEAM01",
   R2_STATIC_BUCKET_NAME: "static-releases",
@@ -629,7 +628,6 @@ assert_env_value "$success_env_file" OKOU_PUBLIC_ARTIFACTS_BASE_URL "https://cdn
 assert_env_value "$success_env_file" PUBLIC_ARTIFACT_SHARES_BASE_URL "https://files.sites.vm7.io"
 assert_env_value "$success_env_file" OKOU_PUBLIC_HOST_DOMAIN "okou.app"
 assert_env_value "$success_env_file" OKOU_HOST_SCHEME "https"
-assert_env_value "$success_env_file" OKOU_ONE_TIME_CAMPAIGN "test-campaign"
 assert_env_value "$success_env_file" GMAIL_PUBSUB_TOPIC_NAME ""
 assert_env_value "$success_env_file" GMAIL_PUBSUB_PUSH_AUDIENCE ""
 assert_env_value "$success_env_file" GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL ""

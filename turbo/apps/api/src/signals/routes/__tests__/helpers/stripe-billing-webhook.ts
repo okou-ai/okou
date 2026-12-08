@@ -64,15 +64,6 @@ function configureBillingWebhookEnv(): void {
   mockEnv("OKOU_PRICE_PRO", TEST_PRICE_PRO);
   mockEnv("OKOU_PRICE_TEAM", TEST_PRICE_TEAM);
   mockEnv("OKOU_PRICE_CONCURRENCY", TEST_PRICE_CONCURRENCY);
-  mockEnv(
-    "OKOU_ONE_TIME_CAMPAIGN",
-    JSON.stringify({
-      ZERO100: {
-        priceId: "price_test_zero100",
-        couponId: "coupon_test_zero100",
-      },
-    }),
-  );
   mockOptionalEnv("STRIPE_WEBHOOK_SECRET", STRIPE_WEBHOOK_SECRET);
 }
 
@@ -350,42 +341,6 @@ export async function postCreditPurchaseInvoicePaid(
       },
     },
   });
-}
-
-export async function postOneTimePurchaseCompleted(
-  signal: AbortSignal,
-  args: {
-    readonly orgId: string;
-    readonly credits: number;
-    readonly sessionId?: string;
-  },
-): Promise<boolean> {
-  if (args.credits !== 100_000) {
-    return false;
-  }
-
-  configureBillingWebhookEnv();
-  await postStripeEvent(signal, {
-    type: "checkout.session.completed",
-    data: {
-      object: {
-        id: args.sessionId ?? `cs_zero100_${randomUUID().slice(0, 8)}`,
-        invoice: null,
-        subscription: null,
-        customer: null,
-        mode: "payment",
-        payment_status: "paid",
-        amount_subtotal: 0,
-        amount_total: 0,
-        metadata: {
-          purpose: "one_time_purchase",
-          orgId: args.orgId,
-          campaignKey: "ZERO100",
-        },
-      },
-    },
-  });
-  return true;
 }
 
 /** Reevaluate queued inputs through the production entitlement-change entry. */

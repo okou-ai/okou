@@ -78,7 +78,6 @@ import {
   type StripeWebhookEvent,
 } from "../external/stripe-client";
 import { settle } from "../utils";
-import { getCampaign } from "./one-time-products";
 import {
   checkoutTierConflictMessage,
   checkoutWouldReplaceWithSameOrLowerTier,
@@ -1801,55 +1800,6 @@ const handleAtomGrantInvoicePaid$ = command(
   },
 );
 
-const handleOneTimePurchaseCompleted$ = command(
-  async (
-    { set },
-    session: CheckoutSessionInput,
-    paidAt: Date,
-    signal: AbortSignal,
-  ): Promise<string | null> => {
-    const metadata = session.metadata ?? {};
-    const orgId = metadata.orgId;
-    const campaignKey = metadata.campaignKey;
-
-    if (!orgId || !campaignKey) {
-      L.warn("one_time_purchase missing metadata", {
-        sessionId: session.id,
-        hasOrgId: Boolean(orgId),
-        hasCampaignKey: Boolean(campaignKey),
-      });
-      return null;
-    }
-
-    const campaign = getCampaign(campaignKey);
-    if (!campaign) {
-      L.warn("one_time_purchase unknown campaign; skipping", {
-        sessionId: session.id,
-        campaignKey,
-      });
-      return null;
-    }
-
-    const expiresAt = new Date(
-      paidAt.getTime() + campaign.expiresDays * 24 * 60 * 60 * 1000,
-    );
-
-    await set(
-      grantPurchasedOrgCredits$,
-      {
-        orgId,
-        source: campaign.source,
-        stripeInvoiceId: session.id,
-        amount: campaign.credits,
-        expiresAt,
-      },
-      signal,
-    );
-
-    return orgId;
-  },
-);
-
 const handleCreditPurchaseCompleted$ = command(
   async (
     { set },
@@ -1906,36 +1856,6 @@ const handleCreditPurchaseCompleted$ = command(
     );
 
     return orgId;
-  },
-);
-
-const handlePaidCheckoutPurpose$ = command(
-  async (
-    { set },
-    session: CheckoutSessionInput,
-    purpose: "one_time_purchase",
-    paidAt: Date,
-    signal: AbortSignal,
-  ): Promise<PaidWebhookOutcome> => {
-    if (session.metadata?.purpose !== purpose) {
-      return { handled: false, drainOrgId: null };
-    }
-
-    if (session.payment_status !== "paid") {
-      L.debug(`${purpose} checkout completed before payment settled`, {
-        sessionId: session.id,
-        paymentStatus: session.payment_status ?? null,
-      });
-      return { handled: true, drainOrgId: null };
-    }
-
-    const drainOrgId = await set(
-      handleOneTimePurchaseCompleted$,
-      session,
-      paidAt,
-      signal,
-    );
-    return { handled: true, drainOrgId };
   },
 );
 
@@ -3332,23 +3252,6 @@ const handleCheckoutCompleted$ = command(
         paymentStatus: session.payment_status ?? null,
       });
       return { drainOrgId: null, orgIds: [] };
-    }
-
-    const oneTimePurchaseResult = await set(
-      handlePaidCheckoutPurpose$,
-      session,
-      "one_time_purchase",
-      paidAt,
-      signal,
-    );
-    if (oneTimePurchaseResult.handled) {
-      return {
-        drainOrgId: oneTimePurchaseResult.drainOrgId,
-        orgIds:
-          oneTimePurchaseResult.drainOrgId === null
-            ? []
-            : [oneTimePurchaseResult.drainOrgId],
-      };
     }
 
     if (session.metadata?.purpose === CONCURRENCY_SUBSCRIPTION_PURPOSE) {

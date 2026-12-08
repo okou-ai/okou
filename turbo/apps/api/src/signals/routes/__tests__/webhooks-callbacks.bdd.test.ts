@@ -1851,75 +1851,38 @@ describe("webhooks-callbacks.bdd", () => {
     webhooks.configureStripeBillingEnv();
     const baseline = (await billing.readBillingStatus(member)).credits;
 
-    const campaignSessionId = stripeId("cs_zero");
+    const expiry45Iso = new Date(startMs + 45 * DAY_MS).toISOString();
+    const checkout = {
+      id: stripeId("cs_legacy_credit"),
+      mode: "payment",
+      invoice: null,
+      subscription: null,
+      customer: null,
+      amount_total: 10_000,
+      metadata: {
+        purpose: "credit_purchase",
+        orgId,
+        creditsAmountMode: "amount_total",
+        creditsExpiresAt: expiry45Iso,
+      },
+    };
     await webhooks.postStripeEvent(
       stripeEvent("checkout.session.completed", {
-        id: campaignSessionId,
-        mode: "payment",
+        ...checkout,
         payment_status: "unpaid",
-        invoice: null,
-        subscription: null,
-        customer: null,
-        amount_subtotal: 0,
-        amount_total: 0,
-        metadata: {
-          purpose: "one_time_purchase",
-          orgId,
-          campaignKey: "ZERO100",
-        },
       }),
       [200],
     );
     expect((await billing.readBillingStatus(member)).credits).toBe(baseline);
-
     await webhooks.postStripeEvent(
       stripeEvent("checkout.session.async_payment_succeeded", {
-        id: campaignSessionId,
-        mode: "payment",
+        ...checkout,
         payment_status: "paid",
-        invoice: null,
-        subscription: null,
-        customer: null,
-        amount_subtotal: 0,
-        amount_total: 0,
-        metadata: {
-          purpose: "one_time_purchase",
-          orgId,
-          campaignKey: "ZERO100",
-        },
-      }),
-      [200],
-    );
-    const afterAsync = await billing.readBillingStatus(member);
-    expect(afterAsync.credits).toBe(baseline + 100_000);
-    expect(afterAsync.creditGrants).toContainEqual(
-      expect.objectContaining({
-        source: "one_time_purchase",
-        amount: 100_000,
-      }),
-    );
-
-    const expiry45Iso = new Date(startMs + 45 * DAY_MS).toISOString();
-    await webhooks.postStripeEvent(
-      stripeEvent("checkout.session.completed", {
-        id: stripeId("cs_legacy_credit"),
-        mode: "payment",
-        payment_status: "paid",
-        invoice: null,
-        subscription: null,
-        customer: null,
-        amount_total: 10_000,
-        metadata: {
-          purpose: "credit_purchase",
-          orgId,
-          creditsAmountMode: "amount_total",
-          creditsExpiresAt: expiry45Iso,
-        },
       }),
       [200],
     );
     const afterLegacy = await billing.readBillingStatus(member);
-    expect(afterLegacy.credits).toBe(baseline + 200_000);
+    expect(afterLegacy.credits).toBe(baseline + 100_000);
     expect(afterLegacy.creditGrants).toContainEqual(
       expect.objectContaining({
         source: "credit_purchase",
@@ -1949,7 +1912,7 @@ describe("webhooks-callbacks.bdd", () => {
       [200],
     );
     expect((await billing.readBillingStatus(member)).credits).toBe(
-      baseline + 200_000,
+      baseline + 100_000,
     );
 
     await webhooks.postStripeEvent(
@@ -1968,7 +1931,7 @@ describe("webhooks-callbacks.bdd", () => {
       [200],
     );
     const afterInvoice = await billing.readBillingStatus(member);
-    expect(afterInvoice.credits).toBe(baseline + 300_000);
+    expect(afterInvoice.credits).toBe(baseline + 200_000);
     expect(afterInvoice.creditGrants).toContainEqual(
       expect.objectContaining({
         source: "credit_purchase",

@@ -537,7 +537,6 @@ runs:
           PRICE_CUSTOM_CREDITS
           PRICE_CUSTOM_CREDIT_UNIT
           PRICE_CONCURRENCY
-          ONE_TIME_CAMPAIGN
         )
         for suffix in "${okou_price_var_suffixes[@]}"; do
           add_var "OKOU_${suffix}" "OKOU_${suffix}"
