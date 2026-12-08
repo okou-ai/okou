@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
@@ -10,6 +11,7 @@ import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SendRequest
+import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.historyEventWire
@@ -23,8 +25,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -149,8 +153,106 @@ class ConversationMotionRouteTest {
         }
     }
 
-    private fun open(initialRows: Int) {
+    @Test
+    fun growingFirstReplyKeepsItsTopAndPlacesTheStatusOnTheSameFrame() {
+        open(initialRows = 1, running = true)
+        val footer =
+            compose.onNodeWithText(compose.activity.getString(R.string.conversation_replying))
+        val opening = "Opening paragraph"
+        compose.mainClock.autoAdvance = false
+        try {
+            streamChunk(0, opening)
+            val body = compose.onNodeWithText(opening)
+            val enteringTop = body.getUnclippedBoundsInRoot().top
+            val firstStatus = footer.getUnclippedBoundsInRoot()
+            compose.mainClock.advanceTimeBy(224)
+            assertTrue(enteringTop > body.getUnclippedBoundsInRoot().top)
+            assertEquals(firstStatus, footer.getUnclippedBoundsInRoot())
+
+            val reply = row(2)
+            val steadyTop = reply.getUnclippedBoundsInRoot().top
+            for (index in 1L..2L) {
+                val oldStatusTop = footer.getUnclippedBoundsInRoot().top
+                val paragraph = "Next paragraph $index"
+                streamChunk(index, "\n\n$paragraph", visibleText = paragraph)
+                assertEquals(steadyTop, reply.getUnclippedBoundsInRoot().top)
+                val grownStatus = footer.getUnclippedBoundsInRoot()
+                assertTrue(grownStatus.top > oldStatusTop)
+                compose.mainClock.advanceTimeByFrame()
+                assertEquals(steadyTop, reply.getUnclippedBoundsInRoot().top)
+                assertEquals(grownStatus, footer.getUnclippedBoundsInRoot())
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun streamGrowthFollowsTheEndAndPreservesAnOlderReadingPosition() {
+        open(initialRows = 10, running = true)
+        val footer =
+            compose.onNodeWithText(compose.activity.getString(R.string.conversation_replying))
+        compose.mainClock.autoAdvance = false
+        try {
+            streamChunk(0, "Opening paragraph")
+            compose.mainClock.advanceTimeBy(224)
+            val atEnd = footer.getUnclippedBoundsInRoot()
+            streamChunk(1, "\n\nMore output", visibleText = "More output")
+            compose.onNodeWithText("More output").assertIsDisplayed()
+            assertEquals(atEnd, footer.getUnclippedBoundsInRoot())
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+
+        compose.onNodeWithTag("conversation").performScrollToIndex(6)
+        val anchor = row(7).assertIsDisplayed()
+        val oldPosition = anchor.getUnclippedBoundsInRoot()
+        streamChunk(2, "\n\nOutput below the viewport", visibleText = null)
+        compose.waitUntil(5_000) {
+            compose.runOnIdle {
+                latestControls
+                    ?.output
+                    ?.messages
+                    ?.singleOrNull()
+                    ?.blocks
+                    ?.singleOrNull()
+                    ?.text
+                    ?.endsWith("Output below the viewport") == true
+            }
+        }
+        assertEquals(oldPosition, anchor.getUnclippedBoundsInRoot())
+    }
+
+    private fun streamChunk(index: Long, text: String, visibleText: String? = text) {
+        compose.runOnIdle {
+            val output = model.output
+            output.receive(
+                checkNotNull(output.target.value),
+                RunOutputSignal.Delta(
+                    SessionOutputDelta(
+                        CHAT_PERSONAL,
+                        HISTORY_RUN,
+                        eventId(service.promptSequence + 1),
+                        "stream-event",
+                        CHAT_DATE,
+                        index,
+                        text,
+                    ),
+                ),
+            )
+        }
+        if (visibleText != null) {
+            compose.waitUntil(5_000) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.onAllNodes(hasText(visibleText)).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+    }
+
+    private fun open(initialRows: Int, running: Boolean = false) {
         service.count = initialRows
+        if (running) service.promptSequence = initialRows
         cache = ChatCacheStore(compose.activity.application, temporary.newFolder())
         val identity = WorkspaceIdentity("https://fixture.example", "user", "session", "workspace")
         lease = cache.open(identity) { true }
@@ -242,6 +344,7 @@ class ConversationMotionRouteTest {
 
     private class HistoryService : RunControlService {
         @Volatile var count = 0
+        var promptSequence = 0
 
         override suspend fun sendControl(request: SendRequest): AcceptedInput =
             error("No control write expected")
@@ -254,13 +357,18 @@ class ConversationMotionRouteTest {
         override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
             val rows =
                 ((cursor.seqId.toInt() + 1)..count).map { sequence ->
+                    val prompt = sequence == promptSequence
                     HistoryEvent.decode(
                         historyEventWire(
                             id = eventId(sequence),
                             seq = sequence.toLong(),
                             thread = threadId,
-                            payload = """{"content":"Reply number $sequence"}""",
-                            run = null,
+                            type = if (prompt) "input.prompt" else "output.message",
+                            payload =
+                                if (prompt)
+                                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Input"}]}}"""
+                                else """{"content":"Reply number $sequence"}""",
+                            run = HISTORY_RUN.takeIf { prompt },
                         ),
                     )
                 }
