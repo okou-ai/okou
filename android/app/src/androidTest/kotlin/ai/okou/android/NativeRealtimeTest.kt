@@ -42,6 +42,7 @@ import java.util.concurrent.atomic.AtomicReference
 import java.util.regex.Pattern
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -55,6 +56,10 @@ import org.junit.runners.model.MultipleFailureException
 
 @RunWith(AndroidJUnit4::class)
 class NativeRealtimeTest {
+    companion object {
+        var probeAttempt = -1
+    }
+
     @Test
     fun foregroundReconnectRefreshesCanonicalConversationWithoutLosingNativeDraft() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -74,7 +79,9 @@ class NativeRealtimeTest {
         val journal = ComposerJournalStore(app, directory)
         val fixture = ChatListApiFixture()
         val followupPrompt = "Review the release."
+        val followupRelease = CountDownLatch(if (probeAttempt >= 10) 1 else 0)
         fixture.followup = { request ->
+            check(followupRelease.await(10, java.util.concurrent.TimeUnit.SECONDS))
             val key =
                 Json.parseToJsonElement(request.body.clone().readUtf8())
                     .jsonObject
@@ -220,6 +227,17 @@ class NativeRealtimeTest {
             }
             device.awaitChatList(app)
             scenario.onActivity {
+                val original = it.window.callback
+                it.window.callback =
+                    object : android.view.Window.Callback by original {
+                        override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+                            android.util.Log.i(
+                                "FollowupProbe",
+                                "attempt=$probeAttempt; action=${event.actionMasked}; x=${event.x}; y=${event.y}; ime=${ViewCompat.getRootWindowInsets(it.window.decorView)?.getInsets(WindowInsetsCompat.Type.ime())}",
+                            )
+                            return original.dispatchTouchEvent(event)
+                        }
+                    }
                 val ready =
                     checkNotNull(
                         ViewModelProvider(it)[SessionModel::class.java].uiState.value.ready,
@@ -228,6 +246,14 @@ class NativeRealtimeTest {
                 chatJob = ready.chats.viewModelScope.coroutineContext[Job]
                 chats = ready.chats
                 composer = ready.composer
+                ready.composer.viewModelScope.launch {
+                    ready.composer.uiState.collect { state ->
+                        android.util.Log.i(
+                            "FollowupProbe",
+                            "attempt=$probeAttempt; modelLength=${state.entry(target).text.length}; persistence=${state.persistence}; sync=${state.sync(target)}",
+                        )
+                    }
+                }
                 controls = ready.controls
             }
             condition { chats?.uiState?.value?.threads?.any { it.id == CHAT_PERSONAL } == true }
@@ -250,12 +276,86 @@ class NativeRealtimeTest {
             editor.text = "Keep this draft"
             ime(true)
             val expectedDraft = "Keep this draft\n$followupPrompt"
+            followupRelease.countDown()
+            text(followupPrompt)
+            if (probeAttempt % 10 >= 5 || probeAttempt >= 20) {
+                val drawn = CountDownLatch(1)
+                scenario.onActivity {
+                    val decor = it.window.decorView
+                    decor.viewTreeObserver.addOnDrawListener(
+                        object : android.view.ViewTreeObserver.OnDrawListener {
+                            override fun onDraw() {
+                                drawn.countDown()
+                            }
+                        },
+                    )
+                    decor.invalidate()
+                }
+                check(drawn.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                instrumentation.waitForIdleSync()
+            }
             step = "Tap the follow-up in the reply footer"
-            text(followupPrompt).click()
+            android.util.Log.i(
+                "FollowupProbe",
+                "attempt=$probeAttempt; before label=${text(followupPrompt).visibleBounds}; editor=${device.findObject(By.pkg(app.packageName).clazz("android.widget.EditText"))?.visibleBounds}",
+            )
+            if (probeAttempt >= 20) {
+                val bounds = text(followupPrompt).visibleBounds
+                val entered = CountDownLatch(1)
+                val release = CountDownLatch(1)
+                try {
+                    if (probeAttempt < 25) {
+                        scenario.onActivity {
+                            it.window.decorView.post {
+                                entered.countDown()
+                                check(release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                            }
+                        }
+                        check(entered.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                    }
+                    val downTime = android.os.SystemClock.uptimeMillis()
+                    for (action in
+                        listOf(
+                            android.view.MotionEvent.ACTION_DOWN,
+                            android.view.MotionEvent.ACTION_UP,
+                        )) {
+                        val event =
+                            android.view.MotionEvent.obtain(
+                                downTime,
+                                android.os.SystemClock.uptimeMillis(),
+                                action,
+                                bounds.exactCenterX(),
+                                bounds.exactCenterY(),
+                                0,
+                            )
+                        event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                        try {
+                            check(
+                                instrumentation.uiAutomation.injectInputEvent(
+                                    event,
+                                    probeAttempt >= 25,
+                                ),
+                            )
+                        } finally {
+                            event.recycle()
+                        }
+                    }
+                } finally {
+                    release.countDown()
+                }
+            } else text(followupPrompt).click()
             condition("The suggestion fills a new line and focuses the draft") {
                 val input =
                     device.findObject(By.pkg(app.packageName).clazz("android.widget.EditText"))
                 input?.text == expectedDraft && input.isFocused
+            }
+            if (probeAttempt >= 0) {
+                android.util.Log.i(
+                    "FollowupProbe",
+                    "attempt=$probeAttempt; native success; modelLength=${composer?.uiState?.value?.entry(target)?.text?.length}",
+                )
+                if (probeAttempt == 29) ScreenshotCapture.capture("followup-probe.png")
+                return
             }
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             ime(false)
@@ -688,6 +788,7 @@ class NativeRealtimeTest {
                 error.addSuppressed(diagnostic)
             }
         } finally {
+            followupRelease.countDown()
             controlResponse.countDown()
             for (cleanup in
                 listOf<() -> Unit>(
@@ -719,6 +820,7 @@ class NativeRealtimeTest {
             } catch (error: Throwable) {
                 failures += error
             }
+            if (probeAttempt >= 0) MultipleFailureException.assertEmpty(failures)
         }
         MultipleFailureException.assertEmpty(failures)
     }

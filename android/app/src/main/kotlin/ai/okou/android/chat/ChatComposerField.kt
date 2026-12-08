@@ -482,11 +482,19 @@ internal fun ChatComposerField(
         }
     }
     LaunchedEffect(target, followup, hasDraft) {
+        android.util.Log.i(
+            "FollowupProbe",
+            "effect followup=${followup != null}; hasDraft=$hasDraft; editorLength=${latestInput.value.text.length}; modelLength=${state.entry(target).text.length}",
+        )
         if (followup == null || !hasDraft) return@LaunchedEffect
         val editor = latestInput
         val updated = insertConversationFollowup(editor.value.text, followup)
         editor.edit(updated)
         if (updated.text != editor.value.text) model.edit(target, updated.text)
+        android.util.Log.i(
+            "FollowupProbe",
+            "inserted modelLength=${model.uiState.value.entry(target).text.length}",
+        )
         onFollowupInserted()
         editorFocus.requestFocus()
     }
@@ -657,6 +665,10 @@ internal fun ChatComposerField(
                         BasicTextField(
                             value = input.value,
                             onValueChange = {
+                                android.util.Log.i(
+                                    "FollowupProbe",
+                                    "native edit length=${it.text.length}; composition=${it.composition}; previousLength=${input.value.text.length}",
+                                )
                                 // A retiring field can clear its selection while focus moves.
                                 if (editingEnabled && shortWindow == currentShortWindow) {
                                     if (input.edit(it)) model.edit(target, it.text)
