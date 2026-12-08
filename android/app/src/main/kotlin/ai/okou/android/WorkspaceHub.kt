@@ -109,6 +109,8 @@ internal fun WorkspaceHubPane(
     onSelectConnectorConnectedOnly: (Boolean) -> Unit,
     onSelectConnectorCategory: (String?) -> Unit,
     onSelectConnectorItem: (ConnectorEntry) -> Unit,
+    listPaneWidth: Int? = null,
+    searchExpansion: () -> Float = { 1f },
 ) {
     val remote = workspaceSearch?.results?.collectAsStateWithLifecycle()?.value
     val allKeyword =
@@ -238,6 +240,8 @@ internal fun WorkspaceHubPane(
         actionErrors = actionErrors,
         trailingFilter = trailingFilter,
         startupRecovery = startupRecovery,
+        listPaneWidth = listPaneWidth,
+        searchExpansion = searchExpansion,
         artifactsTab = { clearQuery, fallbackFocus ->
             val refreshSnackbar =
                 rememberArtifactRefreshFeedback(

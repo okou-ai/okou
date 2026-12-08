@@ -22,6 +22,7 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerTopInset
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
+import ai.okou.android.chat.ChatListMotionEasing
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
@@ -137,6 +138,8 @@ import ai.okou.android.workflows.WorkflowModel
 import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -2853,10 +2856,11 @@ internal fun OkouApp(
             }
         }
     val listToolbar =
-        @Composable {
+        @Composable { searchExpansion: () -> Float ->
             WorkspaceListToolbar(
                 widthDp = window.width,
                 listWidth = listWidth,
+                searchExpansion = searchExpansion,
                 avatar = workspaceAvatar,
                 searchFocus = searchEntryFocus,
                 onSearchFocusChanged = { searchEntryFocused = it },
@@ -2951,20 +2955,18 @@ internal fun OkouApp(
                 }
             },
             topBar = {
-                if (!showingFind && codeVisit == null && !compactForYouEditor) {
-                    if (settings == null && listWidth == null && showList && !searchActive) {
-                        Box(Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets)) {
-                            listToolbar()
-                        }
-                    } else if (
-                        settings != null ||
+                if (
+                    !showingFind &&
+                        codeVisit == null &&
+                        !compactForYouEditor &&
+                        (settings != null ||
                             listWidth == null &&
+                                !showList &&
                                 !searchActive &&
                                 resourcesId == null &&
-                                inlineArtifactLink == null
-                    ) {
-                        detailBar()
-                    }
+                                inlineArtifactLink == null)
+                ) {
+                    detailBar()
                 }
             },
         ) { insets ->
@@ -3010,8 +3012,24 @@ internal fun OkouApp(
                                 listModifier,
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
+                                val searchExpansion =
+                                    animateFloatAsState(
+                                        targetValue = if (searchActive) 1f else 0f,
+                                        animationSpec = tween(250, easing = ChatListMotionEasing),
+                                        label = "Workspace search expansion",
+                                    )
+                                val showHomeToolbar =
+                                    if (listWidth != null) showChatList
+                                    else
+                                        !searchActive &&
+                                            !showingFind &&
+                                            codeVisit == null &&
+                                            !compactForYouEditor
+                                if (showHomeToolbar) listToolbar { searchExpansion.value }
                                 if (searchActive) {
                                     WorkspaceHubPane(
+                                        listPaneWidth = listWidth,
+                                        searchExpansion = { searchExpansion.value },
                                         listState = listState,
                                         listOwner = listOwner,
                                         chats = chats,
@@ -3338,7 +3356,6 @@ internal fun OkouApp(
                                         shareEpoch = shareEpoch,
                                         startupRecovery = startupRecovery,
                                         snackbar = snackbar,
-                                        listToolbar = listToolbar,
                                         onOpenChat = {
                                             if (target != WorkspaceTarget.Chat(it.id))
                                                 leaveWorkflowChat()

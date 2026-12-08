@@ -100,15 +100,15 @@ class WorkspaceSearchScreenTest {
 
         val bar = compose.onNodeWithTag("chat_search_bar")
         val barBounds = bar.getUnclippedBoundsInRoot()
-        assertEquals(16.dp, barBounds.left)
+        assertEquals(12.dp + 48.dp + 8.dp, barBounds.left)
         assertEquals(400.dp - 16.dp, barBounds.right)
-        assertEquals(56.dp, barBounds.bottom - barBounds.top)
+        assertEquals(48.dp, barBounds.bottom - barBounds.top)
         val field = compose.onNodeWithTag("chat_search_query")
         val bounds = field.getUnclippedBoundsInRoot()
-        assertEquals(56.dp, bounds.bottom - bounds.top)
+        assertEquals(barBounds, bounds)
         val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
         fun assertSurface() {
-            val pixels = field.captureToImage().toPixelMap()
+            val pixels = bar.captureToImage().toPixelMap()
             assertEquals(colors.surfaceContainerHigh.toArgb(), pixels[pixels.width / 2, 0].toArgb())
         }
         assertSurface()
@@ -121,11 +121,10 @@ class WorkspaceSearchScreenTest {
 
         val back = compose.onNodeWithContentDescription("Back").assertIsDisplayed()
         val backBounds = back.getUnclippedBoundsInRoot()
-        assertTrue(backBounds.left >= barBounds.left && backBounds.right <= bounds.left)
+        assertTrue(backBounds.left >= 12.dp && backBounds.right <= barBounds.left - 8.dp)
         compose.onNodeWithContentDescription("Clear search").performClick()
         val emptyBounds = field.assertIsFocused().getUnclippedBoundsInRoot()
-        assertEquals(barBounds.left + 52.dp, emptyBounds.left)
-        assertEquals(barBounds.right - 4.dp, emptyBounds.right)
+        assertEquals(barBounds, emptyBounds)
         back.performClick()
         assertTrue(closed)
     }

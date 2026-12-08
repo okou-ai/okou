@@ -2,7 +2,8 @@
 
 ## Home toolbar
 
-The chat list is workspace home on phones and wide windows. Place the
+The chat list is workspace home on phones and wide windows. Center its toolbar
+within the pane with a 720dp width cap. Place the
 [workspace avatar](workspace.md#workspace-identity-and-switching) at the
 start, then the [shared search bar](../shared/components.md#search-bars-and-filters)
 using the remaining width, then two separate action slots. Use the [app bar
@@ -17,7 +18,7 @@ insets and icon targets](../shared/layout-and-navigation.md#app-bars).
   with its own focus and accessible name `Search workspace`. Use one line.
   At less than five base-font units of text space, shorten the prompt to
   `Search`. At less than two units, center the search icon. Keep the full
-  accessible name. Workspace search opens with the integrated search pill
+  accessible name. Workspace search opens with the expanding search field
   described in [workspace search](#workspace-search).
 - Place [For You](for-you.md#inbox-entry) in the scrolling Inbox directly
   below the home toolbar before Projects and chat rows. Do not add a
@@ -332,12 +333,18 @@ normal sync after feedback retires.
 ## Workspace search
 
 Workspace search is the unified omnibox hub for workspace search and tool
-browsing (Chats, Messages, Artifacts, Workflows, and Connectors). Open the
-integrated 56dp-minimum [shared search
-pill](../shared/components.md#search-bars-and-filters) (with leading Back and
-trailing Clear `IconButton`s, 16dp horizontal outer margin, 8dp top and 4dp
-bottom padding inside the 720dp content cap). Opening from the Home search pill
-starts on `All` with input focus and the IME open; opening from contextual
+browsing (Chats, Messages, Artifacts, Workflows, and Connectors). Use the same
+720dp-capped toolbar frame and [font-scaled 48dp-minimum search
+field](../shared/components.md#search-bars-and-filters) as Home. Back replaces
+the workspace avatar in the leading slot. Clear appears inside the input when
+it contains text. Keep the field's leading edge, top, and height fixed through
+the page transition. As the list actions leave, expand the trailing edge to
+16dp from the column end. Back to Home contracts the field from its current
+width to the list entry with the same 250ms standard easing. Mirror the
+direction in RTL and honor the system animation scale.
+
+Opening from the Home search pill starts on `All` with input focus and the IME
+open; opening from contextual
 `Manage connectors` starts on `Connectors` with input unfocused and the IME
 hidden. Update the input placeholder to match the selected category (`Search
 workspace`, `Search chats`, `Search messages`, `Search artifacts`, `Search
@@ -491,6 +498,10 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   retained name. Resubmit that name in the same editor. Cover both a check
   that finds the created Project and a safe replay of the original request.
   Verify one Project in each case.
+- Open workspace search from the chat list on a phone and in the wide start
+  pane. Compare the field bounds at rest and midway through opening and Back.
+  Check the fixed leading edge, top and height, the returning list position,
+  the RTL direction and immediate settling at zero animation scale.
 - Search with local and remote results across all five result domains, a
   failed group, blank-query local-only `All`, and no results. Switch across all
   six omnibox categories, exercise IME dismissal on non-`Messages` chip taps,

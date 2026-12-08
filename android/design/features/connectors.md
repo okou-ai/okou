@@ -12,7 +12,7 @@ Restore keyboard focus to the originating row when available. Use the
 [shared tool directory](../shared/components.md#tool-directory-and-actions)
 and [catalog cache](../shared/state-and-feedback.md#catalog-memory-cache).
 
-Use the shared integrated search pill for service and account search, and host
+Use the shared workspace search field for service and account search, and host
 both scope (`All` / `Connected only`) and service category (`Any category` +
 sorted categories, separated by a divider) inside the trailing `filter_list`
 `WorkspaceMenu` on the category strip. Place the filter `IconButton` (24dp icon

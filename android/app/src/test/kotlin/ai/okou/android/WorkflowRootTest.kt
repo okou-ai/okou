@@ -368,7 +368,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
         val searchBar = compose.onNodeWithTag("chat_search_bar").getUnclippedBoundsInRoot()
         val newLabel =
             compose.onNodeWithText("New", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertEquals(720.dp - 32.dp, searchBar.width)
+        assertEquals(720.dp - 32.dp - 48.dp - 8.dp, searchBar.width)
         assertEquals(searchBar.right, newLabel.right)
     }
 
@@ -757,7 +757,8 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
             loading.assertIsDisplayed()
             val barBounds = searchBar.getUnclippedBoundsInRoot()
             val loadingBounds = loading.getUnclippedBoundsInRoot()
-            assertEquals(16.dp, barBounds.left - loadingBounds.left)
+            assertEquals(0.dp, loadingBounds.left)
+            assertEquals(412.dp, loadingBounds.right)
             assertEquals(16.dp, loadingBounds.right - barBounds.right)
         } finally {
             compose.mainClock.autoAdvance = true
@@ -989,7 +990,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val row = compose.onNodeWithTag("workflow_row_$WORKFLOW_RELEASE").getUnclippedBoundsInRoot()
         assertTrue(row.bottom - row.top >= 80.dp)
         val barBounds = searchBar.getUnclippedBoundsInRoot()
-        assertEquals(barBounds.left, row.left)
+        assertEquals(16.dp, row.left)
         assertEquals(barBounds.right, row.right)
         assertEquals(barBounds.right, newTextBounds.right)
         selectScope("Workspace shared")

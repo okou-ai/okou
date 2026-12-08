@@ -13,17 +13,20 @@ import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceSearchBackButton
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
+import ai.okou.android.WorkspaceSearchToolbar
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.artifactVisit
 import ai.okou.android.artifacts.label
 import ai.okou.android.connectors.ConnectorDirectoryStatus
+import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.observeReturnFocus
 import ai.okou.android.rememberContentReadFeedbackAfter
 import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.ChatSearchState
+import ai.okou.android.workspaceSearchControlHeight
 import ai.okou.android.workspaceSearchFocusOutline
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceSegmentedRowPadding
@@ -43,6 +46,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -143,6 +147,8 @@ internal fun WorkspaceSearchScreen(
     actionErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
     trailingFilter: (@Composable (onMenuOpened: () -> Unit) -> Unit)? = null,
     startupRecovery: (@Composable () -> Unit)? = null,
+    listPaneWidth: Int? = null,
+    searchExpansion: () -> Float = { 1f },
     artifactsTab: @Composable (clearQuery: () -> Unit, fallbackFocus: FocusRequester) -> Unit =
         { _, _ ->
         },
@@ -246,23 +252,34 @@ internal fun WorkspaceSearchScreen(
             .testTag("chat_search"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(contentWidth.padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 4.dp)) {
-            WorkspaceSearchInput(
-                state = search.input,
-                label = searchLabel,
-                onClear = clearQuery,
-                leadingAction = { WorkspaceSearchBackButton(onClose) },
-                containerModifier = Modifier.testTag("chat_search_bar"),
-                enabled = inputEnabled,
-                modifier =
-                    Modifier.focusRequester(inputFocus)
-                        .onFocusChanged {
-                            inputFocused = it.isFocused
-                            if (it.isFocused) onInputFocusGained()
-                        }
-                        .testTag("chat_search_query"),
-            )
-        }
+        WorkspaceSearchToolbar(
+            widthDp = currentWindowSizeDp().width,
+            listWidth = listPaneWidth,
+            expansion = searchExpansion,
+            leading = {
+                Box(Modifier.size(workspaceSearchControlHeight()), Alignment.Center) {
+                    WorkspaceSearchBackButton(onClose)
+                }
+            },
+            field = { modifier ->
+                Box(modifier.testTag("chat_search_bar")) {
+                    WorkspaceSearchInput(
+                        state = search.input,
+                        label = searchLabel,
+                        onClear = clearQuery,
+                        enabled = inputEnabled,
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .focusRequester(inputFocus)
+                                .onFocusChanged {
+                                    inputFocused = it.isFocused
+                                    if (it.isFocused) onInputFocusGained()
+                                }
+                                .testTag("chat_search_query"),
+                    )
+                }
+            },
+        )
         Row(
             contentWidth.padding(end = if (trailingFilter != null) 12.dp else 0.dp),
             horizontalArrangement =

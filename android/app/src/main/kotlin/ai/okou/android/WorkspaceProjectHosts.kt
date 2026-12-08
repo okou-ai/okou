@@ -112,7 +112,6 @@ internal fun WorkspaceChatListPane(
     shareEpoch: Int,
     startupRecovery: (@Composable () -> Unit)?,
     snackbar: SnackbarHostState,
-    listToolbar: @Composable () -> Unit,
     onOpenChat: (ConfirmedChat) -> Unit,
     onOpenProvisionalChat: (ProvisionalChat) -> Unit,
     onRowAction: (String, ChatRowAction) -> Boolean,
@@ -123,7 +122,6 @@ internal fun WorkspaceChatListPane(
     onNewChat: (String?) -> Unit,
     onOpenForYou: () -> Unit,
 ) {
-    if (wide) listToolbar()
     val observed = listState.value
     val pendingProjectChildren by
         remember(composerInput) {

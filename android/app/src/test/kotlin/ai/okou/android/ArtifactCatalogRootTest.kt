@@ -411,7 +411,7 @@ internal class ArtifactCatalogReturnRootTest : ArtifactCatalogRootTestFixture() 
             category.assertIsDisplayed().assertIsSelected()
             compose
                 .onNode(
-                    hasContentDescription("Back") and hasAnyAncestor(hasTestTag("chat_search_bar")),
+                    hasContentDescription("Back") and hasAnyAncestor(hasTestTag("chat_search")),
                 )
                 .performClick()
             entry.assertIsDisplayed().assertIsFocused()
@@ -949,7 +949,7 @@ internal class ArtifactCatalogReadRootTest : ArtifactCatalogRootTestFixture() {
             assertTrue(skeletons.fetchSemanticsNodes().isNotEmpty())
             val search = compose.onNodeWithTag("chat_search_bar").getUnclippedBoundsInRoot()
             val placeholder = skeletons[0].getUnclippedBoundsInRoot()
-            assertEquals(search.left, placeholder.left)
+            assertEquals(16.dp, placeholder.left)
             assertEquals(search.right, placeholder.right)
 
             compose.onNodeWithTag("artifact_type_filter").performClick()

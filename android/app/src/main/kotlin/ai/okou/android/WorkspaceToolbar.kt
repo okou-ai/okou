@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -54,6 +56,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -87,6 +90,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -99,6 +103,8 @@ private val searchFieldEdge = 12.dp
 private val searchIconSize = 20.dp
 private val searchIconGap = 8.dp
 private val menuIconSlot = 24.dp
+private val toolbarSearchGap = 8.dp
+private val toolbarActionWidth = 100.dp
 
 @Composable internal fun workspaceSearchTextStyle() = MaterialTheme.typography.bodyLarge
 
@@ -119,9 +125,10 @@ private fun workspaceIntegratedSearchControlHeight(): Dp {
 }
 
 @Composable
-private fun WorkspaceSearchToolbar(
+internal fun WorkspaceSearchToolbar(
     widthDp: Int,
     listWidth: Int?,
+    expansion: () -> Float,
     leading: @Composable () -> Unit,
     field: @Composable (Modifier) -> Unit,
     actions: (@Composable () -> Unit)? = null,
@@ -133,22 +140,35 @@ private fun WorkspaceSearchToolbar(
             widthDp < 360 -> 8.dp
             else -> 12.dp
         }
+    val homeEndSpace = toolbarSearchGap + toolbarActionWidth + inset
+    val endSpace = lerp(homeEndSpace, 16.dp, expansion())
     Row(
-        Modifier.fillMaxWidth()
+        Modifier.widthIn(max = 720.dp)
+            .fillMaxWidth()
             .heightIn(min = TopAppBarDefaults.TopAppBarExpandedHeight)
-            .padding(horizontal = inset, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(start = inset, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading()
+        Spacer(Modifier.width(toolbarSearchGap))
         field(Modifier.weight(1f))
-        if (actions != null) {
-            Row(
-                Modifier.widthIn(min = 100.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
+        if (actions == null) {
+            Spacer(Modifier.width(endSpace))
+        } else {
+            Box(
+                Modifier.width(endSpace)
+                    .then(if (endSpace < homeEndSpace) Modifier.clipToBounds() else Modifier),
+                contentAlignment = Alignment.CenterEnd,
             ) {
-                actions()
+                Row(
+                    Modifier.wrapContentWidth(Alignment.End, unbounded = true)
+                        .width(homeEndSpace)
+                        .padding(start = toolbarSearchGap, end = inset),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    actions()
+                }
             }
         }
     }
@@ -213,6 +233,7 @@ internal fun WorkspaceSearchField(
 internal fun WorkspaceListToolbar(
     widthDp: Int,
     listWidth: Int?,
+    searchExpansion: () -> Float,
     avatar: (@Composable () -> Unit)?,
     searchFocus: FocusRequester,
     onSearchFocusChanged: (Boolean) -> Unit,
@@ -221,8 +242,9 @@ internal fun WorkspaceListToolbar(
 ) {
     val label = stringResource(R.string.chat_search_workspace)
     WorkspaceSearchToolbar(
-        widthDp,
-        listWidth,
+        widthDp = widthDp,
+        listWidth = listWidth,
+        expansion = searchExpansion,
         leading = {
             Box(Modifier.size(workspaceSearchControlHeight()).testTag("workspace_search_leading")) {
                 if (avatar == null) {

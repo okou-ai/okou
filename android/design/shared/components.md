@@ -180,11 +180,12 @@ chat](../features/connectors.md#connectors-in-chat)) as flat transparent
 ## Search bars and filters
 
 Use the Material 3 `SearchBar` appearance for search and its normal focus
-behavior. The home search bar and reference-panel search inputs use the larger
+behavior. The home and workspace search fields and reference-panel inputs use the larger
 of 48dp and the dp equivalent of the scaled 24sp line height plus 16dp, a
 radius of half the resulting height, 12dp inner horizontal padding, a 20dp
-search icon, and an 8dp gap to the 16/24sp text. Full-page search destinations
-(Workspace Search hub and Find messages) use an integrated search pill with a
+search icon, and an 8dp gap to the 16/24sp text. The [workspace search
+hub](../features/inbox.md#workspace-search) places Back in the toolbar's leading
+slot. Find messages uses an integrated search pill with a
 minimum height of the larger of 56dp and the scaled 24sp line height plus 16dp,
 inset 16dp horizontally from the content column, with 4dp leading padding
 around the 48 × 48dp Back `IconButton`, a 4dp gap to the 16/24sp text, and
@@ -223,9 +224,9 @@ filter into view outside the edge fade.
 Workflow, connector, and artifact catalogs live inside the
 [workspace search](../features/inbox.md#workspace-search) omnibox hub. Their
 rows and loading placeholders use 16dp-inset segmented [list rows](#list-rows)
-within the hub's 720dp content width cap so outer card edges align flush with
-the 16dp-inset integrated search pill, the leading chip start edge, and the
-trailing filter button's 40dp visual edge, while row media tiles sit at 32dp
+within the hub's 720dp content width cap. Cards align with the leading chip
+start edge and share their trailing edge with the expanded search field and
+the trailing filter button's 40dp visual edge. Row media tiles sit at 32dp
 from the column edge. Align group headings with the 16dp card start edge, using
 8dp top and 8dp bottom padding on a leading heading (0dp bottom padding when a
 trailing 48dp `New` or `View all` `TextButton` supplies clearance) and 12dp top
