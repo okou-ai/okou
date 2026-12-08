@@ -38,10 +38,7 @@ import {
   remoteDeviceDirectory$,
   selectedRemoteDeviceId$,
 } from "../../signals/remote-devices.ts";
-import {
-  VncHostEditNotices,
-  VncHostEditSecurity,
-} from "./vnc-management.tsx";
+import { VncHostEditNotices, VncHostEditSecurity } from "./vnc-management.tsx";
 import { useTranslation } from "react-i18next";
 import { Button, DialogBody } from "@okouai/ui";
 import {

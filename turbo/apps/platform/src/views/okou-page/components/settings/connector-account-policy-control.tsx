@@ -123,7 +123,10 @@ function FullWidthAccessSelect({
   readonly status: string;
   readonly visibleDuration: string | null;
   readonly selectedValue: ConnectorAccountPolicyChoice | null;
-  readonly options: readonly (readonly [ConnectorAccountPolicyChoice, string])[];
+  readonly options: readonly (readonly [
+    ConnectorAccountPolicyChoice,
+    string,
+  ])[];
   readonly deny: string;
   readonly pending: boolean;
   readonly onChange: (choice: ConnectorAccountPolicyChoice) => void;

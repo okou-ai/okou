@@ -375,7 +375,7 @@ test("Detached native editing preserves both trust layers and requires explicit 
 
   await waitFor(() => {
     expect(
-      screen.queryByRole("dialog", { name: desktop.displayName }),
+      screen.queryByRole("dialog", { name: detached.displayName }),
     ).not.toBeInTheDocument();
   });
   expect(

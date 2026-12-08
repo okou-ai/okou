@@ -1,4 +1,3 @@
-import { remoteMenuItem } from "./connector-page-test-helpers.ts";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -104,7 +103,8 @@ test("connectors-ssh-005 an in-use SSH gateway explains how to change the depend
       await screen.findByRole("listitem", { name: "VNC gateway" }),
     ),
   );
-  click(await remoteMenuItem("VNC gateway", "Delete connection"));
+  const editor = await screen.findByRole("dialog", { name: "VNC gateway" });
+  click(await findFastControl("button", "Delete connection", editor));
   const dialog = await screen.findByRole("dialog", {
     name: "Delete connection",
   });

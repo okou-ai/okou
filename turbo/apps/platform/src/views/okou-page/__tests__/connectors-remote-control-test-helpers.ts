@@ -1,3 +1,4 @@
+import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-remote-access";
 import {
   cloudflareAccessContract,
   type ScopedCloudflareAccessConfig,
@@ -128,5 +129,26 @@ export function mockRemoteInventory(
   context.mocks.api(cloudflareAccessContract.list, ({ respond }) => {
     return respond(200, { configs: [...inventory.cloudflare] });
   });
+  context.mocks.api(
+    chatRemoteAccessContract.listHostDefaults,
+    ({ respond }) => {
+      return respond(200, {
+        ssh: inventory.ssh.map((host) => {
+          return {
+            connectionId: host.id,
+            displayName: host.displayName,
+            defaultEnabled: false,
+          };
+        }),
+        vnc: inventory.vnc.map((host) => {
+          return {
+            connectionId: host.id,
+            displayName: host.displayName,
+            defaultEnabled: false,
+          };
+        }),
+      });
+    },
+  );
   return inventory;
 }

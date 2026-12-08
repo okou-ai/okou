@@ -9,7 +9,7 @@ import {
 import type { SshCredentialResponse } from "@okouai/api-contracts/contracts/ssh-credentials";
 import type { TailscaleConfig } from "@okouai/api-contracts/contracts/tailscale";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 
@@ -243,6 +243,10 @@ test("A saved Tailscale host retains its port, credential and learned key during
 
   click(getConnectorAction("button", "Save"));
 
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+  click(await findFastControl("link", /Release box/));
   await expect(
     screen.findByRole("heading", { name: "Release box", level: 2 }),
   ).resolves.toBeInTheDocument();
@@ -450,18 +454,19 @@ test.each([
 
     click(getConnectorAction("button", "Rebind SSH host"));
 
-    const name = await screen.findByLabelText(/^Connection name/);
+    const rebind = await screen.findByRole("dialog", { name: "Edit host" });
+    const name = await within(rebind).findByLabelText(/^Connection name/);
     expect(name).toHaveValue("Build box");
     for (const [label, value] of Object.entries(shown)) {
-      expect(screen.getByLabelText(label)).toHaveValue(value);
+      expect(within(rebind).getByLabelText(label)).toHaveValue(value);
     }
     for (const label of hidden) {
-      expect(screen.getByLabelText(label)).not.toBeVisible();
+      expect(within(rebind).getByLabelText(label)).not.toBeVisible();
     }
-    expect(getConnectorAction("button", "Save")).toBeDisabled();
+    expect(getConnectorAction("button", "Save", rebind)).toBeDisabled();
 
     await choose(network.selector, network.option);
 
-    expect(getConnectorAction("button", "Save")).toBeEnabled();
+    expect(getConnectorAction("button", "Save", rebind)).toBeEnabled();
   },
 );

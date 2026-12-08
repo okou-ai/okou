@@ -1587,10 +1587,7 @@ function VncPasswordInput({
   return (
     <div className="grid content-start gap-2 text-sm">
       <div
-        className={cn(
-          "flex min-h-7 items-center gap-1",
-          compact && "min-h-7",
-        )}
+        className={cn("flex min-h-7 items-center gap-1", compact && "min-h-7")}
       >
         <label
           htmlFor="vnc-password"

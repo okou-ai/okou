@@ -1,5 +1,9 @@
-import type { RemoteDeviceConnectionKind } from "@okouai/api-contracts/contracts/remote-devices";
+import type {
+  RemoteDeviceConnection,
+  RemoteDeviceConnectionKind,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import { authenticatedSessionKey$ } from "./auth.ts";
+import { moveRemoteDeviceConnection$ } from "./remote-devices.ts";
 import { onRef, resetSignal } from "./utils.ts";
 import {
   closeSshDialog$,
@@ -238,6 +242,31 @@ export const closeRemoteResource$ = command(({ get, set }) => {
   }
   set(updateSearchParams$, params);
 });
+export const moveRemoteResourceConnection$ = command(
+  async (
+    { get, set },
+    connection: Pick<RemoteDeviceConnection, "id" | "kind">,
+    sourceId: string,
+    deviceId: string,
+    signal: AbortSignal,
+  ) => {
+    const before = get(searchParams$);
+    await set(
+      moveRemoteDeviceConnection$,
+      connection,
+      sourceId,
+      deviceId,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (get(searchParams$) !== before && !get(remoteResource$)) {
+      set(pendingDeviceConnectionAction$, null);
+      set(directConnectionEditorRequest$, null);
+      set(closeSshDialog$);
+      set(closeVncDialog$);
+    }
+  },
+);
 export const remoteNetworkPage$ = computed((get) => {
   const location = get(remoteNetworkLocation$);
   return location?.provider === "add"

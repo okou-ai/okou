@@ -312,11 +312,11 @@ function GuidedSshAdvancedFields({
       })}
     >
       <label className="grid gap-2">
-          <span className="text-sm font-medium text-foreground">
-            {t(($) => {
-              return $.ssh.port;
-            })}
-          </span>
+        <span className="text-sm font-medium text-foreground">
+          {t(($) => {
+            return $.ssh.port;
+          })}
+        </span>
         <Input
           name="port"
           type="number"
@@ -896,7 +896,10 @@ function CredentialSelection({ disabled }: { readonly disabled: boolean }) {
       aria-labelledby="ssh-login-heading"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id="ssh-login-heading" className="text-sm font-semibold text-foreground">
+        <h3
+          id="ssh-login-heading"
+          className="text-sm font-semibold text-foreground"
+        >
           {t(($) => {
             return $.remoteControlSetup.loginHeading;
           })}
@@ -1033,7 +1036,9 @@ function useDialogCopy(dialog: SshDialogState | null, inline: boolean) {
   if (inline && dialog?.kind === "edit" && dialog.connection) {
     const owner = devices?.find((device) => {
       return device.connections.some((connection) => {
-        return connection.kind === "ssh" && connection.id === dialog.connection?.id;
+        return (
+          connection.kind === "ssh" && connection.id === dialog.connection?.id
+        );
       });
     });
     const label = t(($) => {

@@ -33,9 +33,9 @@ async function connectionDialog(name: string) {
 }
 async function expectConnectionName(name: string) {
   const details = await connectionDialog(name);
-  await expect(details.findByLabelText(/^Connection name/)).resolves.toHaveValue(
-    name,
-  );
+  await expect(
+    details.findByLabelText(/^Connection name/),
+  ).resolves.toHaveValue(name);
 }
 function login() {
   return {

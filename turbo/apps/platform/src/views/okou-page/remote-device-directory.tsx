@@ -410,8 +410,8 @@ function RemoteDeviceConnectionRow({
         </span>
       </span>
       {highlighted && (
-        <Badge className="shrink-0 bg-gray-50 text-xs font-medium text-muted-foreground">
-          <CheckCircle2 size={12} aria-hidden />
+        <Badge className="shrink-0 text-xs font-medium text-muted-foreground">
+          <CheckCircle2 aria-hidden />
           {t(($) => {
             return $.remoteDevices.connectionAddedBadge;
           })}

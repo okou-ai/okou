@@ -40,10 +40,10 @@ import { permissionGrantExpiryText } from "../../signals/permission-allow/permis
 import {
   deviceAccessAllowed,
   composerRemoteDeviceClock$,
-  moveRemoteDeviceConnection$,
   remoteDeviceDirectory$,
 } from "../../signals/remote-devices.ts";
 import {
+  moveRemoteResourceConnection$,
   openDeviceConnectionAction$,
   sshCloudflareConfigId,
   type RemoteConnectionEditor,
@@ -255,7 +255,7 @@ function ConnectionMenu({
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
-  const [moving, move] = useLoadableSet(moveRemoteDeviceConnection$);
+  const [moving, move] = useLoadableSet(moveRemoteResourceConnection$);
   const busy = moving.state === "loading";
   const canMove = moveFrom && moveFrom.destinations.length > 0;
   if (!canMove && !children) {
@@ -343,7 +343,7 @@ function MoveConnectionButton({
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
-  const [moving, move] = useLoadableSet(moveRemoteDeviceConnection$);
+  const [moving, move] = useLoadableSet(moveRemoteResourceConnection$);
   const busy = moving.state === "loading";
   if (moveFrom.destinations.length === 0) {
     return null;

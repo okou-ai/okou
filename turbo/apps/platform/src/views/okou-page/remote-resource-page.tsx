@@ -40,7 +40,11 @@ import {
   saveRemoteTailscale$,
   saveRemoteCloudflare$,
 } from "../../signals/remote-resource-detail.ts";
-import { openSshDialog$, sshConnections$, sshDialog$ } from "../../signals/ssh.ts";
+import {
+  openSshDialog$,
+  sshConnections$,
+  sshDialog$,
+} from "../../signals/ssh.ts";
 import { vncConnections$, vncDialog$ } from "../../signals/vnc.ts";
 import { tailscaleConfigs$ } from "../../signals/tailscale.ts";
 import { cloudflareAccessConfigs$ } from "../../signals/cloudflare-access.ts";
@@ -398,8 +402,10 @@ function useDirectConnectionState() {
 }
 
 function DirectConnectionPage({
+  onReturn,
   onDismiss,
 }: {
+  readonly onReturn?: () => void;
   readonly onDismiss?: () => void;
 }) {
   const close = useSet(closeRemoteResource$);
@@ -418,30 +424,31 @@ function DirectConnectionPage({
     state,
     ready,
   } = view;
+  if (activeDialog) {
+    return (
+      <DirectConnectionDialog
+        isSsh={isSsh}
+        resetHost={activeDialog.kind === "reset" ? sshHost : null}
+        onClose={onReturn ?? close}
+        onDismiss={onDismiss}
+      />
+    );
+  }
   const mountKey =
     ready && host
-      ? `${resource.kind}:${host.id}:${activeDialog ? "open" : "idle"}`
+      ? `${resource.kind}:${host.id}:ready`
       : `${resource.kind}:${resource.id}:loading`;
   return (
     <div
       className="contents"
       key={mountKey}
-      ref={ready && !activeDialog && !editorFailed ? mountEditor : undefined}
+      ref={ready ? mountEditor : undefined}
     >
-      {activeDialog ? (
-        <DirectConnectionDialog
-          isSsh={isSsh}
-          resetHost={activeDialog.kind === "reset" ? sshHost : null}
-          onClose={close}
-          onDismiss={onDismiss}
-        />
-      ) : (
-        <DirectConnectionFallback
-          state={editorFailed ? "hasError" : state}
-          hasHost={Boolean(host)}
-          onClose={onDismiss ?? close}
-        />
-      )}
+      <DirectConnectionFallback
+        state={editorFailed ? "hasError" : state}
+        hasHost={Boolean(host)}
+        onClose={onDismiss ?? close}
+      />
     </div>
   );
 }
@@ -449,8 +456,16 @@ function DirectConnectionPage({
 export function RemoteResourcePage() {
   const standard = useLastResolved(privateNetworkSettingsEnabled$);
   const returnNetwork = useGet(searchParams$).has("returnNetwork");
+  const backConnection = useSet(backPrivateNetworkConnection$);
   const dismissConnection = useSet(closePrivateNetworkConnection$);
+  const signal = useGet(pageSignal$);
   const onDismiss = standard && returnNetwork ? dismissConnection : undefined;
+  const onReturn =
+    standard && returnNetwork
+      ? () => {
+          detach(backConnection(signal), Reason.DomCallback);
+        }
+      : undefined;
   const resource = useGet(remoteResource$);
   const sessionKey = useGet(authenticatedSessionKey$);
   const devicesEnabled = useLastResolved(remoteDevicesEnabled$);
@@ -474,7 +489,7 @@ export function RemoteResourcePage() {
     >
       <div className="contents" ref={mountAction}>
         {connection ? (
-          <DirectConnectionPage onDismiss={onDismiss} />
+          <DirectConnectionPage onReturn={onReturn} onDismiss={onDismiss} />
         ) : (
           <RemoteResourceSummary />
         )}

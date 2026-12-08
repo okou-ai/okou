@@ -13,6 +13,10 @@ import {
   findFastControl,
   queryFastControl,
 } from "./chat-message-experience-test-helpers.ts";
+import {
+  mockRemoteInventory,
+  sshHost,
+} from "./connectors-remote-control-test-helpers.ts";
 
 const context = testContext();
 const { installMessageExperienceChat } =
@@ -491,9 +495,7 @@ test("device access changes after choosing a duration and can be denied in devic
     expect(allow).toHaveFocus();
   });
   await user.click(allow);
-  await user.click(
-    await screen.findByRole("option", { name: "Allow for 1h" }),
-  );
+  await user.click(await screen.findByRole("option", { name: "Allow for 1h" }));
   const granted = await within(detail).findByRole("combobox", {
     name: /Build Mac access, Allow/,
   });
@@ -699,4 +701,95 @@ test("a temporary grant expires while the chat device panel is open", async () =
   await expect(
     findFastControl("button", /Remote devices.*0 authorized/),
   ).resolves.toBeVisible();
+});
+
+test("moving an SSH connection from its direct edit footer closes the editor before subsequent VNC setup", async () => {
+  enableRemoteDevices();
+  const host = sshHost(9, "Build SSH");
+  mockRemoteInventory(context, { ssh: [host] });
+  const targetId = "b0000000-0000-4000-8000-000000000009";
+  let devices = [
+    {
+      id: deviceId,
+      displayName: "Source Mac",
+      accessAllowed: false,
+      accessExpiresAt: null,
+      connections: [
+        {
+          kind: "ssh" as const,
+          id: host.id,
+          displayName: host.displayName,
+          lastSeenAt: null,
+          sshDependencyIds: [],
+        },
+      ],
+    },
+    {
+      id: targetId,
+      displayName: "Destination Linux",
+      accessAllowed: false,
+      accessExpiresAt: null,
+      connections: [],
+    },
+  ];
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices });
+  });
+  context.mocks.api(
+    remoteDevicesContract.moveConnection,
+    ({ params, respond }) => {
+      const moved = devices
+        .flatMap((item) => {
+          return item.connections;
+        })
+        .find((item) => {
+          return item.kind === params.kind && item.id === params.connectionId;
+        });
+      devices = devices.map((item) => {
+        const remaining = item.connections.filter((connection) => {
+          return !(
+            connection.kind === params.kind &&
+            connection.id === params.connectionId
+          );
+        });
+        return item.id === params.deviceId && moved
+          ? { ...item, connections: [...remaining, moved] }
+          : { ...item, connections: remaining };
+      });
+      return respond(204);
+    },
+  );
+
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&remoteDevice=${deviceId}&remoteResource=ssh:${host.id}`,
+  });
+  const editor = await screen.findByRole("dialog", { name: host.displayName });
+  const moveButton = await findFastControl("button", "Move to device", editor);
+  const user = userEvent.setup({ delay: null });
+  await user.click(moveButton);
+  const moveDialog = await screen.findByRole("dialog", {
+    name: `Move ${host.displayName} to another device`,
+  });
+  click(await findFastControl("button", "Move connection", moveDialog));
+
+  const destination = await screen.findByRole("dialog", {
+    name: "Destination Linux",
+  });
+  await expect(
+    findFastControl("link", /Build SSH/, destination),
+  ).resolves.toBeInTheDocument();
+
+  await user.click(
+    await findFastControl("button", "Add connection", destination),
+  );
+  await user.click(
+    await findFastControl("menuitem", /^VNC/, await screen.findByRole("menu")),
+  );
+  await expect(
+    screen.findByRole("heading", { name: "Choose a VNC login method" }),
+  ).resolves.toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", { name: "Edit host" }),
+  ).not.toBeInTheDocument();
 });

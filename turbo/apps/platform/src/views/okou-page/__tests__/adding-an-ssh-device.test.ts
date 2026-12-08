@@ -272,7 +272,7 @@ test("remote-control-guided-setup-039 A direct SSH device keeps its name, passwo
   const editor = await screen.findByRole("dialog", { name: "Editing station" });
   click(within(editor).getByText("Connection settings"));
   await expect(
-    within(editor).findByLabelText(/Device address|Host/),
+    within(editor).findByLabelText(/Public hostname or IP address/),
   ).resolves.toHaveValue("studio.example.test");
   expect(within(editor).getByLabelText("Port")).toHaveValue(22);
 });
