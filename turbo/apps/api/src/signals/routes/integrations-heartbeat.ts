@@ -17,7 +17,7 @@ import {
 import type { RouteEntry } from "../route-entry";
 import { createAgentPhoneQueuedDelivery } from "../services/agentphone-queued-launch-context.service";
 import { sendAgentPhoneRunTyping } from "../services/agentphone-run-typing.service";
-import { loadDiscordQueuedDelivery$ } from "../services/discord-queued-launch-context.service";
+import { loadDiscordDeliveryTarget$ } from "../services/discord-queued-launch-context.service";
 import { scheduleDiscordRunTyping$ } from "../services/discord-run-typing.service";
 import { createTelegramQueuedDelivery } from "../services/telegram-queued-launch-context.service";
 import { loadWechatQueuedDelivery$ } from "../services/wechat-context.service";
@@ -133,7 +133,7 @@ const refreshIntegrationHeartbeat$ = command(
         return true;
       }
       case "discord": {
-        const target = await set(loadDiscordQueuedDelivery$, source, signal);
+        const target = await set(loadDiscordDeliveryTarget$, source, signal);
         signal.throwIfAborted();
         if (!target) {
           return false;

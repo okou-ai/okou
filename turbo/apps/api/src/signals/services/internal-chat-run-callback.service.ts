@@ -17,7 +17,10 @@ import {
   dispatchConfiguredChatRunFinishedEvent$,
   dispatchProjectRecall$,
 } from "./chat-run-finished-event-dispatch.service";
-import { loadDiscordQueuedDelivery$ } from "./discord-queued-launch-context.service";
+import {
+  loadDiscordDeliveryTarget$,
+  loadDiscordQueuedDelivery$,
+} from "./discord-queued-launch-context.service";
 import { scheduleDiscordRunTyping$ } from "./discord-run-typing.service";
 import {
   deliverAgentPhoneChatAdmissionFailure$,
@@ -1729,6 +1732,7 @@ const processTerminalChatRun$ = command(
               userId: chatThread.userId,
               contextType: inputContextType,
               ...(inputContextId ? { contextId: inputContextId } : {}),
+              phase: "terminal",
             },
             signal,
           );
@@ -1802,6 +1806,7 @@ const loadChannelForChatEvent$ = command(
       readonly userId: string;
       readonly contextType: string | null;
       readonly contextId?: string;
+      readonly phase: "queued-rejection" | "terminal";
     },
     signal: AbortSignal,
   ): Promise<QueuedAdmissionFailureChannel | undefined> => {
@@ -1840,7 +1845,13 @@ const loadChannelForChatEvent$ = command(
         return target ? { ...delivery, kind: "Teams", target } : undefined;
       }
       case "discord": {
-        const target = await set(loadDiscordQueuedDelivery$, source, signal);
+        const target = await set(
+          head.phase === "terminal"
+            ? loadDiscordDeliveryTarget$
+            : loadDiscordQueuedDelivery$,
+          source,
+          signal,
+        );
         signal.throwIfAborted();
         return target ? { ...delivery, kind: "Discord", target } : undefined;
       }
@@ -1880,7 +1891,11 @@ export const deliverQueuedPromptRejection$ = command(
   ): Promise<void> => {
     const channel =
       target.kind === "source"
-        ? await set(loadChannelForChatEvent$, target.head, signal)
+        ? await set(
+            loadChannelForChatEvent$,
+            { ...target.head, phase: "queued-rejection" },
+            signal,
+          )
         : target.channel;
     if (channel) {
       await set(
