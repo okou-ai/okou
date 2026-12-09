@@ -77,9 +77,10 @@ Use confirmed, delivered model annotations to compare consecutive distinct
 Runs. Omit the first Run, follow-ups sharing a Run, rejected inputs and messages
 still sending or queued without a claimed Run. Do not guess a model from the
 composer for an unconfirmed message. If a historical Run has no recorded model,
-do not infer a change across that unknown selection. Treat Auto aliases as one
-selection. Resolve display names from the workspace catalog, keep `Auto` as
-`Auto`, and retain the model identifier when its catalog name is unavailable.
+do not infer a change across that unknown selection. Treat the built-in model
+identifiers `auto` and `okou-1.0` as one selection and display it as `Okou`.
+For other models, use the workspace catalog name or retain the model identifier
+if its name is unavailable.
 Reuse loaded names across chats. Opening chat options refreshes the catalog,
 joining an in-flight read or retrying after a failed lookup.
 
@@ -111,8 +112,11 @@ appears, changes or disappears, including a pending input's confirmed delivery.
 #### Model-change acceptance
 
 - Verify first Run, same-Run steer, consecutive model/fast/Ultrafast changes,
-  Auto aliases and an unannotated historical Run. Check a trigger source below
-  the notice and above its original bubble.
+  and an unannotated historical Run. Check a trigger source below the notice
+  and above its original bubble.
+- Compare consecutive Runs with `auto` and `okou-1.0` at the same speed.
+  Verify that the alias change shows no notice. Switch from a specific model
+  to the built-in model in standard mode and verify `Model changed to Okou`.
 - Hold a model save during a live Run: the next-Run notice changes immediately.
   Switch back and reject the save separately; the notice disappears and a
   rejected save shows the shared failure Snackbar. Verify terminal hiding.
