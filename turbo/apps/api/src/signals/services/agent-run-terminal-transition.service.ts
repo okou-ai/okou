@@ -32,6 +32,10 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
+import {
+  nullableDriverValueDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import { notFound, runNotCancellable } from "../../lib/error";
 import { now, nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
@@ -129,10 +133,19 @@ const runCompletionFields = {
   chatThreadId: agentRuns.chatThreadId,
   failureReason: agentRuns.failureReason,
   sessionId: agentRuns.frameworkSessionId,
+  framework:
+    sql`COALESCE(${agentRuns.framework}, ${agentRuns.launchSnapshot}->>'framework')`
+      .mapWith(nullableDriverValueDecoder(pgTextDecoder))
+      .as("resolved_framework"),
+  triggerSource: agentRuns.triggerSource,
   modelProvider: agentRuns.modelProvider,
   modelRuntimeProvider: agentRuns.modelRuntimeProvider,
   modelRuntimeModel: agentRuns.modelRuntimeModel,
   selectedModel: agentRuns.selectedModel,
+  runnerHostname: agentRuns.runnerHostname,
+  runnerId: agentRuns.runnerId,
+  runnerHeartbeatGeneration: agentRuns.runnerHeartbeatGeneration,
+  sandboxStartupPath: agentRuns.sandboxStartupPath,
   startedAt: agentRuns.startedAt,
 } as const;
 

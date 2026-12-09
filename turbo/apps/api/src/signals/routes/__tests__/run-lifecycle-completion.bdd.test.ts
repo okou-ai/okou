@@ -14,6 +14,7 @@ import { personalModelProvidersMainContract } from "@okouai/api-contracts/contra
 import { runnerRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import { runsCancelContract } from "@okouai/api-contracts/contracts/run-routes";
+import { runnersRunStartupContract } from "@okouai/api-contracts/contracts/runner-startup";
 import {
   runnersHeartbeatContract,
   type ExecutionContext,
@@ -52,6 +53,7 @@ import { cliAuthRoutes } from "../cli-auth";
 import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersRoutes } from "../runners";
+import { runnersStartupRoutes } from "../runners-startup";
 import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
@@ -135,6 +137,10 @@ const runsCancelApi = setupApp({
   context,
   routes: runsCancelRoutes,
 })(runsCancelContract);
+const runnersStartupApi = setupApp({
+  context,
+  routes: runnersStartupRoutes,
+})(runnersRunStartupContract);
 const webhooksAgentCompleteApi = setupApp({
   context,
   routes: webhooksAgentCompleteRoutes,
@@ -219,7 +225,7 @@ function captureRunContextIngest({
     token,
     context(runId: string) {
       return records.filter((record) => {
-        return record.runId === runId && record.recordType === undefined;
+        return record.runId === runId && record.recordType === "run-dispatch";
       });
     },
     async completions(runId: string) {
@@ -1079,6 +1085,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           orgId: setup.actor.orgId,
           chatThreadId: first.threadId,
           failureReason: "unknown",
+          framework: "claude-code",
+          triggerSource: "web",
+          runnerHostname: expect.any(String),
+          runnerId: expect.any(String),
+          runnerHeartbeatGeneration: 1,
+          sandboxStartupPath: null,
           startedAt: expect.any(String),
         },
       ]);
@@ -1232,7 +1244,13 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           orgId: setup.actor.orgId,
           chatThreadId: launched.threadId,
           failureReason: null,
+          framework: "claude-code",
+          triggerSource: "web",
           selectedModel: CLAUDE_MODEL,
+          runnerHostname: expect.any(String),
+          runnerId: expect.any(String),
+          runnerHeartbeatGeneration: 1,
+          sandboxStartupPath: null,
           startedAt: expect.any(String),
         },
       ]);
@@ -1284,7 +1302,13 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           chatThreadId: launched.threadId,
           failureReason: "unknown",
           sessionId: null,
+          framework: "claude-code",
+          triggerSource: "web",
           selectedModel: CLAUDE_MODEL,
+          runnerHostname: expect.any(String),
+          runnerId: expect.any(String),
+          runnerHeartbeatGeneration: 1,
+          sandboxStartupPath: null,
           startedAt: expect.any(String),
         },
       ]);
@@ -1299,15 +1323,21 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       const objects = installInMemoryStorageObjects();
       const ingest = captureRunContextIngest();
 
+      const promptPreviewExpected = `Write memory and report telemetry ${"a".repeat(205)}🧪`;
       const launched = await setup.launchChatRun({
-        prompt: "Write memory and report telemetry",
+        prompt: `${promptPreviewExpected}-truncated-tail`,
         model: CLAUDE_MODEL,
       });
       expect(ingest.context(launched.runId)).toContainEqual(
         expect.objectContaining({
+          recordType: "run-dispatch",
           orgId: setup.actor.orgId,
           chatThreadId: launched.threadId,
           triggerSource: "web",
+          framework: "claude-code",
+          modelProvider: "claude-code-oauth-token",
+          selectedModel: CLAUDE_MODEL,
+          promptPreview: promptPreviewExpected,
         }),
       );
       const memory = launched.execution.startupInputs.memory;
@@ -1317,6 +1347,15 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
       const headers = sandboxHeaders(launched.execution.sandboxToken);
       const timestamp = nowDate().toISOString();
+
+      await accept(
+        runnersStartupApi.setStartup({
+          headers,
+          params: { runId: launched.runId },
+          body: { sandboxStartupPath: "home" },
+        }),
+        [204],
+      );
 
       const configuredTelemetry = await accept(
         webhooksAgentTelemetryApi.send({
@@ -1330,6 +1369,13 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
                 action_type: "storage_commit",
                 duration_ms: 12,
                 success: true,
+              },
+              {
+                ts: timestamp,
+                action_type: "agent_execute",
+                duration_ms: 42,
+                success: false,
+                error: "exit status 1",
               },
             ],
           },
@@ -1528,10 +1574,16 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           orgId: setup.actor.orgId,
           chatThreadId: launched.threadId,
           failureReason: null,
+          framework: "claude-code",
+          triggerSource: "web",
           modelProvider: "claude-code-oauth-token",
           modelRuntimeProvider: "claude-code-oauth-token",
           modelRuntimeModel: CLAUDE_MODEL,
           selectedModel: CLAUDE_MODEL,
+          runnerHostname: expect.any(String),
+          runnerId: expect.any(String),
+          runnerHeartbeatGeneration: 1,
+          sandboxStartupPath: "home",
           sessionId: completionBody.completion.cliAgentSessionId,
           startedAt: expect.any(String),
         },
