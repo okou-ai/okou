@@ -30,6 +30,10 @@ import {
   notifyQueuedComputerUseCommand$,
 } from "../services/computer-use.service";
 import { remoteDeviceAllowed } from "../services/remote-device-access";
+import {
+  listActiveWorkspaces$,
+  upsertWorkspace$,
+} from "../services/workspace.service";
 import type { RouteEntry } from "../route-entry";
 
 const RECENT_WORKSPACES_LIMIT = 20;
@@ -45,34 +49,6 @@ const deviceAccessRequired = Object.freeze({
     }),
   }),
 });
-
-export const workspaceDesktopConnectionExists$ = command(
-  async (
-    { get },
-    params: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectionId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    signal.throwIfAborted();
-    const [host] = await get(db$)
-      .select({ id: computerUseHosts.id })
-      .from(computerUseHosts)
-      .where(
-        and(
-          eq(computerUseHosts.id, params.connectionId),
-          eq(computerUseHosts.orgId, params.orgId),
-          eq(computerUseHosts.userId, params.userId),
-          isNull(computerUseHosts.revokedAt),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    return host !== undefined;
-  },
-);
 
 const getWorkspaceInner$ = computed(async (get) => {
   const auth = get(organizationAuthContext$);
@@ -117,19 +93,22 @@ const updateWorkspaceInner$ = command(
     }
 
     const nextWorkspace = body.data.workspace;
+    let nextWorkspaceId: string | null = null;
     if (nextWorkspace !== null) {
-      const connectionExists = await set(
-        workspaceDesktopConnectionExists$,
+      const upserted = await set(
+        upsertWorkspace$,
         {
           orgId: auth.orgId,
           userId: auth.userId,
           connectionId: nextWorkspace.connectionId,
+          path: nextWorkspace.path,
         },
         signal,
       );
-      if (!connectionExists) {
+      if (upserted.status === "connection_not_found") {
         return notFound("Desktop connection not found");
       }
+      nextWorkspaceId = upserted.workspace.id;
     }
 
     const updatedAt = nowDate();
@@ -141,6 +120,7 @@ const updateWorkspaceInner$ = command(
         threadId: params.id,
         set: {
           workspace: nextWorkspace,
+          workspaceId: nextWorkspaceId,
           updatedAt,
         },
         event: {
@@ -170,58 +150,88 @@ const updateWorkspaceInner$ = command(
   },
 );
 
-const listRecentWorkspacesInner$ = computed(async (get) => {
-  const auth = get(organizationAuthContext$);
-  const rows = await get(db$)
-    .select({
-      workspace: chatThreads.workspace,
-    })
-    .from(chatThreads)
-    .innerJoin(
-      computerUseHosts,
-      and(
-        eq(
-          computerUseHosts.id,
-          sql`(${chatThreads.workspace} ->> 'connectionId')::uuid`,
+const listRecentWorkspacesInner$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    const auth = get(organizationAuthContext$);
+    const activeWorkspaces = await set(
+      listActiveWorkspaces$,
+      { orgId: auth.orgId, userId: auth.userId },
+      signal,
+    );
+    signal.throwIfAborted();
+
+    const seen = new Set<string>();
+    const workspaces: ChatThreadWorkspace[] = [];
+    for (const workspace of activeWorkspaces) {
+      const key = `${workspace.connectionId}\0${workspace.path}`;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      workspaces.push({
+        connectionId: workspace.connectionId,
+        path: workspace.path,
+      });
+      if (workspaces.length >= RECENT_WORKSPACES_LIMIT) {
+        return {
+          status: 200 as const,
+          body: { workspaces },
+        };
+      }
+    }
+
+    const rows = await get(db$)
+      .select({
+        workspace: chatThreads.workspace,
+      })
+      .from(chatThreads)
+      .innerJoin(
+        computerUseHosts,
+        and(
+          eq(
+            computerUseHosts.id,
+            sql`(${chatThreads.workspace} ->> 'connectionId')::uuid`,
+          ),
+          eq(computerUseHosts.orgId, chatThreads.orgId),
+          eq(computerUseHosts.userId, chatThreads.userId),
+          isNull(computerUseHosts.revokedAt),
         ),
-        eq(computerUseHosts.orgId, chatThreads.orgId),
-        eq(computerUseHosts.userId, chatThreads.userId),
-        isNull(computerUseHosts.revokedAt),
-      ),
-    )
-    .where(
-      and(
-        eq(chatThreads.userId, auth.userId),
-        chatThreadOrganizationPredicate(auth.orgId),
-        isNotNull(chatThreads.workspace),
-      ),
-    )
-    .orderBy(desc(chatThreads.updatedAt), desc(chatThreads.id))
-    .limit(RECENT_WORKSPACES_SCAN_LIMIT);
+      )
+      .where(
+        and(
+          eq(chatThreads.userId, auth.userId),
+          chatThreadOrganizationPredicate(auth.orgId),
+          isNotNull(chatThreads.workspace),
+        ),
+      )
+      .orderBy(desc(chatThreads.updatedAt), desc(chatThreads.id))
+      .limit(RECENT_WORKSPACES_SCAN_LIMIT);
+    signal.throwIfAborted();
 
-  const seen = new Set<string>();
-  const workspaces: ChatThreadWorkspace[] = [];
-  for (const row of rows) {
-    const workspace = chatThreadWorkspaceSchema.nullable().parse(row.workspace);
-    if (workspace === null) {
-      continue;
+    for (const row of rows) {
+      const workspace = chatThreadWorkspaceSchema
+        .nullable()
+        .parse(row.workspace);
+      if (workspace === null) {
+        continue;
+      }
+      const key = `${workspace.connectionId}\0${workspace.path}`;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      workspaces.push(workspace);
+      if (workspaces.length >= RECENT_WORKSPACES_LIMIT) {
+        break;
+      }
     }
-    const key = `${workspace.connectionId}\0${workspace.path}`;
-    if (seen.has(key)) {
-      continue;
-    }
-    seen.add(key);
-    workspaces.push(workspace);
-    if (workspaces.length >= RECENT_WORKSPACES_LIMIT) {
-      break;
-    }
-  }
 
-  return {
-    status: 200 as const,
-    body: { workspaces },
-  };
-});
+    return {
+      status: 200 as const,
+      body: { workspaces },
+    };
+  },
+);
 
 const browseDirectoriesBody$ = bodyResultOf(
   chatThreadWorkspaceContract.browseDirectories,

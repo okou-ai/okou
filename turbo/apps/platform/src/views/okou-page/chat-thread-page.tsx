@@ -134,6 +134,7 @@ import {
   ThinkingMessages,
   useMediaQuery,
   buttonVariants,
+  inlineReferenceVariants,
   surfaceVariants,
   toggleFilterClassName,
   toggleFilterRestClassName,
@@ -7044,6 +7045,30 @@ function UserMessageFeedbackNote({
             />
           );
         }
+        if (renderPart.type === "workspace_file") {
+          return (
+            <span
+              key={key}
+              className={inlineReferenceVariants({
+                className: "font-mono",
+              })}
+            >
+              @{renderPart.part.path}
+            </span>
+          );
+        }
+        if (renderPart.type === "workspace_skill") {
+          return (
+            <span
+              key={key}
+              className={inlineReferenceVariants({
+                className: "font-mono text-brand-text",
+              })}
+            >
+              /{renderPart.part.name}
+            </span>
+          );
+        }
         if (renderPart.type === "template") {
           return (
             <UserMessageTemplateReference key={key} part={renderPart.part} />
@@ -7239,6 +7264,28 @@ function UserMessagePartView({
         part={renderPart.part}
         className={STRUCTURED_INLINE_LINK_REFERENCE_CLASS}
       />
+    );
+  }
+  if (renderPart.type === "workspace_file") {
+    return (
+      <span
+        className={inlineReferenceVariants({
+          className: "font-mono",
+        })}
+      >
+        @{renderPart.part.path}
+      </span>
+    );
+  }
+  if (renderPart.type === "workspace_skill") {
+    return (
+      <span
+        className={inlineReferenceVariants({
+          className: "font-mono text-brand-text",
+        })}
+      >
+        /{renderPart.part.name}
+      </span>
     );
   }
   if (renderPart.type === "template") {

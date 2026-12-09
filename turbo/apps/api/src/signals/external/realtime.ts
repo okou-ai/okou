@@ -12,8 +12,11 @@ import {
   computerUseHostChannelName,
   computerUseCommandsChangedEvent,
   computerUseAccessRevokedEvent,
+  computerUseWorkspacesChangedEvent,
   computerUseCommandResultChannelName,
   computerUseCommandResultChangedEvent,
+  workspacesChangedEvent,
+  workspaceSkillsChangedEvent,
   type RealtimeSubscription,
   type BrowserSessionChangedPayload,
   type SessionOutputDelta,
@@ -348,6 +351,34 @@ export function publishComputerUseCommandsChangedSafely(target: {
   );
 }
 
+/** Notify an online host immediately when its active workspaces change. */
+export function publishComputerUseWorkspacesChangedSafely(target: {
+  readonly userId: string;
+  readonly orgId: string;
+  readonly hostId: string;
+  readonly connectionGeneration: number;
+}): void {
+  const channelName = computerUseHostChannelName(
+    target.userId,
+    target.orgId,
+    target.hostId,
+    target.connectionGeneration,
+  );
+  waitUntil(
+    tapError(
+      ablyClient()
+        .channels.get(channelName)
+        .publish(computerUseWorkspacesChangedEvent, null),
+      (error) => {
+        L.warn("Unable to publish computer-use workspaces change", {
+          error,
+          channelName,
+        });
+      },
+    ),
+  );
+}
+
 /** Notify an online host immediately when its access or credential is revoked. */
 export function publishComputerUseAccessRevokedSafely(target: {
   readonly userId: string;
@@ -547,6 +578,27 @@ export function publishRemoteDevicesChangedSafely(target: {
   readonly orgId: string;
 }): Promise<void> {
   return publishChatDatabaseSignal(target, "remoteDevicesChanged");
+}
+
+export function publishWorkspacesChangedSafely(target: {
+  readonly userId: string;
+  readonly orgId: string;
+}): Promise<void> {
+  return publishChatDatabaseSignal(target, workspacesChangedEvent);
+}
+
+export function publishWorkspaceSkillsChangedSafely(
+  target: {
+    readonly userId: string;
+    readonly orgId: string;
+  },
+  workspaceId?: string,
+): Promise<void> {
+  return publishChatDatabaseSignal(
+    target,
+    workspaceSkillsChangedEvent,
+    workspaceId ? { workspaceId } : null,
+  );
 }
 
 /**

@@ -1132,19 +1132,23 @@ function resolveComputerUseCommandTargets(params: {
  * one active host per (org, user, installation), keeping its id and
  * `created_at` and advancing its connection generation.
  */
+interface StartComputerUseHostParams extends ComputerUseSessionIdentity {
+  readonly installationId: string;
+  readonly livenessMode?: "presence";
+  readonly presenceOnly?: boolean;
+  readonly hostName: string;
+  readonly appVersion: string;
+  readonly osVersion: string;
+  readonly supportedCapabilities: readonly string[];
+  readonly permissions: ComputerUseHostRow["permissions"];
+  readonly localPort?: number | null;
+  readonly localToken?: string | null;
+}
+
 export const startComputerUseHost$ = command(
   async (
     { set },
-    params: ComputerUseSessionIdentity & {
-      readonly installationId: string;
-      readonly livenessMode?: "presence";
-      readonly presenceOnly?: boolean;
-      readonly hostName: string;
-      readonly appVersion: string;
-      readonly osVersion: string;
-      readonly supportedCapabilities: readonly string[];
-      readonly permissions: ComputerUseHostRow["permissions"];
-    },
+    params: StartComputerUseHostParams,
     signal: AbortSignal,
   ): Promise<
     | StartComputerUseHostResult
@@ -1195,6 +1199,8 @@ export const startComputerUseHost$ = command(
           livenessMode,
           status: "online",
           lastSeenAt: now,
+          localPort: params.localPort ?? null,
+          localToken: params.localToken ?? null,
           createdAt: now,
           updatedAt: now,
         })
@@ -1220,6 +1226,8 @@ export const startComputerUseHost$ = command(
             livenessMode,
             status: "online",
             lastSeenAt: now,
+            localPort: params.localPort ?? null,
+            localToken: params.localToken ?? null,
             updatedAt: now,
           },
         })
@@ -1422,6 +1430,8 @@ export const startGatewayComputerUseHost$ = command(
       readonly osVersion: string;
       readonly supportedCapabilities: readonly string[];
       readonly permissions: ComputerUseHostRow["permissions"];
+      readonly localPort?: number | null;
+      readonly localToken?: string | null;
     },
     signal: AbortSignal,
   ): Promise<
@@ -1721,6 +1731,8 @@ export const heartbeatComputerUseHost$ = command(
       readonly osVersion: string;
       readonly supportedCapabilities: readonly string[];
       readonly permissions: ComputerUseHostRow["permissions"];
+      readonly localPort?: number | null;
+      readonly localToken?: string | null;
     },
     signal: AbortSignal,
   ): Promise<HeartbeatComputerUseHostResult> => {
@@ -1762,12 +1774,18 @@ export const heartbeatComputerUseHost$ = command(
     const hasPendingCommands = pendingCommand !== undefined;
 
     const now = nowDate();
+    const nextLocalPort =
+      params.localPort !== undefined ? params.localPort : host.localPort;
+    const nextLocalToken =
+      params.localToken !== undefined ? params.localToken : host.localToken;
     const stateChanged =
       host.displayName !== displayName ||
       host.appVersion !== appVersion ||
       host.osVersion !== osVersion ||
       !sameStringArray(host.supportedCapabilities, supportedCapabilities) ||
-      !samePermissions(host.permissions, params.permissions);
+      !samePermissions(host.permissions, params.permissions) ||
+      host.localPort !== nextLocalPort ||
+      host.localToken !== nextLocalToken;
     if (!stateChanged && computerUseHostLivenessIsFresh(host, now)) {
       return { status: "ok", hostId: host.id, hasPendingCommands };
     }
@@ -1780,6 +1798,8 @@ export const heartbeatComputerUseHost$ = command(
         osVersion,
         supportedCapabilities,
         permissions: params.permissions,
+        localPort: nextLocalPort,
+        localToken: nextLocalToken,
         status: "online",
         lastSeenAt: now,
         updatedAt: now,
@@ -1870,6 +1890,8 @@ export const stopComputerUseHost$ = command(
       .update(computerUseHosts)
       .set({
         status: "offline",
+        localPort: null,
+        localToken: null,
         connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
         updatedAt: now,
       })

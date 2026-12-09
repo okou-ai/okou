@@ -1,5 +1,6 @@
 import { integer, jsonb, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import type {
+  ComputerUseHostPersonalSkills,
   ComputerUsePermissions,
   ComputerUseSupportedCapabilities,
 } from "@okouai/db/jsonb-contracts/computer-use-host";
@@ -33,6 +34,17 @@ export function computerUseHostColumns() {
       .notNull(),
     status: text("status").default("online").notNull(),
     lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
+    localPort: integer("local_port"),
+    localToken: text("local_token"),
+    personalSkills: jsonb("personal_skills")
+      .$type<ComputerUseHostPersonalSkills>()
+      .default([])
+      .notNull(),
+    personalSkillsHash: text("personal_skills_hash"),
+    personalSkillsRevision: integer("personal_skills_revision")
+      .default(0)
+      .notNull(),
+    personalSkillsSyncedAt: timestamp("personal_skills_synced_at"),
     revokedAt: timestamp("revoked_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),

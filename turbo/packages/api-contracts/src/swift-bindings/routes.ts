@@ -61,6 +61,18 @@ export const swiftRouteBindings = [
     route: computerUseSessionHostsContract.complete,
   },
   {
+    swiftName: "computerUseHostWorkspaces",
+    route: computerUseSessionHostsContract.workspaces,
+  },
+  {
+    swiftName: "computerUseHostPersonalSkills",
+    route: computerUseSessionHostsContract.syncPersonalSkills,
+  },
+  {
+    swiftName: "computerUseHostWorkspaceSkills",
+    route: computerUseSessionHostsContract.syncWorkspaceSkills,
+  },
+  {
     swiftName: "desktopCompatibility",
     route: desktopUpdatesContract.compatibility,
   },

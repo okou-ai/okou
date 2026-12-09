@@ -50,6 +50,21 @@ export const swiftTypeBindings = [
     ],
   },
   {
+    schema: computerUseSessionHostsContract.workspaces.responses[200],
+    swiftTypeName: "ComputerUseHostWorkspaces",
+    doc: [
+      "`GET /api/computer-use/hosts/:hostId/workspaces` success body listing",
+      "active workspaces and the host's personal skills hash.",
+    ],
+  },
+  {
+    schema: computerUseSessionHostsContract.syncPersonalSkills.responses[200],
+    swiftTypeName: "ComputerUseHostSkillsSyncResult",
+    doc: [
+      "Success body returned after synchronizing host personal or workspace skills.",
+    ],
+  },
+  {
     schema: desktopShellResultSchema,
     swiftTypeName: "ComputerUseShellResult",
     doc: ["Shell result sent in the command-completion request."],

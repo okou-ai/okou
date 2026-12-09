@@ -6,6 +6,33 @@
  */
 export { initContract } from "./base";
 export {
+  workspacesContract,
+  hostWorkspaceTargetSchema,
+  workspaceFileEntryKindSchema,
+  workspaceFileSearchItemSchema,
+  workspaceFileSearchResponseSchema,
+  workspaceLocalConnectionSchema,
+  workspaceNameSchema,
+  workspaceSkillSchema,
+  workspaceSkillScopeSchema,
+  workspaceSummarySchema,
+  type HostWorkspaceTarget,
+  type WorkspaceFileEntryKind,
+  type WorkspaceFileSearchItem,
+  type WorkspaceFileSearchResponse,
+  type WorkspaceLocalConnection,
+  type WorkspaceLocalConnectionsResponse,
+  type WorkspaceResponse,
+  type WorkspaceSkill,
+  type WorkspaceSkillScope,
+  type WorkspaceSkillsResponse,
+  type WorkspaceSummary,
+  type WorkspaceUpdateBody,
+  type WorkspaceUpsertBody,
+  type WorkspacesContract,
+  type WorkspacesListResponse,
+} from "./workspaces";
+export {
   chatResponseFeedbackContract,
   chatResponseFeedbackRatingSchema,
   chatResponseFeedbackReasonSchema,

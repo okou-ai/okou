@@ -461,6 +461,21 @@ export const projectMentionSchema = object({
   nameSnapshot: string().min(1).max(120),
 }).strict();
 
+export const workspaceFileMentionSchema = object({
+  type: literal("workspace_file"),
+  workspaceId: uuid(),
+  path: string().min(1).max(4096),
+  entryKind: zEnum(["file", "directory"]),
+}).strict();
+
+export const workspaceSkillMentionSchema = object({
+  type: literal("workspace_skill"),
+  workspaceId: uuid(),
+  name: string().trim().min(1).max(120),
+  path: string().min(1).max(2048),
+  scope: zEnum(["workspace", "personal"]),
+}).strict();
+
 const userMessageTemplatePartSchema = object({
   type: literal("template"),
   titleSnapshot: string().min(1),
@@ -473,6 +488,8 @@ export const feedbackNotePartSchema = discriminatedUnion("type", [
   userMessageTemplatePartSchema,
   projectMentionSchema,
   artifactMentionSchema,
+  workspaceFileMentionSchema,
+  workspaceSkillMentionSchema,
 ]);
 
 const feedbackRangeSchema = object({
@@ -576,10 +593,12 @@ const baseUserMessagePartSchemas = [
   userMessageVoicePartSchema,
 ] as const;
 
-// Append the artifact part in both schemas so Kotlin keeps its existing variant names.
+// Append new parts in both schemas so Kotlin keeps its existing variant names.
 export const userMessageInputPartSchema = discriminatedUnion("type", [
   ...baseUserMessagePartSchemas,
   artifactMentionSchema,
+  workspaceFileMentionSchema,
+  workspaceSkillMentionSchema,
 ]);
 
 const userMessageModelPartSchema = object({
@@ -592,6 +611,8 @@ export const userMessagePartSchema = discriminatedUnion("type", [
   ...baseUserMessagePartSchemas,
   userMessageModelPartSchema,
   artifactMentionSchema,
+  workspaceFileMentionSchema,
+  workspaceSkillMentionSchema,
 ]);
 
 export const userMessageDocumentSchema = object({

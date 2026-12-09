@@ -924,6 +924,12 @@ function feedbackNoteRenderPart(
     case "project": {
       return { type: "project", part };
     }
+    case "workspace_file": {
+      return { type: "workspace_file", part };
+    }
+    case "workspace_skill": {
+      return { type: "workspace_skill", part };
+    }
     case "chat_thread": {
       return { type: "chat_thread", part };
     }
@@ -957,6 +963,12 @@ const registerUserMessageRenderPart$ = command(
       }
       case "project": {
         return { type: "project", part };
+      }
+      case "workspace_file": {
+        return { type: "workspace_file", part };
+      }
+      case "workspace_skill": {
+        return { type: "workspace_skill", part };
       }
       case "chat_thread": {
         if (isChatRunReference(part)) {

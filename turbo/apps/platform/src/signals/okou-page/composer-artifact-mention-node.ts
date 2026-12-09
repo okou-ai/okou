@@ -12,12 +12,20 @@ export function artifactMentionText(node: ProseMirrorNode): string {
   }).titleSnapshot;
 }
 
-export function createArtifactMentionNode() {
+export function createInlineMentionNode(
+  config: Parameters<typeof Node.create>[0],
+) {
   return Node.create({
-    name: ARTIFACT_MENTION_NODE_NAME,
     group: "inline",
     inline: true,
     atom: true,
+    ...config,
+  });
+}
+
+export function createArtifactMentionNode() {
+  return createInlineMentionNode({
+    name: ARTIFACT_MENTION_NODE_NAME,
     addAttributes() {
       return { artifactId: { default: "" }, title: { default: "" } };
     },

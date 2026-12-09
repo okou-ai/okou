@@ -551,13 +551,17 @@ function useComposerWorkflowSuggestions(
   query: string | undefined,
 ) {
   const workflowsLoadable = useLastLoadable(composer.workflow.workflows$);
+  const workspaceSkills = useLastResolved(composer.workflow.workspaceSkills$);
   const recency = useLoadable(composer.suggestion.recentWorkflowIds$);
   const recentIds = recency.state === "hasData" ? recency.data : [];
   // Empty drafts do not need the list; the last loadable can retain that
   // null while a request is in flight.
   const requested =
     workflowsLoadable.state === "hasData" ? workflowsLoadable.data : undefined;
-  const workflows = buildComposerSlashWorkflows(requested ?? []);
+  const workflows = buildComposerSlashWorkflows(
+    requested ?? [],
+    workspaceSkills ?? null,
+  );
   return {
     workflows:
       query === undefined || recency.state === "loading"

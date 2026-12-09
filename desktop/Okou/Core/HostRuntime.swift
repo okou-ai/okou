@@ -1,4 +1,60 @@
+import CoreServices
 import Foundation
+
+private final class SkillDirectoryWatcher: @unchecked Sendable {
+  private let lock = NSLock()
+  private let queue = DispatchQueue(label: "ai.okou.desktop.skill-watch")
+  private var stream: FSEventStreamRef?
+  private let onChange: @Sendable () -> Void
+
+  init(paths: [String], onChange: @escaping @Sendable () -> Void) {
+    self.onChange = onChange
+    guard !paths.isEmpty else { return }
+    var context = FSEventStreamContext(
+      version: 0,
+      info: Unmanaged.passUnretained(self).toOpaque(),
+      retain: nil,
+      release: nil,
+      copyDescription: nil
+    )
+    let callback: FSEventStreamCallback = { _, info, _, _, _, _ in
+      guard let info else { return }
+      let watcher = Unmanaged<SkillDirectoryWatcher>.fromOpaque(info).takeUnretainedValue()
+      watcher.onChange()
+    }
+    let flags = FSEventStreamCreateFlags(
+      kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagNoDefer
+    )
+    if let stream = FSEventStreamCreate(
+      kCFAllocatorDefault,
+      callback,
+      &context,
+      paths as CFArray,
+      FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
+      0.5,
+      flags
+    ) {
+      FSEventStreamSetDispatchQueue(stream, queue)
+      FSEventStreamStart(stream)
+      self.stream = stream
+    }
+  }
+
+  func stop() {
+    lock.lock()
+    let activeStream = stream
+    stream = nil
+    lock.unlock()
+    guard let activeStream else { return }
+    FSEventStreamStop(activeStream)
+    FSEventStreamInvalidate(activeStream)
+    FSEventStreamRelease(activeStream)
+  }
+
+  deinit {
+    stop()
+  }
+}
 
 public struct CommandLog: Identifiable, Sendable {
   public let id: String
@@ -39,6 +95,9 @@ public actor HostRuntime {
   private let api: APIClient
   private let executor: CommandExecutor
   private let notifications: any CommandNotifications
+  private let enableWorkspaceIndexing: Bool
+  private let skillScanner = WorkspaceSkillScanner()
+  private let loopbackServer: LocalLoopbackServer
   private let installationId: String
   private let hostName: String
   private let version: String
@@ -92,6 +151,10 @@ public actor HostRuntime {
   private var commandRetryTask: Task<Void, Never>?
   private var pendingRefresh = false
   private var commandRecoveryAttempt = 0
+  private var workspaceSyncTask: Task<Void, Never>?
+  private var pendingWorkspaceSync = false
+  private var skillWatcher: SkillDirectoryWatcher?
+  private var watchedSkillPaths: [String] = []
   private enum RecoverySource: Equatable {
     case registration, heartbeat, state, commands, notifications
   }
@@ -113,12 +176,22 @@ public actor HostRuntime {
     api: APIClient, executor: CommandExecutor, installationId: String, hostName: String,
     version: String,
     notifications: any CommandNotifications,
+    enableWorkspaceIndexing: Bool = false,
+    helpersDirectory: URL? = nil,
     tokenProvider: @escaping @Sendable (Bool) async throws -> String,
     onChange: @escaping @MainActor @Sendable (RuntimeState) -> Void
   ) {
     self.api = api
     self.executor = executor
     self.notifications = notifications
+    self.enableWorkspaceIndexing = enableWorkspaceIndexing
+    self.loopbackServer = LocalLoopbackServer(
+      directories: executor.directories,
+      fileIndex: WorkspaceFileIndex(
+        ripgrepExecutable: helpersDirectory?.appendingPathComponent("rg").path
+      ),
+      appVersion: version
+    )
     self.installationId = installationId
     self.hostName = hostName
     self.version = version
@@ -137,13 +210,18 @@ public actor HostRuntime {
     }
   }
   private func body() async -> JSONValue {
-    .object([
+    var fields: [String: JSONValue] = [
       "installationId": .string(installationId), "hostName": .string(hostName),
       "appVersion": .string(version),
       "osVersion": .string(ProcessInfo.processInfo.operatingSystemVersionString),
       "supportedCapabilities": .strings(await executor.supportedCapabilities()),
       "permissions": permissions,
-    ])
+    ]
+    if let local = await loopbackServer.currentEndpoint() {
+      fields["localPort"] = .number(Double(local.port))
+      fields["localToken"] = .string(local.token)
+    }
+    return .object(fields)
   }
   private func parsedConnection(_ response: APIResponse) -> Connection? {
     (try? response.decode(ComputerUseHostRegistration.self)).flatMap(Connection.init(registration:))
@@ -177,6 +255,9 @@ public actor HostRuntime {
     state.lastError = nil
     state.updateRequired = false
     state.minimumSupportedVersion = nil
+    if enableWorkspaceIndexing {
+      _ = await loopbackServer.start()
+    }
     await publish()
     var attempt = 0
     while running && current == generation {
@@ -245,6 +326,7 @@ public actor HostRuntime {
       throw DesktopFailure("invalid_response", "Host registration response is missing its identity")
     }
     self.connection = connection
+    await loopbackServer.setHostId(connection.hostId)
     lastAdvertisedState = advertised
     let notifications = registration.commandNotifications
     state.hostId = connection.hostId
@@ -270,6 +352,7 @@ public actor HostRuntime {
       await self.notificationLoop(
         subscription: subscription, generation: current, connection: connection)
     }
+    requestWorkspaceSync(generation: current, connection: connection)
   }
   public func stop() async {
     if let stopTask {
@@ -310,6 +393,13 @@ public actor HostRuntime {
     heartbeatTask = nil
     stateTask?.cancel()
     stateTask = nil
+    workspaceSyncTask?.cancel()
+    workspaceSyncTask = nil
+    pendingWorkspaceSync = false
+    skillWatcher?.stop()
+    skillWatcher = nil
+    watchedSkillPaths = []
+    await loopbackServer.stop()
     lastAdvertisedState = nil
     pendingStateRefresh = false
     heartbeatDiagnostics.finish(outcome: .stopped)
@@ -550,12 +640,15 @@ public actor HostRuntime {
           recoveries.removeAll { $0.source == .notifications }
           if connection.usesPresence { requestStateRefresh(generation: current, connection: connection) }
           requestCommandRefresh(generation: current, connection: connection)
+          requestWorkspaceSync(generation: current, connection: connection)
           scheduleNotificationReport("ready", connection: connection)
         case .refresh:
           requestCommandRefresh(generation: current, connection: connection)
         case .accessRevoked:
           await executor.retireShellSessions(reason: "access_revoked")
           await refreshAdvertisement()
+        case .workspacesChanged:
+          requestWorkspaceSync(generation: current, connection: connection)
         case .unavailable(let message, let code):
           notificationReady = false
           if connection.usesPresence {
@@ -727,5 +820,102 @@ public actor HostRuntime {
       }
     }
     throw lastError
+  }
+
+  private func requestWorkspaceSync(generation current: Int, connection: Connection) {
+    guard enableWorkspaceIndexing, running, acceptingCommands, generation == current else { return }
+    pendingWorkspaceSync = true
+    guard workspaceSyncTask == nil else { return }
+    workspaceSyncTask = Task {
+      await self.synchronizeWorkspaces(generation: current, connection: connection)
+    }
+  }
+
+  private func synchronizeWorkspaces(generation current: Int, connection: Connection) async {
+    defer { if generation == current { workspaceSyncTask = nil } }
+    while running && acceptingCommands && generation == current {
+      pendingWorkspaceSync = false
+      do {
+        let provider = tokenProvider
+        let response = try await api.authenticatedRequest(
+          ApiRoutes.computerUseHostWorkspaces(hostId: connection.hostId),
+          body: nil,
+          timeout: 10,
+          tokenProvider: { forceRefresh in
+            let token = try await provider(forceRefresh)
+            try await self.checkGeneration(current)
+            return token
+          }
+        )
+        guard running, acceptingCommands, generation == current else { return }
+        if await rejectAuthority(response) { return }
+        guard (200..<300).contains(response.status) else { return }
+
+        let targetList = try response.decode(ComputerUseHostWorkspaces.self)
+        var mapping: [String: String] = [:]
+        for item in targetList.workspaces {
+          mapping[item.id] = item.path
+        }
+        await loopbackServer.updateWorkspaces(mapping)
+
+        let scanner = skillScanner
+        let personalScan = await Task.detached(priority: .utility) {
+          scanner.scanPersonalSkills()
+        }.value
+        guard running, acceptingCommands, generation == current else { return }
+        if personalScan.hash != targetList.personalSkillsHash {
+          _ = try? await request(
+            ApiRoutes.computerUseHostPersonalSkills(hostId: connection.hostId),
+            connection: connection,
+            body: .object([
+              "skillsHash": .string(personalScan.hash),
+              "skills": .array(personalScan.skills.map(\.jsonValue)),
+            ]),
+            timeout: 10,
+            generation: current
+          )
+        }
+
+        for workspace in targetList.workspaces {
+          guard running, acceptingCommands, generation == current else { return }
+          let wsPath = workspace.path
+          let workspaceScan = await Task.detached(priority: .utility) {
+            scanner.scanWorkspaceSkills(workspacePath: wsPath)
+          }.value
+          guard running, acceptingCommands, generation == current else { return }
+          if workspaceScan.hash != workspace.skillsHash {
+            _ = try? await request(
+              ApiRoutes.computerUseHostWorkspaceSkills(
+                hostId: connection.hostId, workspaceId: workspace.id),
+              connection: connection,
+              body: .object([
+                "skillsHash": .string(workspaceScan.hash),
+                "skills": .array(workspaceScan.skills.map(\.jsonValue)),
+              ]),
+              timeout: 10,
+              generation: current
+            )
+          }
+        }
+
+        let nextWatched = scanner.watchedSkillDirectories(
+          for: targetList.workspaces.map(\.path)
+        )
+        if nextWatched != watchedSkillPaths {
+          skillWatcher?.stop()
+          watchedSkillPaths = nextWatched
+          skillWatcher = SkillDirectoryWatcher(paths: nextWatched) { [weak self] in
+            Task {
+              await self?.requestWorkspaceSync(generation: current, connection: connection)
+            }
+          }
+        }
+      } catch is CancellationError {
+        return
+      } catch {
+        // Skill indexing is best-effort; do not disrupt command execution or presence.
+      }
+      if !pendingWorkspaceSync { return }
+    }
   }
 }

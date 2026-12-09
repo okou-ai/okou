@@ -5,6 +5,8 @@ import {
   userMessageInputDocumentSchema,
   artifactMentionSchema,
   projectMentionSchema,
+  workspaceFileMentionSchema,
+  workspaceSkillMentionSchema,
   generationTemplateRequestSchema,
 } from "@okouai/api-contracts/validators/chat-threads";
 import {
@@ -34,6 +36,8 @@ import { generationTemplateKind } from "@okouai/core/generation-template-kind";
 
 export const ARTIFACT_MENTION_NODE_NAME = "artifactMention";
 export const PROJECT_MENTION_NODE_NAME = "projectMention";
+export const WORKSPACE_FILE_MENTION_NODE_NAME = "workspaceFileMention";
+export const WORKSPACE_SKILL_MENTION_NODE_NAME = "workspaceSkillMention";
 export const CHAT_THREAD_MENTION_NODE_NAME = "chatThreadMention";
 export const TEMPLATE_ATTACHMENT_NODE_NAME = "templateAttachment";
 export const INLINE_TEMPLATE_NODE_NAME = "inlineTemplate";
@@ -80,6 +84,12 @@ function inlineReferenceKey(part: UserMessagePart): string | null {
   }
   if (part.type === "project") {
     return `project:${part.projectId}`;
+  }
+  if (part.type === "workspace_file") {
+    return `workspace_file:${part.workspaceId}:${part.path}`;
+  }
+  if (part.type === "workspace_skill") {
+    return `workspace_skill:${part.workspaceId}:${part.name}:${part.path}`;
   }
   return null;
 }
@@ -273,6 +283,33 @@ function appendParagraphParts(
         type: "project",
         projectId: node.attrs.projectId,
         nameSnapshot: node.attrs.name,
+      });
+      if (!parsed.success) {
+        return false;
+      }
+      parts.push(parsed.data);
+      continue;
+    }
+    if (node.type.name === WORKSPACE_FILE_MENTION_NODE_NAME) {
+      const parsed = workspaceFileMentionSchema.safeParse({
+        type: "workspace_file",
+        workspaceId: node.attrs.workspaceId,
+        path: node.attrs.path,
+        entryKind: node.attrs.entryKind,
+      });
+      if (!parsed.success) {
+        return false;
+      }
+      parts.push(parsed.data);
+      continue;
+    }
+    if (node.type.name === WORKSPACE_SKILL_MENTION_NODE_NAME) {
+      const parsed = workspaceSkillMentionSchema.safeParse({
+        type: "workspace_skill",
+        workspaceId: node.attrs.workspaceId,
+        name: node.attrs.name,
+        path: node.attrs.path,
+        scope: node.attrs.scope,
       });
       if (!parsed.success) {
         return false;
@@ -523,6 +560,8 @@ function feedbackPart(node: ProseMirrorNode): UserMessagePart | null {
         part.type === "chat_thread" ||
         part.type === "artifact" ||
         part.type === "project" ||
+        part.type === "workspace_file" ||
+        part.type === "workspace_skill" ||
         part.type === "template"
       );
     })
@@ -848,6 +887,12 @@ function feedbackNoteToPrompt(note: readonly FeedbackNotePart[]): string {
       if (part.type === "artifact") {
         return part.titleSnapshot;
       }
+      if (part.type === "workspace_file") {
+        return `@${part.path}`;
+      }
+      if (part.type === "workspace_skill") {
+        return `/${part.name}`;
+      }
       return `Select ${part.titleSnapshot} ${part.template.type} template`;
     })
     .join("");
@@ -880,6 +925,31 @@ function feedbackNoteContent(note: readonly FeedbackNotePart[]): JSONContent[] {
       paragraphContent.push({
         type: PROJECT_MENTION_NODE_NAME,
         attrs: { projectId: part.projectId, name: part.nameSnapshot },
+      });
+      trailingParagraph = false;
+      continue;
+    }
+    if (part.type === "workspace_file") {
+      paragraphContent.push({
+        type: WORKSPACE_FILE_MENTION_NODE_NAME,
+        attrs: {
+          workspaceId: part.workspaceId,
+          path: part.path,
+          entryKind: part.entryKind,
+        },
+      });
+      trailingParagraph = false;
+      continue;
+    }
+    if (part.type === "workspace_skill") {
+      paragraphContent.push({
+        type: WORKSPACE_SKILL_MENTION_NODE_NAME,
+        attrs: {
+          workspaceId: part.workspaceId,
+          name: part.name,
+          path: part.path,
+          scope: part.scope,
+        },
       });
       trailingParagraph = false;
       continue;
@@ -1035,6 +1105,31 @@ function restoredEditorDoc(userMessage: UserMessageDocument): JSONContent {
       state.trailingParagraph = false;
       continue;
     }
+    if (part.type === "workspace_file") {
+      state.paragraphContent.push({
+        type: WORKSPACE_FILE_MENTION_NODE_NAME,
+        attrs: {
+          workspaceId: part.workspaceId,
+          path: part.path,
+          entryKind: part.entryKind,
+        },
+      });
+      state.trailingParagraph = false;
+      continue;
+    }
+    if (part.type === "workspace_skill") {
+      state.paragraphContent.push({
+        type: WORKSPACE_SKILL_MENTION_NODE_NAME,
+        attrs: {
+          workspaceId: part.workspaceId,
+          name: part.name,
+          path: part.path,
+          scope: part.scope,
+        },
+      });
+      state.trailingParagraph = false;
+      continue;
+    }
     if (part.type === "feedback") {
       flushPendingRestoredParagraph(state);
       state.content.push({
@@ -1161,6 +1256,10 @@ export function messageDocumentToPrompt(value: unknown): string | null {
       inlineText += part.titleSnapshot;
     } else if (part.type === "project") {
       inlineText += `[${part.nameSnapshot}](/projects/${part.projectId})`;
+    } else if (part.type === "workspace_file") {
+      inlineText += `@${part.path}`;
+    } else if (part.type === "workspace_skill") {
+      inlineText += `/${part.name}`;
     } else if (part.type === "template") {
       inlineText += `Select ${part.titleSnapshot} ${part.template.type} template`;
     }
@@ -1171,6 +1270,43 @@ export function messageDocumentToPrompt(value: unknown): string | null {
 }
 
 /** Serializes the business document into a compact human-readable label. */
+function nonTextInlinePartDisplay(
+  part: Exclude<
+    UserMessagePart,
+    { type: "text" | "voice" | "feedback" | "file" }
+  >,
+): string | null {
+  if (part.type === "chat_thread") {
+    return i18n.t(
+      ($) => {
+        return $.chat.messageDocument.chatThread;
+      },
+      { title: part.titleSnapshot },
+    );
+  }
+  if (part.type === "artifact") {
+    return part.titleSnapshot;
+  }
+  if (part.type === "project") {
+    return part.nameSnapshot;
+  }
+  if (part.type === "workspace_file") {
+    return `@${part.path}`;
+  }
+  if (part.type === "workspace_skill") {
+    return `/${part.name}`;
+  }
+  if (part.type === "template") {
+    return i18n.t(
+      ($) => {
+        return $.chat.messageDocument.template;
+      },
+      { title: part.titleSnapshot },
+    );
+  }
+  return null;
+}
+
 export function messageDocumentToDisplayText(value: unknown): string | null {
   const parsed = userMessageDocumentSchema.safeParse(value);
   if (!parsed.success) {
@@ -1243,51 +1379,22 @@ export function messageDocumentToDisplayText(value: unknown): string | null {
           : part.text;
       continue;
     }
-    if (part.type === "chat_thread") {
-      inlineText += i18n.t(
-        ($) => {
-          return $.chat.messageDocument.chatThread;
-        },
-        { title: part.titleSnapshot },
+    if (part.type === "file") {
+      flushInlineText();
+      blocks.push(
+        i18n.t(
+          ($) => {
+            return $.chat.messageDocument.file;
+          },
+          { filename: part.filenameSnapshot },
+        ),
       );
       continue;
     }
-    if (
-      part.type === "source" ||
-      part.type === "automation" ||
-      part.type === "model" ||
-      part.type === "additional_info"
-    ) {
-      continue;
+    const inlineDisplay = nonTextInlinePartDisplay(part);
+    if (inlineDisplay !== null) {
+      inlineText += inlineDisplay;
     }
-    if (part.type === "artifact") {
-      inlineText += part.titleSnapshot;
-      continue;
-    }
-    if (part.type === "project") {
-      inlineText += part.nameSnapshot;
-      continue;
-    }
-    if (part.type === "template") {
-      const templateLabel = i18n.t(
-        ($) => {
-          return $.chat.messageDocument.template;
-        },
-        { title: part.titleSnapshot },
-      );
-      inlineText += templateLabel;
-      continue;
-    }
-
-    flushInlineText();
-    blocks.push(
-      i18n.t(
-        ($) => {
-          return $.chat.messageDocument.file;
-        },
-        { filename: part.filenameSnapshot },
-      ),
-    );
   }
   flushFeedback();
   flushInlineText();

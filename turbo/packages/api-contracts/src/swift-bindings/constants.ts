@@ -8,6 +8,7 @@ import {
 } from "../contracts/client-headers";
 import { DESKTOP_UPDATE_LINE_OKOU } from "../contracts/desktop-updates";
 import { ApiError } from "../contracts/errors";
+import { computerUseWorkspacesChangedEvent } from "../contracts/realtime";
 
 export interface SwiftConstantBinding {
   readonly swiftName: string;
@@ -63,5 +64,12 @@ export const swiftConstantBindings = [
     swiftName: "apiErrorCodeConflict",
     value: ApiError.CONFLICT.code,
     doc: ["Error code of a `409` whose work was already recorded by the API."],
+  },
+  {
+    swiftName: "computerUseWorkspacesChangedEvent",
+    value: computerUseWorkspacesChangedEvent,
+    doc: [
+      "Ably host channel event notifying Desktop that workspace bindings changed.",
+    ],
   },
 ] as const satisfies readonly SwiftConstantBinding[];

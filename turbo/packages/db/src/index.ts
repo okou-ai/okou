@@ -1,5 +1,6 @@
 import * as auditEventSchema from "./schema/audit-event";
 import * as fileSchema from "./schema/file";
+import * as workspaceSchema from "./schema/workspace";
 import * as voiceTranscriptionSchema from "./schema/voice-transcription";
 import * as hostedSiteShareRateLimitSchema from "./schema/hosted-site-share-rate-limit";
 import * as larkOfficialAppTicketSchema from "./schema/lark-official-app-ticket";
@@ -310,6 +311,7 @@ export const schema = {
   ...workflowAutomationRuntime,
   ...workflowScheduleSkipSchema,
   ...computerUseHostSchema,
+  ...workspaceSchema,
   ...desktopShellAuthorizationSchema,
   ...sshAuthorizationSchema,
   ...vncAuthorizationSchema,

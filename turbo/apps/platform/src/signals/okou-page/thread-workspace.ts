@@ -20,7 +20,13 @@ import {
   threadMeta,
 } from "../chat-page/chat-thread-event-sourcing.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
+import { browseLocalDirectories$ } from "../desktop-local-transport.ts";
 import { updateRemoteDeviceAccess$ } from "../remote-devices.ts";
+import {
+  invalidateWorkspaces$,
+  upsertWorkspace$,
+  workspaces$,
+} from "../workspaces.ts";
 import { resetSignal, waitLoopUntil } from "../utils.ts";
 
 export type WorkspacePopoverStep = "bound" | "devices" | "folders" | "path";
@@ -101,6 +107,7 @@ const invalidateRecentWorkspaces$ = command(({ set }) => {
   set(recentRevision$, (current) => {
     return current + 1;
   });
+  set(invalidateWorkspaces$);
 });
 
 export const recentWorkspaces$ = computed(
@@ -109,6 +116,12 @@ export const recentWorkspaces$ = computed(
     get(recentRevision$);
     if (!session || !(await get(threadWorkspaceEnabled$))) {
       return [];
+    }
+    const managed = await get(workspaces$);
+    if (managed.length > 0) {
+      return managed.map((item) => {
+        return { connectionId: item.connectionId, path: item.path };
+      });
     }
     const { body } = await accept(
       get(apiClient$)(chatThreadWorkspaceContract).recent(),
@@ -249,6 +262,22 @@ function createBrowseDirectoryCommand(
         requestedPath: path,
         previous,
       });
+
+      const localListing = await set(
+        browseLocalDirectories$,
+        connectionId,
+        path,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (localListing) {
+        set(browseState$, {
+          status: "loaded",
+          connectionId,
+          listing: localListing,
+        });
+        return;
+      }
 
       const apiClient = get(apiClient$);
       const started = await accept(
@@ -426,14 +455,23 @@ export function createNewThreadWorkspaceSignals(): ComposerWorkspaceSignals {
     return get(draft$);
   });
   const setWorkspace$ = command(
-    (
+    async (
       { set },
       workspace: ChatThreadWorkspace | null,
       signal: AbortSignal,
     ): Promise<void> => {
       signal.throwIfAborted();
       set(draft$, workspace);
-      return Promise.resolve();
+      if (workspace !== null) {
+        await set(
+          upsertWorkspace$,
+          {
+            connectionId: workspace.connectionId,
+            path: workspace.path,
+          },
+          signal,
+        );
+      }
     },
   );
   const resetDraft$ = command(({ set }) => {

@@ -809,6 +809,8 @@ import {
   workflowsCollectionContract,
   workflowsDetailContract,
 } from "./workflows";
+import { workspacesContract as OriginalWorkspacesContract } from "../contracts/workspaces";
+import { workspacesContract } from "./workspaces";
 
 export const clientDescriptorContracts: readonly (readonly [
   ClientRouter,
@@ -1405,4 +1407,5 @@ export const clientDescriptorContracts: readonly (readonly [
   [workflowVisibilityContract, OriginalWorkflowVisibilityContract],
   [workflowsCollectionContract, OriginalWorkflowsCollectionContract],
   [workflowsDetailContract, OriginalWorkflowsDetailContract],
+  [workspacesContract, OriginalWorkspacesContract],
 ];

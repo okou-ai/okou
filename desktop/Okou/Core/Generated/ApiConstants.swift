@@ -29,4 +29,7 @@ public enum ApiConstants {
 
   /// Error code of a `409` whose work was already recorded by the API.
   public static let apiErrorCodeConflict = "CONFLICT"
+
+  /// Ably host channel event notifying Desktop that workspace bindings changed.
+  public static let computerUseWorkspacesChangedEvent = "workspacesChanged"
 }

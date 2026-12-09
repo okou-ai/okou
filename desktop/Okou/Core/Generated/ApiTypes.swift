@@ -395,6 +395,92 @@ public enum ComputerUseCommandClaim: Codable, Equatable, Sendable {
   }
 }
 
+/// `GET /api/computer-use/hosts/:hostId/workspaces` success body listing
+/// active workspaces and the host's personal skills hash.
+public struct ComputerUseHostWorkspaces: Codable, Equatable, Sendable {
+  public struct WorkspacesElement: Codable, Equatable, Sendable {
+    public let id: String
+    public let path: String
+    public let skillsHash: String?
+
+    public init(id: String, path: String, skillsHash: String?) {
+      self.id = id
+      self.path = path
+      self.skillsHash = skillsHash
+    }
+
+    private enum CodingKeys: String, CodingKey {
+      case id = "id"
+      case path = "path"
+      case skillsHash = "skillsHash"
+    }
+
+    public init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      id = try container.decode(String.self, forKey: .id)
+      path = try container.decode(String.self, forKey: .path)
+      guard container.contains(.skillsHash) else {
+        throw DecodingError.keyNotFound(
+          CodingKeys.skillsHash,
+          DecodingError.Context(
+            codingPath: container.codingPath,
+            debugDescription: "skillsHash is required"))
+      }
+      skillsHash = try container.decodeIfPresent(String.self, forKey: .skillsHash)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+      var container = encoder.container(keyedBy: CodingKeys.self)
+      try container.encode(id, forKey: .id)
+      try container.encode(path, forKey: .path)
+      try container.encode(skillsHash, forKey: .skillsHash)
+    }
+  }
+
+  public let personalSkillsHash: String?
+  public let workspaces: [WorkspacesElement]
+
+  public init(personalSkillsHash: String?, workspaces: [WorkspacesElement]) {
+    self.personalSkillsHash = personalSkillsHash
+    self.workspaces = workspaces
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case personalSkillsHash = "personalSkillsHash"
+    case workspaces = "workspaces"
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    guard container.contains(.personalSkillsHash) else {
+      throw DecodingError.keyNotFound(
+        CodingKeys.personalSkillsHash,
+        DecodingError.Context(
+          codingPath: container.codingPath,
+          debugDescription: "personalSkillsHash is required"))
+    }
+    personalSkillsHash = try container.decodeIfPresent(String.self, forKey: .personalSkillsHash)
+    workspaces = try container.decode([WorkspacesElement].self, forKey: .workspaces)
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(personalSkillsHash, forKey: .personalSkillsHash)
+    try container.encode(workspaces, forKey: .workspaces)
+  }
+}
+
+/// Success body returned after synchronizing host personal or workspace skills.
+public struct ComputerUseHostSkillsSyncResult: Codable, Equatable, Sendable {
+  public let changed: Bool
+  public let revision: Int
+
+  public init(changed: Bool, revision: Int) {
+    self.changed = changed
+    self.revision = revision
+  }
+}
+
 /// Shell result sent in the command-completion request.
 public struct ComputerUseShellResult: Codable, Equatable, Sendable {
   public struct Session: Codable, Equatable, Sendable {

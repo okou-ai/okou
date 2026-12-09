@@ -79,6 +79,30 @@ public enum ApiRoutes {
         + "/\(pathSegment(commandId))/complete")
   }
 
+  /// List active workspaces assigned to this computer-use host
+  public static func computerUseHostWorkspaces(hostId: String) -> ApiRoute {
+    ApiRoute(
+      method: "GET",
+      path: "/api/computer-use/hosts/\(pathSegment(hostId))/workspaces")
+  }
+
+  /// Synchronize host-level personal skills discovered on Desktop
+  public static func computerUseHostPersonalSkills(hostId: String) -> ApiRoute {
+    ApiRoute(
+      method: "PUT",
+      path: "/api/computer-use/hosts/\(pathSegment(hostId))/personal-skills")
+  }
+
+  /// Synchronize workspace-scoped skills discovered on Desktop
+  public static func computerUseHostWorkspaceSkills(
+    hostId: String, workspaceId: String
+  ) -> ApiRoute {
+    ApiRoute(
+      method: "PUT",
+      path: "/api/computer-use/hosts/\(pathSegment(hostId))/workspaces"
+        + "/\(pathSegment(workspaceId))/skills")
+  }
+
   /// Read the globally enforced Desktop version floor without signing in
   public static let desktopCompatibility = ApiRoute(
     method: "GET", path: "/api/desktop/compatibility"

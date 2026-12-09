@@ -385,6 +385,7 @@
     "src/lib/chat-search-bigram.ts",
     "src/signals/services/chat-user-message.service.ts",
     "src/signals/services/artifact-mention.service.ts",
+    "src/signals/services/workspace-mention.service.ts",
     "src/lib/generation-template-prompt.ts",
     "src/signals/services/user-template-data.service.ts",
     "src/signals/external/lark-official.ts",
