@@ -233,6 +233,8 @@ internal fun WorkspaceHubPane(
         onOpenWorkflow = if (!searchWorkflowsAvailable) null else onOpenSearchWorkflow,
         onOpenArtifact = if (!searchArtifactsAvailable) null else onOpenSearchArtifact,
         onOpenConnector = if (!searchConnectorsAvailable) null else onOpenSearchConnector,
+        workflowCount = workflowState?.catalog?.size,
+        connectedServiceCount = connectorState.connected.data?.size,
         inputEnabled = !workflowEditing && !workflowWriting,
         typesEnabled = !workflowWriting,
         onSelectType = onSelectType,

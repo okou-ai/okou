@@ -26,4 +26,17 @@
     <string name="chat_search_messages_failed">Impossibile cercare nei messaggi</string>
     <string name="chat_search_loading">Ricerca in corso…</string>
     <string name="chat_search_chats_failed">Impossibile caricare le chat al momento</string>
+    <string name="chat_search_directory_workflows">Tuoi e condivisi</string>
+    <string name="chat_search_directory_connectors">App e MCP</string>
+    <string name="chat_search_directory_artifacts">File e siti</string>
+    <plurals name="chat_search_directory_workflow_count">
+        <item quantity="one">%d workflow</item>
+        <item quantity="many">%d workflow</item>
+        <item quantity="other">%d workflow</item>
+    </plurals>
+    <plurals name="chat_search_directory_connected_count">
+        <item quantity="one">%d connesso</item>
+        <item quantity="many">%d connessi</item>
+        <item quantity="other">%d connessi</item>
+    </plurals>
 </resources>

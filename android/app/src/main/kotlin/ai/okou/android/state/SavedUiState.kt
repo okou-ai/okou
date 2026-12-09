@@ -476,6 +476,17 @@ internal class ChatSearchState(
 
     val returnFocus = DirectoryReturnFocus()
 
+    var directoryCardReturnType by mutableStateOf<WorkspaceSearchType?>(null)
+        private set
+
+    fun rememberDirectoryCard(type: WorkspaceSearchType) {
+        directoryCardReturnType = type
+    }
+
+    fun clearDirectoryCardReturn() {
+        directoryCardReturnType = null
+    }
+
     val readAnnouncements = PaneReadAnnouncements()
     var readFailureRound by mutableStateOf<Long?>(null)
         private set
@@ -492,6 +503,7 @@ internal class ChatSearchState(
         val nextKeyword = value.trim()
         if (keyword != nextKeyword) {
             scope = scope.copy(keyword = nextKeyword, startedAt = markScopeStart())
+            clearDirectoryCardReturn()
             resetPosition()
         }
     }
@@ -499,6 +511,7 @@ internal class ChatSearchState(
     fun selectType(value: WorkspaceSearchType) {
         if (type == value) return
         scope = scope.copy(type = value, startedAt = markScopeStart())
+        if (value != WorkspaceSearchType.All) clearDirectoryCardReturn()
         resetPosition()
     }
 
@@ -524,6 +537,7 @@ internal class ChatSearchState(
     fun reset(type: WorkspaceSearchType = WorkspaceSearchType.All) {
         scope = WorkspaceSearchScope("", type)
         queryInput.clear()
+        clearDirectoryCardReturn()
         resetPosition()
     }
 
@@ -536,6 +550,7 @@ internal class ChatSearchState(
     }
 
     fun adoptFrom(other: ChatSearchState) {
+        clearDirectoryCardReturn()
         val saved = other.savedQuery()
         restoreQuery(saved.text, saved.selection)
         scope =

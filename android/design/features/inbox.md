@@ -380,7 +380,23 @@ clearance). Start unheaded segmented lists and loading skeletons 8dp below the
 filter strip. Before a query, `All` and `Chats` stay strictly local—issuing no
 remote catalog or search requests—and show up to eight recently opened
 authorized unarchived chats in descending open time (falling back to recent
-chats). After a query, `All` aggregates up to three hits per non-empty group
+chats).
+
+In blank `All`, place available `Workflows`, `Connectors`, and `Artifacts`
+[directory entries](../shared/components.md#workspace-search-directory-entries)
+in that order immediately above recents in the same scrolling list. Keep the
+input focused and the IME open on entry from Home. Use the current workspace's
+in-memory workflow catalog size and connected service count when available,
+including a confirmed zero. Otherwise use localized equivalents of
+`Yours & shared` and `Apps & MCP`. Artifacts always uses `Files & sites`.
+The counts never request fresh data, and replacing a subtitle preserves the
+compact card's height. Use the same category selection and IME dismissal as
+the chips, including the workflow write guard. When keyboard navigation
+returns to blank `All` from a directory entered through a card, return focus
+to that available entry. Hide the entries as soon as a non-blank query
+commits or another category is selected.
+
+After a query, `All` aggregates up to three hits per non-empty group
 across `Chats`, `Messages`, `Workflows`, `Artifacts`, and `Connectors` with
 `View all` switching to that category. Dedicated `Artifacts`, `Workflows`, and
 `Connectors` categories host their full browsable catalogs in place (see
@@ -435,6 +451,16 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
 
 ## Acceptance scenarios
 
+- Open Workspace search on a phone in light and dark themes with English and
+  Simplified Chinese. With the IME up, verify all three directory entries and
+  the beginning of the recents list. Visit each directory and return to
+  `All`. Check that category selection hides the IME, keyboard focus returns
+  to the entry when applicable, and typing and clearing a query toggles the
+  section. Compare cold and warm compact cards at the same width and verify
+  that blank `All` starts no remote catalog or search reads. At 320dp and
+  200% font scale, verify that the entries stack and can be scrolled fully
+  into view. In a wide window, select a directory entry and open a detail
+  alongside the directory.
 - Hold or retry deletion of Project A, then rename and delete Project B from
   its menu. Settle the requests in either order, including rejecting one;
   preserve the other Project's pending state, confirmed changes and children.

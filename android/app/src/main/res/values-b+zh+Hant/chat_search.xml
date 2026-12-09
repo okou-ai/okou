@@ -26,4 +26,13 @@
     <string name="chat_search_messages_failed">暫時無法搜尋訊息</string>
     <string name="chat_search_loading">正在搜尋</string>
     <string name="chat_search_chats_failed">暫時無法載入聊天</string>
+    <string name="chat_search_directory_workflows">個人與共享</string>
+    <string name="chat_search_directory_connectors">應用程式與 MCP</string>
+    <string name="chat_search_directory_artifacts">檔案與網站</string>
+    <plurals name="chat_search_directory_workflow_count">
+        <item quantity="other">%d 個工作流程</item>
+    </plurals>
+    <plurals name="chat_search_directory_connected_count">
+        <item quantity="other">%d 個已連線</item>
+    </plurals>
 </resources>

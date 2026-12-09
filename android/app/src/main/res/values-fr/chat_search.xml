@@ -26,4 +26,17 @@
     <string name="chat_search_messages_failed">Impossible de rechercher des messages</string>
     <string name="chat_search_loading">Recherche en cours…</string>
     <string name="chat_search_chats_failed">Les discussions sont temporairement indisponibles</string>
+    <string name="chat_search_directory_workflows">Privés et partagés</string>
+    <string name="chat_search_directory_connectors">Apps et MCP</string>
+    <string name="chat_search_directory_artifacts">Fichiers et sites</string>
+    <plurals name="chat_search_directory_workflow_count">
+        <item quantity="one">%d workflow</item>
+        <item quantity="many">%d workflows</item>
+        <item quantity="other">%d workflows</item>
+    </plurals>
+    <plurals name="chat_search_directory_connected_count">
+        <item quantity="one">%d connecté</item>
+        <item quantity="many">%d connectés</item>
+        <item quantity="other">%d connectés</item>
+    </plurals>
 </resources>

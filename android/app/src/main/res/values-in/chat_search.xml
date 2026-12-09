@@ -26,4 +26,13 @@
     <string name="chat_search_messages_failed">Tidak dapat mencari pesan</string>
     <string name="chat_search_loading">Sedang mencari…</string>
     <string name="chat_search_chats_failed">Chat untuk sementara tidak dapat dimuat</string>
+    <string name="chat_search_directory_workflows">Milik Anda &amp; bersama</string>
+    <string name="chat_search_directory_connectors">Aplikasi &amp; MCP</string>
+    <string name="chat_search_directory_artifacts">File &amp; situs</string>
+    <plurals name="chat_search_directory_workflow_count">
+        <item quantity="other">%d workflow</item>
+    </plurals>
+    <plurals name="chat_search_directory_connected_count">
+        <item quantity="other">%d terhubung</item>
+    </plurals>
 </resources>
