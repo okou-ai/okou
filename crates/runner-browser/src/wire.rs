@@ -280,6 +280,7 @@ enum PendingKind {
         peer: Option<PeerId>,
         parent: Option<String>,
         attachment: bool,
+        detached: Option<String>,
         ordered: bool,
         reply: Receipt,
         check: Option<Check>,
@@ -485,6 +486,16 @@ impl Driver {
                 .internal
                 .then_some(self.limits.internal_inject_timeout)
         };
+        let detached = (request.method == "Target.detachFromTarget")
+            .then(|| {
+                request
+                    .params
+                    .get("sessionId")
+                    .and_then(Value::as_str)
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_owned)
+            })
+            .flatten();
         let id = self.reserve(
             PendingKind::Request {
                 peer: request.peer,
@@ -493,6 +504,7 @@ impl Driver {
                     request.method.as_str(),
                     "Target.attachToTarget" | "Target.attachToBrowserTarget"
                 ),
+                detached,
                 ordered: request.ordered,
                 reply,
                 check: request.check,
@@ -586,10 +598,21 @@ impl Driver {
                 peer,
                 parent,
                 attachment,
+                detached,
                 ordered,
                 reply,
                 check,
             } => {
+                if result.is_ok()
+                    && let Some(peer) = peer
+                    && let Some(session) = detached
+                    && self
+                        .sessions
+                        .get(&session)
+                        .is_some_and(|owner| owner.peer == peer)
+                {
+                    self.forget_session(&session);
+                }
                 if attachment && let Ok(value) = &result {
                     let Some(session) = value
                         .get("sessionId")
@@ -838,7 +861,8 @@ impl Driver {
         let params = value.get("params");
         let session = params
             .and_then(|p| p.get("sessionId"))
-            .and_then(Value::as_str);
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty());
         let method = text_field(&value, "method");
         if let Some(peer) = owner {
             if method == Some("Target.attachedToTarget")

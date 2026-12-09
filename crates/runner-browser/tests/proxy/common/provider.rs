@@ -510,6 +510,12 @@ impl Browser {
         self.attach(target, parent, false, false)
     }
 
+    pub fn forget_session_silently(&mut self, session: &str) {
+        self.sessions.remove(session);
+        self.discoveries.remove(&Some(session.into()));
+        self.related.remove(&Some(session.into()));
+    }
+
     pub fn emit_to_root(&mut self, root: &str, count: usize, bytes: usize) {
         for _ in 0..count {
             self.event(

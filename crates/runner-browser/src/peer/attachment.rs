@@ -124,18 +124,20 @@ impl Peer {
         if let Some(related) = previous.and_then(|auto| auto.related.as_ref()) {
             for id in related.direct.values().flatten() {
                 let active = self.lock().sessions.contains_key(id);
-                if active
-                    && let Err(error) = self
+                if active {
+                    if let Err(error) = self
                         .inject_ordered(
                             "Target.detachFromTarget",
                             json!({"sessionId": id}),
                             channel,
                         )
                         .await
-                {
-                    self.lock().automatic.remove(channel);
-                    self.wire.closed.cancel();
-                    return Err(error);
+                    {
+                        self.lock().automatic.remove(channel);
+                        self.wire.closed.cancel();
+                        return Err(error);
+                    }
+                    self.forget(id);
                 }
             }
         }
@@ -164,9 +166,7 @@ impl Peer {
         let _serial = self.control.lock().await;
         let channels: Vec<_> = self.lock().automatic.keys().cloned().collect();
         for channel in channels {
-            if self.channel_target(&channel).is_none()
-                && self.session_available(&channel).await.is_ok()
-            {
+            if self.channel_target(&channel).is_none() && self.session_live(&channel).await? {
                 self.apply_attachment(&channel, None).await?;
             }
         }

@@ -703,6 +703,7 @@ impl Peer {
         let adapt = match method {
             "Target.setDiscoverTargets" | "Target.setAutoAttach" => value.clone(),
             "Target.attachToTarget" => json!({ "targetId": text_field(params, "targetId") }),
+            "Target.detachFromTarget" => json!({ "sessionId": text_field(params, "sessionId") }),
             _ => Value::Null,
         };
         let result = self.forward(method, value, channel).await;
@@ -845,9 +846,9 @@ impl Peer {
                     {
                         let id = info.target_id().to_owned();
                         if self.scope.contains(info).await?
-                            && let Some(info) = self.scope.target(&id)
+                            && let Some(info) = self.scope.public_target(&id)
                         {
-                            allowed.push(self.scope.public_info(info).into_value());
+                            allowed.push(info.into_value());
                         }
                     }
                     *targets = allowed;
@@ -864,13 +865,24 @@ impl Peer {
                     if !self.scope.contains(info).await? {
                         return Err(ProtocolError::unavailable_target());
                     }
-                    if let Some(info) = self.scope.target(&id)
-                        && let Some(value) = result.get_mut("targetInfo")
-                    {
-                        *value = self.scope.public_info(info).into_value();
+                    let Some(info) = self.scope.public_target(&id) else {
+                        return Err(ProtocolError::unavailable_target());
+                    };
+                    if let Some(value) = result.get_mut("targetInfo") {
+                        *value = info.into_value();
                     }
                 }
                 self.settle_reply(method, channel, Ok(result)).await
+            }
+            "Target.detachFromTarget" => {
+                if let Some(session) = params
+                    .get("sessionId")
+                    .and_then(Value::as_str)
+                    .filter(|id| !id.is_empty())
+                {
+                    self.forget(session);
+                }
+                Ok(result)
             }
             "Target.attachToTarget" | "Target.attachToBrowserTarget" => {
                 let session = result
@@ -1034,7 +1046,7 @@ impl Peer {
             .unwrap_or_default();
         match text_field(&event, "method") {
             Some("Target.targetCreated" | "Target.targetInfoChanged") => {
-                if self.session_available(&channel).await.is_err() {
+                if !self.session_live(&channel).await? {
                     return Ok(());
                 }
                 let Some(info) = params
@@ -1047,7 +1059,7 @@ impl Peer {
                 if !self.scope.contains(info.clone()).await? {
                     return Ok(());
                 }
-                let Some(info) = self.scope.target(info.target_id()) else {
+                let Some(info) = self.scope.public_target(info.target_id()) else {
                     return Ok(());
                 };
                 let created = text_field(&event, "method") == Some("Target.targetCreated");
@@ -1061,10 +1073,10 @@ impl Peer {
                 {
                     return Ok(());
                 }
-                replace_target_info(&mut event, self.scope.public_info(info));
+                replace_target_info(&mut event, info);
             }
             Some("Target.targetDestroyed") => {
-                if self.session_available(&channel).await.is_err() {
+                if !self.session_live(&channel).await? {
                     return Ok(());
                 }
                 if !text_field(&params, "targetId").is_some_and(|id| {
@@ -1084,10 +1096,11 @@ impl Peer {
                 else {
                     return Err(ProtocolError::unconfirmed());
                 };
-                let Some(session) = text_field(&params, "sessionId") else {
+                let Some(session) = text_field(&params, "sessionId").filter(|id| !id.is_empty())
+                else {
                     return Err(ProtocolError::unconfirmed());
                 };
-                let channel_ok = self.session_available(&channel).await.is_ok();
+                let channel_ok = self.session_live(&channel).await?;
                 let (parents, flatten) = if channel_ok {
                     self.resolve_attachment_provenance(&channel, &info, session)
                         .await?
@@ -1097,21 +1110,34 @@ impl Peer {
                 if !parents.is_empty() {
                     self.scope.inherit(&info, parents);
                 }
-                if !channel_ok || !self.scope.contains(info.clone()).await? {
+                let current = if channel_ok && self.scope.contains(info.clone()).await? {
+                    self.scope.public_target(info.target_id())
+                } else {
+                    None
+                };
+                let Some(current) = current else {
                     if params.get("waitingForDebugger").and_then(Value::as_bool) == Some(true) {
-                        self.inject(
-                            "Runtime.runIfWaitingForDebugger",
-                            json!({}),
-                            &Some(session.into()),
-                        )
-                        .await?;
+                        let resumed = self
+                            .inject(
+                                "Runtime.runIfWaitingForDebugger",
+                                json!({}),
+                                &Some(session.into()),
+                            )
+                            .await;
+                        if channel_ok {
+                            resumed?;
+                        }
                     }
-                    self.inject(
-                        "Target.detachFromTarget",
-                        json!({"sessionId": session}),
-                        &channel,
-                    )
-                    .await?;
+                    let detached = self
+                        .inject(
+                            "Target.detachFromTarget",
+                            json!({"sessionId": session}),
+                            &channel,
+                        )
+                        .await;
+                    if channel_ok {
+                        detached?;
+                    }
                     let mut state = self.lock();
                     if state.pending.iter().any(|(key, request)| {
                         key.0 == channel
@@ -1123,22 +1149,21 @@ impl Peer {
                         state.rejected_attachments.insert(session.into());
                     }
                     return Ok(());
-                }
+                };
                 self.remember(session, Some(info.target_id()), &channel, flatten, false)?;
-                let current = self.scope.target(info.target_id()).unwrap_or(info);
-                replace_target_info(&mut event, self.scope.public_info(current));
+                replace_target_info(&mut event, current);
             }
             Some("Target.detachedFromTarget") => {
                 if !text_field(&params, "sessionId").is_some_and(|id| self.forget(id)) {
                     return Ok(());
                 }
-                let _ = self.session_available(&channel).await;
+                let _ = self.session_live(&channel).await?;
             }
             // The provider receives only flat attachments. Legacy envelopes
             // originate exclusively from the peer's checked session registry.
             Some("Target.receivedMessageFromTarget") => return Ok(()),
             _ => {
-                if self.session_available(&channel).await.is_err() {
+                if !self.session_live(&channel).await? {
                     return Ok(());
                 }
             }
@@ -1240,7 +1265,7 @@ impl Peer {
     async fn reconcile(&self) -> Result<(), ProtocolError> {
         let subscriptions = self.lock().discovery.clone();
         for (channel, subscription) in subscriptions {
-            if self.session_available(&channel).await.is_err() {
+            if !self.session_live(&channel).await? {
                 continue;
             }
             let visible = self
@@ -1273,7 +1298,7 @@ impl Peer {
             for info in self.scope.targets() {
                 if attachment::matches_type(info.target_type(), &subscription)
                     && self.scope.allows(info.target_id()).await?
-                    && let Some(info) = self.scope.target(info.target_id())
+                    && let Some(info) = self.scope.public_target(info.target_id())
                     && self.mark_visible(&channel, &subscription, info.target_id(), true)
                 {
                     self.emit(
@@ -1281,7 +1306,7 @@ impl Peer {
                         envelope(
                             "Target.targetCreated",
                             json!({
-                                "targetInfo": self.scope.public_info(info).into_value()
+                                "targetInfo": info.into_value()
                             }),
                         ),
                     );

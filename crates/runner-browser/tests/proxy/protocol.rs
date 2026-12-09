@@ -1458,3 +1458,156 @@ async fn auto_attach_related_delivers_attached_events_before_reply() {
     );
     harness.finish().await;
 }
+
+#[tokio::test]
+async fn detach_from_target_without_detached_event_retires_browser_session_and_keeps_reconcile_alive()
+ {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    let browser = browser_session(&mut client).await;
+    client
+        .result(
+            "Target.setAutoAttach",
+            json!({
+                "autoAttach": true,
+                "waitForDebuggerOnStart": false,
+                "flatten": true
+            }),
+            Some(&browser),
+        )
+        .await;
+
+    // Simulate real Chromium Target.detachFromTarget on a Target.attachToBrowserTarget session:
+    // the provider detaches the session and replies {} without emitting Target.detachedFromTarget.
+    let mut detach = harness.provider.hold("Target.detachFromTarget", None).await;
+    let req = client
+        .send(
+            "Target.detachFromTarget",
+            json!({"sessionId": browser}),
+            None,
+        )
+        .await;
+    detach.observed().await;
+    harness
+        .provider
+        .edit({
+            let browser = browser.clone();
+            move |provider| provider.forget_session_silently(&browser)
+        })
+        .await;
+    detach.receipt(&harness.provider, json!({})).await;
+    assert_eq!(client.reply(req).await["result"], json!({}));
+
+    // Trigger reconcile across policy and tab changes; the retired browser session must not be
+    // reconciled upstream or crash the peer.
+    let start = harness.provider.calls().await.len();
+    harness.proxy.notify_policy_changed();
+    harness
+        .provider
+        .edit(|provider| provider.move_page("B", 0))
+        .await;
+    assert_eq!(
+        client.result("Runtime.enable", json!({}), None).await,
+        json!({})
+    );
+    let reply = client
+        .request("Runtime.enable", json!({}), Some(&browser))
+        .await;
+    assert_eq!(reply["error"]["code"], -32000);
+    assert!(
+        !harness
+            .provider
+            .calls()
+            .await
+            .into_iter()
+            .skip(start)
+            .any(|call| call.session.as_deref() == Some(browser.as_str()))
+    );
+    harness.finish().await;
+}
+
+#[tokio::test]
+async fn late_child_attach_on_retired_parent_channel_keeps_peer_alive() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    let page = client.attach("A", true, None).await;
+    client
+        .result("Target.setDiscoverTargets", json!({"discover": true}), None)
+        .await;
+    client
+        .event("Target.targetCreated", |event| {
+            event["params"]["targetInfo"]["targetId"] == "A"
+        })
+        .await;
+
+    let mut probe_c = harness
+        .provider
+        .hold("Browser.getWindowForTarget", Some("C"))
+        .await;
+    harness
+        .provider
+        .edit(|browser| browser.put("C", "page", "https://c.example", 0, 99, None))
+        .await;
+    probe_c.observed().await;
+
+    // Queue a late waitingForDebugger child attachment on `page` behind paused Target.targetCreated(C).
+    harness
+        .provider
+        .edit({
+            let page = page.clone();
+            move |browser| {
+                browser.emit_session(
+                    &page,
+                    "Target.attachedToTarget",
+                    json!({
+                        "sessionId": "late-frame-session",
+                        "waitingForDebugger": true,
+                        "targetInfo": {
+                            "targetId": "IFRAME-A",
+                            "type": "iframe",
+                            "title": "IFRAME-A",
+                            "url": "https://frame.example",
+                            "attached": true,
+                            "parentId": "A",
+                            "browserContextId": "default"
+                        }
+                    }),
+                );
+            }
+        })
+        .await;
+    assert_eq!(
+        client.result("Runtime.enable", json!({}), None).await,
+        json!({})
+    );
+
+    // Move page A out and detach its native session while ordered is still paused on probe_c.
+    harness
+        .provider
+        .edit({
+            let page = page.clone();
+            move |browser| {
+                browser.move_page("A", 1);
+                browser.detach(&page);
+            }
+        })
+        .await;
+    probe_c.resume(&harness.provider).await;
+
+    // Wait for the detachedFromTarget on `page`, then verify the peer stayed alive and did not
+    // forward the late child attachment.
+    client
+        .event("Target.detachedFromTarget", |event| {
+            event["params"]["sessionId"] == page
+        })
+        .await;
+    assert_eq!(
+        client.result("Runtime.enable", json!({}), None).await,
+        json!({})
+    );
+    assert!(!client.pending().iter().any(|event| {
+        event["method"] == "Target.attachedToTarget"
+            && event["params"]["sessionId"] == "late-frame-session"
+    }));
+    harness.finish().await;
+}

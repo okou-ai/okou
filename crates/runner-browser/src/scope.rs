@@ -475,15 +475,20 @@ impl WindowScope {
         Ok(())
     }
 
-    pub(crate) fn public_info(&self, info: TargetInfo) -> TargetInfo {
+    pub(crate) fn public_target(&self, id: &str) -> Option<TargetInfo> {
+        let inventory = self.lock();
+        if !self.admitted(&inventory, id) {
+            return None;
+        }
+        let info = inventory.targets.get(id)?.clone();
         if info
             .url()
             .is_some_and(|url| url.starts_with(CREATION_PREFIX))
-            && let Some(url) = self.lock().created.get(info.target_id())
+            && let Some(url) = inventory.created.get(info.target_id())
         {
-            return info.with_masked_url(url);
+            return Some(info.with_masked_url(url));
         }
-        info
+        Some(info)
     }
 
     pub(crate) async fn first_page(self: &Arc<Self>) -> Result<TargetInfo, ProtocolError> {
