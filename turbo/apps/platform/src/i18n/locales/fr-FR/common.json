@@ -7336,11 +7336,8 @@
       "breakdownShort": "Entrée {{input}} · Sortie {{output}} · Cache {{cache}}",
       "emptyBillingPeriod": "Aucune période de facturation active pour la consommation de jetons d’abonnement.",
       "emptyRange": "Aucune consommation de jetons d’abonnement sur cette période.",
-      "granularityDaily": "Quotidien",
-      "granularityHourly": "Horaire",
       "loadError": "Impossible de charger la consommation de jetons d’abonnement.",
       "noBucketUsage": "Aucune utilisation sur cet intervalle.",
-      "periodMeta": "{{granularity}} · {{requests}} requêtes",
       "title": "Consommation de jetons d’abonnement",
       "tokenCount": "{{value}} jetons",
       "tokensUnit": "jetons"

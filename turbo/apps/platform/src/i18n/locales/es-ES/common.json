@@ -7336,11 +7336,8 @@
       "breakdownShort": "Ent. {{input}} · Sal. {{output}} · Caché {{cache}}",
       "emptyBillingPeriod": "No hay un período de facturación activo para el consumo de tokens de suscripción.",
       "emptyRange": "No hay consumo de tokens de suscripción en este período.",
-      "granularityDaily": "Diario",
-      "granularityHourly": "Por hora",
       "loadError": "No se pudo cargar el consumo de tokens de suscripción.",
       "noBucketUsage": "Sin uso en este intervalo.",
-      "periodMeta": "{{granularity}} · {{requests}} solicitudes",
       "title": "Consumo de tokens de suscripción",
       "tokenCount": "{{value}} tokens",
       "tokensUnit": "tokens"

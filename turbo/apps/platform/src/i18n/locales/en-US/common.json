@@ -7253,11 +7253,8 @@
       "breakdownShort": "In {{input}} · Out {{output}} · Cache {{cache}}",
       "emptyBillingPeriod": "No active billing period for subscription token usage.",
       "emptyRange": "No subscription token usage in this time range.",
-      "granularityDaily": "Daily",
-      "granularityHourly": "Hourly",
       "loadError": "Could not load subscription token usage.",
       "noBucketUsage": "No usage in this interval.",
-      "periodMeta": "{{granularity}} · {{requests}} requests",
       "title": "Subscription token usage",
       "tokenCount": "{{value}} tokens",
       "tokensUnit": "tokens"

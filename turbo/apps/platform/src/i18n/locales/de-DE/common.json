@@ -7255,11 +7255,8 @@
       "breakdownShort": "Ein {{input}} · Aus {{output}} · Cache {{cache}}",
       "emptyBillingPeriod": "Kein aktiver Abrechnungszeitraum für den Abo-Token-Verbrauch.",
       "emptyRange": "Kein Abo-Token-Verbrauch in diesem Zeitraum.",
-      "granularityDaily": "Täglich",
-      "granularityHourly": "Stündlich",
       "loadError": "Abo-Token-Verbrauch konnte nicht geladen werden.",
       "noBucketUsage": "Keine Nutzung in diesem Intervall.",
-      "periodMeta": "{{granularity}} · {{requests}} Anfragen",
       "title": "Abo-Token-Verbrauch",
       "tokenCount": "{{value}} Tokens",
       "tokensUnit": "Tokens"
