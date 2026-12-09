@@ -215,6 +215,7 @@ fn test_sandbox_with_state(state: SandboxState) -> FirecrackerSandbox {
         unpark_attempt: None,
         terminal_unpark: None,
         guest_rpc_endpoint: None,
+        browser_cdp_endpoint: crate::guest_rpc::LazyBrowserCdpSlot::default(),
         runtime_cancel: CancellationToken::new(),
         host_cpu_cgroup: None,
         #[cfg(feature = "test-support")]

@@ -631,6 +631,7 @@ pub struct FirecrackerSandbox {
     /// Only terminal data operations may use a positively joined cancelled attempt.
     terminal_unpark: Option<uuid::Uuid>,
     guest_rpc_endpoint: Option<crate::guest_rpc::GuestRpcEndpoint>,
+    browser_cdp_endpoint: crate::guest_rpc::LazyBrowserCdpSlot,
     runtime_cancel: CancellationToken,
     /// Optional managed host CPU placement for the Firecracker process.
     host_cpu_cgroup: Option<Arc<HostCpuCgroupManager>>,
@@ -759,6 +760,7 @@ impl FirecrackerSandbox {
             unpark_attempt: None,
             terminal_unpark: None,
             guest_rpc_endpoint: None,
+            browser_cdp_endpoint: crate::guest_rpc::LazyBrowserCdpSlot::default(),
             runtime_cancel: CancellationToken::new(),
             host_cpu_cgroup,
             #[cfg(feature = "test-support")]
@@ -1834,11 +1836,16 @@ impl FirecrackerSandbox {
             self.runtime_cancel.clone(),
         )
     }
+
+    fn close_guest_listeners(&mut self) {
+        self.browser_cdp_endpoint.clear();
+        drop(self.guest_rpc_endpoint.take());
+    }
 }
 
 impl Drop for FirecrackerSandbox {
     fn drop(&mut self) {
-        drop(self.guest_rpc_endpoint.take());
+        self.close_guest_listeners();
         self.runtime_cancel.cancel();
         // Drop cannot await async teardown, so fall back to synchronous
         // runtime aborts and ask the monitor to kill the process group.
@@ -2368,7 +2375,7 @@ impl FirecrackerSandbox {
             .await?;
         self.park_fence = Some(normal_operations_fence);
         self.park_attempt = None;
-        drop(self.guest_rpc_endpoint.take());
+        self.close_guest_listeners();
         match physical_outcome {
             PhysicalParkOutcome::Idle(park_outcome) => {
                 self.park_outcome = Some(park_outcome.clone());
@@ -2471,7 +2478,7 @@ impl FirecrackerSandbox {
         self.park_fence = Some(normal_operations_fence);
         self.park_attempt = None;
         self.park_outcome = Some(outcome.clone());
-        drop(self.guest_rpc_endpoint.take());
+        self.close_guest_listeners();
         Ok(outcome)
     }
 
@@ -2606,7 +2613,7 @@ impl FirecrackerSandbox {
     async fn terminate(&mut self, mode: TerminationMode) -> sandbox::Result<()> {
         self.join_retained_park().await?;
         self.join_retained_unpark().await?;
-        drop(self.guest_rpc_endpoint.take());
+        self.close_guest_listeners();
 
         let entered_stopping = self.transition(SandboxState::Running, SandboxState::Stopping);
         if !entered_stopping && self.current_state() != SandboxState::Crashed {
@@ -2776,6 +2783,25 @@ impl Sandbox for FirecrackerSandbox {
         self.guest_rpc_endpoint
             .as_ref()
             .map(|endpoint| endpoint.acceptor(expected_run_id))
+    }
+
+    fn browser_cdp(&self, expected_run_id: &str) -> Option<Arc<dyn sandbox::LazyGuestRpcEndpoint>> {
+        if expected_run_id.is_empty()
+            || self.guest_rpc_endpoint.is_none()
+            || self.runtime_cancel.is_cancelled()
+            || self.current_state() != SandboxState::Running
+            || !self
+                .park_coordinator
+                .has_open_guest_assignment(expected_run_id)
+        {
+            return None;
+        }
+        Some(self.browser_cdp_endpoint.handle(
+            expected_run_id,
+            self.sock_paths.browser_cdp(),
+            self.guest_endpoint_context(),
+            self.runtime_cancel.clone(),
+        ))
     }
 
     fn activity_reader(
@@ -3038,7 +3064,7 @@ impl Sandbox for FirecrackerSandbox {
             })?);
             self.unpark_attempt = Some(self.make_unpark_attempt(custody.id, false));
             self.park_attempt = None;
-            drop(self.guest_rpc_endpoint.take());
+            self.close_guest_listeners();
         }
         let Some(attempt) = self.unpark_attempt.as_ref().map(|attempt| attempt.id) else {
             return self.unpark_ready_for_operations().await;

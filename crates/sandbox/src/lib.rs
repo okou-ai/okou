@@ -62,7 +62,7 @@ pub use factory::{
 pub use file_write_timing::{FileWriteRequestTiming, FileWriteTiming};
 pub use guest_activity::GuestActivityReader;
 pub use guest_contracts::memory_snapshot::MemorySnapshot as GuestMemorySnapshot;
-pub use guest_rpc::{AcceptedGuestRpc, GuestRpcAcceptor, GuestRpcStream};
+pub use guest_rpc::{AcceptedGuestRpc, GuestRpcAcceptor, GuestRpcStream, LazyGuestRpcEndpoint};
 pub use home_drive_pressure::{
     HOME_DRIVE_RECLAIM_OBSERVATION, HomeDrivePressureFuture, HomeDrivePressurePolicy,
     home_drive_copy_peak_bytes, home_drive_copy_peak_bytes_from_file,

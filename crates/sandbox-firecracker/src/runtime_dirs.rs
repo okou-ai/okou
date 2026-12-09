@@ -52,7 +52,7 @@ const MAX_UNIX_SOCKET_PATH_BYTES: usize = 107;
 /// `runtime_paths.sock_base()/<sock_id>`, where [`RuntimePaths::sock_base`]
 /// supplies the base. This helper only derives and validates the path; it does
 /// not create, inspect, or modify filesystem entries. It also checks that the
-/// port-suffixed Guest control and Guest-to-Runner RPC listeners derived from [`SockPaths::vsock`] fit within the 107-byte usable
+/// port-suffixed Guest control, Guest-to-Runner RPC, and Browser CDP listeners derived from [`SockPaths::vsock`] fit within the 107-byte usable
 /// Unix socket pathname limit. Because it does not inspect filesystem entries,
 /// it does not apply the directory ownership or access checks used by the
 /// preparation helpers.
@@ -349,9 +349,10 @@ fn validate_runtime_vsock_listener_path_len(sock_id: &str, vsock_path: &Path) ->
     // Every guest-facing listener uses the same Firecracker UDS base,
     // suffixed by _<port>. Validate the longest before creating directories.
     let longest_port_len = guest_control_proto::VSOCK_PORT
-        .to_string()
-        .len()
-        .max(runner_rpc_proto::VSOCK_PORT.to_string().len());
+        .max(runner_rpc_proto::VSOCK_PORT)
+        .max(runner_rpc_proto::BROWSER_CDP_VSOCK_PORT)
+        .ilog10() as usize
+        + 1;
     let listener_path_len = vsock_path.as_os_str().as_bytes().len() + 1 + longest_port_len;
     if listener_path_len > MAX_UNIX_SOCKET_PATH_BYTES {
         return Err(io::Error::new(

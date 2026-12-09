@@ -1,6 +1,7 @@
 //! Optional Guest-to-Runner RPC with host-derived assignment and stream ownership.
 
 use std::io;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -28,4 +29,14 @@ pub struct AcceptedGuestRpc {
 #[async_trait]
 pub trait GuestRpcAcceptor: Send + Sync {
     async fn accept(&self) -> io::Result<AcceptedGuestRpc>;
+}
+
+/// An assignment-bound capability for an on-demand listener.
+pub trait LazyGuestRpcEndpoint: Send + Sync {
+    /// Bind or reuse the listener for this assignment. Call from a Tokio runtime.
+    /// Stale or unavailable assignments fail without admitting connections.
+    fn arm(&self) -> io::Result<Arc<dyn GuestRpcAcceptor>>;
+
+    /// Retire the listener and cancel its streams if this handle still owns it.
+    fn disarm(&self);
 }

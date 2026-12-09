@@ -4,7 +4,7 @@ The shared Runner-side owner lives in `crates/runner-remote/src/guest_rpc` and
 serves authorized consumers for official API-backed Runs. The SSH dispatcher
 (`crates/runner-remote/src/ssh`) owns only its business handlers and run-local
 authority/session state. The generic transport itself has no API
-calls or business validators. Local/mock sandbox providers expose no capability.
+calls or business validators. Local and default mock sandboxes expose no capability.
 Guest RPC uses its own **52001 listener**, with one-operation lifetimes and
 bounded admission under the sandbox assignment and authoritative
 normal-operation reservation.
@@ -13,7 +13,7 @@ grant SSH access.
 
 ## Choosing a Guest/Runner transport for new work
 
-The two private Firecracker vsock ports connect the Guest to host CID 2. A
+The private Firecracker vsock ports connect the Guest to host CID 2. A
 vsock connection is bidirectional; choose by **operation ownership and lifetime**,
 not by which side can write bytes or by the product feature's name. None is a
 public sandbox endpoint.
@@ -32,6 +32,10 @@ Apply these questions in order:
    RPC on port **52001**. Add an explicitly authorized method/consumer, not a
    new port. `run.usage`, `ssh.*`, and `vnc.*` belong here; file methods use the
    existing opt-in binary stream contract.
+4. **Does the Guest need a long-lived stream to the Runner's Browser CDP
+   proxy?** Use port **52002** (`BROWSER_CDP_VSOCK_PORT`). It has its own lazy
+   listener so CDP WebSockets do not occupy the one-shot RPC dispatcher or its
+   request slots and deadlines.
 
 Port 52000 has one accepted control connection: the Guest control service owns its
 end, and the host removes the listener after acceptance. Its current reader
@@ -243,10 +247,20 @@ park is Busy. Both normal park and final-exec-park/handoff invalidate the old
 endpoint. Rebinding precedes guest resume; old handles/backlog cannot follow a
 new assignment. There is no separate in-flight counter.
 
-The private listener binds synchronously before fresh boot or snapshot restore
+The private RPC listener binds synchronously before fresh boot or snapshot restore
 in a 0700 vsock directory, with socket mode 0600. Startup/unpark own it locally
 until success. Failure, cancellation, runtime exit, stop, kill, Drop and
 successful park close it. Failed bind never unlinks another owner's socket.
+
+`Sandbox::browser_cdp(expected_run_id)` exposes an assignment-bound
+`LazyGuestRpcEndpoint`. Its first `arm()` binds `vsock.sock_52002` with mode 0600
+inside the same 0700 directory. Startup, unpark, and obtaining the capability
+perform no Browser CDP listener bind or cleanup-task allocation. The listener
+shares the `ParkCoordinator` admission and `ReservedStream` reservation with
+Guest RPC. An accepted CDP stream keeps park busy until its owner drops it.
+Disarm, assignment retirement, and runtime exit cancel pending accepts and
+active streams and unlink the listener. Park and teardown revoke old handles,
+so a retired Run cannot arm or disarm a successor's listener.
 
 Termination cancels pending admission and accepted I/O without waiting for
 external effects. Handlers must also select lifecycle cancellation throughout

@@ -15,8 +15,8 @@ pub struct SnapshotCreateConfig {
     ///
     /// The complete guest-control listener path
     /// `/run/vm0/sock/<id>/vsock/vsock.sock_52000` must be at most 107 bytes,
-    /// the usable Linux Unix socket pathname limit. The current guest-control
-    /// port is 52000, so its `_52000` suffix reserves six bytes: the unsuffixed
+    /// the usable Linux Unix socket pathname limit. The `_52000`, `_52001`,
+    /// and `_52002` listener suffixes each reserve six bytes: the unsuffixed
     /// `vsock.sock` path must be at most 101 bytes. With the default socket root
     /// `/run/vm0/sock/`, this leaves at most 70 ASCII bytes for the ID.
     ///
@@ -25,11 +25,11 @@ pub struct SnapshotCreateConfig {
     /// | 70 | 101 | 107 | Yes |
     /// | 71 | 102 | 108 | No |
     ///
-    /// Firecracker's early validation reserves the longer of the Guest control
-    /// and Guest-to-Runner RPC listener suffixes. Invalid ID syntax or a
-    /// port-suffixed listener path longer than 107 bytes is rejected as
-    /// [`SnapshotError::Setup`] before checking prerequisites or cleaning
-    /// snapshot output. Under the default root, a 71-byte ID fails this check.
+    /// Firecracker's early validation reserves the longest vsock listener
+    /// suffix. Invalid ID syntax or a port-suffixed listener path longer than
+    /// 107 bytes is rejected as [`SnapshotError::Setup`] before checking
+    /// prerequisites or cleaning snapshot output. Under the default root, a
+    /// 71-byte ID fails this check.
     /// Other providers may impose different requirements; this provider-specific
     /// contract is not enforced by the provider-neutral configuration type.
     pub id: String,
