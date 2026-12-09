@@ -445,7 +445,7 @@ internal fun OkouApp(
     val licenseDetail = licensesVisit?.detail
     if (
         settings == SettingsDestination.OpenSourceLicenseDetail &&
-            licensesVisit?.result != null &&
+            licensesVisit?.catalog != null &&
             licenseDetail == null
     ) {
         LaunchedEffect(Unit) {

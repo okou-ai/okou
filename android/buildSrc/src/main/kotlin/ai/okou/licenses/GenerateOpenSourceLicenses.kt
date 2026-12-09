@@ -58,27 +58,51 @@ internal class LicenseCatalog(private val licenses: File, private val bundled: F
         val modules = runtime.associateBy { it.coordinate }
         val metadata = runtime.associate { it.coordinate to metadata(it) }
         val attributions = mutableMapOf<String, Attribution>()
-        fun resolve(input: MavenLicenseInput): Attribution =
-            attributions.getOrPut(input.coordinate) {
+        val visiting = mutableSetOf<String>()
+        fun resolve(input: MavenLicenseInput): Attribution {
+            attributions[input.coordinate]?.let {
+                return it
+            }
+            require(visiting.add(input.coordinate)) {
+                "Maven license redirect cycle at ${input.coordinate}"
+            }
+            try {
                 val ids = metadata.getValue(input.coordinate).licenses
                 val target =
                     modules[input.redirect]?.takeIf {
                         input.archives.isEmpty() && metadata.getValue(it.coordinate).licenses == ids
                     }
-                if (target == null) attribution(input, ids) else resolve(target)
+                val resolved = if (target == null) attribution(input, ids) else resolve(target)
+                attributions[input.coordinate] = resolved
+                return resolved
+            } finally {
+                visiting.remove(input.coordinate)
             }
+        }
+        runtime.forEach(::resolve)
+        fun resolvedTarget(coordinate: String, attribution: Attribution): String {
+            val seen = mutableSetOf(coordinate)
+            var current = coordinate
+            while (true) {
+                val next =
+                    modules[current]?.redirect?.takeIf {
+                        attributions[it] == attribution && seen.add(it)
+                    } ?: return current
+                current = next
+            }
+        }
         val records =
             runtime.map { input ->
                 val info = metadata.getValue(input.coordinate)
-                val attribution = resolve(input)
+                val attribution = attributions.getValue(input.coordinate)
                 val module = input.coordinate.substringBeforeLast(':')
                 val group = module.substringBefore(':')
                 val artifactFamily = policy.families[module] ?: policy.families[group]
-                val redirect = input.redirect?.takeIf { attributions[it] == attribution }
-                val source = moduleOf(redirect ?: input.coordinate)
+                val target = resolvedTarget(input.coordinate, attribution)
+                val source = moduleOf(target)
                 Record(
                     family = artifactFamily ?: source,
-                    name = artifactFamily ?: metadata.getValue(redirect ?: input.coordinate).name,
+                    name = artifactFamily ?: metadata.getValue(target).name,
                     coordinates = listOf(input.coordinate),
                     authors = info.authors,
                     website = info.website,
@@ -116,6 +140,10 @@ internal class LicenseCatalog(private val licenses: File, private val bundled: F
                     val coordinates = group.flatMap { it.coordinates }.distinct().sorted()
                     val versions = coordinates.map { it.substringAfterLast(':') }.distinct()
                     val names = attribution.licenses.map { it.label }.distinct()
+                    val websites = group.mapNotNull { it.website }.distinct()
+                    val website =
+                        websites.filter { it.startsWith("https://", ignoreCase = true) }.minOrNull()
+                            ?: websites.minOrNull()
                     mapOf(
                         "id" to digest((listOf(first.family) + contentIds).joinToString("\u0000")),
                         "name" to first.name,
@@ -124,7 +152,7 @@ internal class LicenseCatalog(private val licenses: File, private val bundled: F
                         "version" to versions.singleOrNull(),
                         "authors" to group.flatMap { it.authors }.distinct().sorted(),
                         "copyright" to copyright,
-                        "website" to group.mapNotNull { it.website }.minOrNull(),
+                        "website" to website,
                         "licenseNames" to names,
                         "licenses" to licenseTexts,
                         "notices" to attribution.notices,
@@ -188,7 +216,7 @@ internal class LicenseCatalog(private val licenses: File, private val bundled: F
             ids.forEach { id ->
                 val text =
                     when {
-                        id == "MIT" && upstream != null -> licenses.resolve(upstream).readText()
+                        ids.size == 1 && upstream != null -> licenses.resolve(upstream).readText()
                         id == "Apache-2.0" && mermaidNative ->
                             bundled.resolve("Mermaid-Native-LICENSE.txt").readText()
                         id == "Apache-2.0" -> apacheText()
@@ -280,7 +308,8 @@ internal class LicenseCatalog(private val licenses: File, private val bundled: F
 }
 
 private const val googleSdk = "Android-SDK"
-private val copyrightHeader = Regex("""Copyright (?:\(c\) )?\d{4}.*""", RegexOption.IGNORE_CASE)
+private val copyrightHeader =
+    Regex("""Copyright\s+(?:(?:\(c\)|©)\s+)?\d{4}.*""", RegexOption.IGNORE_CASE)
 
 private fun moduleOf(coordinate: String) = coordinate.substringBeforeLast(':')
 
@@ -405,7 +434,10 @@ private fun readArchiveNotices(files: List<File>): ArchiveNotices {
                             .decode(ByteBuffer.wrap(bytes, start, length))
                             .toString()
                             .replace("\r\n", "\n")
-                            .trimEnd()
+                            .trim()
+                    require(text.isNotEmpty()) {
+                        "Invalid Google license data for $name in ${file.name}"
+                    }
                     vendorNamesByText.getOrPut(text) { sortedSetOf() }.add(name as String)
                 }
             }

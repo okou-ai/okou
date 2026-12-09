@@ -68,7 +68,10 @@ class LicenseCatalogTest {
         val apacheText = "Mermaid Native Apache terms.\n\n$copyright"
         fixture.bundled.resolve("Mermaid-Native-LICENSE.txt").writeText(apacheText)
         fixture.bundled.resolve("Mermaid-Native-LICENSE-mermaid.txt").writeText("MIT terms.")
-        fixture.bundled.resolve("Mermaid-Native-LICENSE-unicode.txt").writeText("Unicode terms.")
+        val unicodeCopyright = "Copyright © 1991-2026 Unicode, Inc."
+        fixture.bundled
+            .resolve("Mermaid-Native-LICENSE-unicode.txt")
+            .writeText("UNICODE LICENSE V3\n\n$unicodeCopyright\n\nUnicode terms.")
         fixture.bundled.resolve("Mermaid-Native-NOTICE.txt").writeText("Mermaid Native notices.")
         fixture.policy.resolve("Mermaid-Native-LICENSE-d3-sankey.txt").writeText("BSD terms.")
         val dependency =
@@ -81,30 +84,139 @@ class LicenseCatalogTest {
         val result = parse(fixture.create().generate(listOf(dependency), fixture.geist))
         val entry = result.entry(dependency.coordinate)
         assertTrue(apacheText in result.texts(entry, "licenses"))
-        assertEquals(listOf(copyright), entry["copyright"])
+        assertEquals(listOf(copyright, unicodeCopyright), entry["copyright"])
+    }
+
+    @Test
+    fun resolvesRedirectsDeterministicallyPrefersHttpsAndSupportsUpstreamOverrides() {
+        val fixture = fixture()
+        fixture.policy
+            .resolve("policy.json")
+            .writeText(
+                """
+                {
+                  "families":{"example":"Example"},
+                  "upstreamLicenses":{"other:bsd:1":"upstream-bsd.txt"},
+                  "googleSdk":["example:sdk"]
+                }
+                """
+                    .trimIndent(),
+            )
+        val bsdText = "Copyright © 2026 Upstream BSD\n\nBSD terms."
+        fixture.policy.resolve("upstream-bsd.txt").writeText(bsdText)
+
+        val leaf =
+            MavenLicenseInput(
+                "other:lib-android:1",
+                null,
+                emptyList(),
+                listOf(pom("leaf.pom", "Apache-2.0", name = "Target Library")),
+            )
+        val middle =
+            MavenLicenseInput(
+                "other:lib-middle:1",
+                leaf.coordinate,
+                listOf(
+                    archive("middle.jar", mapOf("META-INF/MANIFEST.MF" to "Manifest-Version: 1.0")),
+                ),
+                listOf(pom("middle.pom", "Apache-2.0", name = "Middle Alias")),
+            )
+        val top =
+            MavenLicenseInput(
+                "other:lib:1",
+                middle.coordinate,
+                emptyList(),
+                listOf(pom("top.pom", "Apache-2.0", name = "Top Alias")),
+            )
+        val httpModule =
+            MavenLicenseInput(
+                "example:a:1",
+                null,
+                emptyList(),
+                listOf(pom("http.pom", "Apache-2.0", url = "http://example.invalid/a")),
+            )
+        val httpsModule =
+            MavenLicenseInput(
+                "example:b:1",
+                null,
+                emptyList(),
+                listOf(pom("https.pom", "Apache-2.0", url = "https://example.invalid/b")),
+            )
+        val upstreamBsd =
+            MavenLicenseInput(
+                "other:bsd:1",
+                null,
+                emptyList(),
+                listOf(pom("upstream-bsd.pom", "BSD-3-Clause")),
+            )
+        val forward = listOf(top, middle, leaf, httpModule, httpsModule, upstreamBsd)
+        val generated = fixture.create().generate(forward, fixture.geist)
+        assertEquals(generated, fixture.create().generate(forward.reversed(), fixture.geist))
+        val result = parse(generated)
+        val redirected = result.entry(top.coordinate)
+        assertEquals("Target Library", redirected["name"])
+        assertEquals(
+            listOf(leaf.coordinate, middle.coordinate, top.coordinate).sorted(),
+            redirected["coordinates"],
+        )
+        assertEquals("https://example.invalid/b", result.entry(httpModule.coordinate)["website"])
+        assertEquals(
+            listOf(bsdText),
+            result.texts(result.entry(upstreamBsd.coordinate), "licenses"),
+        )
+        assertEquals(
+            listOf("Copyright © 2026 Upstream BSD"),
+            result.entry(upstreamBsd.coordinate)["copyright"],
+        )
+
+        val cycleA =
+            MavenLicenseInput(
+                "cycle:a:1",
+                "cycle:b:1",
+                emptyList(),
+                listOf(pom("ca.pom", "Apache-2.0")),
+            )
+        val cycleB =
+            MavenLicenseInput(
+                "cycle:b:1",
+                "cycle:a:1",
+                emptyList(),
+                listOf(pom("cb.pom", "Apache-2.0")),
+            )
+        assertThrows(IllegalArgumentException::class.java) {
+            fixture.create().generate(listOf(cycleA, cycleB), fixture.geist)
+        }
     }
 
     @Test
     fun readsGoogleByteRangesAndSharesIdenticalNotices() {
         val fixture = fixture()
         val text = "Copyright © Example"
+        val padded = "\n   $text\n"
         val distinct = "Copyright © Another Author"
+        val blank = "  \n"
         val prefix = "À\n"
         val start = prefix.toByteArray().size
         val size = text.toByteArray().size
+        val paddedStart = start + size
+        val paddedSize = padded.toByteArray().size
+        val distinctStart = paddedStart + paddedSize
+        val distinctSize = distinct.toByteArray().size
+        val blankStart = distinctStart + distinctSize
+        val blankSize = blank.toByteArray().size
         val index =
             """
             {
               "Vendor":{"start":$start,"length":$size},
-              "Companion library":{"start":$start,"length":$size},
-              "Separate library":{"start":${start + size},"length":${distinct.toByteArray().size}}
+              "Companion library":{"start":$paddedStart,"length":$paddedSize},
+              "Separate library":{"start":$distinctStart,"length":$distinctSize}
             }
             """
                 .trimIndent()
         val files =
             mapOf(
                 "third_party_licenses.json" to index,
-                "third_party_licenses.txt" to "$prefix$text${distinct}ignored",
+                "third_party_licenses.txt" to "$prefix$text$padded$distinct${blank}ignored",
             )
         val pom = pom("google.pom", "Android Software Development Kit License")
         val google =
@@ -142,6 +254,21 @@ class LicenseCatalogTest {
             )
         assertThrows(IllegalArgumentException::class.java) {
             fixture.create().generate(listOf(invalid), fixture.geist)
+        }
+
+        val blankIndex = """{"Blank":{"start":$blankStart,"length":$blankSize}}"""
+        val blankArchive =
+            google.copy(
+                archives =
+                    listOf(
+                        archive(
+                            "blank.aar",
+                            files + ("third_party_licenses.json" to blankIndex),
+                        ),
+                    ),
+            )
+        assertThrows(IllegalArgumentException::class.java) {
+            fixture.create().generate(listOf(blankArchive), fixture.geist)
         }
     }
 
@@ -186,7 +313,12 @@ class LicenseCatalogTest {
         return Fixture(policy, bundled, geist)
     }
 
-    private fun pom(file: String, license: String = ""): File =
+    private fun pom(
+        file: String,
+        license: String = "",
+        name: String = "Example",
+        url: String? = null,
+    ): File =
         files.newFile(file).apply {
             val entry =
                 license
@@ -195,7 +327,8 @@ class LicenseCatalogTest {
                         "<licenses><license><name>$it</name></license></licenses>"
                     }
                     .orEmpty()
-            writeText("<project><name>Example</name>$entry</project>")
+            val website = url?.let { "<url>$it</url>" }.orEmpty()
+            writeText("<project><name>$name</name>$website$entry</project>")
         }
 
     private fun archive(name: String, entries: Map<String, String>): File =

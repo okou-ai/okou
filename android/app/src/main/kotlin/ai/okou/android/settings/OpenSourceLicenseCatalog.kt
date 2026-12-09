@@ -64,6 +64,7 @@ internal object PackagedOpenSourceLicenses {
                         }
                     require(
                         catalog.entries.isNotEmpty() &&
+                            catalog.entries.distinctBy { it.id }.size == catalog.entries.size &&
                             catalog.entries.all { entry ->
                                 entry.licenses.isNotEmpty() &&
                                     (entry.licenses + entry.notices).all(catalog.texts::containsKey)
