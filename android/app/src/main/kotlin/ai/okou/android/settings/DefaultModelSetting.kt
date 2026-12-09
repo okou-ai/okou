@@ -146,6 +146,7 @@ private fun DefaultModelUnavailableRow(title: String, value: String?, status: St
         value = value ?: "".takeIf { status == null },
         valueLeading = placeholder.takeIf { value == null && status == null },
         supportingText = status,
+        enabled = false,
     )
     HorizontalDivider()
 }

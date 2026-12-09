@@ -924,13 +924,12 @@ internal fun WorkspaceChooser(
                         },
                         selectionIndicator =
                             if (switching) {
-                                { foreground ->
+                                {
                                     OkouCircularProgressIndicator(
                                         Modifier.size(20.dp).semantics {
                                             contentDescription = pendingDescription
                                             liveRegion = LiveRegionMode.Polite
                                         },
-                                        color = foreground,
                                         strokeWidth = 2.dp,
                                     )
                                 }

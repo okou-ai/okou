@@ -33,6 +33,8 @@ supporting-text minimum height, shared [ListItem padding](../shared/components.m
 20dp leading icon and default 24dp trailing chevron. Title is `bodyLarge` (16/24sp, weight
 400), value and supporting text `bodyMedium` (14/20sp). Align value at end or below title
 at narrow widths and large text sizes. Preserve disabled value and position.
+Use the [shared disabled content treatment](../shared/components.md#press-hover-and-selection)
+for every text and icon slot, at 38% `OnSurface` on the existing row surface.
 
 Use 20dp Material Symbols Outlined. Use `memory` for default and image
 models, `account_circle` for model accounts, `verified_user` for security,
@@ -138,8 +140,10 @@ supporting text. Once the catalog confirms Auto is
 the only available model and Auto is selected, hide the entry. Keep
 a saved specific choice visible so it can return to Auto. Auto lets
 Okou choose, with no advanced section. If the catalog is unknown, use a
-confirmed value or placeholder and hold the entry disabled. Keep usable
-choice content on refresh and apply shared failure rules. In Settings,
+confirmed value or decorative placeholder and hold the entry disabled. On a
+terminal failure in this state, announce the supporting status in the
+disabled entry. Keep usable choice content on refresh and apply shared
+failure rules. In Settings,
 hide the entry after the Auto preference is confirmed. Keep an open
 picker available until the user dismisses it.
 
@@ -478,8 +482,10 @@ account changes or cross-device immediate propagation.
 ## Acceptance scenarios
 
 - Open Built-in tools from Settings and return with Back. Verify that the
-  Tools group has one row and restores the source scroll and focus. Check
-  light and dark themes and 320dp at 200% font scale. When Built-in tools
+  Tools group has one row and restores the source scroll and focus. With image
+  generation off, verify that the disabled model row retains its confirmed
+  value, shows 38% `OnSurface` on the group card, and cannot open the picker.
+  Check light and dark themes and 320dp at 200% font scale. When Built-in tools
   is unavailable, verify that the group is absent.
 - Open the Web actions for Model accounts, Credits, Account and security, and
   Build commit. Verify Custom Tabs and the original destination. If Android
@@ -503,6 +509,14 @@ account changes or cross-device immediate propagation.
 - Confirm a catalog with only Auto. Open the picker from a saved specific
   model and select Auto. Keep the picker open after confirmation. Dismiss
   it and verify that the entry is hidden.
+- Hold the Default model catalog read, then fail it with no usable catalog.
+  Verify that the entry stays disabled, uses the same content colors as
+  other disabled rows, keeps its decorative placeholder during initial
+  loading, and announces the failure status when it appears.
+- Open a Settings option and the Default model picker. Verify that the
+  selected check and radio rows have the same full-row selected surface and
+  that disabled choices retain a single disabled selection target. Check
+  light and dark themes and 320dp at 200% font scale.
 - Open the image model picker with a saved model that remains supported
   in the server catalog but is omitted from the public list, and verify
   it appears at the end as selected and stays in the list until a

@@ -10,6 +10,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.DefaultModelPreference
 import ai.okou.android.api.generated.DefaultModelPreferenceServiceTier
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
+import ai.okou.android.api.generated.UserModels
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.state.SettingsDestination
 import androidx.activity.ComponentActivity
@@ -22,16 +23,20 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
@@ -70,6 +75,55 @@ import org.robolectric.annotation.Config
 class DefaultModelSettingTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test
+    fun unknownAndFailedDefaultModelCatalogExposeOneDisabledEntry() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val finishCatalogRead = CompletableDeferred<Unit>()
+        try {
+            ChatListApiFixture().use { api ->
+                val service =
+                    object : WorkspaceSession by api.service {
+                        override suspend fun userModels(): UserModels {
+                            finishCatalogRead.await()
+                            throw ApiFailure.Http(400, null, null, null)
+                        }
+                    }
+                val file = temporary.newFolder().resolve("default-model.preferences_pb")
+                val store = DefaultModelStore(PreferenceDataStoreFactory.create { file }, scope)
+                val model = DefaultModelSettings(scope, service, api.identity, store, { true }) {}
+                compose.runOnIdle {
+                    model.foreground(true)
+                    model.showSettings(SettingsDestination.Overview)
+                }
+                val snackbar = SnackbarHostState()
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        DefaultModelSetting(model, snackbar, onFeedbackInOverlay = {})
+                    }
+                }
+                val row = compose.onNodeWithText("Default model")
+                row.assertIsNotEnabled().assertHasNoClickAction().assertTextEquals("Default model")
+
+                finishCatalogRead.complete(Unit)
+                val failure = compose.activity.getString(R.string.chat_list_first_load_failed)
+                compose.waitUntil(5_000) {
+                    compose.onAllNodes(hasText(failure)).fetchSemanticsNodes().isNotEmpty()
+                }
+                row.assertIsNotEnabled()
+                    .assertHasNoClickAction()
+                    .assertTextEquals("Default model", failure)
+                    .assert(
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.LiveRegion,
+                            LiveRegionMode.Polite,
+                        ),
+                    )
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
 
     @Test
     fun fastUsesCatalogMultiplierAndResetsWhenSelectingAnotherModelOrAuto() {
