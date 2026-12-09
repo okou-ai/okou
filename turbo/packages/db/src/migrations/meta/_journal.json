@@ -4495,6 +4495,13 @@
       "when": 1796815922824,
       "tag": "1720_workflow_organization_role",
       "breakpoints": true
+    },
+    {
+      "idx": 1721,
+      "version": "7",
+      "when": 1796818319266,
+      "tag": "1721_add_chat_thread_followup_omissions",
+      "breakpoints": true
     }
   ]
 }
