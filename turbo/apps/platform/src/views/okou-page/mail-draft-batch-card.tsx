@@ -3,7 +3,6 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cn } from "@okouai/ui";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { ChevronRight, Mail } from "lucide-react";
-import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 
@@ -75,11 +74,11 @@ function BatchProviderIcon({ provider }: { readonly provider: MailProvider }) {
   return <ConnectorIcon icon={connector?.icon} size={23} />;
 }
 
-function batchCardLabels(
-  t: TFunction,
+function useBatchCardLabels(
   resolved: MailDraftBatchSignals | undefined,
   preview: MailDraftBatchCardPreview | undefined,
 ) {
+  const { t } = useTranslation();
   const reviewLabel = t(($) => {
     return $.chat.mail.batch.review;
   });
@@ -135,15 +134,11 @@ function MailDraftBatchCardContent({
   readonly resolved: MailDraftBatchSignals | undefined;
   readonly preview: MailDraftBatchCardPreview | undefined;
 }) {
-  const { t } = useTranslation();
   const open = useSet(openThreadMailBatch$);
   const signal = useGet(pageSignal$);
   const selected = useGet(activeSidebarMailDraftBatch$) === resolved;
-  const { reviewLabel, title, description, allSent, badge } = batchCardLabels(
-    t,
-    resolved,
-    preview,
-  );
+  const { reviewLabel, title, description, allSent, badge } =
+    useBatchCardLabels(resolved, preview);
   return (
     <button
       type="button"
