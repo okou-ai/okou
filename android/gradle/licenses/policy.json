@@ -19,6 +19,7 @@
     "com.squareup.okio": "Okio",
     "io.ably.pubsub": "Ably Pub/Sub",
     "io.coil-kt.coil3": "Coil",
+    "io.github.panpf.zoomimage": "ZoomImage",
     "io.sentry:sentry": "Sentry Java",
     "io.sentry:sentry-android-core": "Sentry Android",
     "org.commonmark": "CommonMark",
