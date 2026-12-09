@@ -74,7 +74,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -134,7 +133,7 @@ internal fun ConversationRoute(
     composer: ChatComposerModel? = null,
     historyAvailable: Boolean = true,
     controls: ConversationRunControls? = null,
-    stopPlacement: ConversationStopPlacement? = null,
+    workflowOverlay: ComposerWorkflowOverlay? = null,
     feedback: SnackbarHostState? = null,
     feedbackBottomPadding: Dp = 8.dp,
     restorePaneFocus: (() -> Unit)? = null,
@@ -481,7 +480,6 @@ internal fun ConversationRoute(
                 !missing &&
                 (currentFeedback?.visuals as? ControlFailureSnackbar)?.kind == RunControlKind.Revoke
         }
-        val paneFeedbackVisible = currentFeedback != null && queueFeedback == null
         val jumpDistance = with(density) { 80.dp.roundToPx() }
         // Measure the tail and the nearest four rows, including their message spacing.
         val recentKeys =
@@ -839,9 +837,10 @@ internal fun ConversationRoute(
         }
         val revealHiddenReply = atEnd && completingReply != null && !latestAtReadingEdge
         val newReplyUnseen = newReply || (!hasSeenLatest && list.isUnread(threadId))
+        val workflowOpen = workflowOverlay?.open == true
         val jump =
             when {
-                stopPlacement?.workflowBounds != null -> null
+                workflowOpen -> null
                 shareVisit != null -> null
                 missing || !readingReady -> null
                 newReplyUnseen && (position.canScrollBackward || revealHiddenReply) ->
@@ -1088,7 +1087,6 @@ internal fun ConversationRoute(
                                         runningFrame = runningFrame,
                                         controls =
                                             controls.takeIf { it?.currentRunId == entry.runId },
-                                        stopPlacement = stopPlacement,
                                         alignTail = index == 0 && entry.modelNotice == null,
                                     )
                                     entry.modelNotice?.let {
@@ -1306,9 +1304,8 @@ internal fun ConversationRoute(
                 ) {
                     ConversationJumpOverlay(
                         jump,
-                        animate = animateJump && stopPlacement?.workflowBounds == null,
+                        animate = animateJump && !workflowOpen,
                         compact = isShortWindowHeight(window.height),
-                        stopPlacement = stopPlacement,
                     ) { selected ->
                         scope.launch {
                             position.scrollToItem(0)
@@ -1324,22 +1321,12 @@ internal fun ConversationRoute(
                         }
                     }
                     if (feedback != null && queueFeedback == null) {
-                        val reportBounds =
-                            if (paneFeedbackVisible && stopPlacement != null) {
-                                DisposableEffect(stopPlacement) {
-                                    onDispose { stopPlacement.reportFeedbackBounds(null) }
-                                }
-                                Modifier.onGloballyPositioned {
-                                    stopPlacement.reportFeedbackBounds(it.boundsInRoot())
-                                }
-                            } else Modifier
                         // Adds 4dp to the jump's 4dp bottom inset for an 8dp gap above Snackbar.
                         WorkspaceFeedbackHost(
                             feedback,
                             Modifier.padding(top = 4.dp, bottom = feedbackBottomPadding)
                                 .testTag("conversation_feedback"),
                             manageTimeout = false,
-                            surfaceModifier = reportBounds,
                             restorePaneFocus = restorePaneFocus?.let { restore -> { restore() } },
                         )
                     }
@@ -1576,7 +1563,6 @@ private fun ConversationJumpOverlay(
     @StringRes labelId: Int?,
     animate: Boolean,
     compact: Boolean,
-    stopPlacement: ConversationStopPlacement?,
     onClick: (Int) -> Unit,
 ) {
     val present = labelId != null
@@ -1603,13 +1589,6 @@ private fun ConversationJumpOverlay(
         displayed = labelId
     }
     if (displayed == null) return
-    val reportPosition =
-        if (present && stopPlacement != null) {
-            DisposableEffect(stopPlacement) {
-                onDispose { stopPlacement.reportJumpBounds(null) }
-            }
-            Modifier.onGloballyPositioned { stopPlacement.reportJumpBounds(it.boundsInRoot()) }
-        } else Modifier
     Box(
         Modifier.fillMaxWidth().padding(bottom = 4.dp, end = if (compact) 12.dp else 0.dp),
         contentAlignment = if (compact) Alignment.BottomEnd else Alignment.BottomCenter,
@@ -1617,7 +1596,7 @@ private fun ConversationJumpOverlay(
         ConversationJump(
             displayed,
             enabled = present,
-            modifier = reportPosition.then(layer),
+            modifier = layer,
             onClick = { onClick(displayed) },
         )
     }

@@ -22,7 +22,6 @@ import ai.okou.android.showFeedbackFailure
 import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -30,7 +29,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -59,6 +57,7 @@ import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -659,7 +658,7 @@ class ConversationTurnFeedbackTest {
     }
 
     @Test
-    fun inlineStopUsesOnSurfaceVariantAndToolbarStopKeepsIconButtonDefault() {
+    fun inlineStopUsesOnSurfaceVariantAndKeepsItsSlotWhileStopping() {
         val cacheDir = Files.createTempDirectory("stop-tint-test").toFile()
         val cacheStore = ChatCacheStore(compose.activity, cacheDir)
         val identity = WorkspaceIdentity("https://api.example.test", "user", "session", "workspace")
@@ -704,49 +703,47 @@ class ConversationTurnFeedbackTest {
                         }
                     },
                 )[RunControlsModel::class.java]
-            val controls =
+            val stop =
+                RunControlIntent("stop", CHAT_PERSONAL, RunControlKind.Interrupt, HISTORY_RUN)
+            fun controls(state: RunControlsState) =
                 ConversationRunControls(
                     runControlsModel,
                     CHAT_PERSONAL,
-                    RunControlsState(),
+                    state,
                     confirmed = null,
                     displayedRunId = HISTORY_RUN,
-                    pending = emptyList(),
+                    pending = state.pending,
                     presentation = ConversationContent(emptyList(), emptyList(), null, false),
                     output = RunOutputState(),
                 )
-            val placement = ConversationStopPlacement()
+            val ready = controls(RunControlsState())
+            val pending =
+                controls(RunControlsState(listOf(stop), mapOf(stop.id to RunControlPhase.Sending)))
             val dark = mutableStateOf(false)
-            val inlineButton = mutableStateOf(true)
+            val stopPending = mutableStateOf(false)
             compose.setContent {
                 OkouTheme(dark = dark.value) {
-                    val colors = MaterialTheme.colorScheme
-                    Surface(color = colors.surface) {
-                        if (inlineButton.value) {
-                            Box(Modifier.background(colors.surface).testTag("stop_inline")) {
-                                ConversationStopButton(controls, placement, inline = true)
-                            }
-                        } else {
-                            CompositionLocalProvider(LocalContentColor provides colors.primary) {
-                                Box(Modifier.background(colors.surface).testTag("stop_toolbar")) {
-                                    ConversationStopButton(controls, placement, inline = false)
-                                }
-                            }
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        Box(Modifier.testTag("stop_inline")) {
+                            ConversationStopButton(if (stopPending.value) pending else ready)
                         }
                     }
                 }
             }
             val stopLabel = compose.activity.getString(R.string.controls_stop)
+            val slot = compose.onNodeWithTag("stop_inline")
             for (isDark in listOf(false, true)) {
                 val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = isDark)
                 compose.runOnIdle {
                     dark.value = isDark
-                    inlineButton.value = true
-                    placement.reportInlineSlot(Rect(0f, 0f, 48f, 48f))
+                    stopPending.value = false
                 }
-                compose.onNodeWithContentDescription(stopLabel).assertHasClickAction()
-                val enabledPixels =
-                    compose.onNodeWithTag("stop_inline").captureToImage().toPixelMap()
+                compose
+                    .onNodeWithContentDescription(stopLabel)
+                    .assertHasClickAction()
+                    .assertWidthIsEqualTo(48.dp)
+                    .assertHeightIsEqualTo(48.dp)
+                val enabledPixels = slot.captureToImage().toPixelMap()
                 assertTrue(
                     "dark=$isDark enabled inline Stop uses OnSurfaceVariant",
                     enabledPixels.containsColor(colors.onSurfaceVariant),
@@ -756,30 +753,12 @@ class ConversationTurnFeedbackTest {
                     enabledPixels.containsColor(colors.onSurface),
                 )
 
-                compose.runOnIdle { placement.reportInlineSlot(null) }
+                compose.runOnIdle { stopPending.value = true }
                 compose.onNodeWithContentDescription(stopLabel).assertDoesNotExist()
-                val retainedPixels =
-                    compose.onNodeWithTag("stop_inline").captureToImage().toPixelMap()
-                assertTrue(
-                    "dark=$isDark retained inline Stop uses OnSurfaceVariant",
-                    retainedPixels.containsColor(colors.onSurfaceVariant),
-                )
+                slot.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
                 assertFalse(
-                    "dark=$isDark retained inline Stop does not use full OnSurface",
-                    retainedPixels.containsColor(colors.onSurface),
-                )
-
-                compose.runOnIdle { inlineButton.value = false }
-                compose.onNodeWithContentDescription(stopLabel).assertHasClickAction()
-                val toolbarPixels =
-                    compose.onNodeWithTag("stop_toolbar").captureToImage().toPixelMap()
-                assertTrue(
-                    "dark=$isDark toolbar Stop preserves IconButton default contentColor",
-                    toolbarPixels.containsColor(colors.primary),
-                )
-                assertFalse(
-                    "dark=$isDark toolbar Stop does not override contentColor with OnSurfaceVariant",
-                    toolbarPixels.containsColor(colors.onSurfaceVariant),
+                    "dark=$isDark pending Stop has no visible glyph",
+                    slot.captureToImage().toPixelMap().containsColor(colors.onSurfaceVariant),
                 )
             }
         } catch (error: Throwable) {

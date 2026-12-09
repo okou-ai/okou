@@ -2,31 +2,19 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.updateFocusOutline
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -153,123 +141,26 @@ internal fun conversationRunControls(
 internal val ConversationStopTouchSize = 48.dp
 internal val ConversationStopGlyphSize = 20.dp
 
-internal class ConversationStopPlacement {
-    var inline by mutableStateOf(false)
-        private set
-
-    var transferFocusToInline by mutableStateOf<Boolean?>(null)
-        private set
-
-    private var focusedInline: Boolean? = null
-    private var slotBounds: Rect? = null
-    private var feedbackBounds: Rect? = null
-    private var jumpBounds: Rect? = null
-    var contentCoordinates: LayoutCoordinates? = null
-    private var workflowComposerBounds: Rect? = null
-    private var dismissWorkflow: (() -> Unit)? = null
-    var workflowBounds by mutableStateOf<Rect?>(null)
-        private set
-
-    fun reportWorkflowBounds(bounds: Rect?) {
-        workflowBounds = bounds
-        updatePlacement()
-    }
-
-    fun registerWorkflowDismissal(composer: Rect?, dismiss: (() -> Unit)?) {
-        workflowComposerBounds = composer
-        dismissWorkflow = dismiss
-    }
-
-    fun onContentPress(position: Offset) {
-        val dismiss = dismissWorkflow ?: return
-        val coordinates = contentCoordinates?.takeIf { it.isAttached } ?: return
-        if (workflowComposerBounds?.contains(coordinates.localToRoot(position)) == false) dismiss()
-    }
-
-    fun reportInlineSlot(bounds: Rect?) {
-        slotBounds = bounds
-        updatePlacement()
-    }
-
-    fun reportFeedbackBounds(bounds: Rect?) {
-        feedbackBounds = bounds
-        updatePlacement()
-    }
-
-    fun reportJumpBounds(bounds: Rect?) {
-        jumpBounds = bounds
-        updatePlacement()
-    }
-
-    private fun updatePlacement() {
-        val target = slotBounds
-        val visible =
-            target != null &&
-                feedbackBounds?.overlaps(target) != true &&
-                jumpBounds?.overlaps(target) != true &&
-                workflowBounds?.overlaps(target) != true
-        if (inline == visible) return
-        transferFocusToInline = visible.takeIf { focusedInline == inline }
-        inline = visible
-    }
-
-    fun onFocusChanged(inline: Boolean, focused: Boolean) {
-        if (focused) focusedInline = inline else if (focusedInline == inline) focusedInline = null
-    }
-
-    fun clearFocusTransfer() {
-        transferFocusToInline = null
-    }
-}
-
 @Composable
-internal fun ConversationStopButton(
-    controls: ConversationRunControls,
-    placement: ConversationStopPlacement,
-    inline: Boolean,
-) {
+internal fun ConversationStopButton(controls: ConversationRunControls) {
     if (!controls.canStop) {
         Spacer(Modifier.size(ConversationStopTouchSize))
         return
     }
-    val colors = IconButtonDefaults.iconButtonColors()
-    val tint = if (inline) MaterialTheme.colorScheme.onSurfaceVariant else colors.contentColor
-    if (inline && !placement.inline) {
-        // Keep the glyph in the scrolling row while the toolbar owns the usable action.
-        Box(Modifier.size(ConversationStopTouchSize), contentAlignment = Alignment.Center) {
-            StopGlyph(tint)
-        }
-        return
-    }
-    val focus = remember { FocusRequester() }
+    val colors = MaterialTheme.colorScheme
     val label = stringResource(R.string.controls_stop)
-    val transfer = placement.transferFocusToInline == inline
-    LaunchedEffect(transfer) {
-        if (transfer) {
-            focus.requestFocus()
-            placement.clearFocusTransfer()
-        }
-    }
     IconButton(
         onClick = controls::stop,
-        colors = colors,
         modifier =
             Modifier.size(ConversationStopTouchSize)
-                .focusRequester(focus)
-                .onFocusChanged { placement.onFocusChanged(inline, it.isFocused) }
-                .updateFocusOutline(CircleShape, MaterialTheme.colorScheme.onSurface)
+                .updateFocusOutline(CircleShape, colors.onSurface)
                 .semantics { contentDescription = label },
     ) {
-        StopGlyph(tint)
+        Icon(
+            painterResource(R.drawable.ic_stop_circle),
+            contentDescription = null,
+            modifier = Modifier.size(ConversationStopGlyphSize),
+            tint = colors.onSurfaceVariant,
+        )
     }
-}
-
-@Composable
-private fun StopGlyph(tint: Color) {
-    Icon(
-        painterResource(R.drawable.ic_stop_circle),
-        null,
-        Modifier.size(ConversationStopGlyphSize),
-        tint,
-    )
 }

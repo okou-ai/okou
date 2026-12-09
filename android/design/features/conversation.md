@@ -10,7 +10,7 @@ subtitle uses default `labelMedium` (12/16sp, weight 500, `OnSurfaceVariant`).
 Keep each to one visible line with full accessible names. In an existing chat,
 More lists Find messages, Chat resources, and eligible Share
 conversation before the divider and management actions.
-The [queue and stop layout](composer.md#send-and-queue) owns the other end slots.
+The [Queue layout](composer.md#queue-and-stop) defines when Queue appears beside More.
 
 Center the transcript in a column up to 768dp. Use 24dp side insets on
 phones and 32dp at 600dp window width. Start the first item 24dp below
@@ -352,8 +352,7 @@ At the end of a full transcript, keep 24dp from the last visible activity,
 stopped status, failure card border, reply action glyphs, or completion
 footer to the input frame. Measure from the bottom of the visible artwork,
 text, or outer border. The row can include some of that space below its visible
-content. Keep the whole inline Stop target in the row and continue to move
-the action to the toolbar when the inline target is clipped or covered.
+content. Keep the whole inline Stop target in the row.
 Reserve the final clearance with the transcript's stable end item and keep
 the reading position relative to its existing 16dp reference.
 
@@ -361,13 +360,8 @@ Use `stop_circle` at 20dp in a circular 48 × 48dp target with default
 ripple. Tint the inline glyph with the active theme's `OnSurfaceVariant`,
 matching the activity text and the
 [Okou completion mark](#completion-and-follow-ups).
-Use this tint for both the enabled icon and the glyph retained in the
-row when the app bar owns the action. Use the default Material 3
-`IconButton` foreground in the app bar. The accessible name is `Stop task`.
-Let inline Stop scroll and clip with the message. If its full touch
-area is out of view or occluded, use the app bar Stop in the same message
-scope and transfer keyboard access to the usable target. Remove the
-app bar entry on full inline availability. Retain row and end slot
+The accessible name is `Stop task`. Show Stop only in the activity row
+and let it scroll and clip with the message. Retain the row and 48dp end slot
 while a stop is being submitted. [Stop results](composer.md#send-and-queue)
 govern confirmed and failed transitions.
 
@@ -1347,8 +1341,10 @@ are reached through Find.
   turns. Check read attribution at the visible boundary, including
   newer reply and manual unread races.
 - Compare queued or running with zero, one, and multiple replies,
-  completed, stopped and failed. Scroll Stop
-  partially offscreen and then back. Exercise fixed status geometry,
+  completed, stopped and failed. Scroll Stop partially and fully offscreen,
+  then back. Verify Stop is actionable in the activity row and the app bar
+  shows only Queue when applicable and More, including on initial open.
+  Exercise fixed status geometry,
   terminal identity before first reply, and late suggestions.
 - Send a steer while an automation is waiting. Verify the prompt appears
   below the previous reply and summary, and only the trigger appears in
@@ -1366,14 +1362,12 @@ are reached through Find.
   Check that late completion and suggestions preserve older reading
   positions, that IME insets keep the last action reachable, and that a
   conversation Snackbar overlays the transcript without changing the
-  scroll range, places reading jump 8dp above the Snackbar, and hands off
-  an occluded inline Stop action to the app bar.
+  scroll range and places reading jump 8dp above the Snackbar. Verify Stop
+  stays in the activity row when the Snackbar overlaps it.
 - Scroll away from the end, then receive a reply while reading older content.
   Verify `Back to latest` and `New reply` both use `SurfaceContainerLow`.
-- In light and dark appearance, verify the enabled and retained inline
-  Stop glyphs, activity text, and Okou completion mark all use the active
-  palette's `OnSurfaceVariant`, and that the app bar Stop uses the
-  default Material 3 `IconButton` foreground during handoff.
+- In light and dark appearance, verify the inline Stop glyph, activity text,
+  and Okou completion mark all use the active palette's `OnSurfaceVariant`.
 - Hold the first handoff status and recovery details reads. Check that their
   content slots stay blank before 250ms, then show a static skeleton with
   the appropriate accessibility label at normal and reduced motion. Verify

@@ -65,7 +65,8 @@ In chats, preserve the composer mode and text height cap.
 In very low remaining space allow the input region to scroll to
 attachments and Send. Messages use remaining height. When the user
 is at the end, keep following. During older reading keep its anchor.
-Stop and jump placement follow [reading and live history](conversation.md#reading-and-live-history).
+Jump placement follows [reading and live history](conversation.md#reading-and-live-history).
+Stop stays in the [conversation activity row](conversation.md#activity-and-stop).
 Use the compact full-screen panel with scrollable body and accessible Back
 and submit for tool and artifact sharing.
 
@@ -350,9 +351,8 @@ Status copy uses 12/16sp supporting tone and 8dp side / 12dp vertical
 padding. Use `Loading workflows`, `No workflows available`, `No matching workflows`, or
 `Workflows are temporarily unavailable` as applicable. Retry boundedly and continue matching
 usable data. Open, close and update the candidates in place. Suppress read jump
-while candidates are open, use app bar Stop when its inline target is
-covered, and give Snackbar precedence. Closing preserves text and
-reading position.
+while candidates are open and give Snackbar precedence. Closing preserves text
+and reading position.
 
 ## Attachments
 
@@ -482,9 +482,10 @@ layout space and follows the shared timeout and accessibility behavior.
 
 ### Queue and Stop
 
-The app bar's end order is Stop, Queue, More, with 4dp action gaps. Show
-Queue when there are items and More at the end. Use `IconButton`, 24dp
-icon and numeric `Badge` in its upper end, with a 48 × 48dp target. Count
+The app bar's end order is Queue, More, with a 4dp action gap. Show
+Queue when there are items and More at the end. Stop lives in the
+[conversation activity row](conversation.md#activity-and-stop). Queue uses an
+`IconButton` with a 24dp icon, an upper-end numeric `Badge`, and a 48 × 48dp target. Count
 only visible queued automation triggers. Badge uses the common 16dp
 minimum, 4dp side padding, pill shape and `labelSmall` (11/16sp) with
 `Primary` / `OnPrimary`. At more than 99 show 99+ and announce the

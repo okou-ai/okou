@@ -24,8 +24,8 @@ import ai.okou.android.chat.ChatComposerTopInset
 import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ComposerDestination
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.ComposerWorkflowOverlay
 import ai.okou.android.chat.ConversationContentMaxWidth
-import ai.okou.android.chat.ConversationStopPlacement
 import ai.okou.android.chat.chatTime
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.composerHorizontalInset
@@ -170,7 +170,7 @@ internal fun ForYouScreen(
     editorState: RecentPageState,
     wide: Boolean,
     compactEditor: Boolean,
-    stopPlacement: ConversationStopPlacement,
+    workflowOverlay: ComposerWorkflowOverlay,
     appBarHeight: Dp,
     openUploadedAttachment: ((ChatAttachmentReference) -> Unit)?,
     attachmentImages: InlineArtifactImages?,
@@ -264,7 +264,7 @@ internal fun ForYouScreen(
                         snackbar,
                         { feedbackInOptions = it },
                         compactEditor,
-                        stopPlacement,
+                        workflowOverlay,
                         appBarHeight,
                         openUploadedAttachment,
                         attachmentImages,
@@ -665,7 +665,7 @@ private fun ForYouDirectionEditor(
     snackbar: SnackbarHostState,
     onOptionsFeedbackInOverlay: (Boolean) -> Unit,
     compact: Boolean,
-    stopPlacement: ConversationStopPlacement,
+    workflowOverlay: ComposerWorkflowOverlay,
     appBarHeight: Dp,
     openUploadedAttachment: ((ChatAttachmentReference) -> Unit)?,
     attachmentImages: InlineArtifactImages?,
@@ -710,7 +710,7 @@ private fun ForYouDirectionEditor(
             attachmentPicker = attachmentPicker,
             openUploadedAttachment = openUploadedAttachment,
             attachmentImages = attachmentImages,
-            stopPlacement = stopPlacement,
+            workflowOverlay = workflowOverlay,
             appBarHeight = appBarHeight,
             conversationSnackbar = snackbar,
             onOptionsFeedbackInOverlay = onOptionsFeedbackInOverlay,

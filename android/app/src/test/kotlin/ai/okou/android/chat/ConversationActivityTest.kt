@@ -158,29 +158,20 @@ class ConversationActivityTest {
     }
 
     @Test
-    fun stopUsesTheToolbarWhenAnyPartOfTheInlineTargetIsCovered() {
-        val placement = ConversationStopPlacement()
-        val hitArea = Rect(300f, 600f, 348f, 648f)
-        placement.reportInlineSlot(hitArea)
-        assertTrue(placement.inline)
-        placement.onFocusChanged(inline = true, focused = true)
-        placement.reportFeedbackBounds(Rect(32f, 610f, 290f, 650f))
-        assertTrue(placement.inline)
-        placement.reportJumpBounds(Rect(280f, 600f, 300f, 648f))
-        assertTrue(placement.inline)
-        placement.reportJumpBounds(Rect(280f, 600f, 320f, 648f))
-        assertFalse(placement.inline)
-        assertEquals(false, placement.transferFocusToInline)
-        placement.clearFocusTransfer()
-        placement.onFocusChanged(inline = false, focused = true)
-        placement.reportFeedbackBounds(Rect(32f, 610f, 330f, 650f))
-        placement.reportJumpBounds(null)
-        assertFalse(placement.inline)
-        assertNull(placement.transferFocusToInline)
-        placement.reportFeedbackBounds(null)
-        assertTrue(placement.inline)
-        assertEquals(true, placement.transferFocusToInline)
-        placement.reportInlineSlot(null)
-        assertFalse(placement.inline)
+    fun workflowOverlayStaysOpenWhenItsComposerResizesOrAnOlderComposerDisposes() {
+        val overlay = ComposerWorkflowOverlay()
+        val first = Any()
+        val second = Any()
+        val bounds = Rect(20f, 200f, 380f, 260f)
+
+        assertFalse(overlay.open)
+        overlay.register(first, bounds) {}
+        assertTrue(overlay.open)
+        overlay.register(second, bounds) {}
+        overlay.updateComposerBounds(second, Rect(20f, 180f, 380f, 260f))
+        overlay.unregister(first)
+        assertTrue(overlay.open)
+        overlay.unregister(second)
+        assertFalse(overlay.open)
     }
 }
