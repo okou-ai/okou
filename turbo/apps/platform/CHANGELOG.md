@@ -14,6 +14,27 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1249.2](https://github.com/okou-ai/okou/compare/app-v0.1249.1...app-v0.1249.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **app:** use a neutral chat composer placeholder ([#55295](https://github.com/okou-ai/okou/issues/55295)) ([9263cc5](https://github.com/okou-ai/okou/commit/9263cc517d7447fef13bf638c422565d2a42a081))
+
+
+### Refactoring
+
+* **app:** always link run debug URLs without env=dev ([#55289](https://github.com/okou-ai/okou/issues/55289)) ([33f0e20](https://github.com/okou-ai/okou/commit/33f0e204474206e6d1fc9e0fecbc15fe37fb258c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.4.3
+    * @okouai/core bumped to 8.929.2
+    * @okouai/ui bumped to 1.27.24
+
 ## [0.1249.1](https://github.com/okou-ai/okou/compare/app-v0.1249.0...app-v0.1249.1) (2026-12-09)
 
 
