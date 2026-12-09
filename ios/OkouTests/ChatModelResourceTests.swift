@@ -78,6 +78,8 @@ final class ChatModelResourceTests: XCTestCase {
       let began = expectation(
         description: "Initial model requests started, reconnect: \(reconnects)")
       began.expectedFulfillmentCount = 2
+      let switchRequested =
+        reconnects ? expectation(description: "The reconnect switch request is recorded") : nil
       let requests = Mutex<[String: Int]>([:])
       let fixture = ChatHTTPFixture { request in
         let path = request.url!.path
@@ -86,6 +88,7 @@ final class ChatModelResourceTests: XCTestCase {
           return counts[path, default: 0]
         }
         if count == 1 { began.fulfill() }
+        if path == "/api/feature-switches/enabled", count == 2 { switchRequested?.fulfill() }
         if path == "/api/v2/models" { await gate.wait() }
         var result = try ModelHTTPFixtures.response(request)
         if reconnects && path == "/api/v2/models" && count > 1 {
@@ -122,6 +125,7 @@ final class ChatModelResourceTests: XCTestCase {
       XCTAssertEqual(first.selection.model, reconnects ? "claude-model" : "codex-model")
       XCTAssertEqual(second.selection.model, reconnects ? "claude-model" : "codex-model")
       XCTAssertEqual(models.configuration?.name("codex-model"), "Codex Example")
+      if let switchRequested { await fulfillment(of: [switchRequested], timeout: 3) }
       let observed = requests.withLock { $0 }
       XCTAssertEqual(observed, initialRequests.mapValues { $0 * (reconnects ? 2 : 1) })
     }
