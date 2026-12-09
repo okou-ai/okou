@@ -53,10 +53,8 @@ async fn write_vectored_slices<'a>(
     slices: impl Iterator<Item = &'a [u8]>,
     error_message: &'static str,
 ) -> io::Result<()> {
-    let mut iovecs: Vec<_> = slices
-        .filter(|slice| !slice.is_empty())
-        .map(IoSlice::new)
-        .collect();
+    let mut iovecs = Vec::with_capacity(slices.size_hint().0);
+    iovecs.extend(slices.filter(|slice| !slice.is_empty()).map(IoSlice::new));
     let mut remaining = iovecs.as_mut_slice();
     while !remaining.is_empty() {
         let chunk = remaining

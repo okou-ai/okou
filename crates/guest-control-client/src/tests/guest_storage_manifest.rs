@@ -344,13 +344,15 @@ async fn vectored_storage_payload_exceeding_iov_max_streams_completely_under_bac
             .await;
     };
 
+    let mut timing = StorageManifestRequestTiming::default();
     let (result, ()) = tokio::join!(
-        host.guest_storage_manifest(
+        host.guest_storage_manifest_with_timing(
             StorageManifestPayload::Binary(&vectored),
             "run-iov",
             "/run",
             100,
             LARGE_STORAGE_REQUEST_TIMEOUT,
+            &mut timing,
         ),
         peer
     );
@@ -358,6 +360,13 @@ async fn vectored_storage_payload_exceeding_iov_max_streams_completely_under_bac
         result.unwrap().termination,
         ExecTermination::Exited { exit_code: 0 }
     );
+    assert!(timing.host.setup.is_some());
+    assert!(timing.host.frame_builder_wait.is_some());
+    assert!(timing.host.frame_encode.is_some());
+    assert!(timing.host.writer_wait.is_some());
+    assert!(timing.host.frame_write.is_some());
+    assert!(timing.host.response_wait.is_some());
+    assert!(timing.host.result_decode.is_some());
     assert_eq!(
         normal_operation_readiness(&host),
         NormalOperationReadiness::Idle

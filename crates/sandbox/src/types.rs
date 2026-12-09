@@ -88,19 +88,6 @@ pub enum StorageManifestPayload<'a> {
 }
 
 impl StorageManifestPayload<'_> {
-    /// Exact wire byte length of this payload.
-    pub fn len(&self) -> usize {
-        match self {
-            Self::Json(bytes) => bytes.len(),
-            Self::Binary(input) => input.total_len(),
-        }
-    }
-
-    /// Whether this payload contains zero bytes.
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
     /// Materialize the payload into one contiguous buffer (mock/test only).
     pub fn to_vec(&self) -> Vec<u8> {
         match self {
