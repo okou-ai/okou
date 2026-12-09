@@ -22,8 +22,6 @@ import {
 import {
   Button,
   cn,
-  ScrollArea,
-  ScrollBar,
   SegmentControl,
   SegmentControlItem,
   surfaceVariants,
@@ -48,6 +46,7 @@ import {
 import { TRIGGER_EXAMPLES } from "../../signals/okou-page/composer-trigger-examples.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { CapabilityTrayBody } from "./capability-tray-body.tsx";
 import { ComposerWebsiteExamples } from "./composer-website-examples.tsx";
 import { ComposerTaskTemplates } from "./composer-task-chips.tsx";
 import { WorkflowTile } from "./composer-workflow-recommendations.tsx";
@@ -370,6 +369,8 @@ export function CapabilityTray({
             kind={selected}
             headerAction={closeButton}
           />
+        ) : websiteExamples ? (
+          <ComposerWebsiteExamples signals={signals} />
         ) : selected === "report" ? (
           <p className="text-sm text-muted-foreground">
             {t(($) => {
@@ -378,7 +379,6 @@ export function CapabilityTray({
           </p>
         ) : (
           <CapabilityTrayBody
-            expanded={websiteExamples}
             key={
               selected === "quickActions"
                 ? (quickActions.selected ?? selected)
@@ -394,8 +394,6 @@ export function CapabilityTray({
               )
             ) : selected === "workflow" ? (
               <HomeWorkflowSuggestions signals={signals} />
-            ) : websiteExamples ? (
-              <ComposerWebsiteExamples signals={signals} />
             ) : (
               <ComposerTaskTemplates signals={signals} selected={selected} />
             )}
@@ -403,58 +401,6 @@ export function CapabilityTray({
         )}
       </TabsContent>
     </Tabs>
-  );
-}
-
-/**
- * The tray's choices, in one window that by default keeps the same height for every
- * capability and type, so switching between them changes what is in the tray
- * and never moves the greeting above it. 240px above the tray's foot is what
- * Find people's two rows of cards take; a catalog taller than that scrolls
- * down inside the window instead of running sideways. Each type opens at its
- * top, so the window is keyed by the type it shows. Website examples allow
- * room for two rows of covers and their filters when viewport height permits.
- *
- * The window runs down through the tray's bottom padding to the tray's foot,
- * which tucks under the composer: a row that does not fit slides under the
- * composer's edge, the way the page's own scroller does, rather than being cut
- * or faded short of it. The same padding sits inside the window instead, so a
- * window that fits, and one scrolled to its end, still stops its last row where
- * the tray's padding would. `ScrollArea.Root` stops at the top of that bottom
- * padding (`h-61`, 244px) while the viewport extends 40px past it (`h-71`,
- * 284px), so the overlay scrollbar track stays above the composer without any
- * per-caller offset override.
- *
- * The window also bleeds through the tray's side padding and puts it back
- * inside, so the overlay scrollbar sits in the tray's gutter rather than over
- * the covers. The 4px at the top is the room a card's focus ring needs, kept
- * inside the clip, and the window keeps its scroll to itself at either end.
- */
-function CapabilityTrayBody({
-  children,
-  expanded = false,
-}: {
-  readonly children: ReactNode;
-  readonly expanded?: boolean;
-}) {
-  return (
-    <ScrollArea.Root
-      className={cn(
-        "relative -mx-4 -mt-1 sm:-mx-5",
-        expanded ? "h-[min(46dvh,25rem)]" : "h-61",
-      )}
-    >
-      <ScrollArea.Viewport
-        focusable={false}
-        className={cn(
-          "overscroll-contain px-4 pt-1 pb-10 sm:px-5",
-          expanded ? "h-[calc(100%+2.5rem)]" : "h-71",
-        )}
-      >
-        <ScrollArea.Content>{children}</ScrollArea.Content>
-      </ScrollArea.Viewport>
-      <ScrollBar />
-    </ScrollArea.Root>
   );
 }
 

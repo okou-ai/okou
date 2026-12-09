@@ -1,4 +1,4 @@
-import { Button, Input, SegmentControl, SegmentControlItem } from "@okouai/ui";
+import { Button, Input, TabsContent } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
 import { ArrowUpRight, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -13,11 +13,14 @@ import {
 } from "../../signals/okou-page/composer-website-examples.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { CapabilityTrayBody } from "./capability-tray-body.tsx";
 import { ComposerTemplateSuggestion } from "./composer-template-suggestion.tsx";
 import { TemplateCard, templateCardSkeletons } from "./template-card.tsx";
+import { TemplateCategoryTabs } from "./template-category-tabs.tsx";
 
-const EXAMPLE_GRID =
-  "grid grid-cols-2 gap-x-3 gap-y-4 @lg:grid-cols-3 @2xl:grid-cols-4";
+// Beside the purpose column, three covers share a row in the widest tray;
+// a narrower tray, or a phone, takes two.
+const EXAMPLE_GRID = "grid grid-cols-2 gap-x-3 gap-y-4 @lg:grid-cols-3";
 
 export function ComposerWebsiteExamples({
   signals,
@@ -72,124 +75,107 @@ export function ComposerWebsiteExamples({
     <section
       aria-label={copy.title}
       aria-busy={isLoading || undefined}
-      className="@container flex min-w-0 flex-col gap-3"
+      className="flex min-w-0 flex-col"
     >
-      <WebsiteExampleToolbar filters={filters} labels={copy} />
-      {isLoading ? (
-        <div className={EXAMPLE_GRID}>
-          {templateCardSkeletons({
-            columns: 4,
-            leadingCount: 0,
-            ratio: "aspect-video",
-          })}
-        </div>
-      ) : catalog === null ? (
-        <p
-          role="status"
-          className="py-8 text-center text-sm text-muted-foreground"
-        >
-          {t(($) => {
-            return $.templates.loadFailed;
-          })}
-        </p>
-      ) : matches.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 py-8">
-          <p role="status" className="text-sm text-muted-foreground">
-            {copy.empty}
-          </p>
-          {(query !== "" || category !== "all") && (
-            <Button
-              type="button"
-              size="sm"
-              variant="neutral"
-              onClick={() => {
-                setCategory("all");
-                setQuery("");
-              }}
-            >
-              {copy.reset}
-            </Button>
-          )}
-        </div>
-      ) : (
-        <div className={EXAMPLE_GRID}>
-          {matches.map(({ item, title, prompt }) => {
-            return (
-              <WebsiteExampleCard
-                key={item.id}
-                item={item}
-                title={title}
-                prompt={prompt}
-                useLabel={copy.use}
-                signals={signals}
-              />
-            );
-          })}
-        </div>
-      )}
+      <TemplateCategoryTabs
+        value={category}
+        onValueChange={setCategory}
+        label={copy.categoryLabel}
+        categories={WEBSITE_EXAMPLE_CATEGORIES.map((value) => {
+          return { value, label: copy.categories[value] };
+        })}
+        column={<WebsiteExampleSearch filters={filters} label={copy.search} />}
+        className="-mt-1 h-[min(46dvh,25rem)]"
+      >
+        <TabsContent value={category} className="min-h-0 min-w-0 flex-1">
+          <CapabilityTrayBody className="mt-0 h-full">
+            <div className="@container">
+              {isLoading ? (
+                <div className={EXAMPLE_GRID}>
+                  {templateCardSkeletons({
+                    columns: 3,
+                    leadingCount: 0,
+                    ratio: "aspect-video",
+                  })}
+                </div>
+              ) : catalog === null ? (
+                <p
+                  role="status"
+                  className="py-8 text-center text-sm text-muted-foreground"
+                >
+                  {t(($) => {
+                    return $.templates.loadFailed;
+                  })}
+                </p>
+              ) : matches.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 py-8">
+                  <p role="status" className="text-sm text-muted-foreground">
+                    {copy.empty}
+                  </p>
+                  {(query !== "" || category !== "all") && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="neutral"
+                      onClick={() => {
+                        setCategory("all");
+                        setQuery("");
+                      }}
+                    >
+                      {copy.reset}
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <div className={EXAMPLE_GRID}>
+                  {matches.map(({ item, title, prompt }) => {
+                    return (
+                      <WebsiteExampleCard
+                        key={item.id}
+                        item={item}
+                        title={title}
+                        prompt={prompt}
+                        useLabel={copy.use}
+                        signals={signals}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </CapabilityTrayBody>
+        </TabsContent>
+      </TemplateCategoryTabs>
     </section>
   );
 }
 
-function WebsiteExampleToolbar({
+function WebsiteExampleSearch({
   filters,
-  labels,
+  label,
 }: {
   readonly filters: ComposerSignals["taskChips"]["websiteExamples"];
-  readonly labels: {
-    readonly search: string;
-    readonly categoryLabel: string;
-    readonly categories: Record<
-      (typeof WEBSITE_EXAMPLE_CATEGORIES)[number],
-      string
-    >;
-  };
+  readonly label: string;
 }) {
-  const category = useGet(filters.category$);
-  const setCategory = useSet(filters.category$);
   const query = useGet(filters.query$);
   const setQuery = useSet(filters.query$);
   return (
-    <div className="flex min-w-0 flex-col-reverse gap-2 @2xl:flex-row @2xl:items-center @2xl:justify-between">
-      <div className="min-w-0 overflow-x-auto [scrollbar-width:thin]">
-        <SegmentControl
-          size="sm"
-          variant="plain"
-          aria-label={labels.categoryLabel}
-          value={category}
-          onValueChange={setCategory}
-          className="w-max max-w-none"
-        >
-          {WEBSITE_EXAMPLE_CATEGORIES.map((c) => {
-            return (
-              <SegmentControlItem
-                key={c}
-                value={c}
-                className="shrink-0 whitespace-nowrap"
-              >
-                {labels.categories[c]}
-              </SegmentControlItem>
-            );
-          })}
-        </SegmentControl>
-      </div>
-      <div className="relative min-w-0 shrink-0 @2xl:w-40">
-        <Search
-          size={15}
-          aria-hidden
-          className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          type="search"
-          aria-label={labels.search}
-          placeholder={labels.search}
-          value={query}
-          onChange={(event) => {
-            setQuery(event.currentTarget.value);
-          }}
-          className="h-8 pl-8"
-        />
-      </div>
+    <div className="relative min-w-0 shrink-0">
+      <Search
+        size={15}
+        aria-hidden
+        className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+      />
+      <Input
+        type="search"
+        aria-label={label}
+        placeholder={label}
+        value={query}
+        onChange={(event) => {
+          setQuery(event.currentTarget.value);
+        }}
+        className="h-8 pl-8"
+      />
     </div>
   );
 }

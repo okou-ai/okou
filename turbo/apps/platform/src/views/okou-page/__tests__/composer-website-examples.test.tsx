@@ -61,7 +61,7 @@ test("the purpose filters use the catalog's covers, full previews and template I
     }),
   );
   const search = within(gallery).getByLabelText("Search examples");
-  click(await findAction("radio", "Booking", gallery));
+  click(await findAction("tab", "Booking", gallery));
   expect(
     within(gallery).queryByText("Enterprise software demo"),
   ).not.toBeInTheDocument();
