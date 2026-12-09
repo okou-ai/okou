@@ -7,6 +7,7 @@ import Foundation
 @MainActor
 final class VoiceClipPlayback {
   private let artifacts: ChatArtifacts
+  private let audioSession: AppAudioSession
   private let makeOutput: VoiceClipOutputFactory
   private weak var clip: VoiceClipControl?
   private var output: (any VoiceClipOutput)?
@@ -16,10 +17,11 @@ final class VoiceClipPlayback {
   private var elapsed: TimeInterval = 0
 
   init(
-    artifacts: ChatArtifacts,
+    artifacts: ChatArtifacts, audioSession: AppAudioSession = .shared,
     output: @escaping VoiceClipOutputFactory = { NativeVoiceClipOutput(assets: $0, report: $1) }
   ) {
     self.artifacts = artifacts
+    self.audioSession = audioSession
     makeOutput = output
   }
 
@@ -72,9 +74,9 @@ final class VoiceClipPlayback {
         output = try await prepare(control)
       }
       try Task.checkCancellation()
-      try await AppAudioSession.shared.acquire(.playback, owner: claim)
+      try await audioSession.acquire(.playback, owner: claim)
       guard !Task.isCancelled, owns(control) else {
-        await AppAudioSession.shared.release(owner: claim)
+        await audioSession.release(owner: claim)
         return
       }
       owner = claim
@@ -145,7 +147,7 @@ final class VoiceClipPlayback {
   private func releaseAudio() {
     guard let owner else { return }
     self.owner = nil
-    Task { await AppAudioSession.shared.release(owner: owner) }
+    Task { [audioSession] in await audioSession.release(owner: owner) }
   }
 
   private func fail() {

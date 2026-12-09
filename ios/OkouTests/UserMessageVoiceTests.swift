@@ -29,7 +29,7 @@ final class UserMessageVoiceTests: XCTestCase {
     let viewer = MessageAttachmentStore(commands: commands, graph: makeTestWorkspaceGraph()) { _ in
     }
     let outputs = VoiceClipOutputFixture()
-    let playback = VoiceClipPlayback(artifacts: commands.artifacts, output: outputs.make)
+    let playback = outputs.playback(commands.artifacts)
     defer {
       playback.stop()
       viewer.close()
@@ -97,7 +97,7 @@ final class UserMessageVoiceTests: XCTestCase {
     }
     let commands = ChatCommands(client: http.client, sync: ChatSync(client: http.client))
     let outputs = VoiceClipOutputFixture()
-    let playback = VoiceClipPlayback(artifacts: commands.artifacts, output: outputs.make)
+    let playback = outputs.playback(commands.artifacts)
     defer {
       playback.stop()
       commands.closeFileCache()
@@ -194,11 +194,24 @@ private final class VoiceClipOutputFixture {
 
   private(set) var made: [Output] = []
 
-  func make(
+  /// A player that renders through this fixture. It also leaves the process-wide audio session
+  /// alone, because activating it can block for seconds.
+  func playback(_ artifacts: ChatArtifacts) -> VoiceClipPlayback {
+    VoiceClipPlayback(
+      artifacts: artifacts, audioSession: AppAudioSession(system: InactiveAudioSession()),
+      output: make)
+  }
+
+  private func make(
     _ assets: [AVURLAsset], report: @escaping @MainActor (VoiceClipOutputEvent) -> Void
   ) -> any VoiceClipOutput {
     let output = Output(assets: assets, report: report)
     made.append(output)
     return output
   }
+}
+
+private struct InactiveAudioSession: AudioSessionSystem {
+  func configure(_ use: AppAudioSession.Use) throws {}
+  func setActive(_ active: Bool) throws {}
 }
