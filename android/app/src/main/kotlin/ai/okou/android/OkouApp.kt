@@ -276,6 +276,7 @@ internal fun OkouApp(
     consumeIncomingShare: (String) -> IncomingShare? = { null },
     actionOrgId: String? = null,
     actionUserId: String? = null,
+    workspaceName: String? = null,
     pendingNotification: NotificationDestination? = null,
     notificationTaps: NotificationTapInbox? = null,
     dismissHostOverlays: () -> Unit = {},
@@ -4087,7 +4088,11 @@ internal fun OkouApp(
                                         }
                                     }
                                     if (shareVisit != null) {
-                                        ConversationShareActions(shareVisit, onDone = ::finishShare)
+                                        ConversationShareActions(
+                                            shareVisit,
+                                            workspaceName,
+                                            onDone = ::finishShare,
+                                        )
                                     } else if (hasComposer) {
                                         val composerId = chatTarget?.id ?: composerTarget.key
                                         val conversationModel =

@@ -618,13 +618,14 @@ queue, streaming, rejected, revoked, intermediate work and status events out.
 A legacy completion-only reply cannot be added through the current server
 contract. Preserve the remaining selection when an event becomes unavailable.
 
-Use the shared [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
-for Preview and the link result. Preview shows selected messages in their
-conversation order, with sender and readable attachment labels. Scope options
-use single-choice rows with native radios. Default to Only me and explain who
-can open each of the three scopes. Workspace members refers to the source
-workspace. Anyone with the link allows viewing without signing in. Create
-link publishes only the selected content. Future messages never join it.
+Preview, Link created, and Manage access follow the shared
+[visibility scope and confirmed link](../shared/components.md#visibility-scope-and-confirmed-link)
+contract used for [artifact sharing and access](artifacts-and-sharing.md#sharing-and-access).
+Preview shows selected messages in their conversation order, with sender and
+readable attachment labels. Default to Only me, which allows the snapshot
+owner to open the link. Workspace members refers to the source workspace.
+Anyone with the link allows viewing without signing in. Create link publishes
+only the selected content. Future messages never join it.
 
 Show progress at Create link. If the outcome is uncertain, keep the original
 selection and audience fixed. Create link checks the original ID and reuses the
@@ -645,9 +646,12 @@ operation or the link result returns to the original chat.
 - Open Share conversation from an existing chat while scrolled away from its
   end. Select a prompt and reply independently and verify Select all reaches
   older rows without including a live reply or queued content.
-- Review the actual selection, verify Only me and the audience descriptions,
-  and go Back to edit without losing the selection or draft. Cover the panel
-  in short and wide windows and at large font size.
+- Review the actual selection and the three inline descriptions, including
+  the source workspace name. Verify that Only me is initially selected and
+  receives keyboard focus. Go Back to edit without losing the selection or
+  draft. Compare Preview, Link created, and Manage access in light and dark,
+  including at 320dp and 200% font scale. Verify that the options, transcript,
+  URL and actions remain reachable. Cover short and wide windows as well.
 - Create one link, show its confirmed scope, copy it and open the native
   chooser. Change access on the same link. Finish and recover the original
   reading anchor and keyboard focus.
@@ -655,8 +659,10 @@ operation or the link result returns to the original chat.
   Show that the link is unavailable and return to the original chat and draft.
 - Hold creation pending, then lose its response. Verify that the selection
   and audience remain fixed and Create link checks the original share ID before
-  any safe resend. Verify a size rejection stays visible when changing the
-  audience, Back returns to the selection, and access loss retires the share visit.
+  any safe resend. Compare action bounds across Create link, Creating link…
+  and Checking…, and across Save and Saving…. Verify that a size rejection
+  stays visible when changing the audience, Back returns to the selection,
+  and access loss retires the share visit.
 
 ## Links and cards
 
