@@ -2,6 +2,120 @@ import CCState
 import ChatData
 import Foundation
 
+/// The stored batch a review link names: its title, members, and their recorded statuses. Each
+/// activation reads it again. It never reads a member draft, so a batch card costs one request
+/// however many emails it holds.
+@MainActor
+final class MailDraftBatchLinkStore {
+  struct Presentation: Equatable {
+    var isActive = false
+  }
+
+  let action: ChatMailDraftBatchAction
+  let stateStore: CCState.Store
+  let presentation: Computed<Presentation>
+  private let active = CCState.State(false)
+  private let revision = CCState.State(0)
+  private let lifetime = CCState.State(true)
+  private let reload: Command<Void, Void>
+  private let client: APIClient
+  private let didFail: @MainActor (Error) -> Void
+  private var readTask: Task<ChatMailDraftBatch?, Error>?
+  // Members are fixed when the batch is stored; a read records them to scope invalidations.
+  private var memberIDs: Set<String> = []
+  private var closed = false
+
+  var isActive: Bool { value(of: active) }
+
+  init(
+    action: ChatMailDraftBatchAction, client: APIClient, graph: CCState.Store,
+    didFail: @escaping @MainActor (Error) -> Void
+  ) {
+    self.action = action
+    self.client = client
+    stateStore = graph
+    self.didFail = didFail
+    let revision = revision
+    reload = Command { context in try context.set(revision, update: { $0 + 1 }) }
+    let active = active
+    presentation = Computed { get in Presentation(isActive: try get(active)) }
+  }
+
+  lazy var batch = makeBatch()
+
+  private func makeBatch() -> Computed<Task<ChatMailDraftBatch?, Error>> {
+    Computed { [weak self] get, options in
+      guard let self, !closed, try get(active), try get(lifetime) else {
+        throw CancellationError()
+      }
+      _ = try get(revision)
+      let signal = options.signal
+      let client = client
+      let id = action.batchID
+      let task = Task<ChatMailDraftBatch?, Error> { @MainActor [weak self] in
+        do {
+          try Task.checkCancellation()
+          let value = try await client.mailDraftBatch(id: id)
+          try Task.checkCancellation()
+          try signal.checkCancellation()
+          if let self, let value { memberIDs = Set(value.drafts.map(\.mailDraftId)) }
+          return value
+        } catch {
+          if let self, !closed, !Task.isCancelled, !signal.isCancelled { didFail(error) }
+          throw error
+        }
+      }
+      readTask = task
+      signal.onCancel { task.cancel() }
+      return task
+    }
+  }
+
+  func activate() {
+    guard !closed, !isActive else { return }
+    write(active, true)
+  }
+
+  /// Retries a failed read, or reads the members' statuses again after Okou records a change.
+  func refresh() {
+    guard !closed else { return }
+    readTask?.cancel()
+    do { try stateStore.set(reload) } catch { didFail(error) }
+  }
+
+  /// A mail notification names drafts; only a batch holding one of them reads again.
+  func invalidate(ids: Set<String>?) {
+    guard ids.map({ !memberIDs.isDisjoint(with: $0) }) ?? true else { return }
+    refresh()
+  }
+
+  func deactivate() {
+    write(active, false)
+    readTask?.cancel()
+    readTask = nil
+  }
+
+  func close() {
+    closed = true
+    deactivate()
+    do { try stateStore.set(lifetime, false) } catch { didFail(error) }
+  }
+
+  private func value<Value>(of signal: Signal<Value>) -> Value {
+    do { return try stateStore.get(signal) } catch {
+      preconditionFailure("Cannot read the mail batch link graph: \(error)")
+    }
+  }
+
+  private func write<Value>(_ state: CCState.State<Value>, _ value: Value) {
+    do { try stateStore.set(state, value) } catch {
+      preconditionFailure("Cannot update the mail batch link graph: \(error)")
+    }
+  }
+
+  isolated deinit { readTask?.cancel() }
+}
+
 /// Conversation-owned bounded-concurrency composition of the existing per-ID mail operations.
 /// Selection and expansion belong to the sheet; only a confirmed ID snapshot enters this owner.
 @MainActor
@@ -16,6 +130,7 @@ final class MailDraftBatchStore {
   }
 
   let action: ChatMailDraftBatchAction
+  let title: String
   let cards: [MailDraftCardStore]
   let stateStore: CCState.Store
   let items: Computed<[Item]>
@@ -35,11 +150,13 @@ final class MailDraftBatchStore {
   var readyIDs: [String] { snapshot(items).filter(\.isReady).map(\.id) }
 
   init(
-    action: ChatMailDraftBatchAction, cards: [MailDraftCardStore], graph: CCState.Store,
-    enabled: Computed<Bool>, didBeginOperation: @escaping @MainActor (MailDraftBatchStore) -> Void,
+    action: ChatMailDraftBatchAction, title: String, cards: [MailDraftCardStore],
+    graph: CCState.Store, enabled: Computed<Bool>,
+    didBeginOperation: @escaping @MainActor (MailDraftBatchStore) -> Void,
     didEndOperation: @escaping @MainActor () -> Void
   ) {
     self.action = action
+    self.title = title
     self.cards = cards
     stateStore = graph
     self.enabled = enabled
