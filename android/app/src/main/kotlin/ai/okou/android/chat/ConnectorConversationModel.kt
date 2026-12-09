@@ -16,6 +16,8 @@ import ai.okou.android.connectors.MemberApprovalReview
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -119,6 +121,7 @@ internal constructor(
     private val continuation = ChatActionContinuation(composer)
     private val visible = VisibleConversationCards<String>()
     private val refreshMemberAgain = mutableSetOf<String>()
+    private val followups = mutableMapOf<String, Job>()
 
     internal fun recoveryEntries(): Map<String, Entry> = buildMap {
         for ((id, entry) in mutable.value.entries) {
@@ -152,7 +155,16 @@ internal constructor(
                 history.collect {
                     for (id in visible.keys) {
                         val entry = mutable.value.entries[id] ?: continue
-                        if (entry.request.action is MemberApproval) put(id, entry)
+                        if (entry.request.action !is MemberApproval) continue
+                        if (
+                            entry.phase == Phase.Continuing &&
+                                memberFollowupRecorded(id, entry.request)
+                        ) {
+                            followups[id]?.cancel()
+                            put(id, entry.copy(phase = Phase.Sent))
+                        } else {
+                            put(id, entry)
+                        }
                     }
                 }
             }
@@ -532,38 +544,43 @@ internal constructor(
                 "Before using the approved connector account, run okou connector account switch $target --connection-id ${action.connectionId}. Then continue: $prompt"
             } else prompt
         put(id, entry.copy(phase = Phase.Continuing))
-        viewModelScope.launch {
-            var verified = entry
-            val delivery =
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                var verified = entry
                 try {
-                    continuation.sendAutomatically(
-                        entry.request.threadId,
-                        id,
-                        input,
-                        visible,
-                        id,
-                        recheck,
-                    ) {
-                        verified = verifyFollowup(verified)
-                        verified.phase == Phase.Continuing
-                    }
+                    val delivery =
+                        continuation.sendAutomatically(
+                            entry.request.threadId,
+                            id,
+                            input,
+                            visible,
+                            id,
+                            recheck,
+                        ) {
+                            verified = verifyFollowup(verified)
+                            verified.phase == Phase.Continuing
+                        }
+                    val outcome =
+                        when (delivery) {
+                            FollowupDelivery.Sent -> verified.copy(phase = Phase.Sent)
+                            FollowupDelivery.Unconfirmed ->
+                                verified.copy(phase = Phase.FollowupUnconfirmed)
+                            FollowupDelivery.PrerequisiteLost -> verified
+                        }
+                    put(id, outcome)
+                    if (delivery == FollowupDelivery.Sent) onAccepted(entry.request.threadId)
                 } catch (error: ApiFailure) {
                     val phase =
                         if (error.targetUnavailable()) Phase.Unavailable
                         else Phase.FollowupUnconfirmed
                     put(id, verified.copy(phase = phase))
                     report(error)
-                    return@launch
+                } finally {
+                    followups.remove(id)
                 }
-            val outcome =
-                when (delivery) {
-                    FollowupDelivery.Sent -> verified.copy(phase = Phase.Sent)
-                    FollowupDelivery.Unconfirmed -> verified.copy(phase = Phase.FollowupUnconfirmed)
-                    FollowupDelivery.PrerequisiteLost -> verified
-                }
-            put(id, outcome)
-            if (delivery == FollowupDelivery.Sent) onAccepted(entry.request.threadId)
-        }
+            }
+        followups[id] = job
+        job.start()
     }
 
     private fun put(id: String, entry: Entry) {

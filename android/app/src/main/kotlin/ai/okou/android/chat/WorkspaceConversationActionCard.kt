@@ -63,8 +63,10 @@ private fun BrowserAuthorizationCard(
             Phase.Ready ->
                 if (entry.browserCompleted) R.string.conversation_browser_allowed else null
             Phase.ReadFailed -> R.string.conversation_browser_read_failed
-            Phase.Applying -> R.string.conversation_browser_approving
-            Phase.RetryApply -> R.string.conversation_browser_unconfirmed
+            Phase.Applying,
+            Phase.CheckingBrowserApproval -> R.string.conversation_browser_approving
+            Phase.RetryApply,
+            Phase.BrowserApprovalUnconfirmed -> R.string.conversation_browser_unconfirmed
             Phase.Sending -> R.string.chat_remote_sending_followup
             Phase.FollowupUnconfirmed -> R.string.chat_remote_followup_unconfirmed
             Phase.Authorized -> R.string.conversation_browser_allowed

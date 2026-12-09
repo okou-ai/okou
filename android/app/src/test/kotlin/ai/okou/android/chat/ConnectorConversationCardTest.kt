@@ -352,6 +352,50 @@ class ConnectorConversationCardTest {
         }
     }
 
+    @Test
+    fun historyReceiptSettlesMemberFollowupDuringBackoff() {
+        ConnectorApiFixture().use { fixture ->
+            val requestId = "30000000-0000-4000-8000-000000000003"
+            val block = memberApprovalBlock(requestId)
+            val chat = memberApprovalChat()
+            val history = MutableStateFlow(ConversationUiState(thread = chat))
+            val sends = AtomicInteger()
+            renderConversation(
+                fixture.service,
+                send = {
+                    sends.incrementAndGet()
+                    throw ApiFailure.Http(503, null, null, retryAfterSeconds = 30)
+                },
+                history = history,
+            ) {
+                ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
+            }
+
+            val continueButton = hasText("Continue") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(continueButton, 5_000)
+            compose.onNode(continueButton).performClick()
+            compose.waitUntil(5_000) { sends.get() == 1 }
+            compose.runOnIdle {
+                val input =
+                    HistoryMessage(requestId, null, HistoryRole.User, emptyList(), sourceSeqId = 1)
+                history.value =
+                    ConversationUiState(
+                        thread = chat,
+                        transcript =
+                            HistoryTranscript(
+                                listOf(input),
+                                HistoryExecution.Idle,
+                                0,
+                                persistedIds = setOf(requestId),
+                            ),
+                    )
+            }
+
+            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
+            assertEquals(1, sends.get())
+        }
+    }
+
     private fun memberApprovalBlock(requestId: String) =
         ConversationActionBlock.Connector(
             "/connectors/accounts/$CONNECTOR_CALENDAR_PRIMARY/member-approval",

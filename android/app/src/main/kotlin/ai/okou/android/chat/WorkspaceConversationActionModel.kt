@@ -66,6 +66,8 @@ internal constructor(
         ReadFailed,
         CheckingReset,
         Applying,
+        CheckingBrowserApproval,
+        BrowserApprovalUnconfirmed,
         RetryApply,
         Sending,
         FollowupUnconfirmed,
@@ -115,8 +117,13 @@ internal constructor(
         for ((request, entry) in mutable.value) {
             val phase =
                 when (entry.phase) {
-                    Phase.Applying -> Phase.RetryApply
+                    Phase.Applying ->
+                        if (request is ConversationWorkspaceRequest.Browser)
+                            Phase.BrowserApprovalUnconfirmed
+                        else Phase.RetryApply
+                    Phase.CheckingBrowserApproval -> Phase.BrowserApprovalUnconfirmed
                     Phase.Sending -> Phase.FollowupUnconfirmed
+                    Phase.BrowserApprovalUnconfirmed,
                     Phase.RetryApply,
                     Phase.FollowupUnconfirmed,
                     Phase.Authorized,
@@ -159,14 +166,17 @@ internal constructor(
 
     private fun read(request: ConversationWorkspaceRequest) {
         val previous = mutable.value[request]
+        val checkingOriginalApproval = previous?.phase == Phase.BrowserApprovalUnconfirmed
         if (
             previous != null &&
                 previous.phase !in setOf(Phase.Ready, Phase.ReadFailed) &&
+                !checkingOriginalApproval &&
                 !(request is ConversationWorkspaceRequest.Browser &&
                     previous.phase == Phase.RetryApply)
         )
             return
-        put(request, (previous ?: Entry(Phase.Reading)).copy(phase = Phase.Reading))
+        val reading = if (checkingOriginalApproval) Phase.CheckingBrowserApproval else Phase.Reading
+        put(request, (previous ?: Entry(reading)).copy(phase = reading))
         viewModelScope.launch {
             try {
                 val entry =
@@ -186,7 +196,10 @@ internal constructor(
                 )
                     resumeFollowup(request, entry)
             } catch (error: ApiFailure) {
-                fail(request, previous ?: Entry(Phase.Reading), error, Phase.ReadFailed)
+                val failed =
+                    if (checkingOriginalApproval) Phase.BrowserApprovalUnconfirmed
+                    else Phase.ReadFailed
+                fail(request, previous ?: Entry(reading), error, failed)
             } finally {
                 if (request is ConversationWorkspaceRequest.Reset) drainResetRefresh(request)
             }
@@ -231,8 +244,20 @@ internal constructor(
                     } catch (error: ApiFailure) {
                         if (error.definitivelyRejectedWrite() || error.canRetryUnexecutedWrite())
                             throw error
-                        val after = readBrowser(request, id)
-                        if (after?.completedAt == null || !after.cloudBrowserEnabled) throw error
+                        val after =
+                            try {
+                                readBrowser(request, id)
+                            } catch (readError: ApiFailure) {
+                                fail(request, entry, readError, Phase.BrowserApprovalUnconfirmed)
+                                return@launch
+                            }
+                        if (
+                            after == null || after.completedAt != null && !after.cloudBrowserEnabled
+                        ) {
+                            put(request, entry.copy(phase = Phase.Unavailable))
+                            return@launch
+                        }
+                        if (after.completedAt == null) throw error
                     }
                 }
                 val prompt = request.prompt
@@ -382,7 +407,7 @@ internal constructor(
                     Phase.Sent
                 !current.cloudBrowserEnabled -> return null
                 request.prompt == null -> Phase.Authorized
-                previous?.phase == Phase.RetryApply -> Phase.FollowupUnconfirmed
+                previous?.phase == Phase.BrowserApprovalUnconfirmed -> Phase.FollowupUnconfirmed
                 else -> Phase.Ready
             }
         return Entry(phase, current.id, browserCompleted = done)

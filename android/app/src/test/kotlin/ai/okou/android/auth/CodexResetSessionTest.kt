@@ -167,7 +167,7 @@ class CodexResetSessionTest : SessionModelTestFixture() {
     }
 
     private suspend fun WorkspaceConversationActionModel.readAccount(): Entry {
-        read(request)
+        activate(request)
         return state
             .first { snapshot ->
                 snapshot[request]?.phase?.let { it != Phase.Reading } == true

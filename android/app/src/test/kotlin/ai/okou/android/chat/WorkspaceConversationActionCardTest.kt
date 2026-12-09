@@ -152,6 +152,59 @@ class WorkspaceConversationActionCardTest {
     }
 
     @Test
+    fun unresolvedBrowserApprovalSurvivesRepeatedReadFailureAndContinuesOnResume() {
+        ChatListApiFixture().use { fixture ->
+            val writes = AtomicInteger()
+            val failedReads = AtomicInteger()
+            val authorizedReadAvailable = AtomicBoolean(false)
+            val sent = CopyOnWriteArrayList<String?>()
+            fixture.commandResponse = { request ->
+                when (request.path) {
+                    "/api/browser/authorization-requests/$browserToken" ->
+                        if (writes.get() > 0 && !authorizedReadAvailable.get()) {
+                            failedReads.incrementAndGet()
+                            MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+                        } else browserRequest(threadId, writes.get() > 0)
+                    "/api/browser/authorization-requests/$browserToken/apply" -> {
+                        writes.incrementAndGet()
+                        MockResponse().setResponseCode(503)
+                    }
+                    else -> null
+                }
+            }
+            val composer =
+                object : ChatComposerService by TestChatComposerService() {
+                    override suspend fun observeInput(threadId: String, eventId: String) =
+                        InputObservation(threadId, eventId, null)
+
+                    override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                        sent += request.clientEventId
+                        return AcceptedInput(threadId)
+                    }
+                }
+            val link =
+                "/browser/authorize/$browserToken?threadId=$threadId&callbackPrompt=Continue+the+task"
+            render(fixture, "[Enable browser]($link)", composer)
+            tap("Allow Cloud Browser")
+            waitFor("Cloud Browser access is unconfirmed.")
+            compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
+
+            val scenario = compose.activityRule.scenario
+            scenario.moveToState(Lifecycle.State.STARTED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            compose.waitUntil(5_000) { failedReads.get() == 4 }
+            waitFor("Cloud Browser access is unconfirmed.")
+
+            authorizedReadAvailable.set(true)
+            scenario.moveToState(Lifecycle.State.STARTED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitFor("Follow-up sent")
+            assertEquals(1, writes.get())
+            assertEquals(listOf(authorizationId), sent.toList())
+        }
+    }
+
+    @Test
     fun failedBrowserReadRecoversOnForegroundAndReusesAllowForAFailedSubmission() {
         ChatListApiFixture().use { fixture ->
             val reads = AtomicInteger()

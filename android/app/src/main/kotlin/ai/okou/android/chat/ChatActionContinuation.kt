@@ -69,7 +69,7 @@ internal class ChatActionContinuation(private val composer: ChatComposerService)
                     visible.awaitHidden(key)
                     true
                 }
-            if (hidden == true) return FollowupDelivery.Unconfirmed
+            if (hidden == true && key !in visible.keys) return FollowupDelivery.Unconfirmed
             retryIndex = nextContinuousRetryIndex(retryIndex, retryAfter)
             verifyPrerequisite = true
         }
