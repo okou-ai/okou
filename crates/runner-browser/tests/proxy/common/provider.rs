@@ -481,6 +481,14 @@ impl Browser {
             .collect()
     }
 
+    pub fn child_sessions(&self, parent: &str) -> Vec<String> {
+        self.sessions
+            .iter()
+            .filter(|(_, session)| session.parent.as_deref() == Some(parent))
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     pub fn close(&mut self, code: u16) {
         self.output.push_back(Message::Close(Some(CloseFrame {
             code: CloseCode::from(code),

@@ -1675,3 +1675,183 @@ async fn attach_reply_and_immediate_detach_preserve_wire_order_and_never_resurre
     assert_eq!(after["error"]["code"], -32000);
     harness.finish().await;
 }
+
+#[tokio::test]
+async fn auto_attach_browser_immediate_detach_does_not_resurrect_or_leak_direct_session() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    let mut attach = harness
+        .provider
+        .hold("Target.attachToTarget", Some("BROWSER"))
+        .await;
+    let req = client
+        .send(
+            "Target.autoAttachRelated",
+            json!({
+                "targetId": "BROWSER",
+                "waitForDebuggerOnStart": false,
+                "filter": [{"type": "browser"}]
+            }),
+            None,
+        )
+        .await;
+    let call = attach.observed().await;
+    let session = harness
+        .provider
+        .edit(move |browser| browser.attach_target("BROWSER", call.session))
+        .await;
+    attach
+        .receipt(&harness.provider, json!({"sessionId": session.clone()}))
+        .await;
+    harness
+        .provider
+        .edit({
+            let session = session.clone();
+            move |browser| browser.detach(&session)
+        })
+        .await;
+
+    let reply = client.reply(req).await;
+    assert_eq!(reply["result"], json!({}));
+    client
+        .event("Target.detachedFromTarget", |event| {
+            event["params"]["sessionId"] == session
+        })
+        .await;
+    let after = client
+        .request("Runtime.enable", json!({}), Some(&session))
+        .await;
+    assert_eq!(after["error"]["code"], -32000);
+    assert_eq!(
+        client
+            .result(
+                "Target.setAutoAttach",
+                json!({"autoAttach": false, "waitForDebuggerOnStart": false, "flatten": true}),
+                None,
+            )
+            .await,
+        json!({})
+    );
+    harness.finish().await;
+}
+
+#[tokio::test]
+async fn disable_attachment_tolerates_concurrent_detach_of_browser_session() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    assert_eq!(
+        client
+            .result(
+                "Target.autoAttachRelated",
+                json!({
+                    "targetId": "BROWSER",
+                    "waitForDebuggerOnStart": false,
+                    "filter": [{"type": "browser"}]
+                }),
+                None,
+            )
+            .await,
+        json!({})
+    );
+    let attached = client
+        .event("Target.attachedToTarget", |event| {
+            event["params"]["targetInfo"]["type"] == "browser"
+        })
+        .await;
+    let session = attached["params"]["sessionId"].as_str().unwrap().to_owned();
+
+    let mut client_detach = harness
+        .provider
+        .hold("Target.detachFromTarget", Some(&session))
+        .await;
+    let detach_req = client
+        .send(
+            "Target.detachFromTarget",
+            json!({"sessionId": session}),
+            None,
+        )
+        .await;
+    client_detach.observed().await;
+
+    let mut disable_detach = harness
+        .provider
+        .hold("Target.detachFromTarget", Some(&session))
+        .await;
+    let disable_req = client
+        .send(
+            "Target.setAutoAttach",
+            json!({"autoAttach": false, "waitForDebuggerOnStart": false, "flatten": true}),
+            None,
+        )
+        .await;
+    disable_detach.observed().await;
+
+    client_detach.resume(&harness.provider).await;
+    disable_detach.resume(&harness.provider).await;
+
+    assert_eq!(client.reply(detach_req).await["result"], json!({}));
+    assert_eq!(client.reply(disable_req).await["result"], json!({}));
+    assert_eq!(
+        client.result("Runtime.enable", json!({}), None).await,
+        json!({})
+    );
+    harness.finish().await;
+}
+
+#[tokio::test]
+async fn attach_to_browser_target_on_scope_retired_channel_detaches_native_session() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    let page_session = client
+        .result(
+            "Target.attachToTarget",
+            json!({"targetId": "A", "flatten": true}),
+            None,
+        )
+        .await["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let mut attach_browser = harness
+        .provider
+        .hold("Target.attachToBrowserTarget", Some("A"))
+        .await;
+    let req = client
+        .send(
+            "Target.attachToBrowserTarget",
+            json!({}),
+            Some(&page_session),
+        )
+        .await;
+    attach_browser.observed().await;
+
+    let mut retire_detach = harness
+        .provider
+        .hold("Target.detachFromTarget", Some(&page_session))
+        .await;
+    harness
+        .provider
+        .edit(|browser| browser.move_page("A", 1))
+        .await;
+    retire_detach.observed().await;
+
+    attach_browser.resume(&harness.provider).await;
+    let reply = client.reply(req).await;
+    assert_eq!(reply["error"]["code"], -32000);
+
+    let leaked = harness
+        .provider
+        .edit({
+            let page_session = page_session.clone();
+            move |browser| browser.child_sessions(&page_session)
+        })
+        .await;
+    assert!(
+        leaked.is_empty(),
+        "expected retired-channel browser attachment to be detached, leaked: {leaked:?}"
+    );
+
+    retire_detach.resume(&harness.provider).await;
+    harness.finish().await;
+}

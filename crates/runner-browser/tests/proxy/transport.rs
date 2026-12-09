@@ -570,3 +570,67 @@ async fn peer_disconnect_during_in_flight_attach_keeps_sibling_usable() {
     );
     harness.finish().await;
 }
+
+#[tokio::test]
+async fn expired_attachment_after_parent_detach_keeps_proxy_healthy() {
+    let limits = ProxyLimits {
+        internal_inject_timeout: Duration::from_millis(50),
+        ..ProxyLimits::default()
+    };
+    let harness = Harness::with(std::sync::Arc::new(AllowAllPolicy), limits).await;
+    let mut client = harness.client().await;
+    let mut sibling = harness.client().await;
+
+    let child_browser = client
+        .result("Target.attachToBrowserTarget", json!({}), None)
+        .await["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let mut held = harness
+        .provider
+        .hold("Target.attachToTarget", Some("BROWSER"))
+        .await;
+    let req = client
+        .send(
+            "Target.autoAttachRelated",
+            json!({
+                "targetId": "BROWSER",
+                "waitForDebuggerOnStart": false,
+                "filter": [{"type": "browser"}]
+            }),
+            Some(&child_browser),
+        )
+        .await;
+    held.observed().await;
+
+    let reply = client.reply(req).await;
+    assert_eq!(reply["error"]["code"], -32000);
+
+    assert_eq!(
+        client
+            .result(
+                "Target.detachFromTarget",
+                json!({"sessionId": child_browser}),
+                None,
+            )
+            .await,
+        json!({})
+    );
+
+    // Late attachment reply for the already-detached parent must not record an
+    // orphan or fail the shared upstream control transport.
+    held.receipt(&harness.provider, json!({"sessionId": "late-orphan"}))
+        .await;
+
+    assert_eq!(
+        client.result("Runtime.enable", json!({}), None).await,
+        json!({})
+    );
+    assert_eq!(
+        sibling.result("Runtime.enable", json!({}), None).await,
+        json!({})
+    );
+    harness.finish().await;
+}

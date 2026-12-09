@@ -40,6 +40,11 @@ struct PendingAttach {
 
 enum OrderedReply {
     Passthrough(oneshot::Sender<Reply>),
+    AttachBrowser {
+        channel: Channel,
+        target: String,
+        done: oneshot::Sender<Result<(), ProtocolError>>,
+    },
     Adapt {
         method: &'static str,
         key: RequestKey,
@@ -885,6 +890,14 @@ impl Peer {
             OrderedReply::Passthrough(done) => {
                 let _ = done.send(result);
             }
+            OrderedReply::AttachBrowser {
+                channel,
+                target,
+                done,
+            } => {
+                let outcome = self.complete_browser_attachment(&channel, &target, result);
+                let _ = done.send(outcome);
+            }
             OrderedReply::Adapt {
                 method,
                 key,
@@ -893,7 +906,7 @@ impl Peer {
                 flatten,
                 done,
             } => {
-                let settled = match self.settle_reply(method, &key.0, result).await {
+                let settled = match result {
                     Ok(value) => {
                         self.adapt_reply(method, &key.0, params, flatten, value)
                             .await
@@ -945,6 +958,9 @@ impl Peer {
     ) -> Reply {
         match method {
             "Target.getTargets" => {
+                if self.session_available(channel).await.is_err() {
+                    return Err(ProtocolError::unconfirmed());
+                }
                 if let Some(Value::Array(targets)) = result.get_mut("targetInfos") {
                     let mut allowed = Vec::new();
                     for info in std::mem::take(targets)
@@ -963,6 +979,9 @@ impl Peer {
                 self.settle_reply(method, channel, Ok(result)).await
             }
             "Target.getTargetInfo" => {
+                if self.session_available(channel).await.is_err() {
+                    return Err(ProtocolError::unconfirmed());
+                }
                 if let Some(info) = result
                     .get("targetInfo")
                     .cloned()
@@ -989,7 +1008,7 @@ impl Peer {
                 {
                     self.forget(session);
                 }
-                Ok(result)
+                self.settle_reply(method, channel, Ok(result)).await
             }
             "Target.attachToTarget" | "Target.attachToBrowserTarget" => {
                 let session = result
@@ -1002,9 +1021,15 @@ impl Peer {
                 {
                     // Target.attachedToTarget ran strictly earlier in this ordered
                     // stream and already rejected or retired this native session.
+                    if channel
+                        .as_ref()
+                        .is_some_and(|id| !self.lock().sessions.contains_key(id))
+                    {
+                        return Err(ProtocolError::unconfirmed());
+                    }
                     return Err(ProtocolError::unavailable_target());
                 }
-                let channel_retired = self.session_available(channel).await.is_err();
+                let mut channel_retired = self.session_available(channel).await.is_err();
                 let target_denied = if channel_retired {
                     false
                 } else if let Some(target) = target {
@@ -1012,16 +1037,38 @@ impl Peer {
                 } else {
                     false
                 };
+                if !channel_retired && !target_denied {
+                    channel_retired = self.session_available(channel).await.is_err();
+                }
                 if channel_retired || target_denied {
-                    let detached = self
-                        .inject(
-                            "Target.detachFromTarget",
-                            json!({"sessionId": session}),
-                            channel,
+                    let channel_native = channel
+                        .as_ref()
+                        .is_none_or(|id| self.lock().sessions.contains_key(id));
+                    let detached = if channel_native {
+                        Some(
+                            self.inject(
+                                "Target.detachFromTarget",
+                                json!({"sessionId": session}),
+                                channel,
+                            )
+                            .await,
                         )
-                        .await;
-                    if self.forget(session) && !channel_retired {
-                        if let Err(error) = detached {
+                    } else {
+                        None
+                    };
+                    let forgotten = self.forget(session);
+                    if channel_retired {
+                        if let Some(Err(_)) = detached
+                            && channel
+                                .as_ref()
+                                .is_none_or(|id| self.lock().sessions.contains_key(id))
+                        {
+                            self.wire.closed.cancel();
+                        }
+                        return Err(ProtocolError::unconfirmed());
+                    }
+                    if forgotten {
+                        if let Some(Err(error)) = detached {
                             self.wire.closed.cancel();
                             return Err(error);
                         }
@@ -1035,16 +1082,13 @@ impl Peer {
                             envelope("Target.detachedFromTarget", Value::Object(detached_params)),
                         );
                     }
-                    return Err(if channel_retired {
-                        ProtocolError::unconfirmed()
-                    } else {
-                        ProtocolError::unavailable_target()
-                    });
+                    return Err(ProtocolError::unavailable_target());
                 }
                 self.remember(session, target, channel, flatten, true)?;
-                self.settle_reply(method, channel, Ok(result)).await
+                Ok(result)
             }
             "Target.setDiscoverTargets" => {
+                let result = self.settle_reply(method, channel, Ok(result)).await?;
                 let mut state = self.lock();
                 if params.get("discover").and_then(Value::as_bool) == Some(true) {
                     let params = params.as_object().cloned().unwrap_or_default();
@@ -1058,6 +1102,7 @@ impl Peer {
                 Ok(result)
             }
             "Target.setAutoAttach" => {
+                let result = self.settle_reply(method, channel, Ok(result)).await?;
                 let mut state = self.lock();
                 if params.get("autoAttach").and_then(Value::as_bool) == Some(true) {
                     state.automatic.insert(
@@ -1072,7 +1117,7 @@ impl Peer {
                 }
                 Ok(result)
             }
-            _ => Ok(result),
+            _ => self.settle_reply(method, channel, Ok(result)).await,
         }
     }
 

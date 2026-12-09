@@ -674,8 +674,10 @@ impl Driver {
                                 self.detach_if_live(session, parent.as_deref(), peer)
                                     .await?;
                                 return Ok(());
-                            } else if let Some(peer) = peer {
-                                self.record_session(session, peer, parent.clone())?;
+                            } else if let Some(peer_id) = peer
+                                && self.peer_parent_live(peer_id, parent.as_deref())
+                            {
+                                self.record_session(session, peer_id, parent.clone())?;
                             }
                         }
                         let result = match check {
@@ -695,6 +697,9 @@ impl Driver {
                         let Some(peer_id) = peer else {
                             return Ok(());
                         };
+                        if !self.peer_live(peer_id) {
+                            return Ok(());
+                        }
                         if attachment && let Ok(value) = &result {
                             let Some(session) = value
                                 .get("sessionId")
@@ -703,22 +708,23 @@ impl Driver {
                             else {
                                 return Err(ProxyExitReason::ControlTransportRetired);
                             };
-                            if self.peers.get(&peer_id).is_none_or(|p| {
-                                p.closed.is_cancelled()
-                                    || !matches!(p.lifetime, Lifetime::Attached(_))
-                            }) {
-                                return Ok(());
+                            if self.peer_parent_live(peer_id, parent.as_deref()) {
+                                self.record_session(session, peer_id, parent.clone())?;
                             }
-                            self.record_session(session, peer_id, parent.clone())?;
                         }
                         self.deliver_ordered(peer_id, tag, result);
                     }
                 }
             }
             PendingKind::ExpiredAttachment { parent, peer } => {
-                if let Ok(value) = result
-                    && let Some(session) = value.get("sessionId").and_then(Value::as_str)
-                {
+                if let Ok(value) = result {
+                    let Some(session) = value
+                        .get("sessionId")
+                        .and_then(Value::as_str)
+                        .filter(|id| !id.is_empty())
+                    else {
+                        return Err(ProxyExitReason::ControlTransportRetired);
+                    };
                     self.detach_if_live(session, parent.as_deref(), peer)
                         .await?;
                 }
@@ -784,6 +790,21 @@ impl Driver {
         self.release(id).await
     }
 
+    fn peer_live(&self, peer_id: PeerId) -> bool {
+        self.peers.get(&peer_id).is_some_and(|p| {
+            !p.closed.is_cancelled() && matches!(p.lifetime, Lifetime::Attached(_))
+        })
+    }
+
+    fn peer_parent_live(&self, peer_id: PeerId, parent: Option<&str>) -> bool {
+        self.peer_live(peer_id)
+            && parent.is_none_or(|parent| {
+                self.sessions
+                    .get(parent)
+                    .is_some_and(|owner| owner.peer == peer_id)
+            })
+    }
+
     async fn detach_if_live(
         &mut self,
         session: &str,
@@ -791,10 +812,9 @@ impl Driver {
         peer: Option<PeerId>,
     ) -> Result<(), ProxyExitReason> {
         if let Some(peer_id) = peer {
-            if self.peers.get(&peer_id).is_none_or(|p| {
-                p.closed.is_cancelled() || !matches!(p.lifetime, Lifetime::Attached(_))
-            }) {
-                // A closing or releasing peer detaches its native root, which cascades to children.
+            if !self.peer_parent_live(peer_id, parent) {
+                // Either the peer is closing/releasing its native root or the
+                // parent session is already detached, which cascades to children.
                 return Ok(());
             }
             self.record_session(session, peer_id, parent.map(str::to_owned))?;

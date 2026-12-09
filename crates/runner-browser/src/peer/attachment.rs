@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
 
-use super::{Channel, Peer, Reply};
+use super::{Channel, OrderedReply, Peer, Reply, envelope};
 use crate::{Object, ProtocolError, text_field};
 
 #[derive(Clone)]
@@ -122,22 +123,31 @@ impl Peer {
         )
         .await?;
         if let Some(related) = previous.and_then(|auto| auto.related.as_ref()) {
-            for id in related.direct.values().flatten() {
-                let active = self.lock().sessions.contains_key(id);
-                if active {
-                    if let Err(error) = self
-                        .inject_ordered(
-                            "Target.detachFromTarget",
-                            json!({"sessionId": id}),
-                            channel,
-                        )
-                        .await
-                    {
+            for (target, id) in &related.direct {
+                let Some(id) = id else {
+                    continue;
+                };
+                if !self.lock().sessions.contains_key(id) {
+                    continue;
+                }
+                let detached = self
+                    .inject_ordered("Target.detachFromTarget", json!({"sessionId": id}), channel)
+                    .await;
+                if self.lock().sessions.contains_key(id) {
+                    if let Err(error) = detached {
                         self.lock().automatic.remove(channel);
                         self.wire.closed.cancel();
                         return Err(error);
                     }
-                    self.forget(id);
+                    if self.forget(id) {
+                        self.emit(
+                            channel,
+                            envelope(
+                                "Target.detachedFromTarget",
+                                json!({"sessionId": id, "targetId": target}),
+                            ),
+                        );
+                    }
                 }
             }
         }
@@ -299,17 +309,49 @@ impl Peer {
             Some(None) if !refresh => return Ok(()),
             _ => {}
         }
-        let result = self
-            .inject_ordered(
+        let (done, rx) = oneshot::channel();
+        let tag = self.register_ordered(OrderedReply::AttachBrowser {
+            channel: channel.clone(),
+            target: target.to_owned(),
+            done,
+        });
+        if let Err(error) = self
+            .wire
+            .send_ordered(
+                tag,
                 "Target.attachToTarget",
                 json!({"targetId": target, "flatten": true}),
-                channel,
+                channel.as_deref(),
+                true,
+                None,
             )
-            .await?;
+            .await
+        {
+            self.lock().ordered_replies.remove(&tag);
+            return Err(error);
+        }
+        tokio::select! {
+            biased;
+            () = self.wire.closed.cancelled() => Err(ProtocolError::unavailable_session()),
+            outcome = rx => outcome.unwrap_or_else(|_| Err(ProtocolError::unconfirmed())),
+        }
+    }
+
+    pub(super) fn complete_browser_attachment(
+        &self,
+        channel: &Channel,
+        target: &str,
+        result: Reply,
+    ) -> Result<(), ProtocolError> {
+        let result = result?;
         let id = result
             .get("sessionId")
             .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
             .ok_or_else(ProtocolError::unconfirmed)?;
+        if !self.lock().sessions.contains_key(id) {
+            return Err(ProtocolError::unavailable_target());
+        }
         self.remember(id, Some(target), channel, true, true)?;
         let mut state = self.lock();
         if let Some(related) = state
