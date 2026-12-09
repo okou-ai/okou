@@ -4588,6 +4588,106 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
     }
 
     @Test
+    fun corruptWriteRecoveryRecordsTheNewEpochForLaterUnchangedSyncs() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val native = BundledSQLiteDriver()
+        var corruptNextChatWrite = false
+        var corruptNextProjectWrite = false
+        var chatScopeInserts = 0
+        var projectScopeInserts = 0
+        val driver =
+            object : SQLiteDriver by native {
+                override fun open(fileName: String): SQLiteConnection {
+                    val connection = native.open(fileName)
+                    return object : SQLiteConnection by connection {
+                        override fun prepare(sql: String): SQLiteStatement {
+                            if (sql.contains("INSERT") && sql.contains("chat_scopes")) {
+                                if (corruptNextChatWrite) {
+                                    corruptNextChatWrite = false
+                                    throw SQLException(
+                                        "Error code: 11, message: malformed database",
+                                    )
+                                }
+                                chatScopeInserts++
+                            }
+                            if (sql.contains("INSERT") && sql.contains("project_scopes")) {
+                                if (corruptNextProjectWrite) {
+                                    corruptNextProjectWrite = false
+                                    throw SQLException(
+                                        "Error code: 11, message: malformed database",
+                                    )
+                                }
+                                projectScopeInserts++
+                            }
+                            return connection.prepare(sql)
+                        }
+                    }
+                }
+            }
+        val cache =
+            ChatCacheStore(temporary.newFolder(), dispatcher) { file ->
+                Room.databaseBuilder(
+                        ApplicationProvider.getApplicationContext(),
+                        ChatCacheDatabase::class.java,
+                        file.path,
+                    )
+                    .setDriver(driver)
+                    .setQueryCoroutineContext(dispatcher)
+                    .build()
+            }
+        val project =
+            ProjectSnapshotVariant1ProjectsItem(CHAT_PROJECT, "Research", CHAT_DATE, CHAT_DATE)
+        val service =
+            object : Service() {
+                override suspend fun projectSnapshot() =
+                    ProjectSnapshotVariant1(listOf(project), null, 0)
+
+                override suspend fun projectEvents(since: Long) = ProjectEvents(emptyList(), false)
+            }
+        try {
+            withCatchUpModel(service, chatCache = cache) { model ->
+                corruptNextChatWrite = true
+                model.refreshList()
+                advanceUntilIdle()
+                assertEquals(1, chatScopeInserts)
+                val chats = checkNotNull(model.cache.load()).checkpoint
+
+                service.listRead = { ChatEvents(emptyList(), false) }
+                chatScopeInserts = 0
+                model.refreshList()
+                advanceUntilIdle()
+                assertEquals(0, chatScopeInserts)
+
+                corruptNextProjectWrite = true
+                model.refreshMetadata()
+                advanceUntilIdle()
+                assertEquals(1, projectScopeInserts)
+                val projects = checkNotNull(model.cache.loadProjects()).checkpoint
+
+                projectScopeInserts = 0
+                model.refreshMetadata()
+                advanceUntilIdle()
+                assertEquals(0, projectScopeInserts)
+
+                // Project write corruption recreated the shared DB, so the next unchanged chat
+                // sync repopulates chats once and returns to the fast path afterward.
+                model.refreshList()
+                advanceUntilIdle()
+                assertEquals(1, chatScopeInserts)
+                assertEquals(chats, model.cache.load()?.checkpoint)
+                assertEquals(projects, model.cache.loadProjects()?.checkpoint)
+
+                chatScopeInserts = 0
+                model.refreshList()
+                advanceUntilIdle()
+                assertEquals(0, chatScopeInserts)
+            }
+        } finally {
+            cache.close()
+        }
+    }
+
+    @Test
     fun projectRefreshReplaysAReplacementAfterTheCachedCursorExpires() = runTest {
         val project =
             ProjectSnapshotVariant1ProjectsItem(CHAT_PROJECT, "Before", CHAT_DATE, CHAT_DATE)

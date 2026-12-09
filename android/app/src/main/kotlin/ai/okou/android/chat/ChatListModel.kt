@@ -777,14 +777,18 @@ class ChatListModel(
     /** The commit identifies when a newer checkpoint already on disk needs to be loaded. */
     private suspend fun persistChats(saved: CachedChats): CachedChats = writes.withLock {
         requireCurrent()
-        val epoch = cache.databaseEpoch
         try {
-            val written = cache.save(saved.checkpoint, saved.confirmedAt)
-            val disk = if (!written) cache.load() else null
+            val savedEpoch = cache.saveWithEpoch(saved.checkpoint, saved.confirmedAt)
+            if (savedEpoch != null) {
+                requireCurrent()
+                persistedCacheEpoch = savedEpoch
+                return@withLock saved
+            }
+            val disk = cache.load()
             requireCurrent()
-            persistedCacheEpoch = if (written) epoch else disk?.databaseEpoch
-            if (disk != null && disk.checkpoint.cursor.seqId > saved.checkpoint.cursor.seqId) disk
-            else saved
+            val newer = disk?.takeIf { it.checkpoint.cursor.seqId > saved.checkpoint.cursor.seqId }
+            persistedCacheEpoch = newer?.databaseEpoch
+            newer ?: saved
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

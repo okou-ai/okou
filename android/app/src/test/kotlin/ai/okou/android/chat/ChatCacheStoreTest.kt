@@ -5,6 +5,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.ProjectArchive
@@ -432,7 +433,9 @@ class ChatCacheStoreTest {
             }
         store.close()
         BundledSQLiteDriver().open(root.resolve("chats.db").path).use {
-            it.execSQL("UPDATE history_scopes SET eventVersion = 'old-event-version'")
+            it.execSQL(
+                "UPDATE history_scopes SET eventVersion = ${ApiHeaders.CHAT_EVENT_SCHEMA_VERSION - 1}",
+            )
         }
         store
             .open(restricted) { true }
@@ -457,11 +460,15 @@ class ChatCacheStoreTest {
             }
         store.close()
         root.resolve("chats.db").writeText("This is not a SQLite database.")
+        root.resolve("chats.db-wal").writeText("stale wal")
+        root.resolve("chats.db-shm").writeText("stale shm")
+        root.resolve("chats.db-journal").writeText("stale journal")
 
         store
             .open(identity) { true }
             .use {
                 assertNull(it.load())
+                assertFalse(root.resolve("chats.db-journal").exists())
                 assertEquals(unread, it.loadUnread())
                 assertTrue(it.save(original, 2345))
             }

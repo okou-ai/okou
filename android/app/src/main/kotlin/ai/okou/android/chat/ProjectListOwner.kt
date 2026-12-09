@@ -337,6 +337,7 @@ internal class ProjectListOwner(
                 // Both cache reads use the store mutex. Give first chat display priority.
                 afterChatCache.join()
                 requireCurrent()
+                if (state.source == ChatListSource.Network) return@launch
                 val cached = cache.loadProjects() ?: return@launch
                 requireCurrent()
                 if (state.source == ChatListSource.Network) return@launch
@@ -355,7 +356,7 @@ internal class ProjectListOwner(
             } catch (_: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (current()) {
-                    persistedCacheEpoch = null
+                    if (state.source != ChatListSource.Network) persistedCacheEpoch = null
                     Log.w("ProjectListOwner", "Could not read the Project list cache")
                 }
             }
@@ -370,23 +371,30 @@ internal class ProjectListOwner(
             ConfirmedProjects(checkpoint, replayProjects(checkpoint), hasArchiveMetadata)
         }
 
-    private suspend fun persistProjects(candidate: ConfirmedProjects): ConfirmedProjects {
-        val epoch = cache.databaseEpoch
-        return try {
-            val written = cache.saveProjects(candidate.checkpoint, System.currentTimeMillis())
-            val disk = if (written) null else cache.loadProjects()
-            requireCurrent()
-            val selected =
-                if (
-                    disk != null && disk.checkpoint.cursor.seqId > candidate.checkpoint.cursor.seqId
-                )
-                    disk.rows?.let {
-                        ConfirmedProjects(disk.checkpoint, it, disk.hasArchiveMetadata)
-                    } ?: replayConfirmedProjects(disk.checkpoint, disk.hasArchiveMetadata)
-                else candidate
-            requireCurrent()
-            persistedCacheEpoch = if (written) epoch else disk?.databaseEpoch
-            selected
+    private suspend fun persistProjects(candidate: ConfirmedProjects): ConfirmedProjects =
+        try {
+            val savedEpoch =
+                cache.saveProjectsWithEpoch(candidate.checkpoint, System.currentTimeMillis())
+            if (savedEpoch != null) {
+                requireCurrent()
+                persistedCacheEpoch = savedEpoch
+                candidate
+            } else {
+                val disk = cache.loadProjects()
+                requireCurrent()
+                val newer = disk?.takeIf {
+                    it.checkpoint.cursor.seqId > candidate.checkpoint.cursor.seqId
+                }
+                val selected =
+                    if (newer != null) {
+                        newer.rows?.let {
+                            ConfirmedProjects(newer.checkpoint, it, newer.hasArchiveMetadata)
+                        } ?: replayConfirmedProjects(newer.checkpoint, newer.hasArchiveMetadata)
+                    } else candidate
+                requireCurrent()
+                persistedCacheEpoch = newer?.databaseEpoch
+                selected
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -395,7 +403,6 @@ internal class ProjectListOwner(
             Log.w("ProjectListOwner", "Could not save the Project list cache")
             candidate
         }
-    }
 
     fun createProject(input: String, fromThreadId: String?) {
         if (!current()) return

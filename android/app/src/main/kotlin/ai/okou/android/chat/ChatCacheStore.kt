@@ -158,9 +158,14 @@ internal constructor(
 
     private fun resetCorruptDatabase() {
         Log.w("ChatCacheStore", "Recreating a corrupt chat cache database")
-        database?.close()
+        val existing = database
         database = null
         databaseEpoch++
+        try {
+            existing?.close()
+        } catch (_: Exception) {
+            Log.w("ChatCacheStore", "Could not close corrupt chat cache database")
+        }
         // Keep the main file until sidecars are gone so a partial cleanup cannot reopen it
         // as a new database alongside an old journal.
         for (cacheFile in listOf("-wal", "-shm", "-journal").map { File(file.path + it) } + file) {
@@ -703,6 +708,8 @@ internal constructor(
                             committedRevision = historyRevision(threadId, baseline?.cacheRevision)
                     },
                 ) { dao ->
+                    replacesPrefix = false
+                    canReuseRows = false
                     val stored = dao.historyScope(key, threadId)
                     if (!accepts(stored)) return@persist false
                     val replacement =
@@ -864,10 +871,21 @@ internal constructor(
 
         /** Returns false when the transaction preserves a strictly newer chat checkpoint. */
         suspend fun save(checkpoint: ChatCheckpoint, confirmedAt: Long): Boolean =
+            saveWithEpoch(checkpoint, confirmedAt) != null
+
+        internal suspend fun saveWithEpoch(checkpoint: ChatCheckpoint, confirmedAt: Long): Long? =
             withContext(dispatcher) {
                 checkpoint.validate()
                 require(confirmedAt > 0)
-                persist(clear = { it.deleteScope(key) }, saved = { rebuild = false }) { dao ->
+                var committedEpoch: Long? = null
+                persist(
+                    clear = { it.deleteScope(key) },
+                    saved = {
+                        rebuild = false
+                        committedEpoch = databaseEpoch
+                    },
+                ) { dao ->
+                    committedEpoch = null
                     val stored = dao.scope(key)
                     val sameAuthorization = stored?.authorization == authorization
                     val lastSeqId =
@@ -914,6 +932,7 @@ internal constructor(
                     )
                     true
                 }
+                committedEpoch
             }
 
         internal suspend fun renewChatConfirmation(saved: CachedChats) {
@@ -942,13 +961,24 @@ internal constructor(
 
         /** Returns false when the transaction preserves a strictly newer Project checkpoint. */
         suspend fun saveProjects(checkpoint: ProjectCheckpoint, confirmedAt: Long): Boolean =
+            saveProjectsWithEpoch(checkpoint, confirmedAt) != null
+
+        internal suspend fun saveProjectsWithEpoch(
+            checkpoint: ProjectCheckpoint,
+            confirmedAt: Long,
+        ): Long? =
             withContext(dispatcher) {
                 checkpoint.validate()
                 require(confirmedAt > 0)
+                var committedEpoch: Long? = null
                 persist(
                     clear = { it.deleteProjectScope(key) },
-                    saved = { rebuildProjects = false },
+                    saved = {
+                        rebuildProjects = false
+                        committedEpoch = databaseEpoch
+                    },
                 ) { dao ->
+                    committedEpoch = null
                     val stored = dao.projectScope(key)
                     val sameAuthorization = stored?.authorization == authorization
                     val lastSeqId =
@@ -993,6 +1023,7 @@ internal constructor(
                     )
                     true
                 }
+                committedEpoch
             }
 
         /** Both datasets observe physical commit/rollback before a replacement lease can read. */
