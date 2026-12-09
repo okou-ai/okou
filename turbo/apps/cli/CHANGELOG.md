@@ -1,5 +1,25 @@
 # Changelog
 
+## [11.0.0](https://github.com/okou-ai/okou/compare/cli-v10.64.3...cli-v11.0.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* **gateway:** Existing `okou-gateway` logins must upgrade and re-run `okou-gateway login` to enroll a per-host credential. `POST /api/computer-use/shell/pipes` and `pipe-worker` require v3 role- and port-bound grants (`port`, `clientSig`, `hostSig`) with a 1-hour maximum lifetime, and `pipe-host` reads the signed URL from stdin instead of argv.
+
+### Features
+
+* **gateway:** enforce per-host credentials, active revocation, and hardened pipe grants ([#55135](https://github.com/okou-ai/okou/issues/55135)) ([4cbd34e](https://github.com/okou-ai/okou/commit/4cbd34edb99ea62e0badc0d681244dc0a52c4c6e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.0.0
+    * @okouai/core bumped to 8.926.3
+    * @okouai/pi-agent-runtime bumped to 1.53.24
+
 ## [10.64.3](https://github.com/okou-ai/okou/compare/cli-v10.64.2...cli-v10.64.3) (2026-12-08)
 
 
