@@ -1163,9 +1163,8 @@ if ! git merge-base --is-ancestor "$ios_live_activities_floor" "$TARGET_COMMIT";
   fail "Rollback target predates the iOS Live Activities retirement: ${ios_live_activities_floor}."
 fi
 
-# #55164 stopped reading and writing org_members_metadata.cloud_browser_enabled_by_default
-# and chat_thread_events.{computer_use_host_id, cloud_browser_enabled}. Earlier
-# APIs still name those dropped columns in SQL.
+# #55164 stopped reading and writing org_members_metadata.cloud_browser_enabled_by_default.
+# Earlier APIs still name that dropped column in SQL.
 if ! chat_thread_remote_toggles_floor=$(git show "origin/main:${CHAT_THREAD_REMOTE_TOGGLES_INDEPENDENT_API_PATH}"); then
   fail "Cannot read the chat-thread remote toggles rollback floor from main."
 fi

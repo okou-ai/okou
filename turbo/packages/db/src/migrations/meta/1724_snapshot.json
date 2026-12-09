@@ -1,5 +1,5 @@
 {
-  "id": "4feb8505-9a94-4d2a-879b-a7f5b8b9537e",
+  "id": "9ab006ff-f392-44eb-bd1f-a35185912552",
   "prevId": "7163c8fe-d3ae-487e-afa0-232fcad919ff",
   "version": "7",
   "dialect": "postgresql",
@@ -8469,6 +8469,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "computer_use_host_id": {
+          "name": "computer_use_host_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cloud_browser_enabled": {
+          "name": "cloud_browser_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -8597,6 +8610,10 @@
         "chat_thread_events_workspace_check": {
           "name": "chat_thread_events_workspace_check",
           "value": "\"chat_thread_events\".\"workspace\" IS NULL OR (jsonb_typeof(\"chat_thread_events\".\"workspace\") = 'object' AND jsonb_typeof(\"chat_thread_events\".\"workspace\" -> 'connectionId') = 'string' AND jsonb_typeof(\"chat_thread_events\".\"workspace\" -> 'path') = 'string' AND char_length(\"chat_thread_events\".\"workspace\" ->> 'path') > 0)"
+        },
+        "chat_thread_events_computer_access_check": {
+          "name": "chat_thread_events_computer_access_check",
+          "value": "NOT (\"chat_thread_events\".\"cloud_browser_enabled\" AND \"chat_thread_events\".\"computer_use_host_id\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
@@ -9131,6 +9148,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "computer_use_host_id": {
+          "name": "computer_use_host_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "workspace": {
           "name": "workspace",
           "type": "jsonb",
@@ -9208,12 +9231,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "computer_use_host_id": {
-          "name": "computer_use_host_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         },
         "cloud_browser_enabled": {
           "name": "cloud_browser_enabled",
@@ -9405,12 +9422,12 @@
         }
       },
       "foreignKeys": {
-        "chat_threads_workspace_id_workspaces_id_fk": {
-          "name": "chat_threads_workspace_id_workspaces_id_fk",
+        "chat_threads_computer_use_host_id_computer_use_hosts_id_fk": {
+          "name": "chat_threads_computer_use_host_id_computer_use_hosts_id_fk",
           "tableFrom": "chat_threads",
-          "tableTo": "workspaces",
+          "tableTo": "computer_use_hosts",
           "columnsFrom": [
-            "workspace_id"
+            "computer_use_host_id"
           ],
           "columnsTo": [
             "id"
@@ -9418,12 +9435,12 @@
           "onDelete": "set null",
           "onUpdate": "no action"
         },
-        "chat_threads_computer_use_host_id_computer_use_hosts_id_fk": {
-          "name": "chat_threads_computer_use_host_id_computer_use_hosts_id_fk",
+        "chat_threads_workspace_id_workspaces_id_fk": {
+          "name": "chat_threads_workspace_id_workspaces_id_fk",
           "tableFrom": "chat_threads",
-          "tableTo": "computer_use_hosts",
+          "tableTo": "workspaces",
           "columnsFrom": [
-            "computer_use_host_id"
+            "workspace_id"
           ],
           "columnsTo": [
             "id"

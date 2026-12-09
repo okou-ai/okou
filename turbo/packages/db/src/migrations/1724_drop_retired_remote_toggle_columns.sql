@@ -1,11 +1,8 @@
--- Drop retired remote-toggle columns that no serving or rollback-eligible API
--- reads or writes. #55164 stopped reading and writing
--- org_members_metadata.cloud_browser_enabled_by_default and
--- chat_thread_events.{computer_use_host_id, cloud_browser_enabled} and is
--- pinned as an enforced API rollback floor
--- (chat-thread-remote-toggles-independent-api).
--- Update public.delete_chat_thread_content in the same transaction before
--- dropping the two chat_thread_events columns.
+-- Drop retired org_members_metadata.cloud_browser_enabled_by_default (zero API
+-- readers/writers since #55164, pinned as chat-thread-remote-toggles-independent-api).
+-- Also update public.delete_chat_thread_content so no SQL routine writes
+-- chat_thread_events.{computer_use_host_id, cloud_browser_enabled} ahead of
+-- Phase 2 column contraction after API drain.
 CREATE OR REPLACE FUNCTION public.delete_chat_thread_content(
   p_thread_id uuid,
   p_user_id text,
@@ -125,7 +122,4 @@ BEGIN
     'activeRuns', active_runs, 'disabledAutomations', disabled_automations);
 END;
 $chat_thread_deletion$;--> statement-breakpoint
-ALTER TABLE "chat_thread_events" DROP CONSTRAINT "chat_thread_events_computer_access_check";--> statement-breakpoint
-ALTER TABLE "chat_thread_events" DROP COLUMN "computer_use_host_id";--> statement-breakpoint
-ALTER TABLE "chat_thread_events" DROP COLUMN "cloud_browser_enabled";--> statement-breakpoint
 ALTER TABLE "org_members_metadata" DROP COLUMN "cloud_browser_enabled_by_default";
