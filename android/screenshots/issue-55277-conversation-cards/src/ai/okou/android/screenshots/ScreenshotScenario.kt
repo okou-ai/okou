@@ -33,6 +33,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
@@ -205,12 +206,11 @@ class ScreenshotScenario {
                 val row = By.pkg(app.packageName).clickable(true).hasChild(text(title))
                 navigation.reveal(chatListRegion(app), row, requireFullAction = true).click()
             }
-            fun action(label: String, enabled: Boolean = true): UiObject2 {
+            fun action(label: BySelector, enabled: Boolean = true): UiObject2 {
                 var control: UiObject2? = null
-                navigation.await(text(label)) { item ->
+                navigation.await(label) { item ->
                     control = generateSequence(item) { it.parent }.firstOrNull {
-                        it.className == "android.widget.Button" &&
-                            it.isEnabled == enabled &&
+                        it.isEnabled == enabled &&
                             (!enabled || it.isClickable) &&
                             it.visibleBounds.height() >= (48 * app.resources.displayMetrics.density).toInt()
                     }
@@ -230,21 +230,21 @@ class ScreenshotScenario {
                     if (suffix == "light") {
                         statusReady.countDown()
                         recoveryReady.complete(Unit)
-                        val button = action(continueLabel)
+                        val button = action(text(continueLabel))
                         verifying.set(true)
                         button.click()
                         navigation.await(text(checking))
-                        action(continueLabel, enabled = false)
+                        action(text(continueLabel), enabled = false)
                         check(!device.hasObject(description(checking)))
                         ScreenshotCapture.capture("link-checking-light.png")
                     }
 
-                    navigation.await(description(app.getString(R.string.back))).click()
+                    action(description(app.getString(R.string.back))).click()
                     openChat(copyChat)
                     navigation.await(text(app.getString(R.string.handoff_wallet_check_failed)))
-                    action(app.getString(R.string.handoff_wallet_open_link))
+                    action(text(app.getString(R.string.handoff_wallet_open_link)))
                     navigation.await(text(app.getString(R.string.run_failure_invalid_credentials_description)))
-                    action(app.getString(R.string.recovery_open_model_accounts))
+                    action(text(app.getString(R.string.recovery_open_model_accounts)))
                     ScreenshotCapture.capture("card-copy-$suffix.png")
                 } catch (error: Throwable) {
                     runCatching {
