@@ -3170,6 +3170,7 @@
         "default": "思考中…"
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
+      "viewLogs": "查看运行日志",
       "waitingIn": "正在等待",
       "workedFor": "共工作 {{duration}}",
       "workingFor": "已工作 {{duration}}"

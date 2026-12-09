@@ -156,6 +156,17 @@ export function resolveDataRouterUrl():
     : "https://okou-data-router-staging.vm0.workers.dev/mcp";
 }
 
+export function resolveRunDebugUrl(runId: string): string {
+  const url = new URL(
+    `/runs/${encodeURIComponent(runId)}`,
+    "https://debug.okou.ai",
+  );
+  if (resolvePlatformEnvironment() !== "production") {
+    url.searchParams.set("env", "dev");
+  }
+  return url.href;
+}
+
 export function resolveOfficeDocumentViewerBaseUrl(): string {
   return OFFICE_DOCUMENT_VIEWER_BASE_URL;
 }

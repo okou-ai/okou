@@ -3239,6 +3239,7 @@
         "default": "Réflexion en cours..."
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
+      "viewLogs": "Voir les journaux d'exécution",
       "waitingIn": "En attente",
       "workedFor": "Fonctionné pendant {{duration}}",
       "workingFor": "En cours depuis {{duration}}"

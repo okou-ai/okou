@@ -29,15 +29,18 @@ async function openDebugChat(
   {
     activeRunIds = [],
     debug = true,
+    host,
   }: {
     activeRunIds?: string[];
     debug?: boolean;
+    host?: string;
   } = {},
 ): Promise<void> {
   installRunChat({ chatEvents, activeRunIds });
   await setupPage({
     context,
     path: RUN_PATH,
+    host,
     featureSwitches: { [FeatureSwitchKey.OkouDebug]: debug },
   });
   await readyChat();
@@ -125,6 +128,10 @@ test("Copy workflow trigger bubbles", async () => {
   ]);
   const digest = await messageActions("Summarize this week's launches");
   const legacy = await messageActions("Sync the CRM notes");
+  expect(control("link", "View run logs", digest)).toHaveAttribute(
+    "href",
+    `https://debug.okou.ai/runs/${DIGEST_RUN_ID}?env=dev`,
+  );
 
   click(control("button", "Copy message", digest) as HTMLElement);
   await waitFor(async () => {
@@ -136,6 +143,43 @@ test("Copy workflow trigger bubbles", async () => {
   await waitFor(async () => {
     await expect(copiedText(clipboard)).resolves.toBe("Sync the CRM notes");
   });
+});
+
+test.each([
+  ["app.okou.ai", ""],
+  ["app.vm7.ai", "?env=dev"],
+  ["localhost", "?env=dev"],
+])("opens the Run on the debug site from %s", async (host, query) => {
+  await openDebugChat(
+    [
+      {
+        role: "user",
+        content: "A dispatched message",
+        runId: LAUNCH_RUN_ID,
+        seqId: 1,
+        createdAt: "2026-11-20T07:00:00.000Z",
+      },
+      {
+        role: "user",
+        content: "A message without a Run",
+        runId: undefined,
+        seqId: 2,
+        createdAt: "2026-11-20T07:01:00.000Z",
+      },
+    ],
+    { host },
+  );
+
+  const actions = await messageActions("A dispatched message");
+  const link = control("link", "View run logs", actions);
+  expect(link).toHaveAttribute(
+    "href",
+    `https://debug.okou.ai/runs/${LAUNCH_RUN_ID}${query}`,
+  );
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  const withoutRun = await messageActions("A message without a Run");
+  expect(control("link", "View run logs", withoutRun)).toBeUndefined();
 });
 
 test("Copy and paste a structured chat message from the keyboard without flattening it", async () => {
@@ -182,6 +226,7 @@ test("Copy and paste a structured chat message from the keyboard without flatten
     { debug: false },
   );
   const actions = await messageActions("Tighten the launch plan");
+  expect(control("link", "View run logs", actions)).toBeUndefined();
 
   control("button", "Copy message", actions)?.focus();
   await user.keyboard("{Enter}");
