@@ -1,9 +1,11 @@
 package ai.okou.android
 
+import android.graphics.Insets
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Window
+import android.view.WindowInsets
 import android.view.WindowManager.LayoutParams.MATCH_PARENT
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
@@ -529,6 +531,58 @@ class SettingsModalLayoutTest {
             compose.mainClock.autoAdvance = true
         }
         manage.performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h320dp")
+    fun pinnedSheetKeepsScrollOffsetWhenKeyboardTogglesHeaderScrolling() {
+        compose.setContent {
+            OkouTheme(false) {
+                SettingsSheet(
+                    title = "Details",
+                    onDismiss = {},
+                    pinActions = true,
+                    actions = { Text("Save", Modifier.height(48.dp)) },
+                ) {
+                    repeat(20) { Text("Row ${it + 1}", Modifier.height(40.dp)) }
+                }
+            }
+        }
+
+        val scrollOffset = {
+            compose
+                .onNode(hasScrollAction())
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.VerticalScrollAxisRange]
+                .value()
+        }
+        compose.onNodeWithText("Row 20").performScrollTo().assertIsDisplayed()
+        val previousOffset = scrollOffset()
+        assertTrue(previousOffset > 0f)
+
+        compose.runOnIdle {
+            val decor = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
+            val keyboardHeight = decor.height - with(compose.density) { 112.dp.roundToPx() }
+            val ime = WindowInsets.Type.ime()
+            decor.dispatchApplyWindowInsets(
+                WindowInsets.Builder()
+                    .setInsets(ime, Insets.of(0, 0, 0, keyboardHeight))
+                    .setVisible(ime, true)
+                    .build(),
+            )
+        }
+        compose.waitForIdle()
+        assertEquals(previousOffset, scrollOffset())
+
+        compose.runOnIdle {
+            val decor = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
+            val ime = WindowInsets.Type.ime()
+            decor.dispatchApplyWindowInsets(
+                WindowInsets.Builder().setInsets(ime, Insets.NONE).setVisible(ime, false).build(),
+            )
+        }
+        compose.waitForIdle()
+        assertEquals(previousOffset, scrollOffset())
     }
 
     @Test
