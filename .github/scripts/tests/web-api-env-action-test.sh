@@ -461,6 +461,7 @@ integration_doppler_json="$(
   jq -cn --argjson keys "$integration_config_keys" --argjson gateway_keys "$gateway_config_keys" '
     reduce ($keys + $gateway_keys)[] as $key ({}; .[$key] = ("doppler-integration-" + $key)) |
     . + {
+      AXIOM_USAGE_QUERY_TOKEN: "doppler-axiom-usage-query-token",
       BILLING_FEEDBACK_WEBHOOK_SECRET: "doppler-billing-feedback-secret",
       DISCORD_APPLICATION_ID: "123456789012345678",
       DISCORD_PUBLIC_KEY: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -525,6 +526,8 @@ for integration_app in api web; do
       assert_env_key_absent "$integration_env_file" "$integration_key"
       assert_env_absent_value "$integration_env_file" "$integration_value"
     done <<< "$integration_rows"
+    assert_env_key_absent "$integration_env_file" AXIOM_USAGE_QUERY_TOKEN
+    assert_env_absent_value "$integration_env_file" "doppler-axiom-usage-query-token"
     assert_env_key_absent "$integration_env_file" BILLING_FEEDBACK_WEBHOOK_SECRET
     assert_env_absent_value "$integration_env_file" "doppler-billing-feedback-secret"
     assert_env_key_absent "$integration_env_file" MARKETING_REWARDS_SETTLEMENT_SECRET
@@ -692,7 +695,7 @@ assert_env_absent_value "$production_web_env_file" "github-artifact-preview-waf-
 
 production_api_dir="$(mktemp -d)"
 TEMP_DIRS+=("$production_api_dir")
-production_api_doppler_json="$(jq -c '. + {BILLING_FEEDBACK_WEBHOOK_SECRET: "doppler-billing-feedback-secret"}' <<< "$BASE_DOPPLER_SECRETS_JSON")"
+production_api_doppler_json="$(jq -c '. + {AXIOM_USAGE_QUERY_TOKEN: "doppler-axiom-usage-query-token", BILLING_FEEDBACK_WEBHOOK_SECRET: "doppler-billing-feedback-secret"}' <<< "$BASE_DOPPLER_SECRETS_JSON")"
 production_api_vars='{
   "GCP_LLM_SERVICE_ACCOUNT_EMAIL": "llm-prod@vm0-ai-488909.iam.gserviceaccount.com",
   "GCP_FCM_SERVICE_ACCOUNT_EMAIL": "fcm-prod@vm0-ai-488909.iam.gserviceaccount.com",
@@ -819,6 +822,7 @@ assert_env_value "$production_api_env_file" OKOU_BROWSER_USE_API_KEY "github-bro
 assert_env_value "$production_api_env_file" OKOU_BROWSER_USE_EXTENSION_ID "$BROWSER_EXTENSION_ID"
 assert_env_value "$production_api_env_file" STRIPE_WEBHOOK_SECRET "github-stripe-billing-webhook-secret"
 assert_env_value "$production_api_env_file" STRIPE_AUTOMATION_WEBHOOK_SECRET "doppler-stripe-automation-webhook-secret"
+assert_env_value "$production_api_env_file" AXIOM_USAGE_QUERY_TOKEN "doppler-axiom-usage-query-token"
 assert_env_value "$production_api_env_file" BILLING_FEEDBACK_WEBHOOK_SECRET "doppler-billing-feedback-secret"
 assert_env_absent_value "$production_api_env_file" "doppler-stripe-billing-webhook-secret"
 assert_preview_job_ref_absent "$production_api_env_file"
