@@ -158,13 +158,15 @@ class WorkspaceConversationActionCardTest {
             val writes = AtomicInteger()
             val failedReads = AtomicInteger()
             val authorizedReadAvailable = AtomicBoolean(false)
+            val releaseFailedRefresh = CountDownLatch(1)
             val sent = CopyOnWriteArrayList<String?>()
             fixture.commandResponse = { request ->
                 when (request.path) {
                     "/api/browser/authorization-requests/$browserToken" ->
                         if (writes.get() > 0 && !authorizedReadAvailable.get()) {
-                            failedReads.incrementAndGet()
-                            MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+                            if (failedReads.incrementAndGet() > 1)
+                                check(releaseFailedRefresh.await(10, TimeUnit.SECONDS))
+                            MockResponse().setResponseCode(400)
                         } else browserRequest(threadId, writes.get() > 0)
                     "/api/browser/authorization-requests/$browserToken/apply" -> {
                         writes.incrementAndGet()
@@ -185,23 +187,29 @@ class WorkspaceConversationActionCardTest {
                 }
             val link =
                 "/browser/authorize/$browserToken?threadId=$threadId&callbackPrompt=Continue+the+task"
-            render(fixture, "[Enable browser]($link)", composer)
-            tap("Allow Cloud Browser")
-            waitFor("Cloud Browser access is unconfirmed.")
-            compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
+            try {
+                render(fixture, "[Enable browser]($link)", composer)
+                tap("Allow Cloud Browser")
+                waitFor("Cloud Browser access is unconfirmed.")
+                compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
 
-            val scenario = compose.activityRule.scenario
-            scenario.moveToState(Lifecycle.State.STARTED)
-            scenario.moveToState(Lifecycle.State.RESUMED)
-            compose.waitUntil(5_000) { failedReads.get() == 4 }
-            waitFor("Cloud Browser access is unconfirmed.")
+                val scenario = compose.activityRule.scenario
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                waitFor("Checking Cloud Browser access…")
+                releaseFailedRefresh.countDown()
+                waitFor("Cloud Browser access is unconfirmed.")
+                compose.onNodeWithText("Allow Cloud Browser").assertDoesNotExist()
 
-            authorizedReadAvailable.set(true)
-            scenario.moveToState(Lifecycle.State.STARTED)
-            scenario.moveToState(Lifecycle.State.RESUMED)
-            waitFor("Follow-up sent")
-            assertEquals(1, writes.get())
-            assertEquals(listOf(authorizationId), sent.toList())
+                authorizedReadAvailable.set(true)
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                waitFor("Follow-up sent")
+                assertEquals(1, writes.get())
+                assertEquals(listOf(authorizationId), sent.toList())
+            } finally {
+                releaseFailedRefresh.countDown()
+            }
         }
     }
 

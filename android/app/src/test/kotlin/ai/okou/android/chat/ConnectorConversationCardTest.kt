@@ -360,6 +360,14 @@ class ConnectorConversationCardTest {
             val chat = memberApprovalChat()
             val history = MutableStateFlow(ConversationUiState(thread = chat))
             val sends = AtomicInteger()
+            val followupChecked = CompletableDeferred<Unit>()
+            runBlocking {
+                fixture.service.setAccountPolicy(
+                    CONNECTOR_CALENDAR,
+                    CONNECTOR_CALENDAR_PRIMARY,
+                    ConnectorAccountPolicyRequestPolicy.DENY,
+                )
+            }
             renderConversation(
                 fixture.service,
                 send = {
@@ -367,14 +375,18 @@ class ConnectorConversationCardTest {
                     throw ApiFailure.Http(503, null, null, retryAfterSeconds = 30)
                 },
                 history = history,
+                observeInput = { thread, event ->
+                    if (sends.get() > 0) followupChecked.complete(Unit)
+                    InputObservation(thread, event, null)
+                },
             ) {
                 ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
             }
 
-            val continueButton = hasText("Continue") and hasClickAction()
-            compose.waitUntilAtLeastOneExists(continueButton, 5_000)
-            compose.onNode(continueButton).performClick()
-            compose.waitUntil(5_000) { sends.get() == 1 }
+            val allow = hasText("Allow for 1 hour") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(allow, 5_000)
+            compose.onNode(allow).performClick()
+            compose.waitUntil(5_000) { followupChecked.isCompleted }
             compose.runOnIdle {
                 val input =
                     HistoryMessage(requestId, null, HistoryRole.User, emptyList(), sourceSeqId = 1)
@@ -393,6 +405,7 @@ class ConnectorConversationCardTest {
 
             compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
             assertEquals(1, sends.get())
+            assertEquals(listOf(CONNECTOR_CALENDAR_PRIMARY), fixture.memberApprovals.toList())
         }
     }
 
