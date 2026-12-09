@@ -24,6 +24,7 @@ import ai.okou.android.testAuthenticationState
 import ai.okou.android.testPreferences
 import android.app.UiModeManager
 import android.content.res.Configuration
+import android.view.KeyEvent
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -200,7 +201,7 @@ class ScreenshotScenario {
         revealAction(image).click()
         awaitRow("GPT Image 2", By.checkable(true).checked(true).enabled(true))
         capture("check-choice", preset)
-        check(device.pressBack())
+        device.pressKeyCode(KeyEvent.KEYCODE_BACK)
         awaitRow(generation, By.checkable(true).checked(true).enabled(true))
         backToOverview()
     }
@@ -211,7 +212,10 @@ class ScreenshotScenario {
             nav.await(scroll).scroll(Direction.UP, 1f)
         }
         revealAction(defaultModel).click()
-        awaitRow("GPT 5.6 Sol", By.checkable(true).checked(true).enabled(true))
+        awaitRow(
+            app.getString(R.string.settings_auto_model),
+            By.checkable(true).checked(true).enabled(true),
+        )
         awaitRow(
             app.getString(R.string.settings_model_plan_restricted),
             By.checkable(true).enabled(false),
@@ -240,7 +244,7 @@ class ScreenshotScenario {
     }
 
     private fun backToOverview() {
-        check(device.pressBack())
+        device.pressKeyCode(KeyEvent.KEYCODE_BACK)
         nav.await(By.pkg(app.packageName).text(app.getString(R.string.settings)))
     }
 
