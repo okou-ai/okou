@@ -93,7 +93,7 @@ function SuggestionOptionContent({
     <span className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-break-word">
       <span className="font-medium leading-6">{option.label}</span>
       {option.description && (
-        <span className="text-[13px] leading-5 text-muted-foreground">
+        <span className="text-[13px] leading-5 text-pretty text-muted-foreground">
           {option.description}
         </span>
       )}
