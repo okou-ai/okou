@@ -187,7 +187,7 @@ class ScreenshotScenario {
                             capture("conversation-link-actions")
                         }
                         tap(text("Manage access"))
-                        nav.reveal(scroll, workspaceHint)
+                        revealInPanel(workspaceHint)
                         capture("conversation-access")
                         chooseScope(publicHint)
                         tap(text("Save"))
@@ -223,10 +223,11 @@ class ScreenshotScenario {
 
                         tap(desc("More actions"))
                         tap(text("Manage access"))
-                        nav.reveal(scroll, workspaceHint)
+                        revealInPanel(workspaceHint)
                         capture("artifact-access")
                         chooseScope(publicHint)
                         tap(text("Save"))
+                        if (largeText) nav.await(scroll).scroll(Direction.UP, 1f)
                         nav.await(text("Current access · Anyone with the link"))
                     } catch (failure: Throwable) {
                         runCatching { capture("failure") }.onFailure(failure::addSuppressed)
