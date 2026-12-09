@@ -1507,6 +1507,12 @@ internal fun OkouApp(
         conversationNavigationErrors.add(ConversationNavigationError(threadId, message))
     }
 
+    fun showConversationBrowserUnavailable() {
+        (target as? WorkspaceTarget.Chat)?.let {
+            showConversationNavigationError(it.id, browserUnavailable)
+        }
+    }
+
     fun returnFromUnavailableLink(source: ConversationLinkReturn, confirmed: Boolean = false) {
         if (linkReturns.lastOrNull() !== source) return
         val destination = linkPosition?.destination
@@ -1565,9 +1571,7 @@ internal fun OkouApp(
                 if (artifactLink != null) {
                     openChatArtifact(artifactLink, "link/${source.key}")
                 } else if (!openWebLink(context, link.url)) {
-                    (target as? WorkspaceTarget.Chat)?.let {
-                        showConversationNavigationError(it.id, browserUnavailable)
-                    }
+                    showConversationBrowserUnavailable()
                 }
             }
             is ConversationLink.Chat -> {
@@ -3797,6 +3801,8 @@ internal fun OkouApp(
                                                     findTarget = findVisit?.target,
                                                     linkPosition = linkPosition,
                                                     onLink = ::openMessageLink,
+                                                    onBrowserUnavailable =
+                                                        ::showConversationBrowserUnavailable,
                                                     canOpenTriggerLink = ::canOpenTriggerLink,
                                                     linkFocusKey = linkFocusKey,
                                                     onLinkFocusRestored = { linkFocusKey = null },

@@ -21,4 +21,5 @@
     <string name="chat_connector_saving">正在保存请求…</string>
     <string name="chat_connector_sending">正在发送后续消息…</string>
     <string name="chat_connector_followup_failed">无法确认后续消息是否送达。</string>
+    <string name="chat_connector_access_duration">授权时长</string>
 </resources>

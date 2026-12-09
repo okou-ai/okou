@@ -21,4 +21,5 @@
     <string name="chat_connector_saving">अनुरोध सहेजा जा रहा है…</string>
     <string name="chat_connector_sending">अगला संदेश भेजा जा रहा है…</string>
     <string name="chat_connector_followup_failed">अगले संदेश की पुष्टि नहीं हो सकी।</string>
+    <string name="chat_connector_access_duration">एक्सेस की अवधि</string>
 </resources>

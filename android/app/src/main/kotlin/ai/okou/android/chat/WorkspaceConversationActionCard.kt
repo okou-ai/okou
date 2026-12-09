@@ -6,9 +6,6 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.chat.WorkspaceConversationActionModel.Entry
 import ai.okou.android.chat.WorkspaceConversationActionModel.Phase
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -20,7 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -95,12 +91,18 @@ private fun BrowserAuthorizationCard(
         if (entry.phase == Phase.Reading) {
             ConversationActionSkeleton(request, "conversation_browser_skeleton")
         }
-        status?.let { RecoveryNote(stringResource(it), announced = true) }
+        status?.let {
+            RecoveryNote(
+                stringResource(it),
+                error =
+                    entry.phase == Phase.ReadFailed ||
+                        entry.phase == Phase.RetryApply ||
+                        entry.phase == Phase.RetryFollowup,
+                announced = true,
+            )
+        }
         if (action != null) {
-            FlowRow(
-                Modifier.padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            ConversationActionButtons {
                 Button(
                     onClick = {
                         if (entry.phase == Phase.ReadFailed) model.read(request)
@@ -187,24 +189,39 @@ private fun CodexResetCard(
                     ConversationActionSkeleton(request, "conversation_reset_skeleton")
             else -> Unit
         }
-        status?.let { RecoveryNote(stringResource(it), announced = true) }
-        when {
-            canReset || refreshing && account?.canReset() == true ->
+        status?.let {
+            RecoveryNote(
+                stringResource(it),
+                error =
+                    entry.phase == Phase.ReadFailed ||
+                        entry.phase == Phase.RetryApply ||
+                        status == R.string.recovery_no_credit,
+                announced = true,
+            )
+        }
+        val action =
+            when {
+                canReset || refreshing && account?.canReset() == true ->
+                    R.string.recovery_reset_title
+                entry.phase == Phase.ReadFailed -> R.string.retry
+                entry.phase == Phase.RetryApply -> R.string.recovery_reset_retry
+                else -> null
+            }
+        if (action != null) {
+            ConversationActionButtons {
                 Button(
-                    onClick = { reviewed = account },
-                    modifier = Modifier.padding(top = 8.dp),
-                    enabled = canReset,
+                    onClick = {
+                        when (entry.phase) {
+                            Phase.ReadFailed -> model.read(request)
+                            Phase.RetryApply -> model.retryReset(request)
+                            else -> reviewed = account
+                        }
+                    },
+                    enabled = !refreshing,
                 ) {
-                    Text(stringResource(R.string.recovery_reset_title))
+                    Text(stringResource(action))
                 }
-            entry.phase == Phase.ReadFailed ->
-                Button(onClick = { model.read(request) }, Modifier.padding(top = 8.dp)) {
-                    Text(stringResource(R.string.retry))
-                }
-            entry.phase == Phase.RetryApply ->
-                Button(onClick = { model.retryReset(request) }, Modifier.padding(top = 8.dp)) {
-                    Text(stringResource(R.string.recovery_reset_retry))
-                }
+            }
         }
     }
 }

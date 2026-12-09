@@ -21,7 +21,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -31,8 +37,12 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -389,8 +399,30 @@ class ConnectorConversationCardTest {
             }
             assertEquals(emptyList<String>(), apiFixture.writes.toList())
             assertEquals(0, sent.size)
-            compose.onNodeWithText("24 hours").performClick()
-            compose.onNodeWithText("7 days").performClick()
+            val keyboard = InstrumentationRegistry.getInstrumentation()
+            keyboard.setInTouchMode(false)
+            try {
+                val duration = compose.onNodeWithText("Access duration")
+                duration.assertTextContains("24 hours")
+                duration
+                    .performSemanticsAction(SemanticsActions.RequestFocus)
+                    .assertIsFocused()
+                    .performKeyInput { pressKey(Key.Enter) }
+                val menu = hasAnyAncestor(hasTestTag("workspace_popup"))
+                val day = compose.onNode(hasText("24 hours") and menu)
+                day.assertIsFocused().assertIsSelected().performKeyInput {
+                    pressKey(Key.DirectionDown)
+                }
+                val week = compose.onNode(hasText("7 days") and menu)
+                week.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+                duration.assertIsFocused().assertTextContains("7 days")
+
+                duration.performKeyInput { pressKey(Key.Enter) }
+                week.assertIsFocused().assertIsSelected().performKeyInput { pressKey(Key.Escape) }
+                duration.assertIsFocused().assertTextContains("7 days")
+            } finally {
+                keyboard.resetInTouchMode()
+            }
             compose.onNode(allow).performClick()
             compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
 
@@ -417,7 +449,7 @@ class ConnectorConversationCardTest {
             }
             assertEquals(emptyList<String>(), apiFixture.writes.toList())
 
-            compose.onNodeWithText("24 hours").performClick()
+            compose.onNodeWithText("Access duration").assertTextContains("24 hours").performClick()
             compose.onNodeWithText("7 days").performClick()
             compose.onNodeWithText("Allow").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
@@ -440,11 +472,13 @@ class ConnectorConversationCardTest {
             compose.onNodeWithText("Review").performClick()
             compose.onNodeWithText("GitHub").assertIsDisplayed()
             compose.onNodeWithText("Slack").assertIsDisplayed()
-            compose.onNodeWithText("24 hours").assertIsDisplayed()
+            val duration = compose.onNodeWithText("Access duration")
+            duration.assertIsDisplayed().assertTextContains("24 hours")
             assertEquals(emptyList<String>(), apiFixture.writes.toList())
 
             compose.onNodeWithText("Allow").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Couldn’t save the request."), 10_000)
+            duration.assertIsNotEnabled().assertTextContains("24 hours")
             assertEquals(listOf("github:24h", "slack:24h"), apiFixture.writes.toList())
             compose.onNodeWithText("Allow").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Retry follow-up"), 10_000)

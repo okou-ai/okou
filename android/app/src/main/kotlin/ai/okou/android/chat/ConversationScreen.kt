@@ -144,6 +144,7 @@ internal fun ConversationRoute(
     findTarget: ConversationFindTarget? = null,
     linkPosition: ConversationLinkPosition? = null,
     onLink: ((ConversationLink, ConversationLinkSource) -> Unit)? = null,
+    onBrowserUnavailable: (() -> Unit)? = null,
     canOpenTriggerLink: (ConversationLink) -> Boolean = { true },
     onLinkFocusRestored: () -> Unit = {},
     linkFocusKey: String? = null,
@@ -756,6 +757,7 @@ internal fun ConversationRoute(
                 linkFocusKey.takeIf { readingReady },
                 onLinkFocusRestored,
                 canOpenTriggerLink,
+                onBrowserUnavailable,
             )
         }
         val sourceFocus = artifactActions?.restoreKey ?: linkFocusKey
