@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1244.4](https://github.com/okou-ai/okou/compare/app-v0.1244.3...app-v0.1244.4) (2026-12-09)
+
+
+### Refactoring
+
+* **app:** refresh subscription usage on popover open and drop composer quota ([#55150](https://github.com/okou-ai/okou/issues/55150)) ([259130a](https://github.com/okou-ai/okou/commit/259130ac0f8a82e2fda7c18dacdc42b394f36368))
+
 ## [0.1244.3](https://github.com/okou-ai/okou/compare/app-v0.1244.2...app-v0.1244.3) (2026-12-09)
 
 
