@@ -73,8 +73,8 @@ export function PrivateNetworkCredentials({
           <Button
             type="button"
             variant="quiet"
-            size="sm"
-            className="h-7 px-2 text-xs font-medium text-brand-text hover:text-brand-text"
+            size="xs"
+            className="text-brand-text hover:text-brand-text"
             onClick={() => {
               return onReplace(!replacing);
             }}
@@ -199,7 +199,7 @@ function PrivateNetworkDiscardDialog() {
         }
       }}
     >
-      <DialogContent>
+      <DialogContent maxWidth="md" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>
             {t(($) => {
@@ -213,7 +213,7 @@ function PrivateNetworkDiscardDialog() {
           </DialogDescription>
         </DialogHeader>
         <RemoteDialogFooter>
-          <Button type="button" variant="outline" onClick={cancel}>
+          <Button type="button" variant="quiet" onClick={cancel}>
             {t(($) => {
               return $.remoteNetworkScope.keepEditing;
             })}
@@ -242,7 +242,7 @@ export function PrivateNetworkReadOnlyFields({
 }) {
   const { t } = useTranslation();
   return (
-    <DialogBody className="grid gap-6">
+    <DialogBody className="-m-1 grid gap-6 p-1">
       <label className="grid gap-2 text-sm font-medium">
         {t(($) => {
           return $.remoteNetworkScope.networkName;
@@ -344,6 +344,6 @@ export function usePrivateNetworkForm({
         ? "hidden"
         : "flex min-h-0 min-w-0 flex-1 flex-col gap-4",
     },
-    bodyClassName: settings ? "grid gap-6" : "grid gap-4",
+    bodyClassName: settings ? "-m-1 grid gap-6 p-1" : "-m-1 grid gap-4 p-1",
   };
 }

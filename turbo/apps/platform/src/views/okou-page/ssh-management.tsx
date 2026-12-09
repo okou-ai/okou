@@ -71,7 +71,7 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { cn } from "@okouai/ui/lib/utils";
-import { ExternalLink, Upload } from "lucide-react";
+import { AlertTriangle, ExternalLink, Upload } from "lucide-react";
 import {
   Button,
   DialogBody,
@@ -512,7 +512,7 @@ function PrivateKeyFields({
           event.currentTarget.open = true;
         }}
       >
-        <summary className="w-fit cursor-default rounded-lg py-1 text-sm text-muted-foreground hover:bg-gray-50 hover:text-foreground">
+        <summary className="w-fit cursor-default rounded-lg px-2 py-1 text-sm text-muted-foreground hover:bg-gray-50 hover:text-foreground">
           {t(($) => {
             return $.ssh.passphrase;
           })}
@@ -971,7 +971,7 @@ function CredentialImpact({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="grid gap-2 rounded-xl bg-nested-fill p-4 text-sm text-muted-foreground">
+    <div className="grid gap-2 rounded-xl border border-divider bg-gray-50 p-4 text-sm text-muted-foreground">
       <p>
         {credential.hosts.length === 0
           ? t(($) => {
@@ -1304,8 +1304,13 @@ function SshRebindNotice({
         "needsRebind" in connection.transport && (
           <p
             role="alert"
-            className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+            className="flex items-start gap-2.5 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5 text-sm leading-5 text-foreground"
           >
+            <AlertTriangle
+              size={15}
+              className="mt-0.5 shrink-0 text-brand-text"
+              aria-hidden
+            />
             {t(($) => {
               return connection &&
                 "transport" in connection &&
@@ -1857,8 +1862,13 @@ function SshHostOverview({
       {needsRebind ? (
         <p
           role="alert"
-          className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+          className="flex items-start gap-2.5 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5 text-sm leading-5 text-foreground"
         >
+          <AlertTriangle
+            size={15}
+            className="mt-0.5 shrink-0 text-brand-text"
+            aria-hidden
+          />
           {t(($) => {
             return tailscale
               ? $.tailscale.rebindAvailable

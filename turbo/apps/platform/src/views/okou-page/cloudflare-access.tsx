@@ -585,21 +585,21 @@ function CloudflareAccessDeletionReview() {
         />
       )}
       {preview.state === "hasError" && (
-        <p role="alert">
+        <p role="alert" className="text-sm text-destructive">
           {t(($) => {
             return $.cloudflareAccess.loadFailed;
           })}
         </p>
       )}
       {preview.state === "hasData" && !impact && (
-        <p role="alert">
+        <p role="alert" className="text-sm text-destructive">
           {t(($) => {
             return $.cloudflareAccess.missing;
           })}
         </p>
       )}
       {impact && impact.ownHostCount > 0 && (
-        <p role="alert">
+        <p role="alert" className="text-sm text-destructive">
           {t(($) => {
             return $.vnc.native.inUse;
           })}
@@ -636,7 +636,12 @@ export function CloudflareAccessDeletionDialog({
         }
       }}
     >
-      <DialogContent scrollable={false} contentClassName="flex flex-col">
+      <DialogContent
+        maxWidth="md"
+        showCloseButton={false}
+        scrollable={false}
+        contentClassName="flex flex-col"
+      >
         <DialogHeader>
           <DialogTitle>
             {t(($) => {
@@ -670,7 +675,7 @@ export function CloudflareAccessDeletionDialog({
             </div>
           )}
           {error && (
-            <p role="alert">
+            <p role="alert" className="text-sm text-destructive">
               {error === "uncertain"
                 ? t(($) => {
                     return $.cloudflareAccess.deleteUncertain;

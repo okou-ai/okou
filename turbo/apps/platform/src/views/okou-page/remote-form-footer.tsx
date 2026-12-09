@@ -116,7 +116,7 @@ export function RemoteFormFooter({
 }) {
   const remember = useSet(rememberRemoteFormDraft$);
   return (
-    <RemoteDialogFooter bordered>
+    <RemoteDialogFooter>
       {leading}
       {onBack && (
         <RemoteFormBackButton onClick={onBack} disabled={cancelDisabled} />

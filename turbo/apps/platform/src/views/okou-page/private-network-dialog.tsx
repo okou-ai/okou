@@ -205,7 +205,7 @@ function PrivateNetworkFields({ disabled }: { readonly disabled: boolean }) {
             event.currentTarget.open = true;
           }}
         >
-          <summary className="flex cursor-default list-none items-center gap-2 px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-nested-fill [&::-webkit-details-marker]:hidden">
+          <summary className="flex cursor-default list-none items-center gap-2 px-3.5 py-2.5 text-sm font-medium text-foreground hover:bg-state-hover [&::-webkit-details-marker]:hidden">
             {t(($) => {
               return $.remoteControlSetup.allowedTags;
             })}{" "}
@@ -315,7 +315,7 @@ function PrivateNetworkForm({
         }
       }}
     >
-      <DialogBody className="grid gap-5">
+      <DialogBody className="-m-1 grid gap-5 p-1">
         <PrivateNetworkProvider
           disabled={disabled}
           choose={(value) => {
@@ -422,7 +422,7 @@ function PrivateNetworkDiscardDialog() {
         }
       }}
     >
-      <DialogContent maxWidth={440}>
+      <DialogContent maxWidth="md" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>
             {t(($) => {
@@ -436,12 +436,12 @@ function PrivateNetworkDiscardDialog() {
           </DialogDescription>
         </DialogHeader>
         <RemoteDialogFooter>
-          <Button variant="neutral" onClick={keep}>
+          <Button type="button" variant="quiet" onClick={keep}>
             {t(($) => {
               return $.remoteNetworkScope.keepEditing;
             })}
           </Button>
-          <Button onClick={discard}>
+          <Button type="button" variant="destructive" onClick={discard}>
             {t(($) => {
               return $.privateNetworkDialog.discard;
             })}
@@ -509,7 +509,7 @@ export function PrivateNetworkDialog() {
         ) : (
           <DialogBody>
             {initialization.state === "hasError" ? (
-              <p role="alert" className="text-sm">
+              <p role="alert" className="text-sm text-destructive">
                 {t(($) => {
                   return $.remoteControlSetup.failedLoad;
                 })}

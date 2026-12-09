@@ -79,9 +79,10 @@ function RemoteDeviceApprovalActions({
   const { t } = useTranslation();
   const actionClassName =
     presentation === "inline" ? "flex-1 @[640px]:flex-none" : undefined;
+  const buttonSize = presentation === "inline" ? "sm" : "default";
   if (!confirmAccess) {
     return (
-      <Button size="sm" className={actionClassName} onClick={onConfirm}>
+      <Button size={buttonSize} className={actionClassName} onClick={onConfirm}>
         {t(($) => {
           return $.remoteDevices.continueTask;
         })}
@@ -91,8 +92,8 @@ function RemoteDeviceApprovalActions({
   return (
     <>
       <Button
-        size="sm"
-        variant="neutral"
+        size={buttonSize}
+        variant={presentation === "inline" ? "neutral" : "quiet"}
         className={actionClassName}
         disabled={pending}
         onClick={onCancel}
@@ -102,7 +103,7 @@ function RemoteDeviceApprovalActions({
         })}
       </Button>
       <Button
-        size="sm"
+        size={buttonSize}
         pending={pending}
         className={actionClassName}
         onClick={onConfirm}
@@ -128,7 +129,7 @@ function RemoteDeviceApprovalSummary({
 }) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 items-center gap-3">
-      <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40 text-muted-foreground">
+      <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-divider/60 bg-gray-50 text-muted-foreground">
         <Laptop size={22} aria-hidden />
       </div>
       <div className="min-h-0 min-w-0 flex-1">
@@ -136,7 +137,7 @@ function RemoteDeviceApprovalSummary({
           <Skeleton className="h-5 w-48 max-w-full" />
         ) : (
           <div
-            className="truncate text-[0.9375rem] font-medium leading-5 text-foreground"
+            className="truncate text-sm font-medium leading-5 text-foreground"
             title={title}
           >
             {title}
@@ -316,7 +317,7 @@ export function RemoteDeviceApprovalLinkDialog() {
           }
         }}
       >
-        <DialogContent>
+        <DialogContent maxWidth="md">
           {signals?.action.originalUrl === link.originalUrl ? (
             <RemoteDeviceApprovalCard
               signals={signals}

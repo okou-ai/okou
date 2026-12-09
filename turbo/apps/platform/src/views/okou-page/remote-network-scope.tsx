@@ -38,6 +38,7 @@ import {
 } from "../../signals/remote-network-scope.ts";
 import { PrivateNetworkAffectedMembers } from "./private-network-impact.tsx";
 import { PrivateNetworkHostReferences } from "./private-network-host-references.tsx";
+import { RemoteDialogFooter } from "./remote-form-footer.tsx";
 
 export function useRemoteNetworkOrganization() {
   const { t } = useTranslation();
@@ -57,9 +58,9 @@ const scopeOptionStyle = {
   standard:
     "flex cursor-default items-start gap-3 has-data-disabled:opacity-50",
   compact:
-    "flex cursor-default items-start gap-2 rounded-lg hover:bg-gray-50 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50",
+    "flex cursor-default items-start gap-2 rounded-lg px-2.5 py-1.5 hover:bg-gray-50 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50",
   detailed:
-    "flex cursor-default items-start gap-3 rounded-lg border border-control-border p-3.5 hover:bg-gray-50 has-data-checked:border-primary has-data-checked:bg-gray-50 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50",
+    "flex cursor-default items-start gap-3 rounded-lg border border-control-border p-3 hover:bg-gray-50 has-data-checked:border-primary has-data-checked:bg-gray-50 has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50",
 } as const;
 interface RemoteNetworkScopeFieldProps {
   readonly provider: RemoteNetworkProvider;
@@ -258,7 +259,7 @@ function ScopeChangeError({
 }) {
   const { t } = useTranslation();
   return error ? (
-    <p role="alert" className="text-sm text-muted-foreground">
+    <p role="alert" className="text-sm text-destructive">
       {t(($) => {
         return error === "in-use"
           ? $.cloudflareAccess.inUse
@@ -284,7 +285,7 @@ function ScopeImpactContent({ busy }: { readonly busy: boolean }) {
   return (
     <DialogBody className="grid min-h-0 gap-4 overflow-y-auto text-sm">
       <p className="font-medium">{pending.config.name}</p>
-      <div className="flex items-center justify-between gap-3 rounded-lg border border-divider bg-gray-50 p-4">
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-divider bg-gray-50 px-3.5 py-2.5">
         <span>
           {`${organization} · ${t(($) => {
             return $.remoteNetworkScope.members;
@@ -312,7 +313,7 @@ function ScopeImpactContent({ busy }: { readonly busy: boolean }) {
         />
       )}
       {impact.state !== "loading" && !preview && (
-        <p role="alert">
+        <p role="alert" className="text-sm text-destructive">
           {t(($) => {
             return $.remoteNetworkScope.scopeUnavailable;
           })}
@@ -390,7 +391,12 @@ export function RemoteNetworkScopeConfirmation({
         }
       }}
     >
-      <DialogContent contentClassName="flex max-h-[90dvh] flex-col">
+      <DialogContent
+        maxWidth="md"
+        showCloseButton={false}
+        scrollable={false}
+        contentClassName="flex max-h-[90dvh] flex-col"
+      >
         <DialogHeader>
           <DialogTitle>
             {t(($) => {
@@ -399,7 +405,7 @@ export function RemoteNetworkScopeConfirmation({
           </DialogTitle>
         </DialogHeader>
         <ScopeImpactContent busy={busy} />
-        <div className="flex shrink-0 flex-wrap justify-end gap-3">
+        <RemoteDialogFooter>
           <Button
             type="button"
             variant="quiet"
@@ -412,6 +418,7 @@ export function RemoteNetworkScopeConfirmation({
           </Button>
           <Button
             type="submit"
+            variant="destructive"
             form={`remote-network-${provider}`}
             disabled={blocked}
             onClick={approve}
@@ -420,7 +427,7 @@ export function RemoteNetworkScopeConfirmation({
               return $.remoteNetworkScope.restrictAction;
             })}
           </Button>
-        </div>
+        </RemoteDialogFooter>
       </DialogContent>
     </Dialog>
   );

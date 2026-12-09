@@ -5,14 +5,12 @@ import { useTranslation } from "react-i18next";
 import { ArrowRight, Network } from "lucide-react";
 import {
   Button,
-  Card,
   LoadErrorRow,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  surfaceVariants,
 } from "@okouai/ui";
 import {
   addComputerNetwork$,
@@ -60,7 +58,10 @@ function ComputerNetworkSelection() {
       )}
       {available.length > 0 && (
         <div className="grid gap-2">
-          <label htmlFor="computer-network" className="text-sm">
+          <label
+            htmlFor="computer-network"
+            className="text-sm font-medium text-foreground"
+          >
             {t(($) => {
               return $.remoteControlSetup.network;
             })}
@@ -154,9 +155,9 @@ export function RemoteComputerNetwork() {
   const networks = useLoadable(remoteComputerNetworks$);
   const empty = networks.state === "hasData" && networks.data.length === 0;
   return (
-    <Card className={surfaceVariants({ className: "grid gap-6 p-6 text-sm" })}>
-      <header className="grid gap-2.5">
-        <h2 className="text-base font-semibold">
+    <div className="grid gap-5 text-sm">
+      <header className="grid gap-1.5">
+        <h2 className="text-sm font-medium text-foreground">
           {t(($) => {
             return $.remoteComputerSetup.networkStep;
           })}
@@ -170,7 +171,7 @@ export function RemoteComputerNetwork() {
         </p>
       </header>
       <ComputerNetworkSelection />
-    </Card>
+    </div>
   );
 }
 

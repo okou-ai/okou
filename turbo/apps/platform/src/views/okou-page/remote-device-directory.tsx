@@ -325,7 +325,7 @@ export function CreateRemoteDeviceDialog() {
           await save(signal);
         })}
       >
-        <DialogBody className="grid content-start gap-4">
+        <DialogBody className="-m-1 grid content-start gap-4 p-1">
           <RemoteDeviceNameField
             name={draft?.name ?? ""}
             onChange={setName}
@@ -858,7 +858,7 @@ function RemoteDeviceDetails({
           {device.displayName}
         </DialogTitle>
       </DialogHeader>
-      <DialogBody className="grid content-start gap-5">
+      <DialogBody className="-m-1 grid content-start gap-5 p-1">
         <div className="grid gap-4">
           <InlineDeviceNameForm key={device.displayName} device={device} />
           <div className="grid gap-1.5">

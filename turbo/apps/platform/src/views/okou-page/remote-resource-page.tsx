@@ -519,7 +519,7 @@ export function RemoteNetworkPage() {
       >
         <DialogBody>
           {initialization.state === "hasError" ? (
-            <p role="alert">
+            <p role="alert" className="text-sm text-destructive">
               {t(($) => {
                 return $.remoteControlSetup.failedLoad;
               })}

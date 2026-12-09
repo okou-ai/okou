@@ -2,7 +2,7 @@ import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, Check, Laptop, Monitor, Terminal } from "lucide-react";
+import { Check, ChevronRight, Laptop, Monitor, Terminal } from "lucide-react";
 import { Button, DialogBody } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { cn } from "@okouai/ui/lib/utils";
@@ -38,7 +38,6 @@ import {
   selectedRemoteDeviceId$,
 } from "../../signals/remote-devices.ts";
 import {
-  RemoteBackButton,
   RemoteCancelButton,
   RemoteDialogFooter,
 } from "./remote-form-footer.tsx";
@@ -54,10 +53,10 @@ function ComputerUseChoice() {
   );
   const content = (
     <>
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
+      <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
         <Laptop size={18} aria-hidden />
       </span>
-      <span className="grid min-w-0 flex-1 gap-1.5">
+      <span className="grid min-w-0 flex-1 gap-1">
         <span className="text-sm font-medium">
           {t(($) => {
             return $.remoteControlSetup.computerUse;
@@ -69,7 +68,11 @@ function ComputerUseChoice() {
           })}
         </span>
       </span>
-      <ArrowRight size={16} className="shrink-0" aria-hidden />
+      <ChevronRight
+        size={14}
+        className="shrink-0 text-muted-foreground"
+        aria-hidden
+      />
     </>
   );
   return (
@@ -161,16 +164,20 @@ function ProtocolChoice({
                   detach(open(signal), Reason.DomCallback);
                 }}
               >
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill">
+                <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
                   {option.icon}
                 </span>
-                <span className="grid min-w-0 flex-1 gap-1.5">
+                <span className="grid min-w-0 flex-1 gap-1">
                   <span className="text-sm font-medium">{option.label}</span>
                   <span className="text-xs font-normal leading-relaxed text-muted-foreground">
                     {option.description}
                   </span>
                 </span>
-                <ArrowRight size={16} className="shrink-0" aria-hidden />
+                <ChevronRight
+                  size={14}
+                  className="shrink-0 text-muted-foreground"
+                  aria-hidden
+                />
               </Button>
             );
           })}
@@ -250,41 +257,56 @@ function RemoteSetupSaved({ setup }: { readonly setup: RemoteSetup }) {
   return (
     <>
       <DialogBody>
-        <div className="mx-auto grid w-full max-w-xl justify-items-center gap-5 py-12 text-center">
-          {savedName ? (
-            <>
-              <span className="rounded-full bg-gray-50 p-3">
-                <Check size={24} aria-hidden />
-              </span>
-              <p className="font-medium">{savedName}</p>
-              <p className="text-sm text-muted-foreground">
-                {t(($) => {
-                  return $.remoteControlSetup.savedHelp;
-                })}
-              </p>
-            </>
-          ) : name.state === "loading" ? (
-            <LoadingSkeleton
-              variant="text"
-              label={t(($) => {
-                return $.remoteControlSetup.loading;
-              })}
-            />
-          ) : (
-            <p role="alert" className="text-sm text-muted-foreground">
+        {savedName ? (
+          <div className="overflow-hidden rounded-xl border border-divider bg-gray-50 text-sm">
+            <div className="flex items-center gap-2.5 px-4 py-3.5">
+              <Check
+                size={16}
+                className="shrink-0 text-brand-text"
+                aria-hidden
+              />
+              <strong className="min-w-0 truncate font-medium text-foreground">
+                {savedName}
+              </strong>
+            </div>
+            <p className="border-t border-divider px-4 py-2.5 text-xs text-muted-foreground">
               {t(($) => {
-                return name.state === "hasError"
-                  ? setup.protocol === "ssh"
-                    ? $.ssh.loadFailed
-                    : $.vnc.loadFailed
-                  : $.remoteControlSetup.resourceUnavailable;
+                return $.remoteControlSetup.savedHelp;
               })}
             </p>
-          )}
-        </div>
+          </div>
+        ) : name.state === "loading" ? (
+          <LoadingSkeleton
+            variant="text"
+            label={t(($) => {
+              return $.remoteControlSetup.loading;
+            })}
+          />
+        ) : (
+          <p
+            role="alert"
+            className={
+              name.state === "hasError"
+                ? "text-sm text-destructive"
+                : "text-sm text-muted-foreground"
+            }
+          >
+            {t(($) => {
+              return name.state === "hasError"
+                ? setup.protocol === "ssh"
+                  ? $.ssh.loadFailed
+                  : $.vnc.loadFailed
+                : $.remoteControlSetup.resourceUnavailable;
+            })}
+          </p>
+        )}
       </DialogBody>
       <RemoteDialogFooter>
-        <RemoteBackButton onClick={leave} />
+        <Button type="button" variant="quiet" onClick={leave}>
+          {t(($) => {
+            return $.privateNetworkDialog.done;
+          })}
+        </Button>
         {savedName && setup.savedId && (
           <Link
             pathname="/connectors"
@@ -393,7 +415,7 @@ export function RemoteConnectionSetup() {
     >
       {entry?.content}
       {(setup.step === "computer-network" || setup.step === "login") && (
-        <DialogBody>
+        <DialogBody className="-m-1 p-1">
           {setup.step === "computer-network" ? (
             <RemoteComputerNetwork />
           ) : (

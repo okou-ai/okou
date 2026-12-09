@@ -138,7 +138,7 @@ export function AccessSelection({ disabled }: { readonly disabled: boolean }) {
             !configs.data.some((config) => {
               return config.id === editor.configId;
             }) && (
-              <p role="alert">
+              <p role="alert" className="text-sm text-destructive">
                 {t(($) => {
                   return $.cloudflareAccess.missing;
                 })}

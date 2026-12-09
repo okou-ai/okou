@@ -1,12 +1,7 @@
 import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import {
-  ArrowRight,
-  ChevronRight,
-  ExternalLink,
-  CircleHelp,
-} from "lucide-react";
+import { ChevronRight, ExternalLink, CircleHelp } from "lucide-react";
 import {
   Button,
   IconButton,
@@ -497,7 +492,6 @@ function GuideFooter({
                 ? $.remoteNetworkGuide.installedContinue
                 : $.remoteNetworkGuide.next;
             })}
-        {!lastStep && <ArrowRight size={14} aria-hidden />}
       </Button>
     </RemoteDialogFooter>
   );
@@ -513,7 +507,7 @@ function GuideFirstStepSkip({ step }: { readonly step: number }) {
     <Button
       type="button"
       variant="quiet"
-      className="h-auto min-h-10 whitespace-normal px-3 text-sm font-normal text-muted-foreground"
+      className="whitespace-normal"
       onClick={() => {
         close();
       }}
@@ -567,7 +561,7 @@ export function useRemoteNetworkGuidePage(provider: NetworkGuideProvider) {
     title: step?.title,
     aside: (
       <span
-        className="shrink-0 text-xs tabular-nums text-muted-foreground"
+        className="shrink-0 text-sm leading-6 tabular-nums text-muted-foreground"
         aria-live="polite"
       >
         {current.step + 1} / {steps.length}
@@ -575,6 +569,20 @@ export function useRemoteNetworkGuidePage(provider: NetworkGuideProvider) {
     ),
     content: (
       <>
+        <div className="flex shrink-0 gap-2" aria-hidden="true">
+          {steps.map((item, index) => {
+            return (
+              <div
+                key={item.title}
+                className={
+                  index <= current.step
+                    ? "h-1 flex-1 rounded-full bg-primary"
+                    : "h-1 flex-1 rounded-full bg-muted"
+                }
+              />
+            );
+          })}
+        </div>
         <DialogDescription className="sr-only">
           {t(($) => {
             return provider === "cloudflare"
@@ -608,7 +616,7 @@ export function RemoteNetworkInlineGuide({
   const { t } = useTranslation();
   const steps = useGuideSteps(provider, tags);
   return (
-    <aside className="grid content-start gap-4 rounded-lg bg-gray-50 p-4 text-sm">
+    <aside className="grid content-start gap-4 rounded-xl border border-divider bg-gray-50 p-4 text-sm">
       <h3 className="font-medium">
         {t(($) => {
           return provider === "tailscale"
