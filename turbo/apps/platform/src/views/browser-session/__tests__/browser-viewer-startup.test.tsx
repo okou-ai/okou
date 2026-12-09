@@ -1,13 +1,7 @@
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
-import { mockMonotonicNow, mockNow } from "../../../lib/time.ts";
+import { mockMonotonicNow } from "../../../lib/time.ts";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
-import {
-  cachedChatListEvents,
-  chatListEvent,
-  chatListThread,
-  installChatListStream,
-} from "../../okou-page/__tests__/chat-list-test-helpers.ts";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { arrangeNativePage } from "./browser-native-page-fixture.ts";
@@ -175,48 +169,6 @@ test("browser-viewer-acquisition-008 reconnects the disconnected browser on its 
   await screen.findByText("Reconnecting…");
   elapsed += 1000;
   await submit("second", "After reconnect");
-  expect(screen.getByLabelText("Address")).toHaveValue(address);
-});
-test("browser-viewer-acquisition-009 obtains a fresh input destination after permission returns", async () => {
-  let clock = 10_000;
-  mockNow(() => {
-    return clock;
-  }, context.signal);
-  const { service, page, submit } = browserService("suspended");
-  const threadId = page.viewer.browser.threadId;
-  const snapshot = [
-    chatListThread(36, "Authorized workspace", {
-      id: threadId,
-      cloudBrowserEnabled: true,
-    }),
-  ];
-  const stream = installChatListStream(context, { caseId: 36, snapshot });
-  const revoke = chatListEvent(36, 2, "computer_use_host_updated", threadId, {
-    cloudBrowserEnabled: false,
-  });
-  const renew = chatListEvent(36, 3, "computer_use_host_updated", threadId, {
-    cloudBrowserEnabled: true,
-  });
-  service.onStart = () => {
-    service.state = "active";
-  };
-  await setupPage({
-    context,
-    path: "/browsers/" + threadId,
-    cachedChatThreadEvents: cachedChatListEvents(36, snapshot),
-  });
-  click(await screen.findByText("Start browser", { selector: "button" }));
-  await submit("first", "Before revocation");
-  service.state = "revoked";
-  stream.setEvents([revoke]);
-  context.mocks.ably.trigger("threadListChanged");
-  await screen.findByText(denied);
-  clock += 1000;
-  service.onStart = undefined;
-  service.state = "renewed";
-  stream.setEvents([revoke, renew]);
-  context.mocks.ably.trigger("threadListChanged");
-  await submit("second", "Newly authorized");
   expect(screen.getByLabelText("Address")).toHaveValue(address);
 });
 

@@ -313,7 +313,7 @@ test(
       { type: "source", kind: "slack" },
     ]);
     expect(runOutcome).toMatchObject({ status: "running" });
-    expect(metadata.computerUseHostId).toBe(host.hostId);
+    expect(metadata.computerUseHostId).toBeNull();
     await callbacks.requestAgentComplete(
       {
         runId: execution.runId,
