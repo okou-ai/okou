@@ -45,20 +45,22 @@ final class MailDraftBatchParsingTests: XCTestCase {
   }
 
   func testIdenticalSourcePromotesBatchesOnlyAfterStreamingBecomesDurable() async throws {
-    let review = try MailDraftMessageReview()
-    defer { review.close() }
     let first = Fixture.ids[0]
     let second = Fixture.ids[1]
     let legacy = Fixture.ids[2]
-    let source = """
+    func source(_ origin: URL) -> String {
+      """
       [First review](\(Fixture.link(ids: [first])))
 
-      \(review.origin)\(Fixture.link(ids: [second]))
+      \(origin)\(Fixture.link(ids: [second]))
 
-      [Legacy draft](\(review.origin)/mail/drafts/\(legacy))
+      [Legacy draft](\(origin)/mail/drafts/\(legacy))
       """
+    }
+    let review = try MailDraftMessageReview()
+    defer { review.close() }
     for streaming in [true, false] {
-      let window = try await review.present(source, streaming: streaming)
+      let window = try await review.present(source(review.origin), streaming: streaming)
       defer { unmount(window) }
       // The legacy draft can demand HTTP in either state.
       try await eventually { review.fixture.readCount(legacy) > 0 }
@@ -72,13 +74,17 @@ final class MailDraftBatchParsingTests: XCTestCase {
       }
       XCTAssertEqual([first, second].map(review.fixture.readCount), streaming ? [0, 0] : [1, 1])
     }
-    let opened = try await review.open(source)
+    // SwiftUI can deliver an unmounted card's `onDisappear` after `unmount` returns, and it stops
+    // a send on that card's store. Send through an owner that no card has presented.
+    let sending = try MailDraftMessageReview()
+    defer { sending.close() }
+    let opened = try await sending.open(source(sending.origin))
     // Each review can send only its own ready draft, even when both IDs are selected.
     var sentByReview: [[String]] = []
     for batch in opened.batches {
-      let before = review.fixture.postedIDs.count
+      let before = sending.fixture.postedIDs.count
       await batch.send(ids: [first, second])
-      sentByReview.append(Array(review.fixture.postedIDs.dropFirst(before)))
+      sentByReview.append(Array(sending.fixture.postedIDs.dropFirst(before)))
     }
     XCTAssertEqual(sentByReview, [[first], [second]])
   }

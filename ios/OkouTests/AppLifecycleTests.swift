@@ -82,6 +82,9 @@ final class AppLifecycleTests: XCTestCase {
   }
 
   func testCancelledPresentationWaiterDoesNotRetireWorkspaceStartup() async throws {
+    // A process's first authenticated request resolves the installation distribution, a system
+    // lookup that can run to its 1 s timeout on a simulator. Settle it before the timed hold below.
+    _ = await InstallationDistribution.shared.current()
     let identity = try AuthenticationHTTPFixture()
     addTeardownBlock { await identity.close() }
     let authentication = try await identity.authentication()
