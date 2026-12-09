@@ -226,6 +226,11 @@ import {
   createMailDraftBatchCardSignalsRegistry,
   type MailDraftBatchCardSignalsRegistry,
 } from "./mail-draft-batch.ts";
+import {
+  createMailDraftBatchRefReader,
+  type MailDraftBatchRefReader,
+} from "./mail-draft-batch-ref.ts";
+import type { MailDraftBatchRefs } from "./mail-draft-batch-url.ts";
 import { embedMarkdownArtifacts$ } from "./markdown-artifacts.ts";
 import type { MarkdownCardRef } from "./markdown-card-ref.ts";
 import { embedMarkdownMailDrafts$ } from "./markdown-mail-drafts.ts";
@@ -1383,6 +1388,7 @@ interface EventTreeRegistries {
   >;
   readonly mailDraftCardSignals: MailDraftCardSignalsRegistry;
   readonly mailDraftBatch: MailDraftBatchCardSignalsRegistry;
+  readonly mailDraftBatchRefs: MailDraftBatchRefReader;
   readonly browserSessionSignals: ReturnType<
     typeof createBrowserSessionSignals
   >;
@@ -1664,6 +1670,7 @@ interface RichEventTreePlan {
   readonly descriptors: readonly CardDescriptorBlock[];
   readonly requireUrlTerminator: boolean;
   readonly mailDraftBatchEnabled: boolean;
+  readonly mailDraftBatchRefs: MailDraftBatchRefs | undefined;
 }
 
 function createEventTreeParser(registries: EventTreeRegistries) {
@@ -1718,6 +1725,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
           ? markdownMailDraftBatchLinks(
               plan.treeSource,
               plan.requireUrlTerminator && !/\s$/u.test(plan.content),
+              plan.mailDraftBatchRefs,
             )
           : [],
       });
@@ -1734,6 +1742,7 @@ function planEventTreeUpdates(
   current: ReadonlyMap<string, EventTree>,
   chatActionContext: ChatActionContext,
   mailDraftBatchEnabled: boolean,
+  mailDraftBatchRefs: MailDraftBatchRefs | undefined,
 ): {
   readonly next: Map<string, EventTree> | undefined;
   readonly richPlans: RichEventTreePlan[];
@@ -1756,7 +1765,14 @@ function planEventTreeUpdates(
     ) {
       continue;
     }
-    const plan = chatEventTreePlan(event, chatActionContext, eventBatchEnabled);
+    // Short review links name batches read before planning, so a given body
+    // always resolves the same way and the content cache key stays exact.
+    const plan = chatEventTreePlan(
+      event,
+      chatActionContext,
+      eventBatchEnabled,
+      mailDraftBatchRefs,
+    );
     if (plan === null) {
       continue;
     }
@@ -1785,6 +1801,7 @@ function planEventTreeUpdates(
       eventId: event.id,
       ...plan,
       mailDraftBatchEnabled: eventBatchEnabled,
+      mailDraftBatchRefs,
     });
   }
   return { next, richPlans };
@@ -1875,19 +1892,24 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       signal: AbortSignal,
     ): Promise<void> => {
       signal.throwIfAborted();
-      const hasBatchLinks = events.some((event) => {
-        return chatEventTreeContent(event)?.includes("/mail/drafts/batch");
+      const batchContents = events.flatMap((event) => {
+        const content = chatEventTreeContent(event);
+        return content?.includes("/mail/drafts/batch") ? [content] : [];
       });
       const mailDraftBatchEnabled =
-        hasBatchLinks &&
+        batchContents.length > 0 &&
         (await get(featureSwitches$))[FeatureSwitchKey.MailBatchSend];
       signal.throwIfAborted();
+      const mailDraftBatchRefs = mailDraftBatchEnabled
+        ? await set(registries.mailDraftBatchRefs.read$, batchContents, signal)
+        : undefined;
       const current = get(internalEventTrees$);
       const { next, richPlans } = planEventTreeUpdates(
         events,
         current,
         chatActionContext,
         mailDraftBatchEnabled,
+        mailDraftBatchRefs,
       );
       if (next) {
         set(internalEventTrees$, next);
@@ -2014,6 +2036,7 @@ function createPagedEventResources({
     threadId,
     mailDraftCardSignals,
   );
+  const mailDraftBatchRefs = createMailDraftBatchRefReader();
   const browserSessionSignals = createBrowserSessionSignals(
     threadId,
     computed((get) => {
@@ -2078,6 +2101,7 @@ function createPagedEventResources({
       planUpgradeCardSignals,
       mailDraftCardSignals,
       mailDraftBatch,
+      mailDraftBatchRefs,
       browserSessionSignals,
       mermaidDiagrams,
       imageLoads,

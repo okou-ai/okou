@@ -419,14 +419,17 @@ export const openThreadMailDraft$ = command(
     );
     if (thread) {
       const location = get(threadMailLocation$);
-      const batch =
+      const batchId =
         location?.threadId === thread.threadId
           ? location.view === "batch"
-            ? location.batch
+            ? location.batchId
             : location.view === "detail"
-              ? location.fromBatch
+              ? location.fromBatchId
               : undefined
           : undefined;
+      const batch = get(thread.mailDraftBatch.values$).find((candidate) => {
+        return candidate.batchId === batchId;
+      });
       set(
         navigatePreparedThreadMail$,
         thread,

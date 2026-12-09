@@ -15,7 +15,6 @@ import { SIDEBAR_PARAM } from "./chat-thread-pane-navigation.ts";
 import { createThreadMetaLookup } from "./chat-thread-event-sourcing.ts";
 import { recordBootstrapThreadMetadataTiming$ } from "../../lib/posthog.ts";
 import { restoreNarrowSidebarScroll$ } from "./chat-layout.ts";
-import { threadMailAnchor } from "./thread-mail-location.ts";
 
 const resolveLeftThreadMeta$ = createThreadMetaLookup();
 const resolveRightThreadMeta$ = createThreadMetaLookup();
@@ -83,7 +82,7 @@ const internalSetupChatPage$ = command(
     set(updatePage$, createElement(ChatThreadPage), "sidebar");
 
     const sidebarThreadId = get(searchParams$).get(SIDEBAR_PARAM);
-    const initialEventId = chatEventIdFromHash(threadMailAnchor(get(hash$)));
+    const initialEventId = chatEventIdFromHash(get(hash$));
     const rightThreadId =
       sidebarThreadId && sidebarThreadId !== threadId ? sidebarThreadId : null;
 

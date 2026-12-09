@@ -6,9 +6,15 @@ import {
   type Computed,
   type State,
 } from "ccstate";
-import type { MailDraft } from "@okouai/api-contracts/contracts/mail";
+import { mailContract } from "@okouai/api-contracts/client/mail";
+import type {
+  MailDraft,
+  MailDraftBatchMember,
+} from "@okouai/api-contracts/contracts/mail";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
+import { accept } from "../../lib/accept.ts";
+import { apiClient$ } from "../api-client.ts";
 import { onRef } from "../utils.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 
@@ -64,6 +70,13 @@ export interface MailDraftBatchSignals
     BatchBulk {
   readonly threadId: string | undefined;
   readonly drafts: readonly MailDraftSignals[];
+  /**
+   * Each member's provider and status for the chat card, from the batch read
+   * and this tab's own writes. Never reads an individual draft.
+   */
+  readonly cardSummary$: Computed<
+    Promise<readonly Omit<MailDraftBatchMember, "mailDraftId">[]>
+  >;
   readonly rows$: Computed<Promise<readonly MailDraftBatchRow[]>>;
   readonly filtered$: Computed<Promise<readonly MailDraftBatchRow[]>>;
   readonly visible$: Computed<
@@ -145,6 +158,61 @@ function createMailDraftBatchRows(drafts: readonly MailDraftSignals[]) {
         };
       }),
     );
+  });
+}
+
+/**
+ * Starts from the statuses read with the batch. A member's write in this tab
+ * shows at once; any reload of a member (realtime change, connector change or
+ * opening the review) re-reads the batch in one request.
+ */
+function createMailDraftBatchCardSummary(descriptor: BatchRegistration) {
+  const reloads$ = computed((get) => {
+    return descriptor.drafts.reduce((total, signals) => {
+      return total + get(signals.reloadVersion$);
+    }, 0);
+  });
+  const stored$ = computed(
+    async (get): Promise<readonly MailDraftBatchMember[]> => {
+      if (get(reloads$) === 0) {
+        return descriptor.members;
+      }
+      const response = await accept(
+        get(apiClient$)(mailContract).getBatch({
+          params: { batchId: descriptor.batchId },
+        }),
+        [200, 404],
+      );
+      return response.status === 200
+        ? response.body.drafts
+        : descriptor.members.map((member) => {
+            return { ...member, provider: null, status: null };
+          });
+    },
+  );
+  return computed(async (get) => {
+    if (!(await get(featureSwitches$))[FeatureSwitchKey.MailBatchSend]) {
+      return [];
+    }
+    const written = descriptor.drafts.map((signals) => {
+      return get(signals.writtenDraft$);
+    });
+    const stored = new Map(
+      (await get(stored$)).map((member) => {
+        return [member.mailDraftId, member] as const;
+      }),
+    );
+    return descriptor.drafts.map((signals, index) => {
+      const local = written[index];
+      const member = stored.get(signals.mailDraftId);
+      if (local) {
+        return { provider: local.provider, status: local.status };
+      }
+      return {
+        provider: member?.provider ?? null,
+        status: local === null ? "deleted" : (member?.status ?? null),
+      };
+    });
   });
 }
 
@@ -381,12 +449,15 @@ function createMailDraftBatchSignals(
     },
   );
   return {
+    batchId: descriptor.batchId,
     mailDraftIds: descriptor.mailDraftIds,
+    members: descriptor.members,
     title: descriptor.title,
     originalUrl: descriptor.originalUrl,
     href: descriptor.href,
     threadId,
     drafts,
+    cardSummary$: createMailDraftBatchCardSummary(descriptor),
     ...list,
     ...selection,
     selected$: computed((get) => {
@@ -418,12 +489,7 @@ export function createMailDraftBatchCardSignalsRegistry(
 ): MailDraftBatchCardSignalsRegistry {
   const batches = createCardSignalsRegistry(
     (descriptor: BatchRegistration) => {
-      return JSON.stringify([
-        descriptor.mailDraftIds.map((id) => {
-          return id.toLowerCase();
-        }),
-        descriptor.title,
-      ]);
+      return descriptor.batchId;
     },
     (descriptor) => {
       return createMailDraftBatchSignals(descriptor, threadId, registry);

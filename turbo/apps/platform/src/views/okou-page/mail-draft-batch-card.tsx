@@ -53,21 +53,21 @@ function BatchProviderIcon({ provider }: { readonly provider: MailProvider }) {
 
 function MailDraftBatchCardContent({ signals }: BatchProps) {
   const { t } = useTranslation();
-  const rows = useLastLoadable(signals.rows$);
+  const summary = useLastLoadable(signals.cardSummary$);
   const open = useSet(openThreadMailBatch$);
   const signal = useGet(pageSignal$);
   const selected = useGet(activeSidebarMailDraftBatch$) === signals;
   // The title, count and action are known up front, so the card stays
-  // actionable while every draft loads. Only the provider mark and status wait,
+  // actionable while statuses load. Only the provider mark and status wait,
   // so neither swaps in after a placeholder glyph.
-  const loading = rows.state === "loading";
-  const values = rows.state === "hasData" ? rows.data : [];
+  const loading = summary.state === "loading";
+  const values = summary.state === "hasData" ? summary.data : [];
   const count = signals.mailDraftIds.length;
-  const provider = values[0]?.draft?.provider;
+  const provider = values[0]?.provider;
   const sharedProvider =
     provider &&
     values.every((row) => {
-      return row.draft?.provider === provider;
+      return row.provider === provider;
     })
       ? provider
       : undefined;
@@ -94,7 +94,7 @@ function MailDraftBatchCardContent({ signals }: BatchProps) {
             { count: drafts },
           )
         : null;
-  const summary = [
+  const description = [
     t(
       ($) => {
         return $.chat.mail.batch.emailCount;
@@ -118,7 +118,7 @@ function MailDraftBatchCardContent({ signals }: BatchProps) {
       aria-label={t(($) => {
         return $.chat.mail.batch.review;
       })}
-      aria-description={[signals.title, summary, badge]
+      aria-description={[signals.title, description, badge]
         .filter(Boolean)
         .join(" · ")}
       onClick={() => {
@@ -149,7 +149,7 @@ function MailDraftBatchCardContent({ signals }: BatchProps) {
           {signals.title}
         </span>
         <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-          {summary}
+          {description}
         </span>
       </span>
       <span className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1.5 self-center">

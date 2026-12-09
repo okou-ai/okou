@@ -50,6 +50,7 @@ import type {
   MailDraftBatchCardSignalsRegistry,
   MailDraftBatchSignals,
 } from "./mail-draft-batch.ts";
+import { readMailDraftBatch$ } from "./mail-draft-batch-ref.ts";
 import type { MailDraftBatchDescriptor } from "./mail-draft-batch-url.ts";
 import {
   closeThreadMailLocation$,
@@ -436,30 +437,42 @@ function createOpenCatalogArtifactCommand(
   );
 }
 
+function registeredBatch(
+  batches: readonly MailDraftBatchSignals[],
+  batchId: string,
+): MailDraftBatchSignals | undefined {
+  return batches.find((candidate) => {
+    return candidate.batchId === batchId;
+  });
+}
+
 function createThreadSidebarTargetSignals(
   threadId: string,
   mailRegistry: MailDraftCardSignalsRegistry,
   internalTarget$: State<NonMailThreadSidebarTarget | null>,
   mailBatchRegistry?: MailDraftBatchCardSignalsRegistry,
 ) {
+  const batches$ = computed((get) => {
+    return mailBatchRegistry ? get(mailBatchRegistry.values$) : [];
+  });
   const target$ = computed((get): ThreadSidebarTarget | null => {
     const location = get(threadMailLocation$);
     if (location?.threadId === threadId && location.view === "batch") {
-      const batch = location.batch;
-      const signals = mailBatchRegistry
-        ? get(mailBatchRegistry.values$).find((candidate) => {
-            return (
-              candidate.title === batch.title &&
-              candidate.mailDraftIds.length === batch.mailDraftIds.length &&
-              candidate.mailDraftIds.every((id, index) => {
-                return id === batch.mailDraftIds[index];
-              })
-            );
-          })
-        : undefined;
+      const signals = registeredBatch(get(batches$), location.batchId);
       return signals ? { type: "email-batch", signals } : null;
     }
     if (location?.threadId === threadId && location.view === "detail") {
+      const fromBatch =
+        location.fromBatchId === undefined
+          ? undefined
+          : registeredBatch(get(batches$), location.fromBatchId);
+      // Wait for the batch read; a draft outside the batch never opens from it.
+      if (
+        location.fromBatchId !== undefined &&
+        !fromBatch?.mailDraftIds.includes(location.mailDraftId)
+      ) {
+        return null;
+      }
       const signals = get(mailRegistry.values$).find((candidate) => {
         return candidate.mailDraftId === location.mailDraftId;
       });
@@ -468,9 +481,7 @@ function createThreadSidebarTargetSignals(
             type: "email-draft",
             signals,
             ...(location.fromList ? { fromMailList: true } : {}),
-            ...(location.fromBatch
-              ? { fromMailBatch: location.fromBatch }
-              : {}),
+            ...(fromBatch ? { fromMailBatch: fromBatch } : {}),
           }
         : null;
     }
@@ -491,18 +502,25 @@ function createThreadSidebarTargetSignals(
         if (!mailBatchRegistry || location?.threadId !== threadId) {
           return;
         }
-        const batch =
+        const batchId =
           location.view === "batch"
-            ? location.batch
+            ? location.batchId
             : location.view === "detail"
-              ? location.fromBatch
+              ? location.fromBatchId
               : undefined;
-        if (!batch) {
+        if (!batchId) {
           return;
         }
         const features = await get(featureSwitches$);
         signal.throwIfAborted();
         if (!features[FeatureSwitchKey.MailBatchSend]) {
+          return;
+        }
+        // A card in the transcript may already have read this batch.
+        const batch =
+          registeredBatch(get(batches$), batchId) ??
+          (await set(readMailDraftBatch$, batchId, signal));
+        if (!batch) {
           return;
         }
         const signals = set(mailBatchRegistry.register$, batch);

@@ -10,6 +10,7 @@ import {
   type MailInlineImage,
   type MailProvider,
   type LinkMailDraftInput,
+  type StoredMailDraftBatch,
   type ThreadMailSummary,
 } from "@okouai/api-contracts/contracts/mail";
 import {
@@ -20,7 +21,7 @@ import { connectorAuthMethodHasRequiredScopes } from "@okouai/connectors/connect
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { connectors } from "@okouai/db/runtime/connector";
-import { mailDrafts } from "@okouai/db/schema/mail-draft";
+import { mailDraftBatches, mailDrafts } from "@okouai/db/schema/mail-draft";
 import { command } from "ccstate";
 import { and, desc, eq, exists, inArray, sql } from "drizzle-orm";
 import { convert } from "html-to-text";
@@ -493,6 +494,30 @@ const loadOwnedMailThreadContext$ = command(
   },
 );
 
+/** Read with `chatThreads` joined, so ownership is checked in the same query. */
+function storedMailDraftColumns() {
+  return {
+    id: mailDrafts.id,
+    chatThreadId: chatThreads.id,
+    connectorId: mailDrafts.connectorId,
+    provider: mailDrafts.provider,
+    outlookMessageId: mailDrafts.outlookMessageId,
+    outlookConversationId: mailDrafts.outlookConversationId,
+    outlookWebLink: mailDrafts.outlookWebLink,
+    gmailDraftId: mailDrafts.gmailDraftId,
+    gmailThreadId: mailDrafts.gmailThreadId,
+    gmailMessageId: mailDrafts.gmailMessageId,
+    sentGmailMessageId: mailDrafts.sentGmailMessageId,
+    status: mailDrafts.status,
+    senderName: mailDrafts.senderName,
+    senderAddress: mailDrafts.senderAddress,
+    subject: mailDrafts.subject,
+    createdAt: mailDrafts.createdAt,
+    updatedAt: mailDrafts.updatedAt,
+    sentAt: mailDrafts.sentAt,
+  };
+}
+
 const loadOwnedMailDraft$ = command(
   async (
     { set },
@@ -504,26 +529,7 @@ const loadOwnedMailDraft$ = command(
   ): Promise<MailDraftRow | null> => {
     const db = set(writeDb$);
     const [row]: readonly StoredMailDraftRow[] = await db
-      .select({
-        id: mailDrafts.id,
-        chatThreadId: chatThreads.id,
-        connectorId: mailDrafts.connectorId,
-        provider: mailDrafts.provider,
-        outlookMessageId: mailDrafts.outlookMessageId,
-        outlookConversationId: mailDrafts.outlookConversationId,
-        outlookWebLink: mailDrafts.outlookWebLink,
-        gmailDraftId: mailDrafts.gmailDraftId,
-        gmailThreadId: mailDrafts.gmailThreadId,
-        gmailMessageId: mailDrafts.gmailMessageId,
-        sentGmailMessageId: mailDrafts.sentGmailMessageId,
-        status: mailDrafts.status,
-        senderName: mailDrafts.senderName,
-        senderAddress: mailDrafts.senderAddress,
-        subject: mailDrafts.subject,
-        createdAt: mailDrafts.createdAt,
-        updatedAt: mailDrafts.updatedAt,
-        sentAt: mailDrafts.sentAt,
-      })
+      .select(storedMailDraftColumns())
       .from(mailDrafts)
       .innerJoin(chatThreads, eq(chatThreads.id, mailDrafts.chatThreadId))
       .where(
@@ -576,6 +582,139 @@ export const listThreadMail$ = command(
         createdAt: row.createdAt.toISOString(),
       });
     });
+  },
+);
+
+export type MailDraftBatchCreateResult =
+  | { readonly kind: "ok"; readonly batchId: string }
+  | { readonly kind: "not_found"; readonly message: string };
+
+/**
+ * Stores a review batch so its link carries one ID instead of every member.
+ * Unknown members are rejected here, where the caller can still correct them;
+ * the review re-authorizes each member when it is read.
+ */
+export const createMailDraftBatch$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly runId?: string;
+      readonly threadId: string;
+      readonly mailDraftIds: readonly string[];
+      readonly title: string;
+    },
+    signal: AbortSignal,
+  ): Promise<MailDraftBatchCreateResult> => {
+    const thread = await set(loadOwnedMailThreadContext$, args);
+    signal.throwIfAborted();
+    if (!thread) {
+      return { kind: "not_found", message: "Chat thread not found" };
+    }
+    const db = set(writeDb$);
+    const owned = await db
+      .select({ id: mailDrafts.id })
+      .from(mailDrafts)
+      .innerJoin(chatThreads, eq(chatThreads.id, mailDrafts.chatThreadId))
+      .where(
+        and(
+          inArray(mailDrafts.id, [...args.mailDraftIds]),
+          eq(chatThreads.userId, args.userId),
+          eq(chatThreads.orgId, args.orgId),
+        ),
+      );
+    signal.throwIfAborted();
+    const found = new Set(
+      owned.map((row) => {
+        return row.id;
+      }),
+    );
+    const missing = args.mailDraftIds.filter((id) => {
+      return !found.has(id);
+    });
+    if (missing.length > 0) {
+      return {
+        kind: "not_found",
+        message: `Mail drafts not found: ${missing.join(", ")}`,
+      };
+    }
+    const batchId = randomUUID();
+    await db.insert(mailDraftBatches).values({
+      id: batchId,
+      chatThreadId: thread.id,
+      title: args.title,
+      mailDraftIds: [...args.mailDraftIds],
+      createdAt: nowDate(),
+    });
+    signal.throwIfAborted();
+    return { kind: "ok", batchId };
+  },
+);
+
+/**
+ * Reads a review batch with each member's current provider and status, so a
+ * chat card can summarize it without reading every draft. Members are
+ * re-authorized here; one that no longer exists or is not yours keeps its
+ * place with a null provider and status.
+ */
+export const getMailDraftBatch$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly batchId: string;
+    },
+  ): Promise<StoredMailDraftBatch | null> => {
+    const db = set(writeDb$);
+    const [batch] = await db
+      .select({
+        mailDraftIds: mailDraftBatches.mailDraftIds,
+        title: mailDraftBatches.title,
+      })
+      .from(mailDraftBatches)
+      .innerJoin(chatThreads, eq(chatThreads.id, mailDraftBatches.chatThreadId))
+      .where(
+        and(
+          eq(mailDraftBatches.id, args.batchId),
+          eq(chatThreads.userId, args.userId),
+          eq(chatThreads.orgId, args.orgId),
+        ),
+      )
+      .limit(1);
+    if (!batch) {
+      return null;
+    }
+    const rows: readonly StoredMailDraftRow[] = await db
+      .select(storedMailDraftColumns())
+      .from(mailDrafts)
+      .innerJoin(chatThreads, eq(chatThreads.id, mailDrafts.chatThreadId))
+      .where(
+        and(
+          inArray(mailDrafts.id, batch.mailDraftIds),
+          eq(chatThreads.userId, args.userId),
+          eq(chatThreads.orgId, args.orgId),
+        ),
+      );
+    // The same rows a single draft read would treat as missing stay unknown.
+    const members = new Map(
+      rows.flatMap((stored) => {
+        const row = mailDraftRow(stored);
+        return row ? [[row.id, row] as const] : [];
+      }),
+    );
+    return {
+      title: batch.title,
+      drafts: batch.mailDraftIds.map((mailDraftId) => {
+        const member = members.get(mailDraftId);
+        return {
+          mailDraftId,
+          provider: member?.provider ?? null,
+          status: member?.status ?? null,
+        };
+      }),
+    };
   },
 );
 

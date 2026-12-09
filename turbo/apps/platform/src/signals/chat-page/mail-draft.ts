@@ -109,6 +109,13 @@ export interface MailDraftSignals extends MailDraftDescriptor {
     [HTMLDivElement | null]
   >;
   readonly reloadDraft$: Command<void, []>;
+  /**
+   * What this tab's last write returned (null after a discard) until a reload
+   * replaces it; undefined when there is none. Reading it never fetches.
+   */
+  readonly writtenDraft$: Computed<MailDraft | null | undefined>;
+  /** Advances each time this draft is marked for a fresh read. */
+  readonly reloadVersion$: Computed<number>;
   /** Re-read this draft after provider edits or mail connector changes. */
   readonly subscribeChanges$: Command<void, [AbortSignal]>;
   /** Shared across single cards, batch rows and their panels. */
@@ -268,7 +275,11 @@ function createAttachmentPreviews(
 
 interface MailDraftResourceSignals extends Pick<
   MailDraftSignals,
-  "draft$" | "sidebarDraft$" | "reloadDraft$" | "subscribeChanges$"
+  | "draft$"
+  | "sidebarDraft$"
+  | "reloadDraft$"
+  | "reloadVersion$"
+  | "subscribeChanges$"
 > {
   readonly draftOverride$: State<MailDraft | null | undefined>;
   readonly attempt$: State<MailDraftAttempt>;
@@ -372,6 +383,9 @@ function createMailDraftResourceSignals(
     draft$,
     sidebarDraft$,
     reloadDraft$,
+    reloadVersion$: computed((get) => {
+      return get(draftReloadVersion$);
+    }),
     subscribeChanges$,
   };
 }
@@ -614,6 +628,10 @@ export function createMailDraftSignals(
     sidebarDraft$: resources.sidebarDraft$,
     ...attachmentPreviews,
     reloadDraft$: resources.reloadDraft$,
+    writtenDraft$: computed((get) => {
+      return get(resources.draftOverride$);
+    }),
+    reloadVersion$: resources.reloadVersion$,
     subscribeChanges$: resources.subscribeChanges$,
     ...mutations,
   };

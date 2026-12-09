@@ -1,6 +1,11 @@
 import { command } from "ccstate";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
 import { MAIL_RATE_LIMITED_CODE } from "@okouai/api-contracts/validators/mail";
+import {
+  MAIL_DRAFT_BATCH_TITLE_LIMIT,
+  mailDraftBatchRefUrl,
+  mailDraftBatchSchema,
+} from "@okouai/core/mail-draft-batch";
 
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { env } from "../../lib/env";
@@ -10,8 +15,10 @@ import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
+  createMailDraftBatch$,
   deleteMailDraft$,
   getMailDraftAttachment$,
+  getMailDraftBatch$,
   getMailDraft$,
   linkMailDraft$,
   listThreadMail$,
@@ -132,6 +139,57 @@ const mailRateLimitedResponse$ = command(
     };
   },
 );
+
+const createBatchBody$ = bodyResultOf(mailContract.createBatch);
+const createBatchInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const auth = get(organizationAuthContext$);
+  const bodyResult = await get(createBatchBody$);
+  signal.throwIfAborted();
+  if (!bodyResult.ok) {
+    return bodyResult.response;
+  }
+  const { threadId, ...input } = bodyResult.data;
+  const batch = mailDraftBatchSchema.safeParse(input);
+  if (!batch.success) {
+    return badRequestMessage(
+      `Supply at least one draft ID and a title of 1–${MAIL_DRAFT_BATCH_TITLE_LIMIT} characters.`,
+    );
+  }
+  const result = await set(
+    createMailDraftBatch$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      threadId,
+      ...batch.data,
+      ...(auth.tokenType === "agent" ? { runId: auth.runId } : {}),
+    },
+    signal,
+  );
+  if (result.kind === "not_found") {
+    return notFound(result.message);
+  }
+  return {
+    status: 200 as const,
+    body: {
+      batchId: result.batchId,
+      batchUrl: mailDraftBatchRefUrl(env("APP_URL"), result.batchId).href,
+    },
+  };
+});
+
+const getBatchParams$ = pathParamsOf(mailContract.getBatch);
+const getBatchInner$ = command(async ({ get, set }) => {
+  const auth = get(organizationAuthContext$);
+  const batch = await set(getMailDraftBatch$, {
+    orgId: auth.orgId,
+    userId: auth.userId,
+    ...get(getBatchParams$),
+  });
+  return batch === null
+    ? notFound("Mail draft batch not found")
+    : { status: 200 as const, body: batch };
+});
 
 const getDraftParams$ = pathParamsOf(mailContract.getDraft);
 const getDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -264,6 +322,14 @@ export const mailRoutes: readonly RouteEntry[] = [
   {
     route: mailContract.linkDraft,
     handler: authRoute(mailDraftLinkAuth, linkDraftInner$),
+  },
+  {
+    route: mailContract.createBatch,
+    handler: authRoute(mailDraftLinkAuth, createBatchInner$),
+  },
+  {
+    route: mailContract.getBatch,
+    handler: authRoute(mailDraftHumanAuth, getBatchInner$),
   },
   {
     route: mailContract.getDraft,
