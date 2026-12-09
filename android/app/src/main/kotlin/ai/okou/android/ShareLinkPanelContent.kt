@@ -133,7 +133,6 @@ internal fun ShareLinkPanelActions(
     @StringRes status: Int?,
     statusLabels: List<Int>,
     onClick: () -> Unit,
-    actionModifier: Modifier = Modifier,
     statusIsError: Boolean = true,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -179,7 +178,7 @@ internal fun ShareLinkPanelActions(
                 OkouActionButton(
                     stringResource(action),
                     onClick = onClick,
-                    modifier = actionModifier.widthIn(min = 88.dp),
+                    modifier = Modifier.widthIn(min = 88.dp),
                     enabled = enabled,
                     layoutLabels = actionLabels.map { stringResource(it) },
                     retainDisabledFocus = pending && !enabled,

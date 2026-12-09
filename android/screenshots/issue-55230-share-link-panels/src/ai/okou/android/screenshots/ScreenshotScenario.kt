@@ -87,7 +87,9 @@ class ScreenshotScenario {
         fun revealInPanel(selector: BySelector): UiObject2 {
             val visible = nav.reveal(scroll, selector)
             if (!largeText) return visible
-            val viewport = nav.await(scroll)
+            val viewport =
+                generateSequence(visible.parent) { it.parent }.firstOrNull { it.isScrollable }
+                    ?: return visible
             if (visible.visibleBounds.bottom < viewport.visibleBounds.bottom) return visible
             viewport.scroll(Direction.DOWN, 0.35f)
             return nav.await(selector)

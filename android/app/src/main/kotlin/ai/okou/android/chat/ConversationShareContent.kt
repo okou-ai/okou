@@ -317,7 +317,6 @@ internal fun ConversationShareActions(
                             ConversationSharePanel.Access ->
                                 state.link != null && state.audience != state.link.audience
                         },
-                actionModifier = Modifier.testTag("conversation_share_submit"),
             )
         },
     ) {
