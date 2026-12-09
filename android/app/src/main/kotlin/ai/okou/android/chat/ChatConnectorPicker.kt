@@ -63,6 +63,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -853,7 +854,7 @@ internal fun ConnectorOptionRow(
             .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
             .clip(RoundedCornerShape(12.dp))
             .settingsRowClickable(enabled, onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(ListItemDefaults.ContentPadding),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

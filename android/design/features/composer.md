@@ -153,10 +153,11 @@ moving surrounding content when the chip appears or leaves.
 | Pending Project  | `create_new_folder` (folder with a plus) | `Send to` followed by the chosen name.  | Keep the name in the draft until first send. |
 
 Open the [shared selection panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
-titled `Send to`, using the shared choice rows (56dp minimum height, 16dp
-horizontal and 8dp vertical padding, 12dp spacing, `bodyLarge` wrapping
-labels, 24dp leading icons, and a 24dp trailing selection check slot). Show
-`Outside Projects` (`folder_open`), `New Project` (`create_new_folder`), then
+titled `Send to`, using shared choice rows with a 56dp minimum height,
+[ListItem padding](../shared/components.md#list-rows), 12dp spacing,
+`bodyLarge` wrapping labels, 24dp leading icons, and a 24dp trailing
+selection check slot. Show `Outside Projects` (`folder_open`),
+`New Project` (`create_new_folder`), then
 active Projects (`folder`) in list order. Mark the current choice
 with a check. Use the full-screen panel at compact height and let options
 scroll at large text sizes. Selection closes the panel. Cancel preserves the
@@ -201,8 +202,8 @@ References, and Chat Settings, in that order. Use 16dp outer panel
 padding. Options use 56dp one-line or 72dp two-line minimums, 12dp
 corners, `bodyLarge` (16/24sp) heading and `bodyMedium` (14/20sp)
 supporting text. Use 24dp leading icons and default 24dp trailing chevrons
-on navigation entries, 16dp horizontal and 8dp vertical row padding, 12dp
-element spacing, and a 1dp divider with 8dp on each side between groups.
+on navigation entries, shared [ListItem padding](../shared/components.md#list-rows),
+12dp element spacing, and a 1dp divider with 8dp on each side between groups.
 Group labels are supporting `titleSmall` (14/20sp, weight 500), aligned to
 the 16dp leading edge and 4dp above the first row.
 

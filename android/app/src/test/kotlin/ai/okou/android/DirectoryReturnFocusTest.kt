@@ -82,7 +82,7 @@ class DirectoryReturnFocusTest {
         fallback.assertIsNotFocused()
         compose.runOnIdle {
             assertNotNull(returnFocus.pending)
-            width = 730.dp
+            width = 720.dp
             loaded = true
         }
         compose.onNodeWithTag("row").assertIsFocused()

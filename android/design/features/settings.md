@@ -26,8 +26,8 @@ Use 720dp maximum content, 24dp side insets, scrollable body and shared
 and `titleSmall` (14/20sp, weight 500) group labels 8dp before their card.
 Workspace row has a 40dp avatar, 12dp icon gap, `bodyLarge` (16/24sp) name and
 `bodyMedium` (14/20sp) scope. Standard rows have 56dp one-line or 72dp
-supporting-text minimum height, 16dp horizontal and 12dp vertical padding, 20dp
-leading icon and default 24dp trailing chevron. Title is `bodyLarge` (16/24sp, weight
+supporting-text minimum height, shared [ListItem padding](../shared/components.md#list-rows),
+20dp leading icon and default 24dp trailing chevron. Title is `bodyLarge` (16/24sp, weight
 400), value and supporting text `bodyMedium` (14/20sp). Align value at end or below title
 at narrow widths and large text sizes. Preserve disabled value and position.
 
@@ -142,11 +142,11 @@ picker available until the user dismisses it.
 
 | Area             | Native component and values                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Model options    | Shared panel or compact full screen, fixed heading and one scrollable body. Use 56dp or 72dp minimum row height for one or two lines, 12dp corners, 16dp horizontal and 12dp vertical padding, 12dp icon gap. Name is `bodyLarge` (16/24sp, weight 400) with `bodyMedium` (14/20sp) supporting text. Trailing default Material 3 `RadioButton` uses a 20dp mark and row-owned single action. Unselected is `OnSurfaceVariant`, selected mark theme accent, disabled 38% `OnSurface` with selection retained. Use shared selected background and independent 2dp focus. |
+| Model options    | Shared panel or compact full screen, fixed heading and one scrollable body. Use 56dp or 72dp minimum row height for one or two lines, 12dp corners, shared [ListItem padding](../shared/components.md#list-rows), and a 12dp icon gap. Name is `bodyLarge` (16/24sp, weight 400) with `bodyMedium` (14/20sp) supporting text. Trailing default Material 3 `RadioButton` uses a 20dp mark and row-owned single action. Unselected is `OnSurfaceVariant`, selected mark theme accent, disabled 38% `OnSurface` with selection retained. Use shared selected background and independent 2dp focus. |
 | Advanced group   | 8dp after model rows, 1dp theme divider, 8dp inner top. Omit group and divider for Auto. Preserve focus and selected row on model change. Adjust height from the same bottom or center using shared motion only when needed. Compact fills the same frame, and reduced motion updates immediately.                                                                                                                                                                                                                                                                     |
 | Reasoning effort | Default discrete Compose Material 3 `Slider`, reusing thumb, track, ticks, color and state/keyboard interaction. Reference 16dp track, 44dp tall × 4dp resting thumb and at least 48dp touch height. Active `Primary`, inactive `SecondaryContainer`, ticks use the opposite segment role. Steps reflect only supported effort values. Two values are endpoints only. One value shows a label without slider.                                                                                                                                                          |
 | Slider labels    | `Reasoning effort` start and current value end above the track, first and last values below. Preview value during drag and apply once on release or new-point tap. Keyboard and accessibility actions commit each discrete adjustment, announcing its name. Failure restores latest confirmed effort with focus on slider.                                                                                                                                                                                                                                             |
-| Fast mode        | Shared `Switch` and whole-row target, 72dp minimum, 12dp corners, 16dp side and 12dp vertical padding, 12dp from text to track. Title 16/24sp weight 400, supporting 14/20sp with wrap. Leave 16dp from effort. Use neutral row and 2dp focus. Keep geometry and scroll on toggle.                                                                                                                                                                                                                                                                                     |
+| Fast mode        | Shared `Switch` and whole-row target, 72dp minimum, 12dp corners, shared [ListItem padding](../shared/components.md#list-rows), and 12dp from text to track. Title 16/24sp weight 400, supporting 14/20sp with wrap. Leave 16dp from effort. Use neutral row and 2dp focus. Keep geometry and scroll on toggle. |
 
 Expose Fast Mode only for a specific eligible subscription-backed
 model and a valid server multiplier greater than zero. Use localized
@@ -424,8 +424,9 @@ and before push diagnostics. Use a Settings row without a repeated leading
 icon and with the standard navigation chevron. Open a nested child page; Back
 returns to Developer options with its scroll position and entry focus retained.
 
-Start the child page with shared search and a default Material 3 `FilterChip` maintainer
-selector without a leading check icon, opening the shared choice panel. Search keys,
+Start the child page with shared search and a
+[single-select `FilterChip`](../shared/components.md#search-bars-and-filters) for
+the maintainer, opening the shared choice panel. Search keys,
 descriptions and maintainers locally after IME composition commits. Group the
 available server catalog in Released, Beta, Alpha and Internal order, omitting
 empty groups. Use the exact technical key as the bodyLarge row title, the

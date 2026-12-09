@@ -33,6 +33,7 @@ import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.settings.ProactiveSettingsPage
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.rememberChatSearchState
+import ai.okou.android.workflows.WorkflowPaneLayout
 import android.os.Looper
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -208,7 +209,7 @@ class WorkspaceChromeAndSkeletonTest {
                         title = "Workspace workflows and scheduled automations",
                         onBack = {},
                         showDivider = false,
-                        trailingActionMaxWidth = 730.dp,
+                        trailingActionMaxWidth = 720.dp,
                         actions = {
                             TextButton(
                                 onClick = {},
@@ -236,7 +237,7 @@ class WorkspaceChromeAndSkeletonTest {
         val titleBounds = titleNode.getUnclippedBoundsInRoot()
         val actionBounds = compose.onNodeWithTag("trailing_action").getUnclippedBoundsInRoot()
         assertTrue(actionBounds.top >= titleBounds.bottom)
-        val catalogRight = (900.dp - 730.dp) / 2 + 730.dp
+        val catalogRight = (900.dp + 720.dp) / 2
         assertEquals(catalogRight - 4.dp, actionBounds.right)
     }
 
@@ -308,7 +309,7 @@ class WorkspaceChromeAndSkeletonTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w900dp-h800dp")
-    fun connectorDetailsSinglePaneCapsAt730DpAndArtifactCatalogStartupRecoveryCapsAt720Dp() {
+    fun toolDetailsAndArtifactCatalogShareThe720DpContentCap() {
         compose.setContent {
             OkouTheme(false) {
                 Column(Modifier.fillMaxSize()) {
@@ -344,18 +345,39 @@ class WorkspaceChromeAndSkeletonTest {
                             },
                         )
                     }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        WorkflowPaneLayout(
+                            feedback = {},
+                            minimumBodyHeight = 48.dp,
+                            body = { Box(Modifier.fillMaxWidth().testTag("workflow_cap")) },
+                            controls = {
+                                Box(
+                                    Modifier.fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("workflow_actions"),
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
 
+        val columnLeft = (900.dp - 720.dp) / 2
         val connectorBounds = compose.onNodeWithTag("connector_cap").getUnclippedBoundsInRoot()
-        assertEquals(730.dp - 40.dp, connectorBounds.right - connectorBounds.left)
-        val expectedInsetLeft = (900.dp - 730.dp) / 2 + 20.dp
-        assertEquals(expectedInsetLeft, connectorBounds.left)
+        assertEquals(720.dp - 40.dp, connectorBounds.right - connectorBounds.left)
+        assertEquals(columnLeft + 20.dp, connectorBounds.left)
 
         val artifactBounds = compose.onNodeWithTag("artifact_cap").getUnclippedBoundsInRoot()
         assertEquals(720.dp - 32.dp, artifactBounds.right - artifactBounds.left)
-        assertEquals((900.dp - 720.dp) / 2 + 16.dp, artifactBounds.left)
+        assertEquals(columnLeft + 16.dp, artifactBounds.left)
+
+        val workflowBounds = compose.onNodeWithTag("workflow_cap").getUnclippedBoundsInRoot()
+        val actionBounds = compose.onNodeWithTag("workflow_actions").getUnclippedBoundsInRoot()
+        assertEquals(720.dp, workflowBounds.right - workflowBounds.left)
+        assertEquals(columnLeft, workflowBounds.left)
+        assertEquals(workflowBounds.left, actionBounds.left)
+        assertEquals(workflowBounds.right, actionBounds.right)
     }
 
     @Test

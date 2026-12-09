@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -144,7 +145,7 @@ private fun DiagnosticEventRow(title: String, timeMillis: Long?, label: Int?) {
         Modifier.fillMaxWidth()
             .semantics(mergeDescendants = true) {}
             .heightIn(min = 72.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(ListItemDefaults.ContentPadding),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         if (stacked || time == null) {
