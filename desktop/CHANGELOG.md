@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/okou-ai/okou/compare/desktop-v1.0.0...desktop-v1.1.0) (2026-12-09)
+
+
+### Features
+
+* **desktop:** raise shell session limit with idle lru eviction ([#55309](https://github.com/okou-ai/okou/issues/55309)) ([2cca4e9](https://github.com/okou-ai/okou/commit/2cca4e99dff19ef0dc283a383cc9874515f5aaef))
+
 ## [1.0.0](https://github.com/okou-ai/okou/compare/desktop-v0.62.1...desktop-v1.0.0) (2026-12-09)
 
 
