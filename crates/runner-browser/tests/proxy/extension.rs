@@ -211,3 +211,106 @@ async fn observer_page_loss_without_destroy_event_is_reconciled_via_inventory() 
     .finish()
     .await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn observer_replacement_shares_the_original_readiness_deadline() {
+    let (provider, connector) = Harness::provider();
+    provider
+        .edit(|browser| {
+            browser.ready = false;
+            browser.wake = false;
+        })
+        .await;
+    let mut first_enable = provider.hold("ServiceWorker.enable", Some("A")).await;
+    let mut second_enable = provider.hold("ServiceWorker.enable", Some("B")).await;
+    let startup = runner_browser::WindowProxy::start(
+        "opaque provider connection",
+        runner_browser::ProxyConfig {
+            primary_window_id: 0,
+            extension_runtime_id: crate::common::RUNTIME_ID.into(),
+            limits: ProxyLimits::default(),
+            policy: Arc::new(AllowAllPolicy),
+        },
+        &connector,
+        CancellationToken::new(),
+    );
+    let drive = async {
+        first_enable.observed().await;
+        tokio::time::advance(std::time::Duration::from_secs(6)).await;
+        provider
+            .edit(|browser| {
+                browser.put("C", "page", "https://example.test/c", 0, 3, None);
+                browser.remove("A");
+            })
+            .await;
+        first_enable.resume(&provider).await;
+        second_enable.observed().await;
+        second_enable.resume(&provider).await;
+        tokio::time::advance(std::time::Duration::from_secs(4)).await;
+    };
+    let (proxy, ()) = tokio::join!(startup, drive);
+    assert!(matches!(
+        proxy,
+        Err(ProxyStartupError::ExtensionUnavailable)
+    ));
+    provider.join().await;
+}
+
+#[tokio::test]
+async fn observer_failure_without_page_loss_fails_bootstrap_and_cleans_up_sessions() {
+    let (provider, connector) = Harness::provider();
+    let mut held = provider.hold("ServiceWorker.enable", Some("A")).await;
+    let startup = Harness::start(
+        &connector,
+        Arc::new(AllowAllPolicy),
+        ProxyLimits::default(),
+        CancellationToken::new(),
+    );
+    let fail = async {
+        held.observed().await;
+        held.reject(&provider, -32000, "Observer enable denied")
+            .await;
+    };
+    let (proxy, ()) = tokio::join!(startup, fail);
+    assert!(matches!(
+        proxy,
+        Err(ProxyStartupError::ExtensionUnavailable)
+    ));
+    let browser = provider.join().await;
+    assert!(
+        !browser
+            .calls
+            .iter()
+            .any(|call| call.method == "ServiceWorker.enable" && call.target == "B")
+    );
+    assert!(
+        browser
+            .calls
+            .iter()
+            .filter(|call| call.method == "Target.detachFromTarget")
+            .count()
+            >= 2
+    );
+}
+
+#[tokio::test]
+async fn worker_destruction_during_bootstrap_fails_immediately() {
+    let (provider, connector) = Harness::provider();
+    let mut held = provider.hold("Runtime.enable", Some("WORKER")).await;
+    let startup = Harness::start(
+        &connector,
+        Arc::new(AllowAllPolicy),
+        ProxyLimits::default(),
+        CancellationToken::new(),
+    );
+    let destroy = async {
+        held.observed().await;
+        provider.edit(|browser| browser.remove("WORKER")).await;
+    };
+    let (proxy, ()) = tokio::join!(startup, destroy);
+    assert!(matches!(
+        proxy,
+        Err(ProxyStartupError::ExtensionUnavailable)
+    ));
+    provider.join().await;
+}

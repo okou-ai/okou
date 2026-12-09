@@ -43,6 +43,12 @@ async fn refuses_restricted_commands_on_root_and_nested_channels() {
     for method in RESTRICTED {
         let reply = client.request(method, json!({}), None).await;
         assert_eq!(reply["error"]["code"], -32000, "{method}: {reply}");
+        if *method == "Target.openDevTools" {
+            assert_eq!(
+                reply["error"]["message"],
+                "Opening DevTools is not supported by this chat's Browser connection"
+            );
+        }
         let message =
             json!({"id": -1, "method": method, "params": {}, "sessionId": ""}).to_string();
         assert_eq!(
