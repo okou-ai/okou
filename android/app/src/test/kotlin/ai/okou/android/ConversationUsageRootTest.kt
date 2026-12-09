@@ -125,7 +125,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun extraSmallReplyActionsKeepFullTargetsCenterGlyphsAndTrimFinishSpacing() {
+    fun extraSmallReplyActionsUseCompactPitchCenterGlyphsAndTrimFinishSpacing() {
         ConversationUsageApiFixture(app.fixture)
         app.responseGate.countDown()
         awaitText("Personal chat")
@@ -146,7 +146,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val finishMark =
             compose.onNodeWithTag("conversation_finish_mark").getUnclippedBoundsInRoot()
 
-        assertEquals(48.dp, actions.bottom - actions.top)
+        assertEquals(32.dp, actions.bottom - actions.top)
         copyButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         shareButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         usageButton.assertTouchHeightIsEqualTo(48.dp)
@@ -172,17 +172,17 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             (copyButtonBounds.top + copyButtonBounds.bottom).value / 2f,
             1f,
         )
-        assertEquals(48f, (shareButtonBounds.left - copyButtonBounds.left).value, 1f)
-        assertEquals(8f, (usageButtonBounds.left - shareButtonBounds.right).value, 1f)
+        assertEquals(32f, (shareButtonBounds.left - copyButtonBounds.left).value, 1f)
+        assertEquals(0f, (usageButtonBounds.left - shareButtonBounds.right).value, 1f)
         assertEquals(32f, (usageButtonBounds.bottom - usageButtonBounds.top).value, 1f)
         assertEquals(
             (actions.top + actions.bottom).value / 2f,
             (usageTextBounds.top + usageTextBounds.bottom).value / 2f,
             1f,
         )
-        // 4dp layout gap + 4dp top inset inside the 24dp finish row = 8dp below the 48dp touch
-        // band (16dp below the 32dp visual containers, 22dp below the 20dp glyphs).
-        assertEquals(8f, (finishMark.top - actions.bottom).value, 1f)
+        // 8dp layout gap + 4dp top inset inside the 24dp finish row = 12dp below the 32dp visual
+        // containers (18dp below the 20dp glyphs).
+        assertEquals(12f, (finishMark.top - actions.bottom).value, 1f)
     }
 
     @Test
@@ -219,13 +219,11 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val usageButton = compose.onNodeWithContentDescription("Credit usage")
         usageButton.assertTouchHeightIsEqualTo(48.dp)
         val usageBounds = usageButton.getUnclippedBoundsInRoot()
-        // Extra Small TextButton has 12dp start padding so its 20dp icon aligns with the card edge.
-        assertEquals(card.left.value, (usageBounds.left + 12.dp).value, 1f)
+        // Extra Small TextButton uses 6dp start padding so its 20dp icon aligns with the card edge.
+        assertEquals(card.left.value, (usageBounds.left + 6.dp).value, 1f)
         assertEquals(32f, (usageBounds.bottom - usageBounds.top).value, 1f)
-        assertEquals(card.bottom, actions.top)
-        assertEquals(48.dp, actions.bottom - actions.top)
-        // Tail with reply actions deducts the 8dp lower touch inset from
-        // DefaultTimelineEndClearance.
-        assertEquals(8f, (viewport.bottom - actions.bottom).value, 1f)
+        assertEquals(4f, (actions.top - card.bottom).value, 1f)
+        assertEquals(32.dp, actions.bottom - actions.top)
+        assertEquals(16f, (viewport.bottom - actions.bottom).value, 1f)
     }
 }

@@ -103,7 +103,7 @@ class ConversationModelNoticeRouteTest {
         val actionBounds = actions.getUnclippedBoundsInRoot()
         assertEquals(previous.getUnclippedBoundsInRoot().bottom, actionBounds.top)
         assertEquals(
-            12.dp,
+            20.dp,
             notice.getUnclippedBoundsInRoot().top - actionBounds.bottom,
         )
         assertEquals(

@@ -620,8 +620,6 @@ internal fun ConversationRoute(
                 tail is ConversationMessage &&
                     tail.message.isTurnFeedback() &&
                     !tailHasReplyActions -> ConversationTaskEndSpace
-                tailHasReplyActions ->
-                    (DefaultTimelineEndClearance - ReplyActionTouchInset).coerceAtLeast(0.dp)
                 else -> DefaultTimelineEndClearance
             }
         val waitingForTimeline = waitingForHistory || !showTimeline
@@ -1014,7 +1012,7 @@ internal fun ConversationRoute(
                                     (visibleTimeline.getOrNull(index + 1) as? ConversationMessage)
                                         ?.takeIf { it.key == entry.anchorKey }
                                 val completionTop =
-                                    if (anchored != null && entryHasReplyActions(anchored)) 4.dp
+                                    if (anchored != null && entryHasReplyActions(anchored)) 8.dp
                                     else 16.dp
                                 ConversationCompletionRow(
                                     followupResult
@@ -1032,24 +1030,18 @@ internal fun ConversationRoute(
                                         ),
                                 )
                             }
-                            is ConversationActivityRow -> {
-                                val previousHasReplyActions =
-                                    (visibleTimeline.getOrNull(index + 1) as? ConversationMessage)
-                                        ?.let(::entryHasReplyActions) == true
-                                val activityTop =
-                                    when {
-                                        index == timeline.lastIndex -> 0.dp
-                                        entry.showHeader -> 20.dp
-                                        else -> 8.dp
-                                    }.let { gap ->
-                                        if (previousHasReplyActions)
-                                            (gap - ReplyActionTouchInset).coerceAtLeast(0.dp)
-                                        else gap
-                                    }
+                            is ConversationActivityRow ->
                                 Column(
                                     trackSize
                                         .fillMaxWidth()
-                                        .padding(top = activityTop)
+                                        .padding(
+                                            top =
+                                                when {
+                                                    index == timeline.lastIndex -> 0.dp
+                                                    entry.showHeader -> 20.dp
+                                                    else -> 8.dp
+                                                },
+                                        )
                                         .conversationEntrance(entrance),
                                 ) {
                                     if (entry.showHeader) {
@@ -1078,7 +1070,6 @@ internal fun ConversationRoute(
                                         )
                                     }
                                 }
-                            }
                             is ConversationMessage -> {
                                 if (sharing != null && shareReady) {
                                     val message = entry.message
@@ -1106,8 +1097,6 @@ internal fun ConversationRoute(
                                             )
                                         }
                                 val previous = timeline.getOrNull(index + 1) as? ConversationMessage
-                                val previousHasReplyActions =
-                                    previous != null && entryHasReplyActions(previous)
                                 val statusWithReply =
                                     entry.feedbackHeaderPhase == null &&
                                         entry.message.runId != null &&
@@ -1117,20 +1106,17 @@ internal fun ConversationRoute(
                                 val followedByFinish =
                                     (timeline.getOrNull(index - 1) as? ConversationCompletion)
                                         ?.anchorKey == entry.key
-                                val messageTop =
-                                    when {
-                                        index == timeline.lastIndex -> 0.dp
-                                        statusWithReply -> 8.dp
-                                        else -> 20.dp
-                                    }.let { gap ->
-                                        if (previousHasReplyActions)
-                                            (gap - ReplyActionTouchInset).coerceAtLeast(0.dp)
-                                        else gap
-                                    }
                                 // Keep a message's lower edge independent of a new reply below it.
                                 Column(
                                     trackSize
-                                        .padding(top = messageTop)
+                                        .padding(
+                                            top =
+                                                when {
+                                                    index == timeline.lastIndex -> 0.dp
+                                                    statusWithReply -> 8.dp
+                                                    else -> 20.dp
+                                                },
+                                        )
                                         .then(
                                             if (followedByFinish) Modifier.spaceAfterFinalFrame()
                                             else Modifier,
@@ -1169,47 +1155,54 @@ internal fun ConversationRoute(
                                                     usageHint = usageHints[usageRun],
                                                     usageResult = usageResults[usageRun],
                                                 )
-                                        ConversationMessageRow(
-                                            entry,
-                                            artifactActions = visibleArtifacts,
-                                            retryRejectedSend =
-                                                composer
-                                                    ?.takeIf { entry.preview?.rejectedSend != null }
-                                                    ?.let {
-                                                        {
-                                                            it.retryRejectedSend(
-                                                                threadId,
-                                                                entry.message.id,
-                                                            )
+                                        Box(
+                                            if (hasReplyActions) Modifier.spaceAfterFinalFrame()
+                                            else Modifier,
+                                        ) {
+                                            ConversationMessageRow(
+                                                entry,
+                                                artifactActions = visibleArtifacts,
+                                                retryRejectedSend =
+                                                    composer
+                                                        ?.takeIf {
+                                                            entry.preview?.rejectedSend != null
                                                         }
+                                                        ?.let {
+                                                            {
+                                                                it.retryRejectedSend(
+                                                                    threadId,
+                                                                    entry.message.id,
+                                                                )
+                                                            }
+                                                        },
+                                                findHighlight = highlight,
+                                                links = links,
+                                                code = code,
+                                                actionContext = rowActionContext,
+                                                animateAvatarIn =
+                                                    avatarViewport.takeIf {
+                                                        entry.message.id == animatedReplyId
                                                     },
-                                            findHighlight = highlight,
-                                            links = links,
-                                            code = code,
-                                            actionContext = rowActionContext,
-                                            animateAvatarIn =
-                                                avatarViewport.takeIf {
-                                                    entry.message.id == animatedReplyId
+                                                beforeEarlierRepliesResize = {
+                                                    if (
+                                                        !awaitingFindPosition &&
+                                                            !position.isScrollInProgress
+                                                    )
+                                                        position.keepReplyTop(entry.key)
                                                 },
-                                            beforeEarlierRepliesResize = {
-                                                if (
-                                                    !awaitingFindPosition &&
-                                                        !position.isScrollInProgress
-                                                )
-                                                    position.keepReplyTop(entry.key)
-                                            },
-                                            beforeDiagramResize = {
-                                                if (
-                                                    !awaitingFindPosition &&
-                                                        position.canScrollBackward &&
-                                                        !position.isScrollInProgress
-                                                )
-                                                    position.keepReplyTop(entry.key)
-                                            },
-                                            alignStoppedTail = index == 0 && !hasReplyActions,
-                                            failureContent = recovery,
-                                            motion = motion,
-                                        )
+                                                beforeDiagramResize = {
+                                                    if (
+                                                        !awaitingFindPosition &&
+                                                            position.canScrollBackward &&
+                                                            !position.isScrollInProgress
+                                                    )
+                                                        position.keepReplyTop(entry.key)
+                                                },
+                                                alignStoppedTail = index == 0 && !hasReplyActions,
+                                                failureContent = recovery,
+                                                motion = motion,
+                                            )
+                                        }
                                         if (shareVisit == null) {
                                             val reply = entry.replyTarget
                                             if (reply != null || usageRun != null) {

@@ -423,7 +423,7 @@ internal fun FailureFeedbackCard(
     content: @Composable () -> Unit = {},
 ) {
     Surface(
-        modifier.fillMaxWidth().testTag(testTag),
+        modifier.fillMaxWidth().conversationFrame().testTag(testTag),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),

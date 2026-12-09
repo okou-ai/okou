@@ -77,7 +77,10 @@ groups and artifact cards use 16dp. Standard panels and confirmations use
 
 Use at least 48 × 48dp of touch area for standalone actions, using
 `minimumInteractiveComponentSize()` where appropriate. Center the icon inside
-its target. When a selection control belongs to a row, make the row the
+its target. The compact inline
+[reply action bar](../features/conversation.md#reply-actions) is the explicit
+exception to 48dp horizontal layout spacing, using a 32dp horizontal pitch
+while keeping Compose's 48dp vertical touch-target expansion. When a selection control belongs to a row, make the row the
 touch and accessibility target and expose one selection state. Keep options
 and dismissal accessible by keyboard and TalkBack. Use text, shape, or
 weight along with color to communicate state. Place focus inside an open
