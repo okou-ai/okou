@@ -158,7 +158,7 @@ test("A scrolling review preserves earlier rows, filters and selections as draft
   expect(mailButton("Next page", panel)).toBeNull();
   click(await findMailButton("Drafts", panel));
   await within(panel).findByText("Proposal 2");
-  expect(renderedIds(panel)).toStrictEqual(ids.slice(1, 21));
+  expect(renderedIds(panel)).toStrictEqual(ids.slice(1));
   await findBatchSendButton(panel, "Send 22 emails");
   expect(mailbox.sends).toStrictEqual([]);
   expect(mailbox.discards).toStrictEqual([]);
