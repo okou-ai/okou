@@ -61,7 +61,7 @@ interactive controls; individual technical details do not repeat decorative icon
 | Display mode and palette            | Follow system and Okou default palette. Apply local appearance immediately to the current member's workspace. Eight palettes each have light and dark schemes. Other devices apply Follow system using their own system appearance.                                                                                                     |
 | Language                            | Supported device language or English. Apply immediately without losing route, focus or input. Preserve already produced content. Server uses confirmed language for later tasks that need it.                                                                                                                                           |
 | Time zone                           | Device zone, or server default if unusable. Prefill a new automation with it, while allowing override. Saved rules retain server scheduling. If the zone save succeeds but Morning Brief repair fails, keep the zone and show `Time zone saved. Couldn’t update the Morning Brief schedule.`.                                           |
-| Default model and advanced settings | Auto, model's default effort and standard mode. New chat uses saved default where there is no explicit draft choice. A current conversation and active run keep their own settings.                                                                                                                                                     |
+| Default model and advanced settings | `Okou`, the model's default effort, and standard mode. New chat uses saved default where there is no explicit draft choice. A current conversation and active run keep their own settings.                                                                                                                                              |
 | Built-in tools and image model      | Available tools without a saved off value are on. Use the directory default after the server confirms the image preference is unset. Save separately for this member's future tasks.                                                                                                                                                    |
 | Morning Brief and suggestions       | Available features are off without a local record. Follow confirmed eligibility and schedule. Morning Brief needs a saved zone. Suggestions couples periodic checks, profile updates and new card delivery. Show `Partially enabled` when check and delivery differ and apply the next toggle to both. Existing content stays readable. |
 
@@ -134,19 +134,20 @@ Use the same adaptive panel from settings and chat. Show eligible models
 for the current workspace member. Plan-restricted models remain disabled
 with `Requires a different plan`; models whose linked subscription
 requires reconnection stay selectable with `Reconnect required`
-supporting text. Once the catalog confirms Auto is
-the only available model and Auto is selected, hide the entry. Keep
-a saved specific choice visible so it can return to Auto. Auto lets
-Okou choose, with no advanced section. If the catalog is unknown, use a
-confirmed value or placeholder and hold the entry disabled. Keep usable
-choice content on refresh and apply shared failure rules. In Settings,
-hide the entry after the Auto preference is confirmed. Keep an open
-picker available until the user dismisses it.
+supporting text. When the catalog confirms `Okou` is the only selectable
+model, hide the entry once it is selected. Keep the entry visible for a
+saved specific model so the user can return to `Okou`. The built-in `Okou`
+option shows `Okou chooses an available model` as supporting text and has
+no advanced section. If the catalog is unknown, use a confirmed value or
+placeholder and hold the entry disabled. Keep usable choice content on
+refresh and apply shared failure rules. In Settings, wait for the `Okou`
+preference to be confirmed before hiding the entry. Keep an open picker
+available until the user dismisses it.
 
 | Area             | Native component and values                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Model options    | Shared panel or compact full screen, fixed heading and one scrollable body. Use 56dp or 72dp minimum row height for one or two lines, 12dp corners, shared [ListItem padding](../shared/components.md#list-rows), and a 12dp icon gap. Name is `bodyLarge` (16/24sp, weight 400) with `bodyMedium` (14/20sp) supporting text. Trailing default Material 3 `RadioButton` uses a 20dp mark and row-owned single action. Unselected is `OnSurfaceVariant`, selected mark theme accent, disabled 38% `OnSurface` with selection retained. Use shared selected background and independent 2dp focus. |
-| Advanced group   | 8dp after model rows, 1dp theme divider, 8dp inner top. Omit group and divider for Auto. Preserve focus and selected row on model change. Adjust height from the same bottom or center using shared motion only when needed. Compact fills the same frame, and reduced motion updates immediately.                                                                                                                                                                                                                                                                     |
+| Advanced group   | 8dp after model rows, 1dp theme divider, 8dp inner top. Omit the group and divider for `Okou`. Preserve focus and selected row on model change. Adjust height from the same bottom or center using shared motion only when needed. Compact fills the same frame, and reduced motion updates immediately.                                                                                                                                                                                                                                                               |
 | Reasoning effort | Default discrete Compose Material 3 `Slider`, reusing thumb, track, ticks, color and state/keyboard interaction. Reference 16dp track, 44dp tall × 4dp resting thumb and at least 48dp touch height. Active `Primary`, inactive `SecondaryContainer`, ticks use the opposite segment role. Steps reflect only supported effort values. Two values are endpoints only. One value shows a label without slider.                                                                                                                                                          |
 | Slider labels    | `Reasoning effort` start and current value end above the track, first and last values below. Preview value during drag and apply once on release or new-point tap. Keyboard and accessibility actions commit each discrete adjustment, announcing its name. Failure restores latest confirmed effort with focus on slider.                                                                                                                                                                                                                                             |
 | Fast mode        | Shared `Switch` and whole-row target, 72dp minimum, 12dp corners, shared [ListItem padding](../shared/components.md#list-rows), and 12dp from text to track. Title 16/24sp weight 400, supporting 14/20sp with wrap. Leave 16dp from effort. Use neutral row and 2dp focus. Keep geometry and scroll on toggle. |
@@ -154,12 +155,13 @@ picker available until the user dismisses it.
 Expose Fast Mode only for a specific eligible subscription-backed
 model and a valid server multiplier greater than zero. Use localized
 multiplier in `When on, uses X× as much of your ChatGPT subscription as standard mode` in both states.
-Hide switch and copy together for Auto or confirmed loss of eligibility.
+Hide the switch and its supporting text for `Okou` or confirmed loss of
+eligibility.
 Read supported models, settings and multipliers from the server.
 
 Apply each scope's saved or inherited value. Model selection keeps
 the panel open and switches to standard mode for a different model
-or Auto. Returning to a prior model restores supported prior
+or `Okou`. Returning to a prior model restores supported prior
 effort with standard mode. Effort changes preserve an eligible current
 mode. Confirmed loss of fast-mode capability uses standard mode for
 subsequent requests and runs. If the focused switch disappears,
@@ -500,9 +502,9 @@ account changes or cross-device immediate propagation.
 - Use models with one, two, and several effort values, and capability
   loss while Fast Mode is focused. Verify the native default slider,
   pending and refused changes, and continued draft/scroll.
-- Confirm a catalog with only Auto. Open the picker from a saved specific
-  model and select Auto. Keep the picker open after confirmation. Dismiss
-  it and verify that the entry is hidden.
+- Confirm a catalog with only `Okou` selectable. Open the picker from a
+  saved specific model and select `Okou`. Verify that the picker stays
+  open after confirmation. Dismiss it and verify that the entry is hidden.
 - Open the image model picker with a saved model that remains supported
   in the server catalog but is omitted from the public list, and verify
   it appears at the end as selected and stays in the list until a
