@@ -1140,31 +1140,39 @@ test("A 100-draft review filters its loaded rows locally and keeps the batch sel
   expect(location.hash).toBe("#inbox");
   expect(within(panel).getAllByTestId("mail-draft-batch-row")).toHaveLength(20);
   expect(mailButton("Next page", panel)).toBeNull();
+
+  // The confirmation includes selected drafts beyond the rendered page.
+  selectMail(panel, 3);
+  click(await findBatchSendButton(panel, "Send 97 emails"));
+  const dialog = await sendConfirmation(97);
+  click(await findMailButton("Cancel", dialog));
+
+  const batchReads = mailbox.batchReads.length;
+  expect(mailbox.reads).toHaveLength(100);
+  click(await findMailButton("Sent", panel));
+  expect(within(panel).queryByTestId("mail-draft-batch-row")).toBeNull();
+  click(await findMailButton("All", panel));
+  await findBatchSendButton(panel, "Send 97 emails");
+
   for (const count of [40, 60, 80, 100]) {
     scrollBatchList(panel);
     await within(panel).findByText(`Proposal ${count}`);
     expect(within(panel).getAllByTestId("mail-draft-batch-row")).toHaveLength(
       count,
     );
-    await findBatchSendButton(panel, "Send 98 emails");
   }
+  await findBatchSendButton(panel, "Send 97 emails");
   selectMail(panel, 100);
-  click(await findBatchSendButton(panel, "Send 97 emails"));
-  const dialog = await sendConfirmation(97);
-  click(await findMailButton("Cancel", dialog));
+  await findBatchSendButton(panel, "Send 96 emails");
   const allRows = within(panel).getAllByTestId("mail-draft-batch-row");
-  const batchReads = mailbox.batchReads.length;
-  expect(mailbox.reads).toHaveLength(100);
   click(await findMailButton("Drafts", panel));
   const matching = within(panel).getAllByTestId("mail-draft-batch-row");
   expect(matching).toHaveLength(100);
   for (const [index, row] of matching.entries()) {
     expect(row).toBe(allRows[index]);
   }
-  click(await findMailButton("Sent", panel));
-  expect(within(panel).queryByTestId("mail-draft-batch-row")).toBeNull();
   click(await findMailButton("All", panel));
-  await findBatchSendButton(panel, "Send 97 emails");
+  await findBatchSendButton(panel, "Send 96 emails");
   expect(mailbox.reads).toHaveLength(100);
   expect(mailbox.batchReads).toHaveLength(batchReads);
   await closeBatch(panel);
