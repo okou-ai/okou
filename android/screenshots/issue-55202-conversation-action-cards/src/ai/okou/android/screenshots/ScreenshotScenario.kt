@@ -117,9 +117,15 @@ class ScreenshotScenario {
                     assertTrue("Browser actions wrap in reading order", allow.bottom < cancel.top)
                 else assertTrue("Primary appears first", allow.right < cancel.left)
             }
-            screen("codex-reset", "/subscriptions/$accountId/reset?idempotencyKey=$requestId") {
-                text("research@example.test")
-                action(R.string.recovery_reset_title)
+            if (narrow) device.executeShellCommand("wm size 320x920")
+            try {
+                screen("codex-reset", "/subscriptions/$accountId/reset?idempotencyKey=$requestId") {
+                    text(R.string.conversation_reset_title)
+                    text("research@example.test")
+                    action(R.string.recovery_reset_title)
+                }
+            } finally {
+                if (narrow) device.executeShellCommand("wm size 320x800")
             }
             screen("billing", "/?settings=billing&billingView=plans") {
                 text(app.getString(R.string.handoff_plan_current, "Free"))
