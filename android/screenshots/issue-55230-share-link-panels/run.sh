@@ -13,7 +13,7 @@ for mode in light dark; do
       "$prefix-artifact-access.png"
     )
     if [[ "$size" == large-text ]]; then
-      files+=("$prefix-conversation-messages.png")
+      files+=("$prefix-conversation-options.png" "$prefix-conversation-messages.png")
     fi
   done
 done

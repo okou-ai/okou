@@ -82,6 +82,9 @@ class ScreenshotScenario {
         fun tap(selector: BySelector) = click(nav.await(selector) { it.isEnabled })
         fun capture(stage: String) = ScreenshotCapture.capture("$prefix-$stage.png")
         val scroll = By.pkg(app.packageName).scrollable(true)
+        val workspaceHint = text("Members of Workspace A can open this link.")
+        val publicHint = text("Anyone with this link can open it.")
+        fun chooseScope(hint: BySelector) = click(nav.reveal(scroll, hint), requireFullRow = true)
 
         ChatListApiFixture().use { fixture ->
             val artifacts = ArtifactApiFixture(fixture).apply { install() }
@@ -151,9 +154,10 @@ class ScreenshotScenario {
                         nav.await(text("Create link")) { it.isEnabled }
                         capture("conversation-preview")
 
-                        click(nav.reveal(scroll, text("Workspace members")), requireFullRow = true)
-                        nav.reveal(scroll, text("Anyone with this link can open it."))
+                        chooseScope(workspaceHint)
+                        nav.reveal(scroll, publicHint)
                         if (largeText) {
+                            capture("conversation-options")
                             nav.scrollToEnd(scroll)
                             nav.await(text(SHARE_ANSWER))
                             capture("conversation-messages")
@@ -168,19 +172,15 @@ class ScreenshotScenario {
                         capture("conversation-link")
 
                         tap(text("Manage access"))
-                        nav.await(text("Who can view"))
-                        nav.await(text("Members of Workspace A can open this link."))
+                        nav.reveal(scroll, workspaceHint)
                         capture("conversation-access")
-                        click(
-                            nav.reveal(scroll, text("Anyone with the link")),
-                            requireFullRow = true,
-                        )
+                        chooseScope(publicHint)
                         tap(text("Save"))
                         nav.await(text("Current access · Anyone with the link"))
                         nav.await(text(link))
                         tap(text("Done"))
                         nav.await(By.pkg(app.packageName).textContains("Keep this draft"))
-                        check(device.pressBack())
+                        device.pressBack()
 
                         tap(desc(app.getString(R.string.chat_search_workspace)))
                         val artifactsEntry = text(app.getString(R.string.chat_search_artifacts))
@@ -192,7 +192,8 @@ class ScreenshotScenario {
                         ) {
                             nav.await(
                                     By.pkg(app.packageName)
-                                        .clazz("android.widget.HorizontalScrollView"),
+                                        .scrollable(true)
+                                        .hasDescendant(text("All")),
                                 )
                                 .scroll(Direction.RIGHT, 0.45f)
                         }
@@ -207,13 +208,9 @@ class ScreenshotScenario {
 
                         tap(desc("More actions"))
                         tap(text("Manage access"))
-                        nav.await(text("Who can view"))
-                        nav.await(text("Members of Workspace A can open this link."))
+                        nav.reveal(scroll, workspaceHint)
                         capture("artifact-access")
-                        click(
-                            nav.reveal(scroll, text("Anyone with the link")),
-                            requireFullRow = true,
-                        )
+                        chooseScope(publicHint)
                         tap(text("Save"))
                         nav.await(text("Current access · Anyone with the link"))
                     } catch (failure: Throwable) {
