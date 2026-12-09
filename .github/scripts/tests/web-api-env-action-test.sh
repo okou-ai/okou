@@ -699,6 +699,7 @@ production_api_vars='{
   "OKOU_PRICE_PLAN_GRANT_PRO": "price_fixture_grant_pro",
   "OKOU_PRICE_PLAN_GRANT_TEAM": "price_fixture_grant_team",
   "OKOU_PRICE_CREDIT_SINGLE": "price_fixture_credit_single",
+  "OKOU_REWARD_CATALOG_PRODUCT_ID": "prod_fixture_reward_catalog_v1",
   "OKOU_TASK_INVOICE_OFFERS_ONLY": "true"
 }'
 production_api_output="$(run_action "$production_api_doppler_json" "$production_api_dir" api production "$production_api_vars" '{"PREVIEW_KMS_KEY_ID":null,"PREVIEW_KMS_ACCESS_KEY_ID":null,"PREVIEW_KMS_SECRET_ACCESS_KEY":null}' 2>&1)"
@@ -706,6 +707,7 @@ production_api_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' 
 assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_PRO "price_fixture_grant_pro"
 assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_TEAM "price_fixture_grant_team"
 assert_env_value "$production_api_env_file" OKOU_PRICE_CREDIT_SINGLE "price_fixture_credit_single"
+assert_env_value "$production_api_env_file" OKOU_REWARD_CATALOG_PRODUCT_ID "prod_fixture_reward_catalog_v1"
 assert_env_value "$production_api_env_file" OKOU_TASK_INVOICE_OFFERS_ONLY "true"
 capped_api_dir="$(mktemp -d)"
 TEMP_DIRS+=("$capped_api_dir")
@@ -714,7 +716,7 @@ run_action "$production_api_doppler_json" "$capped_api_dir" api production "$cap
 capped_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${capped_api_dir}/github-output")"
 assert_env_value "$capped_env_file" OKOU_TASK_INVOICE_OFFERS_ONLY "capped-tasks"
 for web_file in "$preview_web_env_file" "$production_web_env_file"; do
-  for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE OKOU_TASK_INVOICE_OFFERS_ONLY; do
+  for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE OKOU_TASK_INVOICE_OFFERS_ONLY OKOU_REWARD_CATALOG_PRODUCT_ID; do
     assert_env_key_absent "$web_file" "$key"
   done
   assert_env_key_absent "$web_file" R2_PREFILL_BUCKET_NAME
