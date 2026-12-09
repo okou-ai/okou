@@ -14,6 +14,25 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1247.1](https://github.com/okou-ai/okou/compare/app-v0.1247.0...app-v0.1247.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **app:** draw the composer workspace popover rows with shared components ([#55235](https://github.com/okou-ai/okou/issues/55235)) ([81284c6](https://github.com/okou-ai/okou/commit/81284c616e8372e9d7a778f182590b7e351801a3))
+* **app:** update get-started check-in state on 202 receipt when DailyCheckins is off ([#55232](https://github.com/okou-ai/okou/issues/55232)) ([416dc94](https://github.com/okou-ai/okou/commit/416dc94652305e7d5d256673253ee855d338f942))
+* **mail:** load batch email cards from one stored batch read ([#55217](https://github.com/okou-ai/okou/issues/55217)) ([2a6070a](https://github.com/okou-ai/okou/commit/2a6070a5d804713c7640a4348c06384915e6e483))
+* **platform:** polish remote access directory cards, labels, menus, and connections dialog ([#55252](https://github.com/okou-ai/okou/issues/55252)) ([234dfed](https://github.com/okou-ai/okou/commit/234dfed0b89b486463c6e67a0d17a7a1de45be44))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.4.1
+    * @okouai/core bumped to 8.928.1
+    * @okouai/ui bumped to 1.27.21
+
 ## [0.1247.0](https://github.com/okou-ai/okou/compare/app-v0.1246.0...app-v0.1247.0) (2026-12-09)
 
 

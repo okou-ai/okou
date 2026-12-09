@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/okou-ai/okou/compare/runner-network-v0.8.0...runner-network-v0.8.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **telemetry:** attribute Antigravity subscription LLM usage via run identity ([#55251](https://github.com/okou-ai/okou/issues/55251)) ([a3483c6](https://github.com/okou-ai/okou/commit/a3483c6adc5d6769768192040339045c7c703b3c))
+
 ## [0.8.0](https://github.com/okou-ai/okou/compare/runner-network-v0.7.36...runner-network-v0.8.0) (2026-12-09)
 
 

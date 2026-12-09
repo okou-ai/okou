@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.260.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.260.1...runner-rs-v0.260.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **telemetry:** attribute Antigravity subscription LLM usage via run identity ([#55251](https://github.com/okou-ai/okou/issues/55251)) ([a3483c6](https://github.com/okou-ai/okou/commit/a3483c6adc5d6769768192040339045c7c703b3c))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.260.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.260.0...runner-rs-v0.260.1) (2026-12-09)
 
 ### Release Dependencies
