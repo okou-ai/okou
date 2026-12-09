@@ -203,6 +203,21 @@ const persistedChatThreadServiceTierSchema = chatThreadServiceTierSchema
   .nullable()
   .default(null);
 
+export const chatThreadWorkspacePathSchema = string()
+  .trim()
+  .min(1)
+  .max(1024)
+  .refine((value) => {
+    return (
+      !value.includes("\0") && !value.includes("\r") && !value.includes("\n")
+    );
+  }, "Workspace path must not contain control characters");
+
+export const chatThreadWorkspaceSchema = object({
+  connectionId: uuid(),
+  path: chatThreadWorkspacePathSchema,
+}).strict();
+
 export const chatThreadSnapshotProjectionSchema = object({
   id: uuid(),
   /**
@@ -226,7 +241,11 @@ export const chatThreadSnapshotProjectionSchema = object({
   /** Legacy pre-GA projection. Ignored by current clients. */
   reasoningEffort: reasoningEffortSchema.nullable().optional(),
   serviceTier: persistedChatThreadServiceTierSchema,
+  /** Optional only while retained R2 snapshots predate workspace metadata. */
+  workspace: chatThreadWorkspaceSchema.nullable().optional(),
+  /** Wire-compat only for installed mobile clients; always null from current API. */
   computerUseHostId: uuid().nullable().default(null),
+  /** Wire-compat only for installed mobile clients; always true from current API. */
   cloudBrowserEnabled: boolean().optional(),
 });
 
@@ -268,7 +287,11 @@ const ordinaryChatThreadEventSchema = object({
   /** Legacy pre-GA projection. Ignored by current clients. */
   reasoningEffort: reasoningEffortSchema.nullable().optional(),
   serviceTier: persistedChatThreadServiceTierSchema,
+  /** On created and sort_touched, carries the thread's Desktop workspace binding. */
+  workspace: chatThreadWorkspaceSchema.nullable().optional(),
+  /** Wire-compat only for installed mobile clients; always null from current API. */
   computerUseHostId: uuid().nullable().default(null),
+  /** Wire-compat only for installed mobile clients; always true from current API. */
   cloudBrowserEnabled: boolean().optional(),
   createdAt: string(),
 });

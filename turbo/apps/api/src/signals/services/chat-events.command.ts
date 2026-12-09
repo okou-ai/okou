@@ -72,7 +72,6 @@ import {
   chatEvents,
   type ChatEventAttachFileMetadata,
 } from "@okouai/db/schema/chat-event";
-import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { chatNetworkBodyCaptures } from "@okouai/db/schema/chat-network-body-capture";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { command, computed } from "ccstate";
@@ -102,7 +101,6 @@ import {
   type NormalChatInputWrite,
 } from "./normal-chat-input-publication-sql";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
-import { remoteDeviceMode } from "./remote-device-access";
 import { normalizeWebUploadContentType } from "../../lib/uploads-constants";
 import { buildGenerationTemplatePrompt } from "../../lib/generation-template-prompt";
 import { now, nowDate } from "../../lib/time";
@@ -991,10 +989,6 @@ interface ThreadRunSettings {
   readonly modelSettingsPatch: ModelSettingsPatch | undefined;
   readonly codexServiceTier: CodexServiceTier | null;
 }
-interface ThreadComputerAccess {
-  readonly computerUseHostId: string | null;
-  readonly cloudBrowserEnabled: boolean;
-}
 function requestedThreadRunSettings(
   catalog: ModelCatalog,
   body: NormalSendBody,
@@ -1052,79 +1046,11 @@ function requestedThreadRunSettings(
  * explicitly selected host is looked up: it is written to the thread, so it
  * must belong to the caller. The pick re-checks the thread's host.
  */
-const requestedThreadComputerAccess$ = command(
-  async (
-    { set },
-    params: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly body: NormalSendBody;
-      readonly current: ThreadComputerAccess;
-    },
-    signal: AbortSignal,
-  ): Promise<ThreadComputerAccess | ReturnType<typeof notFound>> => {
-    const db = set(writeDb$);
-    const explicitHost = Object.prototype.hasOwnProperty.call(
-      params.body,
-      "computerUseHostId",
-    );
-    const explicitCloudBrowser = Object.prototype.hasOwnProperty.call(
-      params.body,
-      "cloudBrowserEnabled",
-    );
-    if (!explicitHost && !explicitCloudBrowser) {
-      return {
-        computerUseHostId: params.current.computerUseHostId,
-        cloudBrowserEnabled: params.current.cloudBrowserEnabled,
-      };
-    }
-    const cloudBrowserEnabled = explicitCloudBrowser
-      ? (params.body.cloudBrowserEnabled ?? false)
-      : params.current.cloudBrowserEnabled;
-    const requestedHostId = explicitHost
-      ? (params.body.computerUseHostId ?? null)
-      : params.current.computerUseHostId;
-    if (explicitCloudBrowser && cloudBrowserEnabled) {
-      return { computerUseHostId: null, cloudBrowserEnabled: true };
-    }
-    if (!requestedHostId) {
-      return { computerUseHostId: null, cloudBrowserEnabled };
-    }
-    // Installed iOS clients echo the thread's stored host on every send. An
-    // unchanged binding stays sticky instead of being looked up as a new
-    // selection, which Remote Devices rejects for direct hosts. Surface: old
-    // iOS app -> API. Remove the equality check once the iOS client-version
-    // floor excludes builds that echo the stored host.
-    if (!explicitHost || requestedHostId === params.current.computerUseHostId) {
-      return { computerUseHostId: requestedHostId, cloudBrowserEnabled: false };
-    }
-    const [host] = await db
-      .select({ id: computerUseHosts.id })
-      .from(computerUseHosts)
-      .where(
-        and(
-          eq(computerUseHosts.id, requestedHostId),
-          sql`NOT ${remoteDeviceMode(params)}`,
-          eq(computerUseHosts.orgId, params.orgId),
-          eq(computerUseHosts.userId, params.userId),
-          isNull(computerUseHosts.revokedAt),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!host) {
-      return notFound("Computer-use host not found");
-    }
-    return { computerUseHostId: host.id, cloudBrowserEnabled: false };
-  },
-);
 interface ExistingSendThread {
   readonly kind: "existing";
   readonly threadId: string;
   readonly runSettings: ThreadRunSettings;
-  readonly computerAccess: ThreadComputerAccess;
   readonly current: ThreadRunSettings &
-    ThreadComputerAccess &
     Pick<ExistingSendThreadRow, "frameworkSessionRunId">;
   /** The replaced model the input's captured successor rewrites. */
   readonly replacedModel?: string;
@@ -1134,7 +1060,6 @@ interface NewSendThread {
   readonly threadId: string;
   readonly clientThreadId: string | undefined;
   readonly runSettings: ThreadRunSettings;
-  readonly computerAccess: ThreadComputerAccess;
 }
 type SendThread = ExistingSendThread | NewSendThread;
 
@@ -1165,37 +1090,6 @@ function normalSendInputFacts(
       : {}),
   };
 }
-async function readCapturedComputerAccess(
-  captured: ReturnType<
-    typeof settleIncludingAbort<
-      ThreadComputerAccess | ReturnType<typeof notFound>
-    >
-  >,
-  signal: AbortSignal,
-) {
-  const result = await captured;
-  signal.throwIfAborted();
-  if (!result.ok) {
-    throw result.error;
-  }
-  return result.value;
-}
-
-/**
- * The speculative host lookup runs before the thread is read, so it cannot
- * recognize an echo of the stored binding. Drop it for that echo so the send
- * resolves against the thread. Remove with the echo fallback in
- * requestedThreadComputerAccess$.
- */
-function speculativeHostAccessFor(
-  current: ThreadComputerAccess,
-  body: NormalSendBody,
-  host: Parameters<typeof readCapturedComputerAccess>[0] | undefined,
-) {
-  return body.computerUseHostId === current.computerUseHostId
-    ? undefined
-    : host;
-}
 
 const resolveSendThread$ = command(
   async (
@@ -1210,7 +1104,6 @@ const resolveSendThread$ = command(
       };
       readonly orgPlanCapabilities: ExecutionOrgPlan | null | undefined;
       readonly modelBootstrap: ModelSelectionBootstrap;
-      readonly host?: Parameters<typeof readCapturedComputerAccess>[0];
       readonly context: AgentRunContextSignals;
     },
     signal: AbortSignal,
@@ -1232,22 +1125,10 @@ const resolveSendThread$ = command(
       if ("status" in runSettings) {
         return runSettings;
       }
-      const host = speculativeHostAccessFor(current, args.body, args.host);
-      const computerAccess = host
-        ? await readCapturedComputerAccess(host, signal)
-        : await set(
-            requestedThreadComputerAccess$,
-            { ...member, body: args.body, current },
-            signal,
-          );
-      if ("status" in computerAccess) {
-        return computerAccess;
-      }
       return {
         kind: "existing",
         threadId: args.existing.thread.id,
         runSettings,
-        computerAccess,
         current,
       };
     }
@@ -1272,8 +1153,6 @@ const resolveSendThread$ = command(
       modelSettings: modelSettingsSchema.parse(
         memberMetadata.preferences?.modelSettings ?? {},
       ),
-      cloudBrowserEnabled:
-        memberMetadata.preferences?.cloudBrowserEnabledByDefault ?? true,
     };
     const runSettings = requestedThreadRunSettings(args.catalog, args.body, {
       selectedModel: initialModel?.selectedModel ?? AUTO_SELECTED_MODEL,
@@ -1284,31 +1163,11 @@ const resolveSendThread$ = command(
     if ("status" in runSettings) {
       return runSettings;
     }
-    const computerAccess = args.host
-      ? await readCapturedComputerAccess(args.host, signal)
-      : await set(
-          requestedThreadComputerAccess$,
-          {
-            ...member,
-            body: args.body,
-            current: {
-              computerUseHostId: null,
-              cloudBrowserEnabled:
-                args.body.computerUseHostId === undefined &&
-                defaults.cloudBrowserEnabled,
-            },
-          },
-          signal,
-        );
-    if ("status" in computerAccess) {
-      return computerAccess;
-    }
     return {
       kind: "new",
       threadId: args.body.clientThreadId ?? args.context.chatThreadId,
       clientThreadId: args.body.clientThreadId,
       runSettings,
-      computerAccess,
     };
   },
 );
@@ -1350,17 +1209,6 @@ function withCapturedModelReplacement(
     },
   };
 }
-function existingSendAccessChanged(
-  thread: Extract<SendThread, { readonly kind: "existing" }>,
-): boolean {
-  return (
-    thread.computerAccess.computerUseHostId !==
-      thread.current.computerUseHostId ||
-    thread.computerAccess.cloudBrowserEnabled !==
-      thread.current.cloudBrowserEnabled
-  );
-}
-
 /**
  * Prepare the send's changed thread selections and their projection events.
  * A send without `model` that rewrites a replaced stored selection writes its
@@ -1375,7 +1223,7 @@ function existingSendThreadUpdatePlan(
   if (thread.kind === "new") {
     return null;
   }
-  const { runSettings, computerAccess, current } = thread;
+  const { runSettings, current } = thread;
   const selectedModel = runSettings.selectedModel;
   const codexServiceTier = runSettings.codexServiceTier;
   const patch = runSettings.modelSettingsPatch;
@@ -1384,8 +1232,7 @@ function existingSendThreadUpdatePlan(
     (patch !== undefined &&
       current.modelSettings[patch.model]?.effort !== patch.effort);
   const tierChanged = codexServiceTier !== current.codexServiceTier;
-  const accessChanged = existingSendAccessChanged(thread);
-  if (!modelChanged && !tierChanged && !accessChanged) {
+  if (!modelChanged && !tierChanged) {
     return null;
   }
   const updatedAt = nowDate();
@@ -1426,10 +1273,6 @@ function existingSendThreadUpdatePlan(
         }),
     ...(tierChanged ? { codexServiceTier } : {}),
   };
-  const accessEvents: Parameters<typeof chatThreadEventInsertSql>[0][] =
-    accessChanged
-      ? [{ ...event, kind: "computer_use_host_updated", ...computerAccess }]
-      : [];
   const replacedModel =
     args.body.model === undefined ? thread.replacedModel : undefined;
   if (replacedModel !== undefined) {
@@ -1439,18 +1282,17 @@ function existingSendThreadUpdatePlan(
         values: { ...modelValues, updatedAt },
         events: modelEvents,
       },
-      values: accessChanged ? { ...computerAccess, updatedAt } : null,
-      events: accessEvents,
+      values: null,
+      events: [],
     };
   }
   return {
     replacement: null,
     values: {
       ...modelValues,
-      ...(accessChanged ? computerAccess : {}),
       updatedAt,
     },
-    events: [...modelEvents, ...accessEvents],
+    events: modelEvents,
   };
 }
 /** Reject a server-owned Official Workflow claim that cannot be authoritative. */
@@ -1650,8 +1492,6 @@ function newSendThreadInsertPlan(args: NormalSendArgs, thread: NewSendThread) {
     selectedModel: thread.runSettings.selectedModel,
     codexServiceTier: thread.runSettings.codexServiceTier,
     modelSettings: thread.runSettings.modelSettings,
-    computerUseHostId: thread.computerAccess.computerUseHostId,
-    cloudBrowserEnabled: thread.computerAccess.cloudBrowserEnabled,
   });
 }
 
@@ -1806,10 +1646,7 @@ function normalSendCreatedListEvent(
   }
   const plan = newSendThreadInsertPlan(args, thread);
   const values = plan.values;
-  if (
-    values.modelSettings instanceof SQL ||
-    values.cloudBrowserEnabled instanceof SQL
-  ) {
+  if (values.modelSettings instanceof SQL) {
     throw new Error(
       "Normal chat input requires explicit prepared thread settings",
     );
@@ -1826,8 +1663,6 @@ function normalSendCreatedListEvent(
     selectedModel: values.selectedModel,
     modelSettings: modelSettingsSchema.parse(values.modelSettings),
     serviceTier: chatThreadServiceTierFromCodex(values.codexServiceTier),
-    computerUseHostId: values.computerUseHostId,
-    cloudBrowserEnabled: values.cloudBrowserEnabled,
   });
 }
 
@@ -2112,7 +1947,6 @@ function normalSendPreparedPublication(
   const contextType = prompt?.contextType;
   const enqueuedPreparation =
     thread.kind === "existing" &&
-    !existingSendAccessChanged(thread) &&
     target === null &&
     prompt !== undefined &&
     (contextType === "web" ||
@@ -2417,10 +2251,6 @@ const publishEnqueuedNormalSend$ = command(
       context,
       requestInput,
     } = input;
-    const hostChanged =
-      thread.kind === "existing" &&
-      thread.computerAccess.computerUseHostId !==
-        thread.current.computerUseHostId;
     const picked = await settle(
       set(
         pickEnqueuedChatThread$,
@@ -2431,9 +2261,6 @@ const publishEnqueuedNormalSend$ = command(
           ...(publishedLease ? { publishedLease } : {}),
           context,
           requestInput,
-          ...(hostChanged
-            ? { computerUseHostChangedForUserId: args.userId }
-            : {}),
         },
         signal,
       ),
@@ -2759,7 +2586,6 @@ interface NormalSendBootstrap {
     (typeof prepareNormalSendAuthorization$)["write"]
   >;
   readonly attachments?: NormalSendAttachmentPreparation;
-  readonly host?: Parameters<typeof readCapturedComputerAccess>[0];
   readonly revocation?: ReturnType<
     (typeof startNormalSendRevocation$)["write"]
   >;
@@ -2887,43 +2713,9 @@ const startNormalSendAttachmentPreparation$ = command(
   },
 );
 
-const startNormalSendHostAccess$ = command(
-  (
-    { set },
-    args: {
-      readonly auth: OrganizationAuthContext;
-      readonly body: NormalSendBody;
-    },
-    signal: AbortSignal,
-  ) => {
-    const { auth, body } = args;
-    if (!body.computerUseHostId || body.cloudBrowserEnabled === true) {
-      return undefined;
-    }
-    const host = settleIncludingAbort(() => {
-      return set(
-        requestedThreadComputerAccess$,
-        {
-          orgId: auth.orgId,
-          userId: auth.userId,
-          body,
-          current: {
-            computerUseHostId: null,
-            cloudBrowserEnabled: false,
-          },
-        },
-        signal,
-      );
-    });
-    waitUntil(host);
-    return host;
-  },
-);
-
 function mandatoryNormalSendEnqueueReads(args: {
   readonly concurrentEnqueueReads?: number;
   readonly hasAttachments: boolean;
-  readonly hasHostLookup: boolean;
   readonly sourceRunId?: string;
   readonly tokenType: OrganizationAuthContext["tokenType"];
 }): number {
@@ -2931,7 +2723,6 @@ function mandatoryNormalSendEnqueueReads(args: {
     1 +
     (args.concurrentEnqueueReads ?? 0) +
     (args.hasAttachments ? 1 : 0) +
-    (args.hasHostLookup ? 1 : 0) +
     (args.sourceRunId !== undefined || args.tokenType === "agent" ? 1 : 0)
   );
 }
@@ -3096,7 +2887,6 @@ const startNormalSendReads$ = command(
       { ...args, context, existingThread, chatRunSource },
       signal,
     );
-    const host = set(startNormalSendHostAccess$, { auth, body }, signal);
     const revocation =
       existingThread && body.revokesEventId
         ? set(
@@ -3122,7 +2912,6 @@ const startNormalSendReads$ = command(
         mandatoryEnqueueReads: mandatoryNormalSendEnqueueReads({
           concurrentEnqueueReads: args.concurrentEnqueueReads,
           hasAttachments: Boolean(attachmentPreparation.attachments),
-          hasHostLookup: Boolean(host),
           sourceRunId: body.sourceRunId,
           tokenType: auth.tokenType,
         }),
@@ -3135,7 +2924,6 @@ const startNormalSendReads$ = command(
       inputId,
       admitPrefetch,
       ...attachmentPreparation,
-      host,
       revocation,
     };
   },
@@ -3179,7 +2967,6 @@ const prepareNormalSendContext$ = command(
       admitPrefetch,
       authorize,
       attachments,
-      host,
       revocation,
     } = bootstrap;
     const args = request;
@@ -3207,7 +2994,6 @@ const prepareNormalSendContext$ = command(
       admitPrefetch,
       attachments: attachments?.result,
       revocation,
-      host,
     };
   },
 );
@@ -3435,7 +3221,6 @@ const prepareNormalSendPublicationInput$ = command(
               catalog,
               modelBootstrap,
               context,
-              host: prepared.host,
               existing: existing ? { thread: existing } : undefined,
             },
             signal,

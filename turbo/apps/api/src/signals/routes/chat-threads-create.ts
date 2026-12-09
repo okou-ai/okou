@@ -292,7 +292,6 @@ const createInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       eventId: body.data.eventId,
       selectedModel: pin.selectedModel,
       modelSettings: effort.modelSettings,
-      cloudBrowserEnabled: defaults.cloudBrowserEnabled,
       workspace: body.data.workspace,
       codexServiceTier,
       committedThread: await get(committedClientThread$),
@@ -358,14 +357,6 @@ const createWithProject$ = command(
     }
     if (isForeignKeyViolation(result.error, "chat_threads_project_owner_fk")) {
       return notFound("Project not found");
-    }
-    if (
-      isForeignKeyViolation(
-        result.error,
-        "chat_threads_workspace_connection_id_computer_use_hosts_id_fk",
-      )
-    ) {
-      return notFound("Desktop connection not found");
     }
     throw result.error;
   },

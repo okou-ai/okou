@@ -136,7 +136,7 @@ test("lets users attach a workspace on a new chat and sends it when creating the
   );
 });
 
-test("loads, updates via entered path, and removes workspace on an existing chat", async () => {
+test("reads workspace synchronously from thread metadata, updates via entered path, and removes it without calling workspace.get", async () => {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
       enabled: [FeatureSwitchKey.RemoteDevices],
@@ -151,9 +151,11 @@ test("loads, updates via entered path, and removes workspace on an existing chat
     connectionId,
     path: "~/Downloads/V60_Smooth90_ClearOpening",
   };
+  let workspaceGetCalled = false;
   const updates: unknown[] = [];
 
   context.mocks.api(chatThreadWorkspaceContract.get, ({ respond }) => {
+    workspaceGetCalled = true;
     return respond(200, { workspace: storedWorkspace });
   });
   context.mocks.api(chatThreadWorkspaceContract.update, ({ body, respond }) => {
@@ -164,6 +166,7 @@ test("loads, updates via entered path, and removes workspace on an existing chat
 
   installMessageExperienceChat({
     threadId: context.resourceId,
+    workspace: storedWorkspace,
     chatEvents: [
       {
         id: "m1",
@@ -180,6 +183,7 @@ test("loads, updates via entered path, and removes workspace on an existing chat
   click(
     await findFastControl("button", "Workspace: V60_Smooth90_ClearOpening"),
   );
+  expect(workspaceGetCalled).toBeFalsy();
   click(await findFastControl("button", "Change folder…"));
   click(await findFastControl("button", "Enter path"));
 
@@ -196,6 +200,7 @@ test("loads, updates via entered path, and removes workspace on an existing chat
   const clearedTrigger = await findFastControl("button", "Workspace");
   expect(clearedTrigger).toHaveTextContent("");
   expect(updates).toStrictEqual([{ connectionId, path: "~/code/okou" }, null]);
+  expect(workspaceGetCalled).toBeFalsy();
 });
 
 test("approves 1-hour device access, drills down and up through folders, and binds the selected folder", async () => {
@@ -361,7 +366,7 @@ test("shows update guidance when Desktop does not support folder browsing yet", 
   await expect(findFastControl("button", "Enter path")).resolves.toBeTruthy();
 });
 
-test("waits for optimistic thread creation to settle before reading thread workspace", async () => {
+test("shows optimistic workspace immediately on new thread creation without calling workspace.get", async () => {
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
       enabled: [FeatureSwitchKey.RemoteDevices],
@@ -369,13 +374,15 @@ test("waits for optimistic thread creation to settle before reading thread works
   });
   mockDesktopDirectory();
   context.mocks.api(chatThreadWorkspaceContract.recent, ({ respond }) => {
-    return respond(200, { workspaces: [] });
+    return respond(200, {
+      workspaces: [{ connectionId, path: "~/code/okou" }],
+    });
   });
   const stream = installChatListStream(context, { caseId: 371, snapshot: [] });
   const createStarted = context.mocks.deferred<{ id: string; event: string }>();
   const releaseCreate = context.mocks.deferred<void>();
   const createCompleted = context.mocks.deferred<void>();
-  let persistedThreadId: string | null = null;
+  let workspaceGetCalled = false;
 
   context.mocks.api(chatThreadsContract.create, async ({ body, respond }) => {
     if (!body.clientThreadId || !body.eventId) {
@@ -383,7 +390,6 @@ test("waits for optimistic thread creation to settle before reading thread works
     }
     createStarted.resolve({ id: body.clientThreadId, event: body.eventId });
     await releaseCreate.promise;
-    persistedThreadId = body.clientThreadId;
     createCompleted.resolve();
     return respond(201, {
       id: body.clientThreadId,
@@ -394,41 +400,43 @@ test("waits for optimistic thread creation to settle before reading thread works
     });
   });
 
-  context.mocks.api(chatThreadWorkspaceContract.get, ({ params, respond }) => {
-    if (params.id !== persistedThreadId) {
-      return respond(404, {
-        error: { code: "NOT_FOUND", message: "Chat thread not found" },
-      });
-    }
+  context.mocks.api(chatThreadWorkspaceContract.get, ({ respond }) => {
+    workspaceGetCalled = true;
     return respond(200, {
       workspace: { connectionId, path: "~/code/okou" },
     });
   });
 
   await setupPage({ context, path: "/" });
-  await findFastControl("button", "Workspace");
+  click(await findFastControl("button", "Workspace"));
+  click(await findFastControl("button", /Ethan's MacBook Air/));
+  click(await findFastControl("button", /okou/));
+  await findFastControl("button", "Workspace: okou");
 
   const editor = await screen.findByRole("textbox");
   await fillComposer(editor, "Hello from a brand new thread");
   click(await findFastControl("button", "Send"));
 
   const identity = await createStarted.promise;
+  releaseCreate.resolve();
+  await createCompleted.promise;
   await waitFor(() => {
     expect(window.location.pathname).toBe(`/chats/${identity.id}`);
   });
-  await findFastControl("button", "Workspace");
-  expect(screen.queryByText("Chat thread not found")).not.toBeInTheDocument();
+  // Workspace pill renders synchronously from optimistic thread meta before
+  // the canonical thread event arrives, without calling workspace.get.
+  await findFastControl("button", "Workspace: okou");
+  expect(workspaceGetCalled).toBeFalsy();
 
-  releaseCreate.resolve();
-  await createCompleted.promise;
   stream.setEvents([
     chatListEvent(371, 2, "created", identity.id, {
       id: identity.event,
       title: "Brand new thread",
+      workspace: { connectionId, path: "~/code/okou" },
     }),
   ]);
   context.mocks.ably.trigger("threadListChanged");
 
   await findFastControl("button", "Workspace: okou");
-  expect(screen.queryByText("Chat thread not found")).not.toBeInTheDocument();
+  expect(workspaceGetCalled).toBeFalsy();
 });

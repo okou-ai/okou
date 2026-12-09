@@ -4,7 +4,6 @@ import { Readable } from "node:stream";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import {
   chatThreadByIdContract,
-  chatThreadComputerUseHostContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
@@ -23,7 +22,6 @@ import { mockEnv } from "../../../lib/env";
 import { mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { browserRoutes } from "../browser";
-import { chatThreadComputerUseHostRoutes } from "../chat-threads-computer-use-host";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { chatThreadDeleteRoutes } from "../chat-threads-delete";
 import { webFileUrlRoutes } from "../web-file-url";
@@ -122,50 +120,22 @@ function installProvider() {
   return provider;
 }
 
-async function noRunThread(cloudBrowserEnabled: boolean) {
+async function noRunThread() {
   const created = await accept(
     setupApp({ context, routes: chatThreadCreateRoutes })(
       chatThreadsContract,
     ).create({ headers, body: {} }),
     [201],
   );
-  // A new chat inherits the member's default cloud Browser authorization.
-  if (!cloudBrowserEnabled) {
-    await accept(
-      setupApp({ context, routes: chatThreadComputerUseHostRoutes })(
-        chatThreadComputerUseHostContract,
-      ).update({
-        headers,
-        params: { id: created.body.id },
-        body: { computerUseHostId: null, cloudBrowserEnabled: false },
-      }),
-      [204],
-    );
-  }
   return created.body.id;
 }
 
 describe("chat-owned Browser context", () => {
-  it("browser-context-002 a no-Run chat without cloud Browser authorization cannot open a Browser", async () => {
-    const provider = installProvider();
-    signIn(await member());
-    const threadId = await noRunThread(false);
-
-    const response = await accept(
-      browser().open({ headers, params: { threadId }, body: {} }),
-      [403],
-    );
-
-    expect(response.body.error.code).toBe("BROWSER_AUTHORIZATION_REQUIRED");
-    expect(provider.createdIds).toStrictEqual([]);
-    expect(provider.sessionRequests).toStrictEqual([]);
-  });
-
   async function ownerWithOpenedBrowser() {
     const provider = installProvider();
     const owner = await member();
     signIn(owner);
-    const threadId = await noRunThread(true);
+    const threadId = await noRunThread();
     await accept(
       browser().open({ headers, params: { threadId }, body: {} }),
       [200],
@@ -298,8 +268,8 @@ describe("chat-owned Browser context", () => {
     const owner = await member();
     signIn(owner);
     const [threadA, threadB] = await Promise.all([
-      noRunThread(true),
-      noRunThread(true),
+      noRunThread(),
+      noRunThread(),
     ]);
     const openedA = await accept(
       browser().open({ headers, params: { threadId: threadA }, body: {} }),
@@ -468,8 +438,8 @@ describe("chat-owned Browser context", () => {
     const provider = installProvider();
     signIn(await member());
     const [threadA, threadB] = await Promise.all([
-      noRunThread(true),
-      noRunThread(true),
+      noRunThread(),
+      noRunThread(),
     ]);
     await accept(
       browser().open({ headers, params: { threadId: threadA }, body: {} }),
@@ -516,8 +486,8 @@ describe("chat-owned Browser context", () => {
     const provider = installProvider();
     signIn(await member());
     const [threadA, threadB] = await Promise.all([
-      noRunThread(true),
-      noRunThread(true),
+      noRunThread(),
+      noRunThread(),
     ]);
     const openedA = await accept(
       browser().open({ headers, params: { threadId: threadA }, body: {} }),
@@ -597,8 +567,8 @@ describe("chat-owned Browser context", () => {
     signIn(await member());
 
     const [threadA, threadB] = await Promise.all([
-      noRunThread(true),
-      noRunThread(true),
+      noRunThread(),
+      noRunThread(),
     ]);
     const openedA = await accept(
       browser().open({ headers, params: { threadId: threadA }, body: {} }),
@@ -667,7 +637,7 @@ describe("chat-owned Browser context", () => {
     server.use(...provider.handlers);
     signIn(await member());
 
-    const threadId = await noRunThread(true);
+    const threadId = await noRunThread();
     const opened = await accept(
       browser().open({ headers, params: { threadId }, body: {} }),
       [200],

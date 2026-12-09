@@ -76,7 +76,6 @@ import {
 } from "@okouai/ui/components/ui/dialog";
 import {
   Popover,
-  PopoverClose,
   PopoverContent,
   PopoverTrigger,
 } from "@okouai/ui/components/ui/popover";
@@ -102,11 +101,9 @@ import {
   AudioLines,
   Bolt,
   Download,
-  Globe,
   Image as ImageIcon,
   Loader2,
   Mic,
-  Monitor,
   Paperclip,
   Plug,
   Plus,
@@ -141,11 +138,7 @@ import type {
   ComposerPrimaryAction,
   ComposerSignals,
 } from "../../signals/okou-page/composer-signals.ts";
-import {
-  OKOU_DESKTOP_DOWNLOAD_URL,
-  selectedComputerUseHostId,
-  visibleComputerUseHosts,
-} from "../../signals/okou-page/computer-use-hosts.ts";
+import { OKOU_DESKTOP_DOWNLOAD_URL } from "../../signals/okou-page/computer-use-hosts.ts";
 import { resolveDefaultModelSelection } from "../../signals/okou-page/model-default-selection.ts";
 import { preferredChatReasoningEffort } from "../../signals/okou-page/model-reasoning-effort.ts";
 import {
@@ -165,18 +158,16 @@ import type { ComposerTemplateAttachment } from "../../signals/okou-page/tiptap-
 import { shouldUseUserMessage } from "../../signals/okou-page/user-message-document-codec.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { pastedTextFile$ } from "../../signals/pasted-text.ts";
-import { nameCollator$ } from "../../signals/locale-formatters.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { sendMode$ } from "../../signals/send-mode.ts";
 import { openSkillImportDialog$ } from "../../signals/skill-import/skill-import-dialog.ts";
-import { Reason, detach, onDomEventFn } from "../../signals/utils.ts";
+import { Reason, detach } from "../../signals/utils.ts";
 import { audioInputAvailable$ } from "../../signals/voice-io/voice-io-stt.ts";
 import { IconTooltipButton } from "../components/icon-tooltip.tsx";
 import {
   SubscriptionLinkingComposerMenu,
   useSubscriptionLinkingAvailable,
 } from "./subscription-linking.tsx";
-import { LoadingSwitch } from "../components/loading-switch.tsx";
 import {
   ATTACHMENT_REMOVE_BADGE_CLASS,
   AttachmentChips,
@@ -257,28 +248,8 @@ interface ChatComposerProps {
   readonly discovery?: ReactNode;
 }
 
-interface ComposerComputerUseHost {
-  id: string;
-  hostName: string;
-  displayName: string;
-  status: "online" | "offline";
-}
-
 interface ComposerTemplateSelection {
   readonly onChange: (value: GenerationTemplateRequest) => void;
-}
-
-interface ComposerComputerUse {
-  readonly hosts: readonly ComposerComputerUseHost[];
-  readonly loading: boolean;
-  readonly failed: boolean;
-  readonly cloudBrowserAvailable: boolean;
-  readonly selectedHostId: string | null;
-  readonly onChange: (hostId: string | null) => void;
-  readonly cloudBrowserEnabled: boolean;
-  readonly cloudBrowserLoading: boolean;
-  readonly onCloudBrowserChange: (enabled: boolean) => void;
-  readonly downloadUrl: string;
 }
 
 interface ComposerSubmitBlocker {
@@ -2028,184 +1999,19 @@ function ComposerTemplatePreviewSlot({
   return <MountedComposerTemplatePreviewSlot signals={signals} />;
 }
 
-function ComposerCloudBrowserToggle({
-  computerUse,
-}: {
-  readonly computerUse: ComposerComputerUse;
-}) {
-  const { t } = useTranslation();
-  return (
-    <label className="flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-state-hover">
-      <span className="flex h-4 w-4 shrink-0 items-center justify-center text-muted-foreground">
-        <Globe size={16} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm text-foreground">
-          {t(($) => {
-            return $.chat.computerUse.cloudBrowser;
-          })}
-        </span>
-      </span>
-      <span className="flex shrink-0 items-center">
-        <LoadingSwitch
-          checked={computerUse.cloudBrowserEnabled}
-          disabled={!computerUse.cloudBrowserAvailable}
-          onCheckedChange={onDomEventFn((enabled) => {
-            computerUse.onCloudBrowserChange(enabled);
-          })}
-          loading={computerUse.cloudBrowserLoading}
-          size="sm"
-        />
-      </span>
-    </label>
-  );
-}
-
-function ComputerUseConnectorMenuSection({
-  computerUse,
-  onOpenDownloadDialog,
-  remoteAccess,
-}: {
-  computerUse: ComposerComputerUse;
-  onOpenDownloadDialog: () => void;
-  remoteAccess?: ReactNode;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="shrink-0 border-t border-border/50 bg-gray-50 p-1 dark:bg-gray-100">
-      <ComposerCloudBrowserToggle computerUse={computerUse} />
-      {remoteAccess}
-      <div className="mx-2 my-1 border-t border-border/50" />
-      <div className="px-2 pb-1 pt-1 text-xs text-muted-foreground">
-        {t(($) => {
-          return $.chat.computerUse.yourComputer;
-        })}
-      </div>
-      {computerUse.failed ? (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-2 p-2 text-sm text-destructive"
-        >
-          <span>
-            {t(($) => {
-              return $.chat.remoteAccess.loadFailed;
-            })}
-          </span>
-        </div>
-      ) : computerUse.loading ? (
-        <div className="flex flex-col animate-pulse">
-          {Array.from({ length: 2 }, (_, i) => {
-            return (
-              <div key={i} className="flex items-center gap-2 px-2 py-1.5">
-                <span className="h-4 w-4 shrink-0 rounded bg-muted/50" />
-                <span className="h-3.5 w-24 rounded bg-muted/50 flex-1" />
-                <span className="h-3 w-6 rounded-full bg-muted/50" />
-              </div>
-            );
-          })}
-        </div>
-      ) : computerUse.hosts.length > 0 ? (
-        <div
-          className="flex max-h-[96px] flex-col overflow-y-auto"
-          role="group"
-          aria-label={t(($) => {
-            return $.chat.computerUse.hosts;
-          })}
-        >
-          {computerUse.hosts.map((host) => {
-            const checked = computerUse.selectedHostId === host.id;
-            return (
-              <label
-                key={host.id}
-                className="flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-state-hover"
-              >
-                <span className="flex h-4 w-4 shrink-0 items-center justify-center text-muted-foreground">
-                  <Monitor size={16} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm text-foreground">
-                    <span>{host.displayName}</span>
-                  </span>
-                  {host.status === "offline" && (
-                    <span className="block text-[11px] leading-3 text-muted-foreground">
-                      {t(($) => {
-                        return $.chat.computerUse.offline;
-                      })}
-                    </span>
-                  )}
-                </span>
-                <span className="flex shrink-0 items-center">
-                  <LoadingSwitch
-                    checked={checked}
-                    onCheckedChange={onDomEventFn((nextChecked) => {
-                      computerUse.onChange(nextChecked ? host.id : null);
-                    })}
-                    loading={false}
-                    size="sm"
-                  />
-                </span>
-              </label>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground">
-          <Monitor size={16} className="shrink-0" />
-          {t(($) => {
-            return $.chat.computerUse.noOnlineComputers;
-          })}
-        </div>
-      )}
-      <PopoverClose
-        render={
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground transition-colors hover:bg-state-hover"
-            onClick={onOpenDownloadDialog}
-          >
-            <Plug size={16} className="shrink-0" />
-            {t(($) => {
-              return $.chat.computerUse.connectMyComputer;
-            })}
-          </button>
-        }
-      />
-    </div>
-  );
-}
-
-function ComposerRemoteAccessMenu({
-  signals,
-  computerUse,
-  onOpenDownloadDialog,
-}: {
-  signals: ComposerSignals;
-  computerUse: ComposerComputerUse | undefined;
-  onOpenDownloadDialog: () => void;
-}) {
+function ComposerRemoteAccessMenu({ signals }: { signals: ComposerSignals }) {
   const openRemoteAccessDialog = useSet(
     signals.connector.openRemoteAccessDialog$,
   );
-  const remoteAccess = (
-    <ThreadRemoteAccessSection
-      threadId={signals.threadId}
-      remoteAccess$={signals.remoteAccess$}
-      defaults$={signals.connector.resources.remoteHostDefaults$}
-      pendingRemoteAccess={signals.pendingRemoteAccess}
-      onOpen={openRemoteAccessDialog}
-    />
-  );
   return (
     <>
-      {computerUse ? (
-        <ComputerUseConnectorMenuSection
-          computerUse={computerUse}
-          onOpenDownloadDialog={onOpenDownloadDialog}
-          remoteAccess={remoteAccess}
-        />
-      ) : (
-        remoteAccess
-      )}
+      <ThreadRemoteAccessSection
+        threadId={signals.threadId}
+        remoteAccess$={signals.remoteAccess$}
+        defaults$={signals.connector.resources.remoteHostDefaults$}
+        pendingRemoteAccess={signals.pendingRemoteAccess}
+        onOpen={openRemoteAccessDialog}
+      />
       <PhoneUseConnectorMenuSection signals={signals.connector} />
     </>
   );
@@ -2291,9 +2097,6 @@ function ConnectorsPopoverButton({
             deviceMode={deviceMode}
             signals={signals}
             onOpenAddDialog={onOpenAddDialog}
-            onOpenDownloadDialog={() => {
-              setDownloadDialogOpen(true);
-            }}
           />
         )}
       </PopoverContent>
@@ -2313,23 +2116,15 @@ function ChatConnectorsPopoverBody({
   signals,
   deviceMode,
   onOpenAddDialog,
-  onOpenDownloadDialog,
 }: {
   signals: ComposerSignals;
   deviceMode: boolean;
   onOpenAddDialog: () => void;
-  onOpenDownloadDialog: () => void;
 }) {
-  const computerUse = useComposerComputerUse(signals);
   if (deviceMode) {
     return (
       <ComposerRemoteDevicesMenu
         signals={signals}
-        cloudBrowser={
-          computerUse && (
-            <ComposerCloudBrowserToggle computerUse={computerUse} />
-          )
-        }
         onOpenAddDialog={onOpenAddDialog}
       />
     );
@@ -2338,13 +2133,7 @@ function ChatConnectorsPopoverBody({
     <ChatConnectorMenu
       signals={signals}
       onOpenAddDialog={onOpenAddDialog}
-      footer={
-        <ComposerRemoteAccessMenu
-          signals={signals}
-          computerUse={computerUse}
-          onOpenDownloadDialog={onOpenDownloadDialog}
-        />
-      }
+      footer={<ComposerRemoteAccessMenu signals={signals} />}
     />
   );
 }
@@ -3880,72 +3669,6 @@ function ComposerConnectorConnectDialogs({
       ) : null}
     </>
   );
-}
-
-function useComposerComputerUse(signals: ComposerSignals): ComposerComputerUse {
-  const collator = useGet(nameCollator$);
-  const storedComputerUseHostId = useGet(signals.computer.computerUseHostId$);
-  const cloudBrowserState = useLastLoadable(
-    signals.computer.cloudBrowserEnabled$,
-  );
-  const lastCloudBrowserEnabled = useLastResolved(
-    signals.computer.cloudBrowserEnabled$,
-  );
-  const cloudBrowserEnabled =
-    cloudBrowserState.state === "hasData"
-      ? cloudBrowserState.data
-      : lastCloudBrowserEnabled;
-  const setComputerUseHostId = useSet(signals.computer.setComputerUseHostId$);
-  const setCloudBrowserEnabled = useSet(
-    signals.computer.setCloudBrowserEnabled$,
-  );
-  const computerUseHostsState = useLoadable(
-    signals.connector.resources.remotes$,
-  );
-  const computerUseHosts =
-    computerUseHostsState.state === "hasData"
-      ? computerUseHostsState.data.computerUseHosts
-      : [];
-  const resolvedComputerUseHostId = selectedComputerUseHostId(
-    computerUseHosts,
-    storedComputerUseHostId,
-  );
-  const composerPageSignal = useGet(pageSignal$);
-  return {
-    hosts: visibleComputerUseHosts(
-      computerUseHosts,
-      resolvedComputerUseHostId,
-      collator,
-    ),
-    loading:
-      computerUseHostsState.state === "loading" &&
-      computerUseHosts.length === 0,
-    selectedHostId: resolvedComputerUseHostId,
-    onChange: (hostId) => {
-      detach(
-        setComputerUseHostId(hostId, composerPageSignal),
-        Reason.DomCallback,
-      );
-    },
-    failed: computerUseHostsState.state === "hasError",
-    cloudBrowserAvailable:
-      computerUseHostsState.state === "hasData" &&
-      computerUseHostsState.data.cloudBrowserAvailable,
-    cloudBrowserEnabled:
-      cloudBrowserEnabled ??
-      (computerUseHostsState.state === "hasData" &&
-        computerUseHostsState.data.cloudBrowserEnabledByDefault),
-    cloudBrowserLoading:
-      cloudBrowserState.state === "loading" &&
-      lastCloudBrowserEnabled === undefined,
-    onCloudBrowserChange: (enabled) => {
-      detach(
-        setCloudBrowserEnabled(enabled, composerPageSignal),
-        Reason.DomCallback,
-      );
-    },
-    downloadUrl: OKOU_DESKTOP_DOWNLOAD_URL,
-  };
 }
 
 function composerDirectoryBrowseData(

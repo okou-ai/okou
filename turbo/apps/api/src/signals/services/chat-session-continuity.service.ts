@@ -24,7 +24,6 @@ export interface ChatThreadContinuation {
     /** Captured before this Run's first claim advances the Thread to itself. */
     readonly finalizingSourceRunId: string | null;
   };
-  readonly cloudBrowserEnabled: boolean;
   readonly nativeContinuation: NativeContinuation;
   readonly executionSnapshot: ChatThreadExecutionSnapshot;
 }
@@ -65,7 +64,6 @@ export function resolveChatThreadContinuation(
       frameworkSessionId: thread.frameworkSessionId,
       frameworkSessionRunId: thread.frameworkSessionRunId,
     },
-    cloudBrowserEnabled: thread.cloudBrowserEnabled,
     nativeContinuation,
     executionSnapshot: { nativeContinuation },
   };

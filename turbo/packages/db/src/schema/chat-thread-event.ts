@@ -3,6 +3,7 @@ import type {
   ModelSettings,
   ModelSettingsPatch,
 } from "@okouai/db/jsonb-contracts/chat-model-settings";
+import type { ChatThreadWorkspaceColumn } from "@okouai/db/jsonb-contracts/chat-thread";
 import {
   bigint,
   boolean,
@@ -35,6 +36,7 @@ export const chatThreadEventKind = pgEnum("chat_thread_event_kind", [
   "unarchived",
   "project_updated",
   "agent_reassigned",
+  "workspace_updated",
 ]);
 
 export type ChatThreadEventKind =
@@ -87,6 +89,8 @@ export const chatThreadEvents = pgTable(
     serviceTier: varchar("service_tier", {
       length: 20,
     }).$type<ChatThreadServiceTier | "ultrafast">(),
+    /** Desktop workspace metadata for created and workspace_updated events. */
+    workspace: jsonb("workspace").$type<ChatThreadWorkspaceColumn>(),
     computerUseHostId: uuid("computer_use_host_id"),
     cloudBrowserEnabled: boolean("cloud_browser_enabled")
       .default(false)
@@ -104,6 +108,10 @@ export const chatThreadEvents = pgTable(
       check(
         "chat_thread_events_selected_model_check",
         sql`${table.selectedModel} IS NULL OR char_length(${table.selectedModel}) > 0`,
+      ),
+      check(
+        "chat_thread_events_workspace_check",
+        sql`${table.workspace} IS NULL OR (jsonb_typeof(${table.workspace}) = 'object' AND jsonb_typeof(${table.workspace} -> 'connectionId') = 'string' AND jsonb_typeof(${table.workspace} -> 'path') = 'string' AND char_length(${table.workspace} ->> 'path') > 0)`,
       ),
       check(
         "chat_thread_events_computer_access_check",

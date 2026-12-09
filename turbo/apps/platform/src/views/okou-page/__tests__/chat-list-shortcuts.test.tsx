@@ -59,6 +59,7 @@ async function openHistory(path: string, hideEmptyForYou = false) {
       serviceTier: null,
       modelSettings: {},
       muted: false,
+      workspace: row.workspace ?? null,
       computerUseHostId: null,
       cloudBrowserEnabled: false,
     });

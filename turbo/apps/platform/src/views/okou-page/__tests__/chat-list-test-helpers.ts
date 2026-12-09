@@ -208,6 +208,7 @@ export function installActiveChatBoundaries(
       pinnedAt: thread.pinnedAt,
       archived: thread.archived,
       muted: thread.muted ?? false,
+      workspace: thread.workspace ?? null,
       computerUseHostId: thread.computerUseHostId ?? null,
       cloudBrowserEnabled: thread.cloudBrowserEnabled ?? false,
     });

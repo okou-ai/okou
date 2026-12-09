@@ -43,6 +43,7 @@ function initialMetadata() {
     archived: false,
     hidden: false,
     muted: false,
+    workspace: null,
     computerUseHostId: null,
     cloudBrowserEnabled: true,
   };

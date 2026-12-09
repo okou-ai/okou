@@ -30,7 +30,6 @@ export interface WorkflowThreadPreparation {
   readonly initialModel: DefaultModelFirstPin;
   readonly title: string;
   readonly modelSettings: ModelSettings;
-  readonly cloudBrowserEnabled: boolean;
 }
 
 export const prepareWorkflowUserAutomationThread$ = command(
@@ -61,7 +60,6 @@ export const prepareWorkflowUserAutomationThread$ = command(
       db
         .select({
           modelSettings: orgMembersMetadata.modelSettings,
-          cloudBrowserEnabled: orgMembersMetadata.cloudBrowserEnabledByDefault,
         })
         .from(orgMembersMetadata)
         .where(
@@ -91,7 +89,6 @@ export const prepareWorkflowUserAutomationThread$ = command(
       hidden: false,
       initialModel,
       modelSettings: modelSettingsSchema.parse(member?.modelSettings ?? {}),
-      cloudBrowserEnabled: member?.cloudBrowserEnabled ?? true,
     };
   },
 );
@@ -149,7 +146,6 @@ export function preparedWorkflowThreadValues(
     selectedModel: pin.selectedModel,
     codexServiceTier: pin.serviceTier === "priority" ? ("fast" as const) : null,
     modelSettings: explicitModelSettings(preparation.modelSettings),
-    cloudBrowserEnabled: preparation.cloudBrowserEnabled,
     lastMessageAt: args.currentTime,
     createdAt: args.currentTime,
     updatedAt: args.currentTime,
@@ -236,7 +232,6 @@ export const ensureWorkflowUserAutomationThread$ = command(
         title: values.title,
         selectedModel: values.selectedModel,
         modelSettings: values.modelSettings,
-        cloudBrowserEnabled: values.cloudBrowserEnabled,
         serviceTier: chatThreadServiceTierFromCodex(values.codexServiceTier),
         createdAt: values.createdAt,
       },

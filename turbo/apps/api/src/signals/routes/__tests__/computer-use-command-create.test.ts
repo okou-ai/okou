@@ -345,19 +345,46 @@ describe("Computer Use command creation", () => {
           orgId: agentOrgId,
           orgRole: agentActor.orgRole,
         },
-        { [FeatureSwitchKey.RemoteDevices]: false },
+        { [FeatureSwitchKey.RemoteDevices]: true },
       );
 
       const agentHost = await computerUse.startComputerUseHost(agentActor);
-      const boundRun = await launchComputerUseRun(
+      const boundRun = await launchComputerUseRun(context, agentActor);
+
+      const deniedByDevicePolicy =
+        await computerUse.requestCreateComputerUseWriteCommand(
+          { bearer: boundRun.token },
+          [404],
+          {
+            kind: "app.open",
+            hostId: agentHost.hostId,
+            app: "Safari",
+            timeoutMs: 12_002,
+          },
+        );
+      if (!("error" in deniedByDevicePolicy.body)) {
+        throw new Error("Expected denied device policy error");
+      }
+      expect(deniedByDevicePolicy.body.error.message).toBe(
+        "No linked computer-use host found",
+      );
+
+      const device = await findDesktopDevice(
         context,
         agentActor,
         agentHost.hostId,
       );
+      expect(device).toMatchObject({ accessAllowed: false });
+      await setDeviceAccess(context, agentActor, device.id, { mode: "always" });
 
       const created = await computerUse.createComputerUseWriteCommand(
         { bearer: boundRun.token },
-        { kind: "app.open", app: "Safari", timeoutMs: 12_002 },
+        {
+          kind: "app.open",
+          hostId: agentHost.hostId,
+          app: "Safari",
+          timeoutMs: 12_002,
+        },
       );
       expect(created).toStrictEqual({
         commandId: expect.any(String),
@@ -407,64 +434,6 @@ describe("Computer Use command creation", () => {
           event: "completed",
         }),
       ]);
-
-      await updateFeatureSwitchesForUser(
-        context,
-        {
-          userId: agentActor.userId,
-          orgId: agentOrgId,
-          orgRole: agentActor.orgRole,
-        },
-        { [FeatureSwitchKey.RemoteDevices]: true },
-      );
-
-      const deniedByDevicePolicy =
-        await computerUse.requestCreateComputerUseWriteCommand(
-          { bearer: boundRun.token },
-          [404],
-          { kind: "app.open", app: "Safari", timeoutMs: 12_002 },
-        );
-      if (!("error" in deniedByDevicePolicy.body)) {
-        throw new Error("Expected denied device policy error");
-      }
-      expect(deniedByDevicePolicy.body.error.message).toBe(
-        "No linked computer-use host found",
-      );
-
-      const device = await findDesktopDevice(
-        context,
-        agentActor,
-        agentHost.hostId,
-      );
-      expect(device).toMatchObject({ accessAllowed: false });
-      await setDeviceAccess(context, agentActor, device.id, { mode: "always" });
-
-      const admittedAfterGrant =
-        await computerUse.createComputerUseWriteCommand(
-          { bearer: boundRun.token },
-          { kind: "app.open", app: "Safari", timeoutMs: 12_002 },
-        );
-      expect(admittedAfterGrant).toStrictEqual({
-        commandId: expect.any(String),
-        status: "queued",
-      });
-      const reclaimed = await computerUse.claimNextComputerUseCommand(
-        agentHost.connection,
-      );
-      expect(reclaimed).toMatchObject({
-        status: "command",
-        command: {
-          id: admittedAfterGrant.commandId,
-          hostId: agentHost.hostId,
-          kind: "app.open",
-          payload: { app: "Safari" },
-          timeoutMs: 12_002,
-        },
-      });
-      await computerUse.completeComputerUseCommand(
-        agentHost.connection,
-        admittedAfterGrant.commandId,
-      );
     },
   );
 

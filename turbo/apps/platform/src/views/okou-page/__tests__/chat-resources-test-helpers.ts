@@ -170,6 +170,7 @@ export async function setupOverflowResources(
       pinnedAt: null,
       archived: false,
       muted: false,
+      workspace: null,
       computerUseHostId: null,
       cloudBrowserEnabled: false,
     });

@@ -27,21 +27,18 @@ import {
 import {
   chatThreadByIdContract,
   chatThreadConnectorSelectionContract,
-  chatThreadComputerUseHostContract,
   chatThreadMetadataContract,
   chatThreadModelSelectionContract,
   chatThreadRenameContract,
   chatSearchContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { chatThreadRoutes } from "../chat-threads";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createRouteMocks } from "./helpers/route-test";
 import {
@@ -57,7 +54,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { countPublishedTo } from "./helpers/realtime-publications";
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
@@ -319,56 +315,6 @@ describe("CHAT-01 thread detail, create, and delete cascades", () => {
     });
   });
 
-  it("chat-threads.bdd-013 updates the Computer Use host binding on a chat thread", async () => {
-    const bdd = createBddApi(context);
-    const member = bdd.user();
-    const peer = bdd.user({ orgId: member.orgId, orgRole: "org:member" });
-    if (!member.orgId) {
-      throw new Error("Expected an organization member");
-    }
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: member.userId, orgId: member.orgId, orgRole: member.orgRole },
-      { [FeatureSwitchKey.RemoteDevices]: false },
-    );
-    await updateFeatureSwitchesForUser(
-      context,
-      { userId: peer.userId, orgId: member.orgId, orgRole: peer.orgRole },
-      { [FeatureSwitchKey.RemoteDevices]: false },
-    );
-    const created = await createThread(member);
-    const host =
-      await createComputerUseBddApi(context).startComputerUseHost(member);
-    function bind(actor: ApiTestUser, id: string, hostId: string | null) {
-      return app(actor)(chatThreadComputerUseHostContract).update({
-        headers,
-        params: { id },
-        body: { computerUseHostId: hostId },
-      });
-    }
-    await accept(bind(member, created.id, host.hostId), [204]);
-    const unknownHost = await accept(
-      bind(member, created.id, randomUUID()),
-      [404],
-    );
-    expect(unknownHost.body.error.message).toBe("Computer-use host not found");
-    const byPeer = await accept(bind(peer, created.id, host.hostId), [404]);
-    expect(byPeer.body.error.message).toBe("Chat thread not found");
-    await accept(bind(member, created.id, null), [204]);
-    const unknownThread = await accept(bind(member, randomUUID(), null), [404]);
-    expect(unknownThread.body.error.message).toBe("Chat thread not found");
-
-    const page = await events(member);
-    expect(
-      page.events
-        .filter((event) => {
-          return event.kind === "computer_use_host_updated";
-        })
-        .map((event) => {
-          return event.computerUseHostId;
-        }),
-    ).toStrictEqual([host.hostId, null]);
-  });
   it("chat-threads.bdd-011 stores canonical Auto intent for limited-free-1 workspaces", async () => {
     const member = createBddApi(context).user();
     const orgId = member.orgId ?? "";

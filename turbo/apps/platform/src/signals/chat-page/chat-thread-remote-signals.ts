@@ -8,7 +8,6 @@ import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime"
 import {
   chatThreadByIdContract,
   chatThreadDraftContract,
-  chatThreadComputerUseHostContract,
   chatThreadModelSelectionContract,
 } from "@okouai/api-contracts/client/chat-threads";
 import type {
@@ -70,12 +69,6 @@ interface PatchDraftArgs {
 interface PatchModelSelectionArgs {
   readonly threadId: string;
   readonly modelSelection: ModelProviderSelection | null;
-}
-
-interface PatchComputerUseHostArgs {
-  readonly threadId: string;
-  readonly computerUseHostId: string | null;
-  readonly cloudBrowserEnabled: boolean;
 }
 
 interface SubscribeRealtimeArgs {
@@ -199,39 +192,6 @@ export const patchChatThreadModelSelection$ = command(
           eventId: modelSelectionEventId,
           serviceTierEventId,
         },
-        fetchOptions: { signal },
-      }),
-      [204],
-    );
-  },
-);
-
-export const patchChatThreadComputerUseHost$ = command(
-  async (
-    { get, set },
-    {
-      threadId,
-      computerUseHostId,
-      cloudBrowserEnabled,
-    }: PatchComputerUseHostArgs,
-    signal: AbortSignal,
-  ) => {
-    const eventId = crypto.randomUUID();
-    const threadMeta = get(chatThreadMetaMap$).get(threadId);
-    if (threadMeta) {
-      set(registerOptimisticChatThreadEvent$, {
-        id: eventId,
-        kind: "computer_use_host_updated",
-        chatThreadId: threadId,
-        computerUseHostId,
-        cloudBrowserEnabled,
-      });
-    }
-    const client = get(apiClient$)(chatThreadComputerUseHostContract);
-    await accept(
-      client.update({
-        params: { id: threadId },
-        body: { computerUseHostId, cloudBrowserEnabled, eventId },
         fetchOptions: { signal },
       }),
       [204],

@@ -1,6 +1,7 @@
 import type {
   ChatThreadSnapshotProjection,
   ChatThreadEvent,
+  ChatThreadWorkspace,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { withModelReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
@@ -8,13 +9,16 @@ import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reason
 type WithoutSequence<T> = T extends unknown ? Omit<T, "seqId"> : never;
 export type ReplayChatThreadEvent = WithoutSequence<ChatThreadEvent>;
 
-export interface EventDrivenChatThread extends ChatThreadSnapshotProjection {
+export interface EventDrivenChatThread extends Omit<
+  ChatThreadSnapshotProjection,
+  "computerUseHostId" | "cloudBrowserEnabled" | "workspace"
+> {
   readonly projectId: string | null;
   readonly sortAt: string;
   readonly archived: boolean;
   readonly muted: boolean;
   readonly hidden: boolean;
-  readonly cloudBrowserEnabled: boolean;
+  readonly workspace: ChatThreadWorkspace | null;
   readonly modelSettings: ModelSettings;
 }
 
@@ -42,7 +46,6 @@ function isDeferrableUpdate(kind: ReplayChatThreadEvent["kind"]): boolean {
   return (
     kind === "model_selection_updated" ||
     kind === "service_tier_updated" ||
-    kind === "computer_use_host_updated" ||
     kind === "project_updated"
   );
 }
@@ -89,12 +92,6 @@ function updatedThreadFields(
   if (event.kind === "service_tier_updated") {
     return { serviceTier: event.serviceTier };
   }
-  if (event.kind === "computer_use_host_updated") {
-    return {
-      computerUseHostId: event.computerUseHostId,
-      cloudBrowserEnabled: event.cloudBrowserEnabled ?? false,
-    };
-  }
   return null;
 }
 
@@ -104,6 +101,9 @@ function metadataTouchFields(
 ): Partial<EventDrivenChatThread> | null {
   if (event.kind !== "sort_touched") {
     return null;
+  }
+  if (event.workspace !== undefined) {
+    return { workspace: event.workspace };
   }
   if (event.hidden !== undefined) {
     return { hidden: event.hidden };
@@ -138,8 +138,7 @@ function applyEvent(
       selectedModel: event.selectedModel,
       modelSettings: event.modelSettings ?? {},
       serviceTier: event.serviceTier,
-      computerUseHostId: event.computerUseHostId,
-      cloudBrowserEnabled: event.cloudBrowserEnabled ?? false,
+      workspace: event.workspace ?? null,
     });
     const pendingUpdates = pendingThreadUpdates.get(event.chatThreadId) ?? [];
     pendingThreadUpdates.delete(event.chatThreadId);
@@ -153,6 +152,10 @@ function applyEvent(
 
   if (event.kind === "deleted") {
     threads.delete(event.chatThreadId);
+    return;
+  }
+
+  if (event.kind === "computer_use_host_updated") {
     return;
   }
 
@@ -189,14 +192,30 @@ function applyEvent(
   });
 }
 
+type ReplayChatThreadSnapshot = Omit<
+  ChatThreadSnapshotProjection,
+  "computerUseHostId" | "cloudBrowserEnabled"
+> &
+  Partial<
+    Pick<
+      ChatThreadSnapshotProjection,
+      "computerUseHostId" | "cloudBrowserEnabled"
+    >
+  >;
+
 export function replayChatThreadEvents(
-  snapshot: readonly ChatThreadSnapshotProjection[],
+  snapshot: readonly ReplayChatThreadSnapshot[],
   events: readonly ReplayChatThreadEvent[],
 ): EventDrivenChatThread[] {
   const threads = new Map<string, EventDrivenChatThread>();
   for (const thread of snapshot) {
+    const {
+      computerUseHostId: _ignoredHostId,
+      cloudBrowserEnabled: _ignoredCloudBrowser,
+      ...rest
+    } = thread;
     threads.set(thread.id, {
-      ...thread,
+      ...rest,
       projectId: thread.projectId ?? null,
       // Retained shared snapshots can omit mute; absence is the initial state.
       // Remove only after rewriting those snapshots and requiring the wire field.
@@ -205,8 +224,7 @@ export function replayChatThreadEvents(
       selectedModel: thread.selectedModel ?? null,
       modelSettings: thread.modelSettings ?? {},
       serviceTier: thread.serviceTier ?? null,
-      computerUseHostId: thread.computerUseHostId ?? null,
-      cloudBrowserEnabled: thread.cloudBrowserEnabled ?? false,
+      workspace: thread.workspace ?? null,
     });
   }
   const pendingThreadUpdates = new Map<string, ReplayChatThreadEvent[]>();

@@ -17,7 +17,6 @@ export interface ExecutionMemberPreferences {
   readonly selectedModel: string | null;
   readonly serviceTier: string | null;
   readonly modelSettings: ModelSettings;
-  readonly cloudBrowserEnabledByDefault: boolean;
   readonly presentationFormat: PresentationOutputFormat | null;
 }
 

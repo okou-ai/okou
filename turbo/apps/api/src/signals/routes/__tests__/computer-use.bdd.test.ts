@@ -24,11 +24,7 @@ import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { computerUseRoutes } from "../computer-use";
 import { remoteDevicesRoutes } from "../remote-devices";
-import {
-  createBddApi,
-  expectApiError,
-  type ApiTestUser,
-} from "./helpers/api-bdd";
+import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { mockClerkMembership } from "./helpers/api-bdd-clerk";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
@@ -468,7 +464,6 @@ describe("desktop computer-use runtime", () => {
     async () => {
       mockEnv("APP_URL", "https://app.okou.ai");
       const bdd = createBddApi(context);
-      const chat = createChatFilesBddApi(context);
       const api = createComputerUseBddApi(context);
       const member = bdd.user({ orgRole: "org:member" });
       const memberOrgId = requireOrgId(member);
@@ -514,15 +509,12 @@ describe("desktop computer-use runtime", () => {
         computerUseHostId: host.hostId,
       });
 
-      const metadata = await chat.readThreadMetadata(member, run.threadId);
-      expect(metadata.computerUseHostId).toBe(host.hostId);
-
       const afterApply = await api.readComputerUseAuthorizationRequest(
         member,
         requestToken,
       );
       expect(afterApply.completedAt).not.toBeNull();
-      expect(afterApply.computerUseHostId).toBe(host.hostId);
+      expect(afterApply.computerUseHostId).toBeNull();
 
       await api.heartbeatComputerUseHost(host.connection, {
         hostName: "Renamed Studio Mac",
@@ -878,7 +870,6 @@ describe("desktop computer-use runtime", () => {
       const start = Date.parse("2026-02-01T12:00:00.000Z");
       mockNow(start);
       const bdd = createBddApi(context);
-      const chat = createChatFilesBddApi(context);
       const api = createComputerUseBddApi(context);
       const member = bdd.user({ orgRole: "org:member" });
       const memberOrgId = requireOrgId(member);
@@ -948,9 +939,6 @@ describe("desktop computer-use runtime", () => {
         computerUseHostId: onlineHost.hostId,
       });
 
-      const metadata = await chat.readThreadMetadata(member, run.threadId);
-      expect(metadata.computerUseHostId).toBe(onlineHost.hostId);
-
       await updateFeatureSwitchesForUser(
         context,
         { userId: member.userId, orgId: memberOrgId, orgRole: member.orgRole },
@@ -974,14 +962,18 @@ describe("desktop computer-use runtime", () => {
   );
 
   it(
-    "computer-use.bdd-018 scopes host discovery to the bound host and enforces device policy for agent run tokens",
+    "computer-use.bdd-018 enforces Remote Devices policy for agent run token host discovery",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const bdd = createBddApi(context);
       const api = createComputerUseBddApi(context);
       const member = bdd.user({ orgRole: "org:member" });
       const memberOrgId = requireOrgId(member);
-      await disableRemoteDevices(context, member);
+      await updateFeatureSwitchesForUser(
+        context,
+        { userId: member.userId, orgId: memberOrgId, orgRole: member.orgRole },
+        { [FeatureSwitchKey.RemoteDevices]: true },
+      );
 
       await api.startComputerUseHost(member, {
         hostName: "Other Desktop",
@@ -993,36 +985,11 @@ describe("desktop computer-use runtime", () => {
       });
 
       const launcher = await createRunLauncher(context, member);
-      const unboundRun = await launcher.launch();
-      const boundRun = await launcher.launch(notesHost.hostId);
-
-      mockClerkMembership(context, member, "org:member");
-      const boundHosts = await api.listComputerUseHosts({
-        bearer: boundRun.token,
-      });
-      expect(boundHosts.hosts).toStrictEqual([
-        expect.objectContaining({
-          id: notesHost.hostId,
-          displayName: "Apple Notes Desktop",
-          supportedCapabilities: ["app.state"],
-        }),
-      ]);
-
-      const unboundResponse = await api.requestListComputerUseHosts(
-        { bearer: unboundRun.token },
-        [403],
-      );
-      expectApiError(unboundResponse.body);
-
-      await updateFeatureSwitchesForUser(
-        context,
-        { userId: member.userId, orgId: memberOrgId, orgRole: member.orgRole },
-        { [FeatureSwitchKey.RemoteDevices]: true },
-      );
+      const run = await launcher.launch();
 
       mockClerkMembership(context, member, "org:member");
       await expect(
-        api.listComputerUseHosts({ bearer: boundRun.token }),
+        api.listComputerUseHosts({ bearer: run.token }),
       ).resolves.toStrictEqual({ hosts: [] });
 
       const device = await findDesktopDevice(context, member, notesHost.hostId);
@@ -1031,7 +998,7 @@ describe("desktop computer-use runtime", () => {
 
       mockClerkMembership(context, member, "org:member");
       const allowedHosts = await api.listComputerUseHosts({
-        bearer: boundRun.token,
+        bearer: run.token,
       });
       expect(allowedHosts.hosts).toStrictEqual([
         expect.objectContaining({
@@ -1044,7 +1011,7 @@ describe("desktop computer-use runtime", () => {
   );
 
   it(
-    "computer-use.bdd-021 routes commands across offline, unsupported, ambiguous, granted and device-policy hosts",
+    "computer-use.bdd-021 routes commands across offline, unsupported, ambiguous, and device-policy hosts",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.parse("2026-02-01T12:00:00.000Z");
@@ -1053,7 +1020,11 @@ describe("desktop computer-use runtime", () => {
       const api = createComputerUseBddApi(context);
       const member = bdd.user({ orgRole: "org:member" });
       const memberOrgId = requireOrgId(member);
-      await disableRemoteDevices(context, member);
+      await updateFeatureSwitchesForUser(
+        context,
+        { userId: member.userId, orgId: memberOrgId, orgRole: member.orgRole },
+        { [FeatureSwitchKey.RemoteDevices]: true },
+      );
 
       const noHost = await api.requestCreateComputerUseReadCommand(
         member,
@@ -1118,32 +1089,39 @@ describe("desktop computer-use runtime", () => {
       });
 
       const launcher = await createRunLauncher(context, member);
-      const unboundRun = await launcher.launch();
+      const run = await launcher.launch();
+      const readClient = setupApp({ context, routes: computerUseRoutes })(
+        computerUseCommandContract,
+      );
 
       mockClerkMembership(context, member, "org:member");
-      const unboundDenied = await api.requestCreateComputerUseReadCommand(
-        { bearer: unboundRun.token },
-        { kind: "apps.list" },
-        [403],
+      const deniedDeviceB = await accept(
+        readClient.create({
+          headers: { authorization: `Bearer ${run.token}` },
+          body: {
+            kind: "apps.list",
+            hostId: hostB.hostId,
+            timeoutMs: 60_000,
+          },
+        }),
+        [404],
       );
-      expect(unboundDenied.body).toStrictEqual({
-        error: {
-          message:
-            "Computer Use is not authorized for this run. Authorize a computer once in the conversation, then retry.",
-          code: "FORBIDDEN",
-        },
-      });
+      expect(deniedDeviceB.body.error.message).toBe(
+        "No linked computer-use host found",
+      );
 
-      const runB = await launcher.launch(hostB.hostId);
+      const deviceB = await findDesktopDevice(context, member, hostB.hostId);
+      await setDeviceAccess(context, member, deviceB.id, { mode: "always" });
       mockClerkMembership(context, member, "org:member");
       const bRead = await api.createComputerUseReadCommand(
-        { bearer: runB.token },
-        { kind: "apps.list" },
+        { bearer: run.token },
+        { kind: "apps.list", hostId: hostB.hostId },
       );
       const bClick = await api.createComputerUseWriteCommand(
-        { bearer: runB.token },
+        { bearer: run.token },
         {
           kind: "element.click",
+          hostId: hostB.hostId,
           app: "Safari",
           snapshotId: "snap_route_1",
           elementIndex: 3,
@@ -1214,13 +1192,13 @@ describe("desktop computer-use runtime", () => {
       );
 
       const audit = await api.listComputerUseAuditEvents(member, {
-        runId: runB.runId,
+        runId: run.runId,
         hostId: hostB.hostId,
       });
       expect(audit.auditEvents).toStrictEqual([
         expect.objectContaining({
           commandId: bClick.commandId,
-          runId: runB.runId,
+          runId: run.runId,
           hostId: hostB.hostId,
           kind: "element.click",
           event: "completed",
@@ -1232,7 +1210,8 @@ describe("desktop computer-use runtime", () => {
       ]);
       expect(JSON.stringify(audit)).not.toContain("<app_state>");
 
-      const runA = await launcher.launch(hostA.hostId);
+      const deviceA = await findDesktopDevice(context, member, hostA.hostId);
+      await setDeviceAccess(context, member, deviceA.id, { mode: "always" });
       mockNow(start + 182_000);
       await expect(
         api.claimNextComputerUseCommand(hostB.connection, [
@@ -1243,8 +1222,8 @@ describe("desktop computer-use runtime", () => {
 
       mockClerkMembership(context, member, "org:member");
       const hostAOffline = await api.requestCreateComputerUseReadCommand(
-        { bearer: runA.token },
-        { kind: "apps.list" },
+        { bearer: run.token },
+        { kind: "apps.list", hostId: hostA.hostId },
         [409],
       );
       expect(hostAOffline.body).toStrictEqual({
@@ -1252,49 +1231,6 @@ describe("desktop computer-use runtime", () => {
           message: "No online computer-use host found",
           code: "CONFLICT",
         },
-      });
-
-      await updateFeatureSwitchesForUser(
-        context,
-        { userId: member.userId, orgId: memberOrgId, orgRole: member.orgRole },
-        { [FeatureSwitchKey.RemoteDevices]: true },
-      );
-      const readClient = setupApp({ context, routes: computerUseRoutes })(
-        computerUseCommandContract,
-      );
-      mockClerkMembership(context, member, "org:member");
-      const deniedDeviceB = await accept(
-        readClient.create({
-          headers: { authorization: `Bearer ${runA.token}` },
-          body: {
-            kind: "apps.list",
-            hostId: hostB.hostId,
-            timeoutMs: 60_000,
-          },
-        }),
-        [404],
-      );
-      expect(deniedDeviceB.body.error.message).toBe(
-        "No linked computer-use host found",
-      );
-
-      const deviceB = await findDesktopDevice(context, member, hostB.hostId);
-      await setDeviceAccess(context, member, deviceB.id, { mode: "always" });
-      mockClerkMembership(context, member, "org:member");
-      const admittedDeviceB = await accept(
-        readClient.create({
-          headers: { authorization: `Bearer ${runA.token}` },
-          body: {
-            kind: "apps.list",
-            hostId: hostB.hostId,
-            timeoutMs: 60_000,
-          },
-        }),
-        [200],
-      );
-      expect(admittedDeviceB.body).toStrictEqual({
-        commandId: expect.any(String),
-        status: "queued",
       });
     },
   );

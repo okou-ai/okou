@@ -15,7 +15,10 @@ import {
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { optimisticChatThreadCreateUnsettled } from "../chat-page/chat-thread-event-sourcing.ts";
+import {
+  registerOptimisticChatThreadEvent$,
+  threadMeta,
+} from "../chat-page/chat-thread-event-sourcing.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { updateRemoteDeviceAccess$ } from "../remote-devices.ts";
 import { resetSignal, waitLoopUntil } from "../utils.ts";
@@ -78,7 +81,7 @@ export interface ComposerWorkspaceUiSignals {
 }
 
 export interface ComposerWorkspaceSignals {
-  readonly workspace$: Computed<Promise<ChatThreadWorkspace | null>>;
+  readonly workspace$: Computed<ChatThreadWorkspace | null>;
   readonly setWorkspace$: Command<
     Promise<void>,
     [ChatThreadWorkspace | null, AbortSignal]
@@ -419,8 +422,8 @@ function createWorkspaceUiSignals(): ComposerWorkspaceUiSignals {
 export function createNewThreadWorkspaceSignals(): ComposerWorkspaceSignals {
   const draft$ = state<ChatThreadWorkspace | null>(null);
   const ui = createWorkspaceUiSignals();
-  const workspace$ = computed((get): Promise<ChatThreadWorkspace | null> => {
-    return Promise.resolve(get(draft$));
+  const workspace$ = computed((get): ChatThreadWorkspace | null => {
+    return get(draft$);
   });
   const setWorkspace$ = command(
     (
@@ -447,45 +450,11 @@ export function createNewThreadWorkspaceSignals(): ComposerWorkspaceSignals {
 export function createThreadWorkspaceSignals(
   threadId: string,
 ): ComposerWorkspaceSignals {
-  const optimisticCreateUnsettled$ =
-    optimisticChatThreadCreateUnsettled(threadId);
-  const revision$ = state(0);
   const ui = createWorkspaceUiSignals();
-  const optimistic$ = state<{
-    readonly active: boolean;
-    readonly value: ChatThreadWorkspace | null;
-  }>({ active: false, value: null });
-
-  const remoteWorkspace$ = computed(
-    async (get): Promise<ChatThreadWorkspace | null> => {
-      const session = get(authenticatedSessionKey$);
-      get(revision$);
-      if (
-        !session ||
-        get(optimisticCreateUnsettled$) ||
-        !(await get(threadWorkspaceEnabled$))
-      ) {
-        return null;
-      }
-      const { body } = await accept(
-        get(apiClient$)(chatThreadWorkspaceContract).get({
-          params: { id: threadId },
-        }),
-        [200],
-      );
-      return body.workspace;
-    },
-  );
-
-  const workspace$ = computed(
-    async (get): Promise<ChatThreadWorkspace | null> => {
-      const optimistic = get(optimistic$);
-      if (optimistic.active) {
-        return optimistic.value;
-      }
-      return await get(remoteWorkspace$);
-    },
-  );
+  const meta$ = threadMeta(threadId);
+  const workspace$ = computed((get): ChatThreadWorkspace | null => {
+    return get(meta$)?.workspace ?? null;
+  });
 
   const setWorkspace$ = command(
     async (
@@ -494,19 +463,22 @@ export function createThreadWorkspaceSignals(
       signal: AbortSignal,
     ): Promise<void> => {
       signal.throwIfAborted();
+      const eventId = crypto.randomUUID();
       const { body } = await accept(
         get(apiClient$)(chatThreadWorkspaceContract).update({
           params: { id: threadId },
-          body: { workspace },
+          body: { workspace, eventId },
           fetchOptions: { signal },
         }),
         [200],
         signal,
       );
       signal.throwIfAborted();
-      set(optimistic$, { active: true, value: body.workspace });
-      set(revision$, (current) => {
-        return current + 1;
+      set(registerOptimisticChatThreadEvent$, {
+        id: eventId,
+        kind: "sort_touched",
+        chatThreadId: threadId,
+        workspace: body.workspace,
       });
       set(invalidateRecentWorkspaces$);
     },

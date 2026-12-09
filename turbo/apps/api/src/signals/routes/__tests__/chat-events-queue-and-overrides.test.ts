@@ -6,7 +6,6 @@ import {
   type ChatEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { cronSteerRunTimeBudgetContract } from "@okouai/api-contracts/contracts/cron";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -37,14 +36,12 @@ import {
   type RunnerExecutionInput,
 } from "./helpers/chat-events-fixture";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createPublicComputerUseHosts } from "./helpers/public-computer-use-hosts";
 import { publicRunOwner } from "./helpers/public-run-owner";
 import { readThreadModelCredits } from "./helpers/public-thread-usage";
 
 const RUN_TIME_BUDGET_STEER_AT_MS = 115 * 60 * 1000;
 const BUDGET_FALLBACK_EPOCH_MS = Date.parse("2020-01-01T00:00:00.000Z");
-const COMPUTER_USE_STALE_ADVANCE_MS = 95 * 1000;
 const CODEX_FIREWALL_NAME = "model-provider:codex-oauth-token";
 
 const context = testContext();
@@ -133,17 +130,6 @@ function findBudgetEvents(events: readonly ChatEvent[]) {
   return events.filter((event) => {
     return event.eventType === "input.budget";
   });
-}
-
-async function disableRemoteDevices(actor: ApiTestUser): Promise<void> {
-  if (!actor.orgId) {
-    throw new Error("Expected organization ID for the chat actor");
-  }
-  await updateFeatureSwitchesForUser(
-    context,
-    { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
-    { [FeatureSwitchKey.RemoteDevices]: false },
-  );
 }
 
 type CodexSubscriptionModel = "gpt-6-luna" | "gpt-6.1-sol";
@@ -474,66 +460,6 @@ describe("chat-events-identity", () => {
   );
 
   it(
-    "chat-events-identity-003 (1/4) grants computer-use capability on explicit and sticky host selections",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const hosts = createPublicComputerUseHosts(context);
-      const { actor, owner } = await prepareLimitedFreeActor({
-        openrouterKey: "bdd-openrouter-key",
-        afterRuns: () => {
-          return hosts.cleanup();
-        },
-      });
-      await disableRemoteDevices(actor);
-      const hostName = "Owner Desk Mac";
-      const startedHost = await hosts.start(actor, owner.run, { hostName });
-
-      const selectedRun = await fixture.sendChatRun(actor, {
-        prompt: "Explicitly select the online host",
-        model: null,
-        computerUseHostId: startedHost.hostId,
-      });
-      const selectedExecution = await owner.executionInput(selectedRun.runId);
-      const selectedToken = okouTokenFromExecution(selectedExecution);
-
-      expect(selectedExecution.appendSystemPrompt).toContain(hostName);
-      expect(selectedExecution.appendSystemPrompt).not.toContain(
-        startedHost.hostId,
-      );
-      const selectedWrite =
-        await computerUse.requestCreateComputerUseWriteCommand(
-          { bearer: selectedToken },
-          [200],
-        );
-      expect(selectedWrite.status).toBe(200);
-
-      await fixture.completeChatRunOk(
-        selectedRun.runId,
-        { authorization: `Bearer ${selectedExecution.sandboxToken}` },
-        { cliAgentType: "pi", cliAgentSessionId: selectedRun.threadId },
-      );
-
-      const stickyRun = await fixture.sendChatRun(actor, {
-        threadId: selectedRun.threadId,
-        prompt: "Continue on sticky computer-use host",
-      });
-      const stickyExecution = await owner.executionInput(stickyRun.runId);
-      const stickyToken = okouTokenFromExecution(stickyExecution);
-
-      expect(stickyExecution.appendSystemPrompt).toContain(hostName);
-      expect(stickyExecution.appendSystemPrompt).not.toContain(
-        startedHost.hostId,
-      );
-      const stickyWrite =
-        await computerUse.requestCreateComputerUseWriteCommand(
-          { bearer: stickyToken },
-          [200],
-        );
-      expect(stickyWrite.status).toBe(200);
-    },
-  );
-
-  it(
     "chat-events-identity-003 (2/4) denies computer-use writes on a no-host run while allowing chat send and recall",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
@@ -583,173 +509,6 @@ describe("chat-events-identity", () => {
         [201],
       );
       expect(recalled.status).toBe(201);
-    },
-  );
-
-  it(
-    "chat-events-identity-003 (3/4) removes computer-use grant when cleared with explicit null",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const hosts = createPublicComputerUseHosts(context);
-      const { actor, owner } = await prepareLimitedFreeActor({
-        openrouterKey: "bdd-openrouter-key",
-        afterRuns: () => {
-          return hosts.cleanup();
-        },
-      });
-      await disableRemoteDevices(actor);
-      const startedHost = await hosts.start(actor, owner.run, {
-        hostName: "Clearable Desk Mac",
-      });
-
-      const selectedRun = await fixture.sendChatRun(actor, {
-        prompt: "Bind thread to computer-use host",
-        model: null,
-        computerUseHostId: startedHost.hostId,
-      });
-      const selectedExecution = await owner.executionInput(selectedRun.runId);
-      await fixture.completeChatRunOk(
-        selectedRun.runId,
-        { authorization: `Bearer ${selectedExecution.sandboxToken}` },
-        { cliAgentType: "pi", cliAgentSessionId: selectedRun.threadId },
-      );
-
-      const clearedRun = await fixture.sendChatRun(actor, {
-        threadId: selectedRun.threadId,
-        prompt: "Clear host grant with explicit null",
-        computerUseHostId: null,
-      });
-      const clearedExecution = await owner.executionInput(clearedRun.runId);
-      const clearedToken = okouTokenFromExecution(clearedExecution);
-
-      const clearedWrite =
-        await computerUse.requestCreateComputerUseWriteCommand(
-          { bearer: clearedToken },
-          [403],
-        );
-      expect(clearedWrite.status).toBe(403);
-    },
-  );
-
-  it(
-    "chat-events-identity-003 (4/4) retains guidance on a stale host selection and succeeds after heartbeat reconnect",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      let currentTime = now();
-      const clockTime = () => {
-        return currentTime;
-      };
-      const hosts = createPublicComputerUseHosts(context);
-      const { actor, owner } = await prepareLimitedFreeActor({
-        openrouterKey: "bdd-openrouter-key",
-        clockTime,
-        afterRuns: () => {
-          return hosts.cleanup();
-        },
-      });
-      await disableRemoteDevices(actor);
-      const hostName = "Reconnecting Studio Mac";
-      const startedHost = await hosts.start(actor, owner.run, { hostName });
-
-      currentTime += COMPUTER_USE_STALE_ADVANCE_MS;
-      await owner.run(async () => {
-        await fixture.api.configureRunnerGroup();
-      });
-
-      const staleRun = await owner.run(() => {
-        return fixture.sendChatRun(actor, {
-          prompt: "Select stale host before heartbeat reconnect",
-          model: null,
-          computerUseHostId: startedHost.hostId,
-        });
-      });
-      const staleExecution = await owner.executionInput(staleRun.runId);
-      const staleToken = okouTokenFromExecution(staleExecution);
-
-      expect(staleExecution.appendSystemPrompt).toContain(hostName);
-      expect(staleExecution.appendSystemPrompt).not.toContain(
-        startedHost.hostId,
-      );
-
-      await owner.run(async () => {
-        await computerUse.heartbeatComputerUseHost(startedHost.connection, {
-          hostName,
-        });
-      });
-      const reconnectedWrite = await owner.run(() => {
-        return computerUse.requestCreateComputerUseWriteCommand(
-          { bearer: staleToken },
-          [200],
-        );
-      });
-      expect(reconnectedWrite.status).toBe(200);
-    },
-  );
-
-  it(
-    "chat-events-identity-004 keeps an echoed thread host sticky after Remote Devices is enabled",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const hosts = createPublicComputerUseHosts(context);
-      const { actor, owner } = await prepareLimitedFreeActor({
-        openrouterKey: "bdd-openrouter-key",
-        afterRuns: () => {
-          return hosts.cleanup();
-        },
-      });
-      const actorOrgId = actor.orgId;
-      if (!actorOrgId) {
-        throw new Error("Expected organization ID for the chat actor");
-      }
-      await disableRemoteDevices(actor);
-      const startedHost = await hosts.start(actor, owner.run, {
-        hostName: "Direct Desk Mac",
-      });
-
-      const boundRun = await fixture.sendChatRun(actor, {
-        prompt: "Bind the thread to a direct computer-use host",
-        model: null,
-        computerUseHostId: startedHost.hostId,
-      });
-      const boundExecution = await owner.executionInput(boundRun.runId);
-      await fixture.completeChatRunOk(
-        boundRun.runId,
-        { authorization: `Bearer ${boundExecution.sandboxToken}` },
-        { cliAgentType: "pi", cliAgentSessionId: boundRun.threadId },
-      );
-
-      await updateFeatureSwitchesForUser(
-        context,
-        { userId: actor.userId, orgId: actorOrgId, orgRole: actor.orgRole },
-        { [FeatureSwitchKey.RemoteDevices]: true },
-      );
-
-      // Choosing another direct host is a new selection and stays rejected.
-      const otherHost = await hosts.start(actor, owner.run, {
-        hostName: "Other Desk Mac",
-      });
-      const switched = await fixture.chat.requestSendEvent(
-        actor,
-        {
-          threadId: boundRun.threadId,
-          prompt: "Switch this chat to another direct host",
-          computerUseHostId: otherHost.hostId,
-          clientEventId: randomUUID(),
-        },
-        [404],
-      );
-      expect(switched.body).toMatchObject({
-        error: { message: "Computer-use host not found" },
-      });
-
-      // Installed iOS builds resend the thread's stored host with every message.
-      const echoedRun = await fixture.sendChatRun(actor, {
-        threadId: boundRun.threadId,
-        prompt: "Continue from a client that echoes the stored host",
-        computerUseHostId: startedHost.hostId,
-        cloudBrowserEnabled: false,
-      });
-      expect(echoedRun.threadId).toBe(boundRun.threadId);
     },
   );
 });

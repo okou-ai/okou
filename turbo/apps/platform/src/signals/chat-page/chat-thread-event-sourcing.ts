@@ -10,6 +10,7 @@ import type {
   ChatThreadEvent,
   ChatThreadMetadata,
   ChatThreadSnapshotProjection,
+  ChatThreadWorkspace,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import {
@@ -65,8 +66,7 @@ export interface ThreadMeta {
   readonly selectedModel: string | null;
   readonly modelSettings: ModelSettings;
   readonly serviceTier: "priority" | "ultrafast" | null;
-  readonly computerUseHostId: string | null;
-  readonly cloudBrowserEnabled: boolean;
+  readonly workspace: ChatThreadWorkspace | null;
 }
 
 interface BootstrapThreadMetaEntry {
@@ -76,7 +76,7 @@ interface BootstrapThreadMetaEntry {
 
 interface RetainedHiddenThread {
   /** The thread with every persisted event through `throughSeqId` applied. */
-  readonly thread: ChatThreadSnapshotProjection;
+  readonly thread: EventDrivenChatThread;
   /** Null when no stream position is known, so every retained event applies. */
   readonly throughSeqId: number | null;
   /**
@@ -515,8 +515,7 @@ const canonicalThreadMetaMap$ = computed((get) => {
       selectedModel: thread.selectedModel,
       modelSettings: thread.modelSettings,
       serviceTier: thread.serviceTier,
-      computerUseHostId: thread.computerUseHostId,
-      cloudBrowserEnabled: thread.cloudBrowserEnabled,
+      workspace: thread.workspace,
     });
   }
   return metaById;
@@ -536,40 +535,6 @@ export const chatThreadMetaMap$ = computed((get) => {
 export function threadMeta(threadId: string) {
   return computed((get): ThreadMeta | null => {
     return get(chatThreadMetaMap$).get(threadId) ?? null;
-  });
-}
-
-/** Access changes invalidate Browser reads; only server responses authorize. */
-export function threadComputerAccessVersion(threadId: string) {
-  return computed((get): string | null => {
-    const snapshot = get(chatThreadEventState$).snapshot;
-    // A snapshot can confirm a grant without retaining its event. Only a
-    // snapshot containing this thread supplies its authorization baseline.
-    const baseline = snapshot?.chatThreads.some((thread) => {
-      return thread.id === threadId;
-    })
-      ? `snapshot:${snapshot.latestSeqId ?? "empty"}`
-      : null;
-    let serverVersion = baseline;
-    let optimisticVersion: string | null = null;
-    for (const event of get(allChatThreadsEvents$)) {
-      if (
-        event.chatThreadId === threadId &&
-        (event.kind === "computer_use_host_updated" || event.kind === "created")
-      ) {
-        if (event.seqId === undefined) {
-          optimisticVersion = event.id;
-        } else {
-          // A server acknowledgement keeps the optimistic UUID. Its sequence
-          // still revalidates a denial received before the grant committed.
-          serverVersion = `${baseline ?? "initial"}:${event.id}:${event.seqId}`;
-        }
-      }
-    }
-    // A retained optimistic event cannot hide later canonical access changes.
-    return optimisticVersion === null
-      ? serverVersion
-      : `${serverVersion ?? "initial"}:${optimisticVersion}:optimistic`;
   });
 }
 
@@ -673,8 +638,7 @@ function threadMetaFromMetadata(metadata: ChatThreadMetadata): ThreadMeta {
     selectedModel: metadata.selectedModel,
     modelSettings: metadata.modelSettings,
     serviceTier: metadata.serviceTier,
-    computerUseHostId: metadata.computerUseHostId,
-    cloudBrowserEnabled: metadata.cloudBrowserEnabled,
+    workspace: metadata.workspace,
   };
 }
 
@@ -935,7 +899,7 @@ export const registerOptimisticChatThreadEvent$ = command(
       selectedModel: null,
       serviceTier: null,
       computerUseHostId: null,
-      cloudBrowserEnabled: false,
+      cloudBrowserEnabled: true,
       createdAt: nowDate().toISOString(),
       ...input,
     };

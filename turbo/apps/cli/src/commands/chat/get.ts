@@ -56,8 +56,7 @@ Notes:
             archived: thread.archived,
             hidden: thread.hidden,
             muted: thread.muted,
-            computerUseHostId: thread.computerUseHostId,
-            cloudBrowserEnabled: thread.cloudBrowserEnabled,
+            workspace: thread.workspace,
             url,
           }),
         );

@@ -21,7 +21,6 @@ export function integrationChatThreadValues(
   id: string,
   defaults: {
     readonly modelSettings: ModelSettings;
-    readonly cloudBrowserEnabled: boolean;
   },
 ) {
   return {
@@ -32,7 +31,6 @@ export function integrationChatThreadValues(
     codexServiceTier:
       args.initialModel.serviceTier === "priority" ? ("fast" as const) : null,
     modelSettings: explicitModelSettings(defaults.modelSettings),
-    cloudBrowserEnabled: defaults.cloudBrowserEnabled,
     title: null,
     lastReadAt: args.currentTime,
     lastMessageAt: args.currentTime,
@@ -56,8 +54,6 @@ export function integrationThreadCreatedEventSql(
       selectedModel: thread.selectedModel,
       modelSettings: thread.modelSettings,
       serviceTier: chatThreadServiceTierFromCodex(thread.codexServiceTier),
-      computerUseHostId: null,
-      cloudBrowserEnabled: thread.cloudBrowserEnabled,
       createdAt: thread.createdAt,
     },
     source,

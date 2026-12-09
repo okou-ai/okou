@@ -297,6 +297,7 @@ export function installContinuityWorkspace(
         pinnedAt: thread.pinnedAt,
         archived: thread.archived,
         muted: thread.muted ?? false,
+        workspace: thread.workspace ?? null,
         computerUseHostId: thread.computerUseHostId,
         cloudBrowserEnabled: thread.cloudBrowserEnabled ?? false,
       });

@@ -4,7 +4,6 @@ import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { bankingContract } from "@okouai/api-contracts/contracts/banking";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
-import { computerUseHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
@@ -40,7 +39,6 @@ import { authMeRoutes } from "../../routes/auth-me";
 import { bankingRoutes } from "../../routes/banking";
 import { browserRoutes } from "../../routes/browser";
 import { chatEventsRoutes } from "../../routes/chat-events";
-import { computerUseRoutes } from "../../routes/computer-use";
 import { featureSwitchesRoutes } from "../../routes/feature-switches";
 import { meModelProvidersUpsertRoutes } from "../../routes/me-model-providers-upsert";
 import { runnersRoutes } from "../../routes/runners";
@@ -55,7 +53,6 @@ import {
 } from "../../routes/__tests__/helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "../../routes/__tests__/helpers/api-bdd-auth-device";
 import { createChatCallbacksApi } from "../../routes/__tests__/helpers/api-bdd-chat-callbacks";
-import { createComputerUseBddApi } from "../../routes/__tests__/helpers/api-bdd-computer-use";
 import { createRunsApi } from "../../routes/__tests__/helpers/api-bdd-runs";
 import { mockClerkUsers } from "../../routes/__tests__/helpers/clerk-users";
 import { createRouteMocks } from "../../routes/__tests__/helpers/route-test";
@@ -102,7 +99,6 @@ const context = testContext();
 const bdd = createBddApi(context);
 const runs = createRunsApi(context);
 const chatCallbacks = createChatCallbacksApi(context);
-const computerUse = createComputerUseBddApi(context);
 const routeMocks = createRouteMocks(context);
 
 const authMeApi = setupApp({
@@ -117,10 +113,6 @@ const browserApi = setupApp({
   context,
   routes: browserRoutes,
 })(browserContract);
-const computerUseHostsApi = setupApp({
-  context,
-  routes: computerUseRoutes,
-})(computerUseHostsContract);
 const featureSwitchesApi = setupApp({
   context,
   routes: featureSwitchesRoutes,
@@ -575,65 +567,6 @@ async function setupTokenRunMember() {
 
 describe("auth tokens issued through real Run dispatch", () => {
   it(
-    "tokens-030 gates computer-use capability on an explicit host grant",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const setup = await setupTokenRunMember();
-      signIn(setup.actor);
-      await accept(
-        featureSwitchesApi.update({
-          headers: SESSION_HEADERS,
-          body: { switches: { [FeatureSwitchKey.RemoteDevices]: false } },
-        }),
-        [200],
-      );
-      const desktop = await computerUse.startComputerUseHost(setup.actor);
-
-      const defaultRun = await setup.launchChatRun({
-        prompt: "Run without computer-use host grant",
-        computerUseHostId: null,
-      });
-      const defaultToken = defaultRun.execution.platformEnvironment.OKOU_TOKEN;
-      const defaultClaims = readOkouClaims(defaultToken);
-      expect(defaultClaims.computerUseHostId).toBeUndefined();
-      expect(defaultClaims.capabilities).not.toContain("computer-use:write");
-
-      signOutClerk();
-      const deniedHosts = await accept(
-        computerUseHostsApi.list({
-          headers: bearerHeaders(defaultToken ?? ""),
-        }),
-        [403],
-      );
-      expect(deniedHosts.body.error.code).toBe("FORBIDDEN");
-
-      await setup.finishRun(defaultRun);
-
-      const scopedRun = await setup.launchChatRun({
-        prompt: "Run with explicit computer-use host grant",
-        computerUseHostId: desktop.hostId,
-      });
-      const scopedToken = scopedRun.execution.platformEnvironment.OKOU_TOKEN;
-      const scopedClaims = readOkouClaims(scopedToken);
-      expect(scopedClaims.computerUseHostId).toBe(desktop.hostId);
-      expect(scopedClaims.capabilities).toContain("computer-use:write");
-
-      signOutClerk();
-      const allowedHosts = await accept(
-        computerUseHostsApi.list({
-          headers: bearerHeaders(scopedToken ?? ""),
-        }),
-        [200],
-      );
-      expect(
-        allowedHosts.body.hosts.map((host) => {
-          return host.id;
-        }),
-      ).toStrictEqual([desktop.hostId]);
-    },
-  );
-
-  it(
     "tokens-012 gates banking capability behind its feature switch",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
@@ -688,50 +621,26 @@ describe("auth tokens issued through real Run dispatch", () => {
   );
 
   it(
-    "tokens-029 gates browser capabilities on thread access",
+    "tokens-029 always grants browser capabilities on run tokens",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupTokenRunMember();
 
-      const disabledRun = await setup.launchChatRun({
-        prompt: "Run without cloud browser access",
+      const run = await setup.launchChatRun({
+        prompt: "Run with browser access always enabled",
         cloudBrowserEnabled: false,
       });
-      const disabledToken =
-        disabledRun.execution.platformEnvironment.OKOU_TOKEN;
-      const disabledClaims = readOkouClaims(disabledToken);
-      expect(disabledClaims.cloudBrowserEnabled).toBeUndefined();
-      expect(disabledClaims.capabilities).not.toContain("browser:read");
-      expect(disabledClaims.capabilities).not.toContain("browser:write");
-
-      signOutClerk();
-      const deniedBrowser = await accept(
-        browserApi.get({
-          headers: bearerHeaders(disabledToken ?? ""),
-          params: { threadId: disabledRun.threadId },
-          query: {},
-        }),
-        [403],
-      );
-      expect(deniedBrowser.body.error.code).toBe("FORBIDDEN");
-
-      await setup.finishRun(disabledRun);
-
-      const enabledRun = await setup.launchChatRun({
-        prompt: "Run with cloud browser access enabled",
-        cloudBrowserEnabled: true,
-      });
-      const enabledToken = enabledRun.execution.platformEnvironment.OKOU_TOKEN;
-      const enabledClaims = readOkouClaims(enabledToken);
-      expect(enabledClaims.cloudBrowserEnabled).toBeTruthy();
-      expect(enabledClaims.capabilities).toContain("browser:read");
-      expect(enabledClaims.capabilities).toContain("browser:write");
+      const token = run.execution.platformEnvironment.OKOU_TOKEN;
+      const claims = readOkouClaims(token);
+      expect(claims.cloudBrowserEnabled).toBeTruthy();
+      expect(claims.capabilities).toContain("browser:read");
+      expect(claims.capabilities).toContain("browser:write");
 
       signOutClerk();
       const admittedBrowser = await accept(
         browserApi.get({
-          headers: bearerHeaders(enabledToken ?? ""),
-          params: { threadId: enabledRun.threadId },
+          headers: bearerHeaders(token ?? ""),
+          params: { threadId: run.threadId },
           query: {},
         }),
         [404],

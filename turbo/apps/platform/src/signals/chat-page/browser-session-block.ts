@@ -34,7 +34,6 @@ import {
   type ImageLoadSignals,
 } from "../image-load.ts";
 import { parseTrustedPlatformActionUrl } from "./platform-action-url.ts";
-import { threadComputerAccessVersion } from "./chat-thread-event-sourcing.ts";
 
 import { authenticatedSessionKey$ } from "../auth.ts";
 
@@ -506,12 +505,8 @@ function createBrowserSessionAcquisitionSignals(
     readonly scope: BrowserAcquisitionScope | null;
     readonly operationId: string | null;
   }>({ acquisition: undefined, scope: null, operationId: null });
-  const accessVersion$ = threadComputerAccessVersion(descriptor.threadId);
   const authorizationScope$ = computed((get) => {
-    return JSON.stringify([
-      get(authenticatedSessionKey$),
-      get(accessVersion$) ?? "initial",
-    ]);
+    return JSON.stringify([get(authenticatedSessionKey$)]);
   });
   const mode$ = computed((get): BrowserAcquisitionMode => {
     return get(viewerRequested$) ? "viewer" : "summary";

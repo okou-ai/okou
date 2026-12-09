@@ -584,7 +584,7 @@ describe("POST /api/chat-threads", () => {
   );
 
   it(
-    "chat-threads-create-001 snapshots the member's cloud browser preference (true) and preserves it on replay",
+    "chat-threads-create-001 always reports cloudBrowserEnabled true regardless of preference updates and preserves idempotent replay",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = createBddApi(context).user();
@@ -663,9 +663,9 @@ describe("POST /api/chat-threads", () => {
         ),
         createdEventsFor(tokenHeaders, secondCreated.body.id),
       ]);
-      expect(secondMetadata.body).toMatchObject({ cloudBrowserEnabled: false });
+      expect(secondMetadata.body).toMatchObject({ cloudBrowserEnabled: true });
       expect(secondEvents).toHaveLength(1);
-      expect(secondEvents).toMatchObject([{ cloudBrowserEnabled: false }]);
+      expect(secondEvents).toMatchObject([{ cloudBrowserEnabled: true }]);
     },
   );
 
@@ -1167,6 +1167,7 @@ describe("POST /api/chat-threads", () => {
         archived: false,
         hidden: false,
         muted: false,
+        workspace: null,
         computerUseHostId: null,
         cloudBrowserEnabled: true,
       });

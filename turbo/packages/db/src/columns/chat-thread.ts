@@ -9,6 +9,7 @@ import {
 import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import { computerUseHosts } from "../schema/computer-use-host";
 import type { ModelSettings } from "@okouai/db/jsonb-contracts/chat-model-settings";
+import type { ChatThreadWorkspaceColumn } from "@okouai/db/jsonb-contracts/chat-thread";
 
 /** Shared by the physical schema and the runtime application mapping. */
 export function chatThreadColumns() {
@@ -70,10 +71,12 @@ export function chatThreadColumns() {
       .default(false)
       .notNull(),
     /**
-     * Desktop connection (`computer_use_hosts.id`) and local folder path
+     * Desktop connection (`connectionId`) and local folder path (`path`)
      * recording where this thread's work lives. Location only; grants no device
      * access authorization.
      */
+    workspace: jsonb("workspace").$type<ChatThreadWorkspaceColumn>(),
+    /** Retired columns retained until post-release API drain contraction. */
     workspaceConnectionId: uuid("workspace_connection_id").references(
       () => {
         return computerUseHosts.id;

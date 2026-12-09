@@ -1072,7 +1072,7 @@ function WorkspacePopoverBody(props: WorkspacePopoverBodyProps) {
 function useWorkspacePopoverState(workspaceSignals: ComposerWorkspaceSignals) {
   const { ui } = workspaceSignals;
   const pageSignal = useGet(pageSignal$);
-  const current = useLastResolved(workspaceSignals.workspace$) ?? null;
+  const current = useGet(workspaceSignals.workspace$);
   const devices = useLastResolved(remoteDeviceDirectory$) ?? [];
   const recent = useLastResolved(recentWorkspaces$) ?? [];
   const pendingAccessIds = useGet(remoteDeviceAccessPending$);

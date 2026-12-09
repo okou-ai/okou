@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { computerUseAuditEventsContract } from "@okouai/api-contracts/contracts/computer-use";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -18,6 +19,8 @@ import { mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { computerUseRoutes } from "../computer-use";
+import { remoteDevicesRoutes } from "../remote-devices";
+import { createRouteMocks } from "./helpers/route-test";
 import {
   createBddApi,
   expectApiError,
@@ -68,7 +71,39 @@ async function launchBoundRun(
       orgId: requireOrgId(actor),
       orgRole: actor.orgRole,
     },
-    { [FeatureSwitchKey.RemoteDevices]: false },
+    { [FeatureSwitchKey.RemoteDevices]: true },
+  );
+
+  createRouteMocks(testCtx).clerk.session(
+    actor.userId,
+    actor.orgId,
+    actor.orgRole,
+  );
+  const remoteDevices = setupApp({
+    context: testCtx,
+    routes: remoteDevicesRoutes,
+  })(remoteDevicesContract);
+  const listed = await accept(
+    remoteDevices.list({
+      headers: { authorization: "Bearer clerk-session" },
+    }),
+    [200],
+  );
+  const device = listed.body.devices.find((candidate) => {
+    return candidate.connections.some((channel) => {
+      return channel.kind === "desktop" && channel.id === hostId;
+    });
+  });
+  if (!device) {
+    throw new Error(`Expected remote device for desktop host ${hostId}`);
+  }
+  await accept(
+    remoteDevices.setAccess({
+      headers: { authorization: "Bearer clerk-session" },
+      params: { deviceId: device.id },
+      body: { mode: "always" },
+    }),
+    [200],
   );
 
   const sent = await chat.requestSendEvent(
@@ -77,7 +112,6 @@ async function launchBoundRun(
       prompt: "Run a computer-use command",
       model: null,
       clientEventId: randomUUID(),
-      computerUseHostId: hostId,
     },
     [201],
   );
@@ -258,6 +292,7 @@ describe("Computer Use audit events", () => {
         { bearer: run.token },
         {
           kind: "element.click",
+          hostId: memberHost.hostId,
           app: "Safari",
           snapshotId: "snap_audit_1",
           elementIndex: 2,

@@ -373,6 +373,11 @@ export const clientContractImportManifest = [
         imported: "chatThreadSnapshotProjectionSchema",
       },
       {
+        name: "chatThreadWorkspaceSchema",
+        source: "validators/chat-threads",
+        imported: "chatThreadWorkspaceSchema",
+      },
+      {
         name: "composerDraftSchema",
         source: "validators/chat-threads",
         imported: "composerDraftSchema",

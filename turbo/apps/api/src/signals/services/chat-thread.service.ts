@@ -432,7 +432,6 @@ interface CreateChatThreadArgs {
   readonly eventId: string | undefined;
   readonly selectedModel: string | null;
   readonly modelSettings?: ModelSettings;
-  readonly cloudBrowserEnabled?: boolean;
   readonly workspace?: ChatThreadWorkspace;
   readonly codexServiceTier: CodexServiceTier | null;
   readonly committedThread?: ExistingChatThread;
@@ -459,13 +458,7 @@ function ordinaryChatThreadInsertPlan(args: CreateChatThreadArgs) {
     lastReadAt: sql`NOW()`,
     selectedModel: args.selectedModel,
     modelSettings: args.modelSettings,
-    cloudBrowserEnabled: args.cloudBrowserEnabled,
-    ...(args.workspace
-      ? {
-          workspaceConnectionId: args.workspace.connectionId,
-          workspacePath: args.workspace.path,
-        }
-      : {}),
+    workspace: args.workspace ?? null,
     codexServiceTier: args.codexServiceTier,
   });
 }
@@ -474,7 +467,6 @@ function ordinaryInitializationRead(
   plan: ReturnType<typeof ordinaryChatThreadInsertPlan>,
 ) {
   const settings = plan.values.modelSettings;
-  const browser = plan.values.cloudBrowserEnabled;
   return {
     id: sql`gen_random_uuid()`.mapWith(chatThreads.id),
     at: sql`NOW()::timestamp`.mapWith(chatThreads.createdAt),
@@ -483,10 +475,6 @@ function ordinaryInitializationRead(
       ? settings
       : sql`${sql.param(settings, chatThreads.modelSettings)}::jsonb`
     ).mapWith(chatThreads.modelSettings),
-    cloudBrowserEnabled: (typeof browser === "boolean"
-      ? sql`${browser}::boolean`
-      : browser
-    ).mapWith(chatThreads.cloudBrowserEnabled),
   };
 }
 
@@ -498,7 +486,6 @@ function preparedOrdinaryThread(
     readonly at: Date;
     readonly atText: string;
     readonly modelSettings: ModelSettings;
-    readonly cloudBrowserEnabled: boolean;
   },
 ) {
   const thread = createdChatThreadFromRow({
@@ -509,8 +496,7 @@ function preparedOrdinaryThread(
     selectedModel: plan.values.selectedModel,
     modelSettings: read.modelSettings,
     codexServiceTier: args.codexServiceTier,
-    computerUseHostId: null,
-    cloudBrowserEnabled: read.cloudBrowserEnabled,
+    workspace: args.workspace ?? null,
     createdAt: read.at,
   });
   return {
@@ -519,7 +505,6 @@ function preparedOrdinaryThread(
       ...plan.values,
       id: thread.id,
       modelSettings: read.modelSettings,
-      cloudBrowserEnabled: thread.cloudBrowserEnabled,
       lastReadAt: sql`${read.atText}::timestamp`,
       lastMessageAt: sql`${read.atText}::timestamp`,
       createdAt: sql`${read.atText}::timestamp`,

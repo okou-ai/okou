@@ -226,18 +226,6 @@ interface ComposerModelSignals extends ComposerModelUiSignals {
 }
 
 interface ComposerComputerSignals {
-  readonly computerUseHostId$: Computed<string | null>;
-  readonly cloudBrowserEnabled$: Computed<
-    boolean | undefined | Promise<boolean | undefined>
-  >;
-  readonly setComputerUseHostId$: Command<
-    Promise<void>,
-    [string | null, AbortSignal]
-  >;
-  readonly setCloudBrowserEnabled$: Command<
-    Promise<void>,
-    [boolean, AbortSignal]
-  >;
   readonly computerUseDownloadDialogOpen$: Computed<boolean>;
   readonly setComputerUseDownloadDialogOpen$: Command<void, [boolean]>;
 }
@@ -361,10 +349,6 @@ interface CreateComposerSignalsOptions {
   readonly selectedModelOauthAvailable$: ComposerModelSignals["selectedModelOauthAvailable$"];
   readonly setModelSelection$: ComposerModelSignals["setModelSelection$"];
   readonly configureSelectedModel$: ComposerModelSignals["configureSelectedModel$"];
-  readonly computerUseHostId$: ComposerComputerSignals["computerUseHostId$"];
-  readonly cloudBrowserEnabled$: ComposerComputerSignals["cloudBrowserEnabled$"];
-  readonly setComputerUseHostId$: ComposerComputerSignals["setComputerUseHostId$"];
-  readonly setCloudBrowserEnabled$: ComposerComputerSignals["setCloudBrowserEnabled$"];
   readonly submitMessage$: Command<
     Promise<boolean>,
     [ComposerSubmissionAction, ComposerSubmission, AbortSignal]
@@ -733,15 +717,9 @@ export function createComposerSignals(
       setModelSelection$: options.setModelSelection$,
       configureSelectedModel$: options.configureSelectedModel$,
     },
-    computer: {
-      ...createComputerUseGuideSignals(
-        `${options.forwardComposer ? "forward" : "composer"}:${options.threadId ?? "new-chat"}`,
-      ),
-      computerUseHostId$: options.computerUseHostId$,
-      cloudBrowserEnabled$: options.cloudBrowserEnabled$,
-      setComputerUseHostId$: options.setComputerUseHostId$,
-      setCloudBrowserEnabled$: options.setCloudBrowserEnabled$,
-    },
+    computer: createComputerUseGuideSignals(
+      `${options.forwardComposer ? "forward" : "composer"}:${options.threadId ?? "new-chat"}`,
+    ),
     submission: {
       ...submission,
       sending$: eventSignals.sending$,

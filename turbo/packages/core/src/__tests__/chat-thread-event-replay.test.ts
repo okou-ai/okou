@@ -356,3 +356,69 @@ describe("project membership event replay", () => {
     expect(replayChatThreadEvents([], [created])[0]?.projectId).toBeNull();
   });
 });
+
+describe("workspace event replay", () => {
+  const workspaceA = {
+    connectionId: "00000000-0000-4000-8000-000000000081",
+    path: "~/code/okou",
+  };
+  const workspaceB = {
+    connectionId: "00000000-0000-4000-8000-000000000082",
+    path: "~/Downloads/coffee",
+  };
+
+  it("replays workspace creation, update, and clear without changing sortAt", () => {
+    const initial = replayChatThreadEvents(
+      [],
+      [{ ...created, workspace: workspaceA }],
+    );
+    expect(initial[0]).toMatchObject({
+      workspace: workspaceA,
+      sortAt: created.createdAt,
+    });
+    expect(replayChatThreadEvents(initial, [])[0]).toEqual(initial[0]);
+
+    const updated = replayChatThreadEvents(initial, [
+      {
+        ...created,
+        id: "00000000-0000-4000-8000-000000000083",
+        kind: "sort_touched",
+        workspace: workspaceB,
+        createdAt: "2026-09-09T01:00:00.000Z",
+      },
+    ]);
+    expect(updated[0]).toEqual({
+      ...initial[0],
+      workspace: workspaceB,
+    });
+
+    // Omitting workspace on a normal sort_touched leaves workspace unchanged.
+    const activity = replayChatThreadEvents(updated, [
+      {
+        ...created,
+        id: "00000000-0000-4000-8000-000000000084",
+        kind: "sort_touched",
+        createdAt: "2026-09-09T02:00:00.000Z",
+      },
+    ]);
+    expect(activity[0]).toMatchObject({
+      workspace: workspaceB,
+      sortAt: "2026-09-09T02:00:00.000Z",
+    });
+
+    // Explicit null clears workspace without moving sortAt.
+    const cleared = replayChatThreadEvents(activity, [
+      {
+        ...created,
+        id: "00000000-0000-4000-8000-000000000085",
+        kind: "sort_touched",
+        workspace: null,
+        createdAt: "2026-09-09T03:00:00.000Z",
+      },
+    ]);
+    expect(cleared[0]).toEqual({
+      ...activity[0],
+      workspace: null,
+    });
+  });
+});

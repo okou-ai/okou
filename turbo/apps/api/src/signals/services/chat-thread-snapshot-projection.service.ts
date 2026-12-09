@@ -1,6 +1,7 @@
 import { db$ } from "../external/db";
 import { command } from "ccstate";
 import { chatThreadSnapshotProjectionSchema } from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadWorkspaceSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { modelSettingsSchema } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { and, desc, eq, lt, sql, type SQLWrapper } from "drizzle-orm";
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
@@ -54,8 +55,7 @@ export const loadChatThreadSnapshotProjection$ = command(
           selectedModel: chatThreads.selectedModel,
           modelSettings: chatThreads.modelSettings,
           codexServiceTier: chatThreads.codexServiceTier,
-          computerUseHostId: chatThreads.computerUseHostId,
-          cloudBrowserEnabled: chatThreads.cloudBrowserEnabled,
+          workspace: chatThreads.workspace,
         })
         .from(chatThreads)
         .where(
@@ -101,8 +101,11 @@ export const loadChatThreadSnapshotProjection$ = command(
               thread.codexServiceTier === "fast"
                 ? "priority"
                 : thread.codexServiceTier,
-            computerUseHostId: thread.computerUseHostId,
-            cloudBrowserEnabled: thread.cloudBrowserEnabled,
+            workspace: chatThreadWorkspaceSchema
+              .nullable()
+              .parse(thread.workspace),
+            computerUseHostId: null,
+            cloudBrowserEnabled: true,
           }),
         );
       }
