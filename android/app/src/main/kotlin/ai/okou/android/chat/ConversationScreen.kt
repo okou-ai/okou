@@ -1012,7 +1012,7 @@ internal fun ConversationRoute(
                                     (visibleTimeline.getOrNull(index + 1) as? ConversationMessage)
                                         ?.takeIf { it.key == entry.anchorKey }
                                 val completionTop =
-                                    if (anchored != null && entryHasReplyActions(anchored)) 8.dp
+                                    if (anchored != null && entryHasReplyActions(anchored)) 12.dp
                                     else 16.dp
                                 ConversationCompletionRow(
                                     followupResult

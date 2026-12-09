@@ -68,6 +68,7 @@ private val UsageContentPadding =
         bottom = UsageVerticalPadding,
     )
 private val UsageSlotWidth = 72.dp
+private val ReplyActionTopGap = 4.dp
 private val ReplyActionWrappedRowGap = 4.dp
 
 private enum class ReplyPanel {
@@ -131,7 +132,8 @@ internal fun ConversationReplyActions(
     // vertical pointer expansion.
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         FlowRow(
-            Modifier.testTag("conversation_reply_actions")
+            Modifier.padding(top = ReplyActionTopGap)
+                .testTag("conversation_reply_actions")
                 .layout { measurable, constraints ->
                     // Use the timeline's side inset to align the glyph without clipping its
                     // container.

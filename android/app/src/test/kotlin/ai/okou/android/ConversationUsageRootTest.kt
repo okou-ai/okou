@@ -94,7 +94,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val stopped = compose.onNodeWithTag("conversation_stopped").getUnclippedBoundsInRoot()
         val actions = compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot()
         assertEquals(24.dp, stopped.bottom - stopped.top)
-        assertEquals(stopped.bottom, actions.top)
+        assertEquals(4.dp, actions.top - stopped.bottom)
     }
 
     @Test
@@ -146,6 +146,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val finishMark =
             compose.onNodeWithTag("conversation_finish_mark").getUnclippedBoundsInRoot()
 
+        assertEquals(4f, (actions.top - reply.bottom).value, 1f)
         assertEquals(32.dp, actions.bottom - actions.top)
         copyButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         shareButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
@@ -180,9 +181,9 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             (usageTextBounds.top + usageTextBounds.bottom).value / 2f,
             1f,
         )
-        // 8dp layout gap + 4dp top inset inside the 24dp finish row = 12dp below the 32dp visual
-        // containers (18dp below the 20dp glyphs).
-        assertEquals(12f, (finishMark.top - actions.bottom).value, 1f)
+        // 12dp layout gap + 4dp top inset inside the 24dp finish row = 16dp below the 32dp visual
+        // containers (22dp below the 20dp glyphs).
+        assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
     }
 
     @Test
@@ -222,7 +223,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         // Extra Small TextButton uses 6dp start padding so its 20dp icon aligns with the card edge.
         assertEquals(card.left.value, (usageBounds.left + 6.dp).value, 1f)
         assertEquals(32f, (usageBounds.bottom - usageBounds.top).value, 1f)
-        assertEquals(4f, (actions.top - card.bottom).value, 1f)
+        assertEquals(8f, (actions.top - card.bottom).value, 1f)
         assertEquals(32.dp, actions.bottom - actions.top)
         assertEquals(16f, (viewport.bottom - actions.bottom).value, 1f)
     }

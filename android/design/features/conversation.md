@@ -416,13 +416,12 @@ while a second reply turns a static row into an expandable one.
 Keep the reply header.
 
 Center the finish row after the final reply and results. At default text
-size, target 24dp from the last line's visible text or the last frame's
-outer edge to the visible finish group, and 18dp from visible
-[reply action](#reply-actions) glyphs (`12dp` from their `32dp` visual
-containers) so the compact action bar stays visibly grouped with its reply.
-Use a 16dp layout gap after text, 20dp after an outlined code, table,
-image, or artifact frame, and 8dp after visible reply actions. Text leading
-can change the apparent gap at larger sizes. From start to end,
+size, target 24dp from the last line's visible text, the last frame's
+outer edge, or visible [reply action](#reply-actions) glyphs to the visible
+finish group. Use a 16dp layout gap after text, 20dp after an outlined code,
+table, image, or artifact frame, and 12dp after visible reply actions (`16dp`
+from their `32dp` visual containers, `22dp` from their `20dp` glyphs). Text
+leading can change the apparent gap at larger sizes. From start to end,
 show a short line, the official 16dp
 four-petal Okou mark, the normal completion event's local date and time,
 and a second short line. Use 18dp × 1dp `OutlineVariant` lines, 9dp gaps,
@@ -610,10 +609,11 @@ horizontal gap (`12dp` between `20dp` icon bounds, matching Web and iOS reply
 action bars) while preserving native ripple and focus clipping to each `32dp`
 container and Compose's `48dp` vertical touch-target expansion. Align the
 first visible glyph with the start of the reply text or card via a `6dp`
-start outset. Keep `0dp` layout gap above the action row after text or
-stopped status and `4dp` after an outlined code, table, image, artifact, or
-failure frame so visual pills stay clear of borders. Wrap the actions with a
-`4dp` vertical row gap at constrained widths and font sizes. Android
+start outset. Leave a `4dp` layout gap above the action row after text or
+stopped status (`8dp` after an outlined code, table, image, artifact, or
+failure frame) so icons stay clear of descenders, links, and borders. Wrap
+the actions with a `4dp` vertical row gap at constrained widths and font
+sizes. Android
 selection owns text long press. Links, cards, tables and text selection have
 independent interaction bounds.
 
