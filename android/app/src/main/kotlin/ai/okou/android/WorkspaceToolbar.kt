@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ChatListFilter
-import ai.okou.android.chat.ChatListMotionEasing
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.canMarkAllRead
 import ai.okou.android.chat.icon
@@ -233,7 +232,7 @@ internal fun WorkspaceListSearchToolbar(
 ) {
     val expansion =
         transition.animateFloat(
-            transitionSpec = { tween(WorkspaceSearchMotionMillis, easing = ChatListMotionEasing) },
+            transitionSpec = { tween(WorkspaceSearchMotionMillis, easing = OkouMotion.Standard) },
             label = "Search field width",
         ) { search ->
             if (search) 1f else 0f
