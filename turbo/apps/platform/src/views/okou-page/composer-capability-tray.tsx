@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
-import { useGet, useSet } from "ccstate-react";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
   BookOpenCheck,
@@ -29,6 +30,7 @@ import {
   Tabs,
   TabsContent,
 } from "@okouai/ui";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import type {
   HomeCapability,
@@ -46,6 +48,7 @@ import {
 import { TRIGGER_EXAMPLES } from "../../signals/okou-page/composer-trigger-examples.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { ComposerWebsiteExamples } from "./composer-website-examples.tsx";
 import { ComposerTaskTemplates } from "./composer-task-chips.tsx";
 import { WorkflowTile } from "./composer-workflow-recommendations.tsx";
 import {
@@ -284,6 +287,10 @@ export function CapabilityTray({
   readonly className: string;
 }) {
   const { t } = useTranslation();
+  const switches = useLastResolved(featureSwitches$);
+  const websiteExamples =
+    selected === "website" &&
+    switches?.[FeatureSwitchKey.ComposerWebsiteExamples] === true;
   const tabs = useComposerCapabilities(signals);
   const open = useSet(signals.taskChips.home.openCapability$);
   const pageSignal = useGet(pageSignal$);
@@ -371,6 +378,7 @@ export function CapabilityTray({
           </p>
         ) : (
           <CapabilityTrayBody
+            expanded={websiteExamples}
             key={
               selected === "quickActions"
                 ? (quickActions.selected ?? selected)
@@ -386,6 +394,8 @@ export function CapabilityTray({
               )
             ) : selected === "workflow" ? (
               <HomeWorkflowSuggestions signals={signals} />
+            ) : websiteExamples ? (
+              <ComposerWebsiteExamples signals={signals} />
             ) : (
               <ComposerTaskTemplates signals={signals} selected={selected} />
             )}
@@ -397,12 +407,13 @@ export function CapabilityTray({
 }
 
 /**
- * The tray's choices, in one window that keeps the same height for every
+ * The tray's choices, in one window that by default keeps the same height for every
  * capability and type, so switching between them changes what is in the tray
  * and never moves the greeting above it. 240px above the tray's foot is what
  * Find people's two rows of cards take; a catalog taller than that scrolls
  * down inside the window instead of running sideways. Each type opens at its
- * top, so the window is keyed by the type it shows.
+ * top, so the window is keyed by the type it shows. Website examples allow
+ * room for two rows of covers and their filters when viewport height permits.
  *
  * The window runs down through the tray's bottom padding to the tray's foot,
  * which tucks under the composer: a row that does not fit slides under the
@@ -419,12 +430,26 @@ export function CapabilityTray({
  * the covers. The 4px at the top is the room a card's focus ring needs, kept
  * inside the clip, and the window keeps its scroll to itself at either end.
  */
-function CapabilityTrayBody({ children }: { readonly children: ReactNode }) {
+function CapabilityTrayBody({
+  children,
+  expanded = false,
+}: {
+  readonly children: ReactNode;
+  readonly expanded?: boolean;
+}) {
   return (
-    <ScrollArea.Root className="relative -mx-4 -mt-1 h-61 sm:-mx-5">
+    <ScrollArea.Root
+      className={cn(
+        "relative -mx-4 -mt-1 sm:-mx-5",
+        expanded ? "h-[min(46dvh,25rem)]" : "h-61",
+      )}
+    >
       <ScrollArea.Viewport
         focusable={false}
-        className="h-71 overscroll-contain px-4 pt-1 pb-10 sm:px-5"
+        className={cn(
+          "overscroll-contain px-4 pt-1 pb-10 sm:px-5",
+          expanded ? "h-[calc(100%+2.5rem)]" : "h-71",
+        )}
       >
         <ScrollArea.Content>{children}</ScrollArea.Content>
       </ScrollArea.Viewport>

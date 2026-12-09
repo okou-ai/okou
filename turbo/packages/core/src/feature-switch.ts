@@ -68,6 +68,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ComposerWebsiteExamples]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Browse and try website examples by purpose in the chat composer.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ComposerReport]: {
     maintainer: "bingjie@okou.ai",
     description: "Show the Report tab and slash command in the web composer.",

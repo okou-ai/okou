@@ -3570,6 +3570,65 @@
       "unavailable": "Otorisasi tidak tersedia",
       "waiting": "Menunggu otorisasi"
     },
+    "websiteExamples": {
+      "categories": {
+        "all": "Semua",
+        "booking": "Reservasi",
+        "course": "Kursus",
+        "launch": "Peluncuran",
+        "portfolio": "Portofolio",
+        "shop": "Toko",
+        "tool": "Alat"
+      },
+      "categoryLabel": "Tujuan situs",
+      "empty": "Tidak ada contoh yang cocok",
+      "items": {
+        "alpine": {
+          "description": "Ganti seri dan telusuri foto lanskap satu per satu.",
+          "prompt": "Buat portofolio fotografer dengan lanskap gunung layar penuh. Pengunjung dapat beralih seri dan menelusuri foto satu per satu.",
+          "title": "Portofolio fotografi pegunungan"
+        },
+        "audio": {
+          "description": "Bandingkan warna dan daftar untuk mendapat kabar peluncuran.",
+          "prompt": "Buat halaman peluncuran headphone nirkabel dengan foto besar, pilihan warna, daya tahan baterai, dan pendaftaran notifikasi ketersediaan.",
+          "title": "Peluncuran headphone peredam bising"
+        },
+        "brew": {
+          "description": "Buka pelajaran dan jelajahi bab lainnya.",
+          "prompt": "Buat situs kursus kopi seduh manual dengan bab tentang peralatan, gilingan, dan teknik menuang. Peserta dapat mencoba pelajaran pertama dan berpindah bab.",
+          "title": "Kursus kopi seduh manual"
+        },
+        "clay": {
+          "description": "Pilih glasir dan masukkan cangkir ke tas belanja.",
+          "prompt": "Buat situs toko keramik dengan foto produk bercahaya alami. Pelanggan dapat memilih warna glasir, melihat harga, dan memasukkan cangkir ke keranjang.",
+          "title": "Toko keramik buatan tangan"
+        },
+        "court": {
+          "description": "Pilih hari untuk melihat jadwal lapangan yang tersedia.",
+          "prompt": "Buat situs reservasi klub tenis dengan foto lapangan tanah liat. Pemain dapat memilih tanggal, melihat jam kosong, dan memesan lapangan.",
+          "title": "Reservasi lapangan tenis"
+        },
+        "hotel": {
+          "description": "Pilih tanggal menginap dan lihat kamar yang tersedia.",
+          "prompt": "Buat situs reservasi penginapan tepi laut dengan foto kamar. Tampilkan kamar yang tersedia dan tarif per malam berdasarkan tanggal menginap.",
+          "title": "Reservasi penginapan tepi laut"
+        },
+        "pack": {
+          "description": "Centang barang yang sudah dikemas dan lihat kemajuanmu.",
+          "prompt": "Buat daftar bawaan untuk liburan akhir pekan. Kelompokkan pakaian, kebutuhan utama, dan elektronik, lalu perbarui progres saat barang dicentang.",
+          "title": "Daftar bawaan akhir pekan"
+        },
+        "studio": {
+          "description": "Buka proyek desain untuk membaca permintaan klien.",
+          "prompt": "Buat portofolio desain identitas merek dan kemasan. Tampilkan kebutuhan klien, pertimbangan desain, dan hasil akhir tiap proyek.",
+          "title": "Studi kasus desain merek"
+        }
+      },
+      "reset": "Lihat semua contoh",
+      "search": "Cari contoh situs web",
+      "title": "Contoh situs web",
+      "use": "Gunakan contoh ini"
+    },
     "workflows": {
       "named": "Alur kerja {{title}}",
       "open": "Buka alur kerja {{title}}"

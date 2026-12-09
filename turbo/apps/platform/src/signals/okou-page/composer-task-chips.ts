@@ -1,3 +1,4 @@
+import { createWebsiteExampleFilters } from "./composer-website-examples.ts";
 import { createComposerHomeSignals } from "./composer-home.ts";
 import { command, computed, state } from "ccstate";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
@@ -132,6 +133,7 @@ export function createComposerTaskChipsSignals(
     openTask$,
     selectTemplate$,
     visualization,
+    websiteExamples: createWebsiteExampleFilters(),
   };
 }
 

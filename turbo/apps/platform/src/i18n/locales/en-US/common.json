@@ -3591,6 +3591,65 @@
       "unavailable": "Authorization unavailable",
       "waiting": "Waiting for authorization"
     },
+    "websiteExamples": {
+      "categories": {
+        "all": "All examples",
+        "booking": "Booking",
+        "course": "Courses",
+        "launch": "Product launch",
+        "portfolio": "Portfolio",
+        "shop": "Shop",
+        "tool": "Tools"
+      },
+      "categoryLabel": "Website purpose",
+      "empty": "No matching examples",
+      "items": {
+        "alpine": {
+          "description": "Switch series and browse landscape photographs.",
+          "prompt": "Build a photographer’s portfolio with full-bleed mountain landscapes. Let visitors switch series and browse the photographs.",
+          "title": "Landscape photography portfolio"
+        },
+        "audio": {
+          "description": "Compare finishes and sign up for a launch alert.",
+          "prompt": "Build a product launch page for wireless headphones with large product photos, color options, battery life and a launch notification signup.",
+          "title": "Noise-cancelling headphone launch"
+        },
+        "brew": {
+          "description": "Open a lesson and move between chapters.",
+          "prompt": "Build an online pour-over coffee course with chapters on equipment, grind and pouring. Let learners preview the first lesson and move between chapters.",
+          "title": "Pour-over coffee course"
+        },
+        "clay": {
+          "description": "Choose a glaze and add a cup to your bag.",
+          "prompt": "Build a warm, photo-led ceramics shop where customers can pick a glaze, see the price and add a cup to their cart.",
+          "title": "Handmade ceramics shop"
+        },
+        "court": {
+          "description": "Pick a day to see available court times.",
+          "prompt": "Build a tennis club booking website with clay-court photos. Let players choose a date, see available times and reserve a court.",
+          "title": "Tennis club court booking"
+        },
+        "hotel": {
+          "description": "Choose your dates to see available rooms.",
+          "prompt": "Build a seaside guesthouse booking website with room photos. Let guests choose check-in and check-out dates and see available rooms and nightly rates.",
+          "title": "Seaside guesthouse reservations"
+        },
+        "pack": {
+          "description": "Check off items and see your packing progress.",
+          "prompt": "Build a weekend travel checklist. Group items by clothing, essentials and electronics, and update the packing progress as items are checked off.",
+          "title": "Weekend packing checklist"
+        },
+        "studio": {
+          "description": "Open a design project to read the client brief.",
+          "prompt": "Build a brand designer’s portfolio of identity and packaging projects. Open each case study to show the client brief, design decisions and finished work.",
+          "title": "Brand designer case studies"
+        }
+      },
+      "reset": "Show all examples",
+      "search": "Search website examples",
+      "title": "Website examples",
+      "use": "Use this example"
+    },
     "workflows": {
       "named": "Workflow {{title}}",
       "open": "Open workflow {{title}}"

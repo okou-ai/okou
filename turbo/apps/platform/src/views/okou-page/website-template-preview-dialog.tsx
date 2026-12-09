@@ -7,7 +7,11 @@ import {
 import { useGet, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
-import type { BuiltinWebsiteTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
+import { Button } from "@okouai/ui";
+import { ArrowUpRight } from "lucide-react";
+import type { ComposerWebsitePreview } from "../../signals/okou-page/chat-composer.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 
 function WebsiteTemplatePreviewDialog({
@@ -17,7 +21,7 @@ function WebsiteTemplatePreviewDialog({
   onOpenChangeComplete,
   signals,
 }: {
-  item: BuiltinWebsiteTemplateItem;
+  item: ComposerWebsitePreview;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onOpenChangeComplete: (open: boolean) => void;
@@ -29,6 +33,11 @@ function WebsiteTemplatePreviewDialog({
   const markPreviewLoaded = useSet(
     signals.template.markWebsiteTemplatePreviewLoaded$,
   );
+  const setFinalFocus = useSet(signals.template.setTemplatePreviewFinalFocus$);
+  const prepare = useSet(signals.taskChips.home.useWebsiteExample$);
+  const lifetime = useGet(pageSignal$);
+  const { example } = item;
+  const frameRef = useSet(signals.template.websiteExampleFrameRef$);
   const placeholderUrl = r2ImageTransformUrl(item.previewImageUrl, {
     width: 480,
     height: 270,
@@ -74,6 +83,7 @@ function WebsiteTemplatePreviewDialog({
               }`}
             />
             <iframe
+              ref={example === undefined ? undefined : frameRef}
               title={t(
                 ($) => {
                   return $.artifacts.templates.fullPreview;
@@ -83,12 +93,38 @@ function WebsiteTemplatePreviewDialog({
                 },
               )}
               src={item.previewUrl}
-              sandbox="allow-same-origin allow-scripts"
+              sandbox={
+                example === undefined
+                  ? "allow-same-origin allow-scripts"
+                  : "allow-same-origin allow-scripts allow-forms"
+              }
               className="h-full w-full border-0 bg-background"
               onLoad={markPreviewLoaded}
             />
           </div>
         </div>
+        {example !== undefined && (
+          <div className="flex shrink-0 items-center justify-between gap-3 px-6 pb-4">
+            <p className="min-w-0 text-sm text-muted-foreground">
+              {example.description}
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              className="shrink-0"
+              onClick={() => {
+                setFinalFocus(signals.editor.editor.view.dom);
+                onOpenChange(false);
+                detach(prepare(example.prompt, lifetime), Reason.DomCallback);
+              }}
+            >
+              {t(($) => {
+                return $.chat.websiteExamples.use;
+              })}{" "}
+              <ArrowUpRight size={14} aria-hidden />
+            </Button>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

@@ -3647,6 +3647,65 @@
       "unavailable": "Autorização indisponível",
       "waiting": "Aguardando autorização"
     },
+    "websiteExamples": {
+      "categories": {
+        "all": "Todos",
+        "booking": "Reservas",
+        "course": "Cursos",
+        "launch": "Lançamentos",
+        "portfolio": "Portfólio",
+        "shop": "Loja",
+        "tool": "Ferramentas"
+      },
+      "categoryLabel": "Finalidade do site",
+      "empty": "Nenhum exemplo encontrado",
+      "items": {
+        "alpine": {
+          "description": "Alterne entre séries e navegue pelas fotos de paisagens.",
+          "prompt": "Crie um portfólio fotográfico com paisagens de montanha em tela cheia. Permita trocar de série e percorrer as fotos.",
+          "title": "Portfólio de fotografia de montanha"
+        },
+        "audio": {
+          "description": "Compare as cores e cadastre-se para receber um aviso no lançamento.",
+          "prompt": "Crie uma página de lançamento de fones sem fio com fotos grandes, opções de cor, duração da bateria e cadastro para aviso de disponibilidade.",
+          "title": "Lançamento de fones com cancelamento de ruído"
+        },
+        "brew": {
+          "description": "Abra uma aula e navegue entre os capítulos.",
+          "prompt": "Crie um curso online de café coado com capítulos sobre utensílios, moagem e preparo. Permita ler a primeira aula e navegar entre os capítulos.",
+          "title": "Curso de café coado"
+        },
+        "clay": {
+          "description": "Escolha um esmalte e adicione uma xícara à sacola.",
+          "prompt": "Crie uma loja de cerâmica com fotos em luz natural. Permita escolher o esmalte, ver o preço e adicionar uma xícara ao carrinho.",
+          "title": "Loja de cerâmica artesanal"
+        },
+        "court": {
+          "description": "Escolha um dia para ver os horários disponíveis na quadra.",
+          "prompt": "Crie um site de reservas para um clube de tênis com fotos de quadras de saibro. Permita escolher a data, ver horários livres e reservar uma quadra.",
+          "title": "Reserva de quadras de tênis"
+        },
+        "hotel": {
+          "description": "Escolha as datas e veja os quartos disponíveis.",
+          "prompt": "Crie um site de reservas para uma pousada à beira-mar com fotos dos quartos. Mostre quartos livres e diárias de acordo com as datas de entrada e saída.",
+          "title": "Reserva de pousada à beira-mar"
+        },
+        "pack": {
+          "description": "Marque os itens guardados e acompanhe o progresso da mala.",
+          "prompt": "Crie uma lista de bagagem para viagens de fim de semana. Agrupe roupas, itens essenciais e eletrônicos, atualizando o progresso ao marcar cada item.",
+          "title": "Lista de bagagem para o fim de semana"
+        },
+        "studio": {
+          "description": "Abra um projeto de design e leia o pedido do cliente.",
+          "prompt": "Crie um portfólio de identidade visual e embalagens. Mostre o pedido do cliente, as decisões de design e o resultado de cada projeto.",
+          "title": "Projetos de design de marca"
+        }
+      },
+      "reset": "Ver todos os exemplos",
+      "search": "Buscar exemplos de sites",
+      "title": "Exemplos de sites",
+      "use": "Usar este exemplo"
+    },
     "workflows": {
       "named": "Fluxo de trabalho {{title}}",
       "open": "Abrir fluxo de trabalho {{title}}"

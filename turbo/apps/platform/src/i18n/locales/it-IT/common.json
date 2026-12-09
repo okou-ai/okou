@@ -3647,6 +3647,65 @@
       "unavailable": "Autorizzazione non disponibile",
       "waiting": "In attesa di autorizzazione"
     },
+    "websiteExamples": {
+      "categories": {
+        "all": "Tutti",
+        "booking": "Prenotazioni",
+        "course": "Corsi",
+        "launch": "Lanci",
+        "portfolio": "Portfolio",
+        "shop": "Negozio",
+        "tool": "Strumenti"
+      },
+      "categoryLabel": "Scopo del sito",
+      "empty": "Nessun esempio corrispondente",
+      "items": {
+        "alpine": {
+          "description": "Cambia serie e sfoglia le fotografie di paesaggio.",
+          "prompt": "Crea un portfolio fotografico con paesaggi montani a tutta pagina. Consenti di cambiare serie e sfogliare le fotografie.",
+          "title": "Portfolio di fotografia di montagna"
+        },
+        "audio": {
+          "description": "Confronta i colori e iscriviti per ricevere un avviso al lancio.",
+          "prompt": "Crea una pagina di lancio per cuffie wireless con grandi foto, scelta del colore, autonomia e iscrizione agli avvisi di disponibilità.",
+          "title": "Lancio di cuffie con cancellazione del rumore"
+        },
+        "brew": {
+          "description": "Apri una lezione e passa da un capitolo all’altro.",
+          "prompt": "Crea un corso online sul caffè filtro con capitoli su attrezzatura, macinatura e versamento. Permetti di leggere la prima lezione e cambiare capitolo.",
+          "title": "Corso di caffè filtro"
+        },
+        "clay": {
+          "description": "Scegli uno smalto e aggiungi una tazza al carrello.",
+          "prompt": "Crea un negozio di ceramiche con foto in luce naturale. Permetti di scegliere lo smalto, vedere il prezzo e aggiungere una tazza al carrello.",
+          "title": "Negozio di ceramiche artigianali"
+        },
+        "court": {
+          "description": "Scegli il giorno e guarda gli orari disponibili.",
+          "prompt": "Crea un sito di prenotazione per un circolo tennis con foto di campi in terra battuta. Permetti di scegliere la data, vedere gli orari liberi e prenotare un campo.",
+          "title": "Prenotazione campi da tennis"
+        },
+        "hotel": {
+          "description": "Scegli le date e guarda le camere disponibili.",
+          "prompt": "Crea un sito per prenotare una pensione sul mare con foto delle camere. Mostra disponibilità e tariffe per notte in base alle date di arrivo e partenza.",
+          "title": "Prenotazioni di una pensione sul mare"
+        },
+        "pack": {
+          "description": "Spunta gli oggetti in valigia e controlla i progressi.",
+          "prompt": "Crea una lista per la valigia di un weekend. Raggruppa vestiti, oggetti essenziali ed elettronica e aggiorna i progressi quando si spunta un elemento.",
+          "title": "Lista per la valigia del fine settimana"
+        },
+        "studio": {
+          "description": "Apri un progetto di design e leggi la richiesta del cliente.",
+          "prompt": "Crea un portfolio di identità visive e packaging. Ogni caso deve illustrare la richiesta del cliente, le scelte progettuali e il risultato finale.",
+          "title": "Progetti di design del marchio"
+        }
+      },
+      "reset": "Mostra tutti gli esempi",
+      "search": "Cerca esempi di siti web",
+      "title": "Esempi di siti web",
+      "use": "Usa questo esempio"
+    },
     "workflows": {
       "named": "Flusso di lavoro {{title}}",
       "open": "Apri flusso di lavoro {{title}}"

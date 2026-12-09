@@ -3647,6 +3647,65 @@
       "unavailable": "Autorisation indisponible",
       "waiting": "En attente d’autorisation"
     },
+    "websiteExamples": {
+      "categories": {
+        "all": "Tous",
+        "booking": "Réservation",
+        "course": "Cours",
+        "launch": "Lancement",
+        "portfolio": "Portfolio",
+        "shop": "Boutique",
+        "tool": "Outils"
+      },
+      "categoryLabel": "Usage du site",
+      "empty": "Aucun exemple trouvé",
+      "items": {
+        "alpine": {
+          "description": "Changez de série et parcourez les photos de paysages.",
+          "prompt": "Crée un portfolio de photographe avec des paysages de montagne en plein écran. Permets de changer de série et de parcourir les photos.",
+          "title": "Portfolio de photographie de montagne"
+        },
+        "audio": {
+          "description": "Comparez les coloris et inscrivez-vous à l’alerte de lancement.",
+          "prompt": "Crée une page de lancement pour un casque sans fil avec de grandes photos, un choix de couleurs, son autonomie et une inscription aux alertes de disponibilité.",
+          "title": "Lancement d’un casque antibruit"
+        },
+        "brew": {
+          "description": "Ouvrez une leçon et passez d’un chapitre à l’autre.",
+          "prompt": "Crée un cours de café filtre en ligne avec des chapitres sur le matériel, la mouture et le versement. Permets de lire la première leçon et de changer de chapitre.",
+          "title": "Initiation au café filtre"
+        },
+        "clay": {
+          "description": "Choisissez un émail et ajoutez une tasse au panier.",
+          "prompt": "Crée une boutique de céramiques avec des photos en lumière naturelle. On doit pouvoir choisir un émail, voir le prix et ajouter une tasse au panier.",
+          "title": "Boutique de céramiques artisanales"
+        },
+        "court": {
+          "description": "Choisissez une date pour voir les créneaux disponibles.",
+          "prompt": "Crée un site de réservation pour un club de tennis avec des photos de terre battue. Permets de choisir une date, consulter les créneaux libres et réserver un court.",
+          "title": "Réservation de courts de tennis"
+        },
+        "hotel": {
+          "description": "Choisissez vos dates pour voir les chambres disponibles.",
+          "prompt": "Crée un site de réservation de maison d’hôtes avec des photos de la mer et des chambres. Affiche les chambres libres et leur tarif par nuit selon les dates choisies.",
+          "title": "Réservation d’une maison d’hôtes en bord de mer"
+        },
+        "pack": {
+          "description": "Cochez les objets déjà rangés et suivez votre progression.",
+          "prompt": "Crée une liste de bagages pour un week-end. Regroupe vêtements, indispensables et appareils électroniques, et actualise la progression à chaque case cochée.",
+          "title": "Liste de bagages pour le week-end"
+        },
+        "studio": {
+          "description": "Ouvrez un projet de design et découvrez la demande du client.",
+          "prompt": "Crée un portfolio de projets d’identité visuelle et de packaging. Chaque étude de cas doit présenter la demande du client, les choix de design et le résultat.",
+          "title": "Projets de design de marque"
+        }
+      },
+      "reset": "Voir tous les exemples",
+      "search": "Rechercher un exemple",
+      "title": "Exemples de sites",
+      "use": "Utiliser cet exemple"
+    },
     "workflows": {
       "named": "Workflow {{title}}",
       "open": "Ouvrir le workflow {{title}}"

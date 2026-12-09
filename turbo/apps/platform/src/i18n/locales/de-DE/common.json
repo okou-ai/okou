@@ -3591,6 +3591,65 @@
       "unavailable": "Autorisierung nicht verfügbar",
       "waiting": "Warten auf Autorisierung"
     },
+    "websiteExamples": {
+      "categories": {
+        "all": "Alle",
+        "booking": "Buchung",
+        "course": "Kurse",
+        "launch": "Produktstart",
+        "portfolio": "Portfolio",
+        "shop": "Shop",
+        "tool": "Tools"
+      },
+      "categoryLabel": "Zweck der Website",
+      "empty": "Keine passenden Beispiele",
+      "items": {
+        "alpine": {
+          "description": "Wechsle die Serie und blättere durch Landschaftsfotos.",
+          "prompt": "Erstelle ein Fotografie-Portfolio mit großformatigen Berglandschaften. Besucher sollen zwischen Serien wechseln und die Bilder durchblättern können.",
+          "title": "Portfolio für Bergfotografie"
+        },
+        "audio": {
+          "description": "Vergleiche die Farben und lass dich zum Verkaufsstart benachrichtigen.",
+          "prompt": "Erstelle eine Produktseite für kabellose Kopfhörer mit großen Fotos, Farbauswahl, Akkulaufzeit und Anmeldung zur Benachrichtigung zum Verkaufsstart.",
+          "title": "Produktstart für Kopfhörer mit Geräuschunterdrückung"
+        },
+        "brew": {
+          "description": "Öffne eine Lektion und wechsle zwischen den Kapiteln.",
+          "prompt": "Erstelle einen Onlinekurs für Handfilterkaffee mit Kapiteln zu Zubehör, Mahlgrad und Aufgießen. Die erste Lektion soll als Vorschau lesbar sein, mit Navigation zwischen Kapiteln.",
+          "title": "Einstieg in den Handfilterkaffee"
+        },
+        "clay": {
+          "description": "Wähle eine Glasur und lege eine Tasse in den Warenkorb.",
+          "prompt": "Erstelle einen Keramikshop mit Produktfotos bei Tageslicht. Kunden sollen eine Glasur wählen, den Preis sehen und eine Tasse in den Warenkorb legen können.",
+          "title": "Shop für handgemachte Keramik"
+        },
+        "court": {
+          "description": "Wähle einen Tag und prüfe die freien Spielzeiten.",
+          "prompt": "Erstelle eine Buchungswebsite für einen Tennisclub mit Fotos von Sandplätzen. Spieler sollen ein Datum wählen, freie Zeiten sehen und einen Platz buchen können.",
+          "title": "Tennisplatz buchen"
+        },
+        "hotel": {
+          "description": "Wähle deinen Reisezeitraum und sieh dir freie Zimmer an.",
+          "prompt": "Erstelle eine Buchungswebsite für eine Pension am Meer mit Zimmerfotos. Zeige nach Auswahl von An- und Abreise freie Zimmer und Preise pro Nacht.",
+          "title": "Zimmerbuchung am Meer"
+        },
+        "pack": {
+          "description": "Hake Gegenstände ab und verfolge deinen Packfortschritt.",
+          "prompt": "Erstelle eine Packliste für Wochenendreisen. Gruppiere Kleidung, wichtige Dinge und Elektronik und aktualisiere den Fortschritt beim Abhaken.",
+          "title": "Packliste fürs Wochenende"
+        },
+        "studio": {
+          "description": "Öffne ein Designprojekt und lies den Kundenauftrag.",
+          "prompt": "Erstelle ein Portfolio für Markenidentität und Verpackungsdesign. Stelle in jedem Projekt Kundenbriefing, Gestaltungsentscheidungen und Ergebnis vor.",
+          "title": "Fallstudien für Markendesign"
+        }
+      },
+      "reset": "Alle Beispiele anzeigen",
+      "search": "Website-Beispiele suchen",
+      "title": "Website-Beispiele",
+      "use": "Dieses Beispiel verwenden"
+    },
     "workflows": {
       "named": "Workflow {{title}}",
       "open": "Workflow öffnen {{title}}"

@@ -3647,6 +3647,65 @@
       "unavailable": "Autorización no disponible",
       "waiting": "Esperando autorización"
     },
+    "websiteExamples": {
+      "categories": {
+        "all": "Todos",
+        "booking": "Reservas",
+        "course": "Cursos",
+        "launch": "Lanzamientos",
+        "portfolio": "Portafolio",
+        "shop": "Tienda",
+        "tool": "Herramientas"
+      },
+      "categoryLabel": "Finalidad del sitio",
+      "empty": "No hay ejemplos que coincidan",
+      "items": {
+        "alpine": {
+          "description": "Cambia de serie y recorre las fotografías de paisajes.",
+          "prompt": "Crea un portafolio con paisajes de montaña a pantalla completa. Permite cambiar de serie y recorrer las fotografías.",
+          "title": "Portafolio de fotografía de montaña"
+        },
+        "audio": {
+          "description": "Compara los acabados y apúntate al aviso de lanzamiento.",
+          "prompt": "Crea una página de lanzamiento de auriculares inalámbricos con fotos grandes, selección de color, autonomía y registro para recibir un aviso de disponibilidad.",
+          "title": "Lanzamiento de auriculares con cancelación de ruido"
+        },
+        "brew": {
+          "description": "Abre una lección y pasa de un capítulo a otro.",
+          "prompt": "Crea un curso en línea de café de filtro con capítulos sobre equipo, molienda y vertido. Permite leer la primera lección y cambiar de capítulo.",
+          "title": "Curso de café de filtro"
+        },
+        "clay": {
+          "description": "Elige un esmalte y añade una taza a la cesta.",
+          "prompt": "Crea una tienda de cerámica con fotos de producto con luz natural. Permite elegir el esmalte, ver el precio y añadir una taza al carrito.",
+          "title": "Tienda de cerámica artesanal"
+        },
+        "court": {
+          "description": "Elige un día y consulta los horarios disponibles.",
+          "prompt": "Crea una web de reservas para un club de tenis con fotos de pistas de tierra batida. Permite elegir fecha, consultar horarios libres y reservar pista.",
+          "title": "Reserva de pistas de tenis"
+        },
+        "hotel": {
+          "description": "Elige tus fechas y consulta las habitaciones disponibles.",
+          "prompt": "Crea una web para reservar alojamiento junto al mar con fotos de las habitaciones. Muestra disponibilidad y precios por noche según las fechas de entrada y salida.",
+          "title": "Reservas de un alojamiento junto al mar"
+        },
+        "pack": {
+          "description": "Marca lo que ya has guardado y consulta tu progreso.",
+          "prompt": "Crea una lista de equipaje para escapadas. Agrupa ropa, artículos esenciales y electrónica, y actualiza el progreso al marcar cada artículo.",
+          "title": "Lista de equipaje para el fin de semana"
+        },
+        "studio": {
+          "description": "Abre un proyecto de diseño y lee el encargo del cliente.",
+          "prompt": "Crea un portafolio de identidad de marca y diseño de envases. Muestra el encargo, las decisiones de diseño y el resultado de cada proyecto.",
+          "title": "Casos de diseño de marca"
+        }
+      },
+      "reset": "Ver todos los ejemplos",
+      "search": "Buscar ejemplos de sitios web",
+      "title": "Ejemplos de sitios web",
+      "use": "Usar este ejemplo"
+    },
     "workflows": {
       "named": "Flujo de trabajo {{title}}",
       "open": "Abrir flujo de trabajo {{title}}"
