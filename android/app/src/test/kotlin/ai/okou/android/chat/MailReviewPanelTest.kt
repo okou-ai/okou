@@ -101,7 +101,7 @@ class MailReviewPanelTest {
     }
 
     @Test
-    fun initialReadFailureShowsOneMessageAndOffersStatusCheck() {
+    fun initialReadFailureShowsOneMessageAndRecoversOnReopening() {
         val fixture = Fixture(batchEnabled = false, readFailure = ApiFailure.IncompatibleResponse())
         try {
             content(fixture)
@@ -111,8 +111,13 @@ class MailReviewPanelTest {
                     hasAnyAncestor(hasTestTag("mail-review-panel"))
             compose.waitUntilAtLeastOneExists(failure, 10_000)
             compose.onAllNodes(failure).assertCountEquals(1)
-            compose.onNodeWithText("Check status").assertIsDisplayed()
+            compose.onNodeWithText("Check status").assertDoesNotExist()
             compose.onNodeWithText("Send").assertDoesNotExist()
+            compose.onNodeWithText("Dismiss").performClick()
+            compose.runOnIdle { fixture.readFailure = null }
+            compose.onNodeWithTag("mail-review-card").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Review this email before sending."), 10_000)
+            compose.onNodeWithText("Send").assertIsDisplayed()
         } finally {
             compose.runOnIdle { fixture.close() }
         }
@@ -216,7 +221,7 @@ class MailReviewPanelTest {
         batchEnabled: Boolean,
         draft: MailDraft = mailDraft(),
         authorization: ConnectorModel? = null,
-        private val readFailure: ApiFailure? = null,
+        var readFailure: ApiFailure? = null,
     ) : MailDraftService, AutoCloseable {
         private val owners = ViewModelStore()
         private val drafts =

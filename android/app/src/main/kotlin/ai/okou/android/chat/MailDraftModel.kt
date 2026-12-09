@@ -129,9 +129,20 @@ internal constructor(
         }
     }
 
-    internal fun activate(ids: List<String>) {
+    internal fun activate(ids: List<String>, reviewing: Boolean = false) {
         for (id in ids) {
-            if (visible.enter(id)) refresh(id)
+            if (visible.enter(id)) refresh(id) else if (reviewing) refreshFailedRead(id)
+        }
+    }
+
+    internal fun refreshFailedRead(id: String) {
+        val entry = mutable.value[id] ?: return
+        if (
+            !entry.busy &&
+                id !in reads &&
+                (entry.error == Error.ReadFailed || entry.error == Error.RateLimited)
+        ) {
+            refresh(id)
         }
     }
 
@@ -219,6 +230,7 @@ internal constructor(
                 error =
                     when {
                         id in uncertainSends -> Error.SendUnconfirmed
+                        current.error == Error.DeleteUnconfirmed -> Error.DeleteUnconfirmed
                         error.isMailRateLimited() -> Error.RateLimited
                         else -> Error.ReadFailed
                     },

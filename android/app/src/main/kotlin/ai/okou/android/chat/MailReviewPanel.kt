@@ -57,9 +57,13 @@ import kotlinx.coroutines.flow.map
 internal val LocalMailDrafts = staticCompositionLocalOf<MailDraftModel?> { null }
 
 @Composable
-private fun observeMailDrafts(model: MailDraftModel, ids: List<String>): List<Entry?> {
-    DisposableEffect(model, ids) {
-        model.activate(ids)
+private fun observeMailDrafts(
+    model: MailDraftModel,
+    ids: List<String>,
+    reviewing: Boolean = false,
+): List<Entry?> {
+    DisposableEffect(model, ids, reviewing) {
+        model.activate(ids, reviewing)
         onDispose { model.deactivate(ids) }
     }
     val entries =
@@ -191,7 +195,7 @@ internal fun MailReviewCard(
 
 @Composable
 internal fun MailReviewPanel(model: MailDraftModel, review: MailReviewLink, dismiss: () -> Unit) {
-    val entries = observeMailDrafts(model, review.ids)
+    val entries = observeMailDrafts(model, review.ids, reviewing = true)
     val batch = review as? MailReviewLink.Batch
     val batchScroll = rememberScrollState()
     var selected by remember(review) { mutableStateOf((review as? MailReviewLink.Single)?.id) }
@@ -266,7 +270,10 @@ internal fun MailReviewPanel(model: MailDraftModel, review: MailReviewLink, dism
                 Column(
                     Modifier.fillMaxWidth()
                         .focusRequester(rowFocus)
-                        .clickable(role = Role.Button) { selected = mailId }
+                        .clickable(role = Role.Button) {
+                            model.refreshFailedRead(mailId)
+                            selected = mailId
+                        }
                         .testTag("mail-review-batch-row")
                         .heightIn(min = 48.dp)
                         .padding(vertical = 8.dp),
@@ -364,15 +371,7 @@ private fun MailDraftDetails(
         }
     if (error != null && !entry.unavailable) {
         Text(stringResource(error), color = MaterialTheme.colorScheme.error)
-        if (
-            entry.error in
-                setOf(
-                    Error.ReadFailed,
-                    Error.RateLimited,
-                    Error.SendUnconfirmed,
-                    Error.DeleteUnconfirmed,
-                )
-        ) {
+        if (entry.error == Error.SendUnconfirmed || entry.error == Error.DeleteUnconfirmed) {
             TextButton(onClick = { model.refresh(id) }) {
                 Text(stringResource(R.string.mail_review_check_status))
             }

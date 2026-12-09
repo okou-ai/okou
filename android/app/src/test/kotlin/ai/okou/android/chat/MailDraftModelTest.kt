@@ -96,6 +96,28 @@ class MailDraftModelTest {
     }
 
     @Test
+    fun overlappingReviewEntriesShareOneRecoveryRead() = runTest {
+        withFixture { fixture ->
+            val ids = listOf(firstMailId)
+            fixture.readFailure = ApiFailure.IncompatibleResponse()
+            fixture.model.activate(ids)
+            runCurrent()
+            assertEquals(
+                MailDraftModel.Error.ReadFailed,
+                fixture.model.state.value[firstMailId]?.error,
+            )
+
+            fixture.readFailure = null
+            fixture.model.activate(ids, reviewing = true)
+            fixture.model.activate(ids, reviewing = true)
+            advanceUntilIdle()
+
+            assertEquals(listOf(firstMailId, firstMailId), fixture.reads)
+            assertEquals(fixture.drafts[firstMailId], fixture.model.state.value[firstMailId]?.draft)
+        }
+    }
+
+    @Test
     fun confirmedSendRateLimitLeavesTheDraftReadyWithoutFetchingItAgain() = runTest {
         withFixture { fixture ->
             val model = fixture.model
@@ -178,6 +200,35 @@ class MailDraftModelTest {
             release.complete(Unit)
             advanceUntilIdle()
             assertEquals(listOf(firstMailId, secondMailId, firstMailId, firstMailId), fixture.reads)
+            assertEquals(MailDraftStatus.DELETED, model.state.value[firstMailId]?.draft?.status)
+        }
+    }
+
+    @Test
+    fun failedReadbackPreservesAnUnconfirmedDeleteUntilItsStatusIsKnown() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            val reviewed = fixture.drafts.getValue(firstMailId)
+            fixture.beforeDelete = {
+                fixture.drafts[firstMailId] =
+                    reviewed.copy(status = MailDraftStatus.DELETED, detailAvailable = false)
+                fixture.readFailure = ApiFailure.IncompatibleResponse()
+                throw ApiFailure.Network(IOException("Lost response"))
+            }
+
+            model.delete(firstMailId, reviewed)
+            advanceUntilIdle()
+            assertEquals(
+                MailDraftModel.Error.DeleteUnconfirmed,
+                model.state.value[firstMailId]?.error,
+            )
+
+            fixture.readFailure = null
+            model.refresh(firstMailId)
+            advanceUntilIdle()
+            assertEquals(listOf(firstMailId), fixture.deletes)
             assertEquals(MailDraftStatus.DELETED, model.state.value[firstMailId]?.draft?.status)
         }
     }
