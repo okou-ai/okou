@@ -90,10 +90,7 @@ afterEach(() => {
 });
 
 test("usage-subscription-tokens-001 returns 404 when the feature switch is disabled", async () => {
-  const actor = createActor();
-  await updateFeatureSwitchesForUser(context, actor, {
-    [FeatureSwitchKey.UsageSubscriptionTokens]: false,
-  });
+  createActor();
 
   const response = await accept(
     client().get({
@@ -128,6 +125,9 @@ test("usage-subscription-tokens-002 fails fast with 503 when AXIOM_USAGE_QUERY_T
 test("usage-subscription-tokens-003 aggregates today's subscription token usage into 24 hourly buckets", async () => {
   mockNow(new Date("2026-12-09T11:20:00.000Z"));
   const actor = createActor();
+  await updateFeatureSwitchesForUser(context, actor, {
+    [FeatureSwitchKey.UsageSubscriptionTokens]: true,
+  });
 
   let capturedApl = "";
   let capturedAuth = "";
