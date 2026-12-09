@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -431,11 +432,32 @@ class WorkspaceSearchScreenTest {
                     remote =
                         WorkspaceSearchResults(
                             "Git",
-                            messages = SearchRead.Ready(emptyList()),
-                            artifacts = SearchRead.Ready(emptyList()),
+                            messages = SearchRead.Failed,
+                            artifacts =
+                                SearchRead.Ready(
+                                    listOf(
+                                        SearchArtifactHit("file", "Git notes", ArtifactKind.File),
+                                    ),
+                                    nextCursor = "next",
+                                ),
                         ),
-                    workflowResults = SearchRead.Ready(emptyList()),
+                    workflowResults =
+                        SearchRead.Ready(
+                            listOf(
+                                SearchWorkflowHit("shared", "git-sync", "Git sync", null, true),
+                                SearchWorkflowHit(
+                                    "personal",
+                                    "git",
+                                    "Personal Git",
+                                    null,
+                                    true,
+                                    personal = true,
+                                ),
+                            ),
+                        ),
                     connectorResults = SearchRead.Ready(listOf(connector)),
+                    onOpenArtifact = { _, _ -> },
+                    onOpenWorkflow = {},
                     onOpenConnector = { openedConnector = it },
                 )
             }
@@ -443,11 +465,34 @@ class WorkspaceSearchScreenTest {
 
         compose
             .onNode(
-                hasText("Connectors") and hasAnyAncestor(hasTestTag("chat_search_results")),
+                hasText("Top match") and hasAnyAncestor(hasTestTag("chat_search_results")),
                 useUnmergedTree = true,
             )
             .assertIsDisplayed()
         compose.onNodeWithText("GitHub").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Connector").assertIsDisplayed()
+        compose.onNodeWithText("Personal Git").assertIsDisplayed()
+        compose
+            .onNodeWithTag("search_type_Artifacts")
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    "At least 1 results",
+                ),
+            )
+        compose
+            .onNodeWithTag("search_type_Messages")
+            .assert(
+                SemanticsMatcher("No count for failed results") {
+                    it.config.getOrNull(SemanticsProperties.StateDescription) == null
+                },
+            )
+        compose
+            .onNodeWithTag("search_type_Connectors")
+            .performScrollTo()
+            .assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Results: 1"),
+            )
         assertEquals(connector, openedConnector)
 
         compose.runOnIdle { search.clearQuery() }
@@ -572,18 +617,18 @@ class WorkspaceSearchScreenTest {
         val query = compose.onNodeWithTag("chat_search_query")
         assertTrue(artifactTab.getUnclippedBoundsInRoot().right > 224.dp)
         val row =
-            compose.onNode(hasText("Launch message 2") and hasClickAction()).assertIsDisplayed()
+            compose.onNode(hasText("Launch message 1") and hasClickAction()).assertIsDisplayed()
         val title =
             compose.onNode(
-                hasText("Archive note 2") and hasAnyAncestor(hasTestTag("chat_search_results")),
+                hasText("Archive note 1") and hasAnyAncestor(hasTestTag("chat_search_results")),
                 useUnmergedTree = true,
             )
         assertEquals(all.getUnclippedBoundsInRoot().left, row.getUnclippedBoundsInRoot().left)
         assertEquals(
-            all.getUnclippedBoundsInRoot().left + 16.dp,
+            all.getUnclippedBoundsInRoot().left + 52.dp,
             title.getUnclippedBoundsInRoot().left,
         )
-        compose.onNodeWithText("Launch message 3").assertDoesNotExist()
+        compose.onNodeWithText("Launch message 2").assertDoesNotExist()
         val viewAllArtifacts =
             compose.onNodeWithContentDescription("View all Artifacts").performScrollTo()
         val actionBounds = viewAllArtifacts.getUnclippedBoundsInRoot()
@@ -744,7 +789,7 @@ class WorkspaceSearchScreenTest {
         val chatTitle =
             compose.onNodeWithText("Launch plan", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertEquals(56.dp, chatRow.bottom - chatRow.top)
-        assertEquals(16.dp, chatTitle.left - chatRow.left)
+        assertEquals(52.dp, chatTitle.left - chatRow.left)
         assertEquals(chatRow.left, firstChatHeading.getUnclippedBoundsInRoot().left)
         assertEquals(8.dp, chatRow.top - firstChatHeading.getUnclippedBoundsInRoot().bottom)
         assertEquals(

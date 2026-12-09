@@ -37,4 +37,9 @@
         <item quantity="one">%d कनेक्टेड</item>
         <item quantity="other">%d कनेक्टेड</item>
     </plurals>
+    <string name="chat_search_top_match">सबसे अच्छा मिलान</string>
+    <string name="chat_search_workflow_match">वर्कफ़्लो</string>
+    <string name="chat_search_connector_match">कनेक्टर</string>
+    <string name="chat_search_count">नतीजे: %1$s</string>
+    <string name="chat_search_count_at_least">कम से कम %1$s नतीजे</string>
 </resources>

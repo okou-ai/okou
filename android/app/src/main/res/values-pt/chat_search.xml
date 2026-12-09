@@ -39,4 +39,9 @@
         <item quantity="many">%d conectados</item>
         <item quantity="other">%d conectados</item>
     </plurals>
+    <string name="chat_search_top_match">Melhor correspondência</string>
+    <string name="chat_search_workflow_match">Workflow</string>
+    <string name="chat_search_connector_match">Conector</string>
+    <string name="chat_search_count">Resultados: %1$s</string>
+    <string name="chat_search_count_at_least">Pelo menos %1$s resultados</string>
 </resources>

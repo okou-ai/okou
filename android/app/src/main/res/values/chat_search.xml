@@ -37,4 +37,9 @@
         <item quantity="one">%d connected</item>
         <item quantity="other">%d connected</item>
     </plurals>
+    <string name="chat_search_top_match">Top match</string>
+    <string name="chat_search_workflow_match">Workflow</string>
+    <string name="chat_search_connector_match">Connector</string>
+    <string name="chat_search_count">Results: %1$s</string>
+    <string name="chat_search_count_at_least">At least %1$s results</string>
 </resources>

@@ -51,6 +51,7 @@ internal fun <T : Any> WorkspaceFilterRow(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     optionModifier: (T) -> Modifier = { Modifier },
     enabled: Boolean = true,
+    labelSuffix: (@Composable (T) -> Unit)? = null,
     onSelect: (T) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -124,7 +125,17 @@ internal fun <T : Any> WorkspaceFilterRow(
                                 Modifier.widthIn(min = 16.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(label(option), maxLines = 1)
+                                if (labelSuffix == null) {
+                                    Text(label(option), maxLines = 1)
+                                } else {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(label(option), maxLines = 1)
+                                        labelSuffix(option)
+                                    }
+                                }
                             }
                         },
                         modifier =

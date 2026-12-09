@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
@@ -82,17 +83,21 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -102,6 +107,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.text.NumberFormat
 import kotlin.math.abs
 import kotlin.time.TimeMark
 
@@ -195,6 +201,56 @@ internal fun WorkspaceSearchScreen(
         ) {
             retainSearchResultsWhileComposing(incomingResults, search.hasPendingInput)
         }
+    val keyword = search.keyword
+    val untitled = stringResource(R.string.chat_untitled)
+    val matchingChats =
+        remember(resultList.threadsByRecency, keyword, untitled, search.type) {
+            if (keyword.isEmpty() || !search.type.includes(WorkspaceSearchType.Chats)) emptyList()
+            else
+                resultList.threadsByRecency.filter {
+                    it.hidden != true &&
+                        it.searchTitle(untitled).contains(keyword, ignoreCase = true)
+                }
+        }
+    val chatsById =
+        remember(resultList.threadsByRecency) { resultList.threadsByRecency.associateBy { it.id } }
+    val currentRemote = resultRemote?.takeIf { it.keyword == keyword }
+    val counts = buildMap {
+        if (keyword.isNotEmpty()) {
+            if (
+                search.type.includes(WorkspaceSearchType.Chats) &&
+                    resultList.confirmedAt != null &&
+                    resultList.listReadFailure == null &&
+                    resultList.listPhase != ChatReadPhase.Loading
+            ) {
+                put(WorkspaceSearchType.Chats, SearchCount(matchingChats.size))
+            }
+            currentRemote?.messages?.settled()?.let { read ->
+                if (read.rows.all { it.threadId in chatsById }) {
+                    val visible = read.rows.count { chatsById.getValue(it.threadId).hidden != true }
+                    put(WorkspaceSearchType.Messages, SearchCount(visible))
+                }
+            }
+            if (onOpenArtifact != null) {
+                currentRemote?.artifacts?.settled()?.let {
+                    put(
+                        WorkspaceSearchType.Artifacts,
+                        SearchCount(it.rows.size, it.nextCursor != null),
+                    )
+                }
+            }
+            if (onOpenWorkflow != null) {
+                resultWorkflows.settled()?.let {
+                    put(WorkspaceSearchType.Workflows, SearchCount(it.rows.size))
+                }
+            }
+            if (onOpenConnector != null) {
+                resultConnectors.settled()?.let {
+                    put(WorkspaceSearchType.Connectors, SearchCount(it.rows.size))
+                }
+            }
+        }
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val inputFocus = remember { FocusRequester() }
@@ -331,6 +387,7 @@ internal fun WorkspaceSearchScreen(
                 contentPadding =
                     PaddingValues(start = 16.dp, end = if (trailingFilter != null) 0.dp else 16.dp),
                 enabled = typesEnabled,
+                counts = counts,
                 onSelect = { selectType(it) },
             )
             if (trailingFilter != null) {
@@ -362,6 +419,8 @@ internal fun WorkspaceSearchScreen(
                             resultConnectors,
                             resultPreparation,
                             resultRecents,
+                            matchingChats,
+                            chatsById,
                             Modifier.weight(1f).fillMaxWidth(),
                             onOpen,
                             onOpenMessage,
@@ -391,6 +450,11 @@ internal fun WorkspaceSearchScreen(
     }
 }
 
+private data class SearchCount(val value: Int, val hasMore: Boolean = false)
+
+private fun <T> SearchRead<T>?.settled(): SearchRead.Ready<T>? =
+    (this as? SearchRead.Ready)?.takeIf { it.refresh == SearchRefresh.Idle }
+
 @Composable
 private fun SearchTypes(
     selectedType: WorkspaceSearchType,
@@ -398,8 +462,18 @@ private fun SearchTypes(
     modifier: Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp),
     enabled: Boolean = true,
+    counts: Map<WorkspaceSearchType, SearchCount>,
     onSelect: (WorkspaceSearchType) -> Unit,
-) =
+) {
+    val locale = LocalConfiguration.current.locales[0]
+    val formatter = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    val numbers = counts.mapValues { formatter.format(it.value.value) }
+    val announcements = counts.mapValues { (type, count) ->
+        stringResource(
+            if (count.hasMore) R.string.chat_search_count_at_least else R.string.chat_search_count,
+            numbers.getValue(type),
+        )
+    }
     WorkspaceFilterRow(
         WorkspaceSearchType.entries,
         selectedType,
@@ -408,11 +482,63 @@ private fun SearchTypes(
         modifier = modifier,
         contentPadding = contentPadding,
         optionModifier = {
-            Modifier.focusRequester(typeFocus.getValue(it)).testTag("search_type_${it.name}")
+            val announcement = announcements[it]
+            Modifier.focusRequester(typeFocus.getValue(it))
+                .testTag("search_type_${it.name}")
+                .semantics { if (announcement != null) stateDescription = announcement }
         },
         enabled = enabled,
+        labelSuffix =
+            if (numbers.isEmpty()) null
+            else
+                { type ->
+                    val number = numbers[type]
+                    if (number != null) {
+                        Text(
+                            if (counts.getValue(type).hasMore) "$number+" else number,
+                            modifier = Modifier.clearAndSetSemantics {},
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                        )
+                    }
+                },
         onSelect = onSelect,
     )
+}
+
+private data class RankedSearchMatch(val row: SearchItem, val rank: Int, val personal: Boolean)
+
+private fun topSearchMatches(
+    keyword: String,
+    workflows: List<SearchWorkflowHit>,
+    connectors: List<SearchConnectorHit>,
+): List<SearchItem> {
+    fun rank(vararg names: String): Int? =
+        when {
+            names.any { it.equals(keyword, ignoreCase = true) } -> 0
+            names.any { it.startsWith(keyword, ignoreCase = true) } -> 1
+            else -> null
+        }
+    return buildList {
+            for (hit in workflows) {
+                rank(hit.title, hit.name, "/${hit.name}")?.let {
+                    add(RankedSearchMatch(SearchItem.Workflow(hit), it, hit.personal))
+                }
+            }
+            for (hit in connectors) {
+                rank(hit.name)?.let {
+                    add(RankedSearchMatch(SearchItem.Connector(hit), it, false))
+                }
+            }
+        }
+        .sortedWith(
+            compareBy<RankedSearchMatch> { it.rank }
+                .thenByDescending { it.personal }
+                .thenBy { it.row.key },
+        )
+        .take(GroupedSearchResultLimit)
+        .map { it.row }
+}
 
 private const val GroupKeyPrefix = "group:"
 private const val MessageKeyPrefix = "message:"
@@ -524,6 +650,8 @@ private fun SearchResults(
     connectorResults: SearchRead<SearchConnectorHit>?,
     workspacePreparation: SearchRead<Nothing>?,
     recentlyOpened: List<String>,
+    matchingChats: List<ConfirmedChat>,
+    chatsById: Map<String, ConfirmedChat>,
     modifier: Modifier,
     onOpen: (ConfirmedChat) -> Unit,
     onOpenMessage: (SearchMessageHit) -> Unit,
@@ -545,7 +673,6 @@ private fun SearchResults(
     val archived = stringResource(R.string.chat_archived)
     val visibleChats =
         remember(list.threadsByRecency) { list.threadsByRecency.filter { it.hidden != true } }
-    val chatsById = remember(list.threadsByRecency) { list.threadsByRecency.associateBy { it.id } }
     val projectNames = remember(list.projects) { list.projects.associate { it.id to it.name } }
     val recent =
         remember(chatsById, recentlyOpened) {
@@ -556,7 +683,7 @@ private fun SearchResults(
     val showChats = type.includes(WorkspaceSearchType.Chats)
     val grouped = type == WorkspaceSearchType.All && keyword.isNotEmpty()
     val chats =
-        remember(visibleChats, recent, keyword, untitled, showChats, grouped) {
+        remember(visibleChats, recent, keyword, showChats, matchingChats) {
             if (!showChats) return@remember emptyList()
             if (keyword.isEmpty()) {
                 recent.ifEmpty {
@@ -567,11 +694,7 @@ private fun SearchResults(
                         .toList()
                 }
             } else {
-                val matches =
-                    visibleChats.asSequence().filter {
-                        it.searchTitle(untitled).contains(keyword, ignoreCase = true)
-                    }
-                (if (grouped) matches.take(GroupedSearchResultLimit + 1) else matches).toList()
+                matchingChats
             }
         }
     val remoteActive = keyword.isNotEmpty() && remote != null
@@ -630,6 +753,10 @@ private fun SearchResults(
     val artifacts = artifactPage?.rows.orEmpty()
     val artifactCursor = artifactPage?.nextCursor
     val connectors = (connectorRead as? SearchRead.Ready)?.rows.orEmpty()
+    val topMatches =
+        remember(grouped, keyword, workflows, connectors) {
+            if (grouped) topSearchMatches(keyword, workflows, connectors) else emptyList()
+        }
     val hasDirectories = directoryEntries != null
     val items =
         remember(
@@ -643,9 +770,17 @@ private fun SearchResults(
             connectors,
             recent.isNotEmpty(),
             hasDirectories,
+            topMatches,
         ) {
             buildList {
                 if (hasDirectories) add(SearchItem.Directories)
+                addGroup(
+                    WorkspaceSearchType.All,
+                    R.string.chat_search_top_match,
+                    topMatches,
+                    compact = false,
+                    item = { it },
+                )
                 val chatHeading =
                     when {
                         keyword.isNotEmpty() -> R.string.chat_list_title
@@ -669,8 +804,9 @@ private fun SearchResults(
                 addGroup(
                     WorkspaceSearchType.Workflows,
                     R.string.chat_search_workflows,
-                    workflows,
+                    workflows.filter { SearchItem.Workflow(it) !in topMatches },
                     grouped,
+                    more = topMatches.any { it is SearchItem.Workflow },
                     item = { SearchItem.Workflow(it) },
                 )
                 addGroup(
@@ -684,8 +820,9 @@ private fun SearchResults(
                 addGroup(
                     WorkspaceSearchType.Connectors,
                     R.string.connector_title,
-                    connectors,
+                    connectors.filter { SearchItem.Connector(it) !in topMatches },
                     grouped,
+                    more = topMatches.any { it is SearchItem.Connector },
                     item = { SearchItem.Connector(it) },
                 )
             }
@@ -911,6 +1048,7 @@ private fun SearchResults(
                             checkNotNull(segmentPositions[index]),
                             restoreResultFocus,
                             highlightedSearchText(chat.searchTitle(untitled), keyword),
+                            icon = R.drawable.ic_chat.takeIf { grouped },
                             metadata = metadata,
                         ) {
                             guardResultNavigation {
@@ -935,6 +1073,7 @@ private fun SearchResults(
                             checkNotNull(segmentPositions[index]),
                             restoreResultFocus,
                             highlightedSearchText(chat.searchTitle(untitled), keyword),
+                            icon = R.drawable.ic_chat_bubble.takeIf { grouped },
                             snippet =
                                 if (hit.content.isBlank()) null
                                 else {
@@ -956,6 +1095,10 @@ private fun SearchResults(
                             checkNotNull(segmentPositions[index]),
                             restoreResultFocus,
                             highlightedSearchText(hit.title, keyword),
+                            icon = R.drawable.ic_account_tree,
+                            badge =
+                                if (row in topMatches) R.string.chat_search_workflow_match
+                                else null,
                             snippet =
                                 hit.description?.takeIf(String::isNotBlank)?.let { purpose ->
                                     {
@@ -980,6 +1123,7 @@ private fun SearchResults(
                             checkNotNull(segmentPositions[index]),
                             restoreResultFocus,
                             highlightedSearchText(hit.title, keyword),
+                            icon = R.drawable.ic_description,
                             metadata = stringResource(hit.kind.label()),
                         ) {
                             val visit =
@@ -1009,6 +1153,10 @@ private fun SearchResults(
                             checkNotNull(segmentPositions[index]),
                             restoreResultFocus,
                             highlightedSearchText(hit.name, keyword),
+                            icon = R.drawable.ic_extension,
+                            badge =
+                                if (row in topMatches) R.string.chat_search_connector_match
+                                else null,
                             snippet =
                                 when {
                                     hit.accounts.isNotEmpty() -> {
@@ -1157,6 +1305,8 @@ private fun SearchResult(
     position: SegmentedRowPosition,
     restoreResultFocus: Boolean,
     title: AnnotatedString,
+    icon: Int? = null,
+    @StringRes badge: Int? = null,
     snippet: @Composable (() -> Unit)? = null,
     metadata: String? = null,
     onOpen: () -> Unit,
@@ -1188,6 +1338,20 @@ private fun SearchResult(
                 .focusProperties { canFocus = true }
                 .workspaceSearchFocusOutline(shapes.focusedShape)
                 .semantics { role = Role.Button },
+        leadingContent =
+            icon?.let {
+                {
+                    Icon(
+                        painterResource(it),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            },
+        overlineContent =
+            badge?.let {
+                { Text(stringResource(it), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            },
         supportingContent =
             when {
                 metadata == null -> snippet

@@ -35,4 +35,9 @@
     <plurals name="chat_search_directory_connected_count">
         <item quantity="other">%d 个已连接</item>
     </plurals>
+    <string name="chat_search_top_match">直达匹配</string>
+    <string name="chat_search_workflow_match">工作流</string>
+    <string name="chat_search_connector_match">连接器</string>
+    <string name="chat_search_count">%1$s 条结果</string>
+    <string name="chat_search_count_at_least">至少 %1$s 条结果</string>
 </resources>
