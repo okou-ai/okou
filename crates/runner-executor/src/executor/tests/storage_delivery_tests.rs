@@ -2166,7 +2166,15 @@ async fn combined_warm_and_fresh_inline_delivery_records_both_telemetry_metrics(
             .unwrap()
             .unwrap();
         server_task.await.unwrap();
-        tokio::task::yield_now().await;
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            fixture
+                .config
+                .fresh_archive_delivery
+                .wait_http_idle_for_test(),
+        )
+        .await
+        .expect("HTTP fetch must release permit before apply_wait");
 
         let mut prepared = PreparedStorage { plan, delivery };
         let overrides = Arc::new(MockSandboxOverrides::new());

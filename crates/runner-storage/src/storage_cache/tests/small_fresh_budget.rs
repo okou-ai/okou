@@ -884,9 +884,12 @@ async fn blank_small_fresh_preserves_warm_inline_overlap_and_combined_late_inlin
         )
         .await
         .unwrap();
-        // Wait for all 4 HTTP responses to complete and drop sockets (boot overlap).
+        // Wait for all 4 HTTP fetch tasks to exit fetch_fresh_archive and
+        // release http_permits (parked on apply_rx, simulating boot overlap).
         server.wait_completed(4).await;
-        tokio::task::yield_now().await;
+        tokio::time::timeout(Duration::from_secs(5), admission.wait_http_idle_for_test())
+            .await
+            .expect("HTTP fetches must release permits before apply_wait");
 
         let sandbox = MockSandbox::new("blank-fast-combined-inline");
         let (send, receive) = oneshot::channel();
@@ -990,7 +993,9 @@ async fn blank_small_fresh_preserves_warm_inline_overlap_and_combined_late_inlin
         .await
         .unwrap();
         server.wait_completed(1).await;
-        tokio::task::yield_now().await;
+        tokio::time::timeout(Duration::from_secs(5), admission.wait_http_idle_for_test())
+            .await
+            .expect("HTTP fetch must release permit before apply_wait");
 
         let sandbox = MockSandbox::new("blank-warm-inline-fresh-stage");
         let (send, receive) = oneshot::channel();
@@ -1326,7 +1331,9 @@ async fn blank_saturated_regular_fresh_retains_single_batch_warm_inline() {
     .unwrap();
     assert_eq!(delivery.regular_owned_count(), FRESH_DELIVERY_PER_RUN_LIMIT);
     server.wait_completed(FRESH_DELIVERY_PER_RUN_LIMIT).await;
-    tokio::task::yield_now().await;
+    tokio::time::timeout(Duration::from_secs(5), admission.wait_http_idle_for_test())
+        .await
+        .expect("HTTP fetches must release permits before apply_wait");
 
     let sandbox = MockSandbox::new("blank-saturated-regular-warm-inline");
     let (send, receive) = oneshot::channel();

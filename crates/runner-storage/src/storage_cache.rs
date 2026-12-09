@@ -337,6 +337,26 @@ impl FreshDeliveryScanSummary {
             );
         }
     }
+
+    fn record_per_run(&mut self, metrics: &mut CacheProcessMetrics) {
+        self.per_run = true;
+        metrics.record(
+            STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
+            Duration::ZERO,
+            true,
+            Some("per-run"),
+        );
+    }
+
+    fn record_runner_wide(&mut self, metrics: &mut CacheProcessMetrics) {
+        self.runner_wide = true;
+        metrics.record(
+            STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
+            Duration::ZERO,
+            true,
+            Some("runner-wide"),
+        );
+    }
 }
 
 /// Runner-wide admission control for bounded archive delivery.
@@ -435,6 +455,17 @@ impl FreshArchiveDeliveryAdmission {
     #[cfg(any(test, feature = "test-support"))]
     pub fn is_closed_for_test(&self) -> bool {
         self.permits.is_closed() && self.small_permits.is_closed()
+    }
+
+    /// Wait until all in-flight HTTP fetches have exited and released their
+    /// Runner-wide HTTP concurrency permits (before `apply_wait`).
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn wait_http_idle_for_test(&self) {
+        let permits = self
+            .http_permits
+            .acquire_many(FRESH_DELIVERY_HTTP_RUNNER_LIMIT as u32)
+            .await;
+        drop(permits);
     }
 
     fn client_for_archive(&self, archive_url: &str) -> RunnerResult<Client> {
@@ -2402,13 +2433,7 @@ async fn classify_fresh_archives(
                 && requests.small_admitted >= FRESH_DELIVERY_SMALL_PER_RUN_LIMIT
             {
                 if !regular_per_run_reported && !small_per_run_reported {
-                    scan_summary.per_run = true;
-                    metrics.record(
-                        STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
-                        Duration::ZERO,
-                        true,
-                        Some("per-run"),
-                    );
+                    scan_summary.record_per_run(&mut metrics);
                 }
                 break;
             }
@@ -2454,13 +2479,7 @@ async fn classify_fresh_archives(
                     if expanded_small.len() + requests.small_admitted
                         >= FRESH_DELIVERY_SMALL_PER_RUN_LIMIT
                     {
-                        scan_summary.per_run = true;
-                        metrics.record(
-                            STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
-                            Duration::ZERO,
-                            true,
-                            Some("per-run"),
-                        );
+                        scan_summary.record_per_run(&mut metrics);
                         return Ok(());
                     }
                     expanded_small.push(index);
@@ -2468,13 +2487,7 @@ async fn classify_fresh_archives(
                     if expanded_regular.len() + requests.per_run_regular.load(Ordering::Acquire)
                         >= FRESH_DELIVERY_PER_RUN_LIMIT
                     {
-                        scan_summary.per_run = true;
-                        metrics.record(
-                            STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
-                            Duration::ZERO,
-                            true,
-                            Some("per-run"),
-                        );
+                        scan_summary.record_per_run(&mut metrics);
                         return Ok(());
                     }
                     expanded_regular.push(index);
@@ -2485,13 +2498,7 @@ async fn classify_fresh_archives(
                 if requests.small_admitted >= FRESH_DELIVERY_SMALL_PER_RUN_LIMIT {
                     if !small_per_run_reported {
                         small_per_run_reported = true;
-                        scan_summary.per_run = true;
-                        metrics.record(
-                            STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
-                            Duration::ZERO,
-                            true,
-                            Some("per-run"),
-                        );
+                        scan_summary.record_per_run(&mut metrics);
                     }
                     ordinary_required = true;
                     continue;
@@ -2501,13 +2508,7 @@ async fn classify_fresh_archives(
             {
                 if !regular_per_run_reported {
                     regular_per_run_reported = true;
-                    scan_summary.per_run = true;
-                    metrics.record(
-                        STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
-                        Duration::ZERO,
-                        true,
-                        Some("per-run"),
-                    );
+                    scan_summary.record_per_run(&mut metrics);
                 }
                 ordinary_required = true;
                 continue;
@@ -2520,13 +2521,7 @@ async fn classify_fresh_archives(
             let permit = match permit {
                 Ok(permit) => permit,
                 Err(_) => {
-                    scan_summary.runner_wide = true;
-                    metrics.record(
-                        STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
-                        Duration::ZERO,
-                        true,
-                        Some("runner-wide"),
-                    );
+                    scan_summary.record_runner_wide(&mut metrics);
                     ordinary_required = true;
                     continue;
                 }
@@ -2537,13 +2532,7 @@ async fn classify_fresh_archives(
                     {
                         if !regular_per_run_reported {
                             regular_per_run_reported = true;
-                            scan_summary.per_run = true;
-                            metrics.record(
-                                STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
-                                Duration::ZERO,
-                                true,
-                                Some("per-run"),
-                            );
+                            scan_summary.record_per_run(&mut metrics);
                         }
                         ordinary_required = true;
                         continue;
@@ -2573,13 +2562,7 @@ async fn classify_fresh_archives(
             match admission.try_reserve_small(expanded_small.len() as u32) {
                 Ok(permits) => Some(permits),
                 Err(_) => {
-                    scan_summary.runner_wide = true;
-                    metrics.record(
-                        STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
-                        Duration::ZERO,
-                        true,
-                        Some("runner-wide"),
-                    );
+                    scan_summary.record_runner_wide(&mut metrics);
                     return Ok(());
                 }
             }
@@ -2590,13 +2573,7 @@ async fn classify_fresh_archives(
             match admission.try_reserve(expanded_regular.len() as u32) {
                 Ok(permits) => Some(permits),
                 Err(_) => {
-                    scan_summary.runner_wide = true;
-                    metrics.record(
-                        STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
-                        Duration::ZERO,
-                        true,
-                        Some("runner-wide"),
-                    );
+                    scan_summary.record_runner_wide(&mut metrics);
                     return Ok(());
                 }
             }
@@ -2641,13 +2618,7 @@ async fn classify_fresh_archives(
         if regular_claims > 0
             && !try_claim_per_run_regular(&requests.per_run_regular, regular_claims)
         {
-            scan_summary.per_run = true;
-            metrics.record(
-                STORAGE_CACHE_FRESH_DELIVERY_CAPACITY,
-                Duration::ZERO,
-                true,
-                Some("per-run"),
-            );
+            scan_summary.record_per_run(&mut metrics);
             return Ok(());
         }
         // No GET has started for these claims. A busy writer or per-run cap
