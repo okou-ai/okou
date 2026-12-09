@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.4.2](https://github.com/okou-ai/okou/compare/api-v3.4.1...api-v3.4.2) (2026-12-09)
+
+
+### Performance Improvements
+
+* **api:** fold execution package reads into normal send environment ([#55219](https://github.com/okou-ai/okou/issues/55219)) ([ba530a1](https://github.com/okou-ai/okou/commit/ba530a19b302ed07b0da8d3c0b5814e2e9a3f635))
+
 ## [3.4.1](https://github.com/okou-ai/okou/compare/api-v3.4.0...api-v3.4.1) (2026-12-09)
 
 
