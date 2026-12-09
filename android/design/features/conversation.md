@@ -625,8 +625,9 @@ contract. Preserve the remaining selection when an event becomes unavailable.
 Preview, Link created, and Manage access follow the shared
 [visibility scope and confirmed link](../shared/components.md#visibility-scope-and-confirmed-link)
 contract used for [artifact sharing and access](artifacts-and-sharing.md#sharing-and-access).
-Preview shows selected messages in their conversation order, with sender and
-readable attachment labels. Default to Only me, which allows the snapshot
+Preview places Who can view first, followed by the snapshot explanation and
+the selected messages in their conversation order, with sender and readable
+attachment labels. Default to Only me, which allows the snapshot
 owner to open the link. Workspace members refers to the source workspace.
 Anyone with the link allows viewing without signing in. Create link publishes
 only the selected content. Future messages never join it.

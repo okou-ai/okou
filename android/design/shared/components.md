@@ -435,16 +435,17 @@ take effect after the server confirms them. Use the confirmed address for
 the actions that are available for the resource.
 
 Use a filled `OkouActionButton` with an 88dp minimum width in the original
-action slot. Measure all
-localized labels for that step, including progress, at the current width and
-font scale. A pending submit retains keyboard focus with disabled styling and
-semantics, announces its label, and prevents repeated activation. Keep a
-polite `bodyMedium` status region 8dp above the primary action, measured for
-the applicable localized messages. Reserved text is invisible and excluded
-from accessibility. Use `OnSurfaceVariant` for guidance or an unconfirmed
-outcome and `Error` for failure. Let a long status scroll when window height
-is limited, leaving room to reach the body and action. A failed read or save
-keeps Back and the applicable status available. Follow the shared
+action slot. Measure all localized labels for that step, including progress,
+at the current width and font scale. A pending submit retains keyboard focus
+with disabled styling and semantics, announces its label, and prevents repeated
+activation. Keep a polite `bodyMedium` status region 8dp above the primary
+action. Measure the applicable localized messages and reserve up to two lines
+in the fixed footer so scope choices stay visible with large text. Let longer
+statuses scroll. If the footer scrolls together with the body, let the whole
+status flow with it. Reserved text is invisible and excluded from accessibility.
+Use `OnSurfaceVariant` for guidance or an unconfirmed outcome and `Error`
+for failure. A failed read or save keeps Back and the applicable status
+available. Follow the shared
 [editing and save rules](state-and-feedback.md#editing-and-saving).
 
 ## Outlined fields and form actions

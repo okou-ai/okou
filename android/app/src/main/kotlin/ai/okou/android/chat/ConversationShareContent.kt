@@ -331,17 +331,19 @@ internal fun ConversationShareActions(
                     Modifier.weight(1f, fill = false).testTag("conversation_share_review_content"),
                 ) {
                     item {
-                        ShareLinkNote(
-                            stringResource(R.string.conversation_share_snapshot_hint),
-                            Modifier.padding(vertical = 8.dp),
-                        )
                         ShareAudienceOptions(
                             state.audience,
                             state.canSelectAudience,
                             workspaceName,
                             visit::selectAudience,
                         )
+                    }
+                    item {
                         HorizontalDivider()
+                        ShareLinkNote(
+                            stringResource(R.string.conversation_share_snapshot_hint),
+                            Modifier.padding(vertical = 8.dp),
+                        )
                     }
                     items(selected, key = { it.message.id }) { row ->
                         ConversationShareMessage(

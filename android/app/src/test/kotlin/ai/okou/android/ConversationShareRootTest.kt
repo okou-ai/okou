@@ -65,8 +65,11 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             radioText.getUnclippedBoundsInRoot().left,
             compose.onNodeWithText("Who can view").getUnclippedBoundsInRoot().left,
         )
-        previewMessage(SHARE_QUESTION).performScrollTo().assertIsDisplayed()
-        previewMessage(SHARE_ANSWER).performScrollTo().assertIsDisplayed()
+        val preview = compose.onNodeWithTag("conversation_share_review_content")
+        preview.performScrollToNode(hasText(SHARE_QUESTION))
+        previewMessage(SHARE_QUESTION).assertIsDisplayed()
+        preview.performScrollToNode(hasText(SHARE_ANSWER))
+        previewMessage(SHARE_ANSWER).assertIsDisplayed()
         compose.onNodeWithText("Create link").performClick()
         awaitText("Link created")
         compose.onNodeWithText("Current access · Only me").assertIsDisplayed()
@@ -128,6 +131,9 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             openShareSelection()
             compose.onNodeWithText("Select all").performClick()
             compose.onNodeWithTag("conversation_share_preview").performClick()
+            compose
+                .onNodeWithText("Only you can open this link.", useUnmergedTree = true)
+                .assertIsDisplayed()
             val preview = compose.onNodeWithTag("conversation_share_review_content")
             preview.performScrollToNode(hasText(SHARE_ANSWER))
             previewMessage(SHARE_ANSWER).assertIsDisplayed()

@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -136,9 +137,13 @@ internal fun ShareLinkPanelActions(
     statusIsError: Boolean = true,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // Keep room for the body if the longest localized status wraps in a short window.
-        val statusHeight = maxHeight / 3
         val statusScrolls = constraints.hasBoundedHeight
+        val statusStyle = MaterialTheme.typography.bodyMedium
+        val statusHeight =
+            if (statusScrolls) {
+                val twoLines = with(LocalDensity.current) { statusStyle.lineHeight.toDp() * 2 }
+                minOf(twoLines, maxHeight / 3)
+            } else maxHeight
         Column(
             Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.End,
@@ -149,12 +154,11 @@ internal fun ShareLinkPanelActions(
                     .padding(horizontal = ShareLinkTextInset)
                     .heightIn(max = statusHeight),
             ) {
-                val style = MaterialTheme.typography.bodyMedium
                 for (label in statusLabels) {
                     Text(
                         stringResource(label),
                         Modifier.clearAndSetSemantics {}.alpha(0f),
-                        style = style,
+                        style = statusStyle,
                     )
                 }
                 if (status != null) {
@@ -164,7 +168,7 @@ internal fun ShareLinkPanelActions(
                     Text(
                         stringResource(status),
                         scroll.semantics { liveRegion = LiveRegionMode.Polite },
-                        style = style,
+                        style = statusStyle,
                         color =
                             if (statusIsError) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurfaceVariant,
