@@ -1038,7 +1038,9 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
             status: true,
             detailAvailable: true,
             attachments: true,
+            gmailMessageId: true,
           })
+          .partial({ gmailMessageId: true })
           .extend({ provider: mailProviderSchema }),
       }),
     direction: "output",

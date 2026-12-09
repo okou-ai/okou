@@ -30,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
@@ -158,6 +159,34 @@ class MailReviewPanelTest {
     }
 
     @Test
+    fun openAttachmentPreviewReloadsAfterGmailReplacesTheMessage() {
+        val original =
+            mailDraft()
+                .copy(
+                    gmailMessageId = "original-message",
+                    attachments = listOf(MailDraftAttachment("notes.txt", "text/plain", 13, "1")),
+                )
+        val fixture = Fixture(batchEnabled = false, draft = original)
+        fixture.partText = "Original note"
+        try {
+            content(fixture)
+            compose.onNodeWithTag("mail-review-card").performClick()
+            compose.onNodeWithText("notes.txt").performScrollTo().assertIsDisplayed().performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Original note"), 10_000)
+
+            compose.runOnIdle {
+                fixture.partText = "Replaced note"
+                fixture.replaceFirstDraft(original.copy(gmailMessageId = "replacement-message"))
+            }
+
+            compose.waitUntilAtLeastOneExists(hasText("Replaced note"), 10_000)
+            compose.onNodeWithText("Original note").assertDoesNotExist()
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
     fun nativeBodyFormatsTextAndRecognizesOnlyAuthorizedCidParts() {
         val known = MailDraftImage("known", "part-1", "Inline diagram")
         val rendered =
@@ -270,6 +299,7 @@ class MailReviewPanelTest {
                 secondMailId to mailDraft("Quarterly follow-up"),
             )
         var deletes = 0
+        var partText: String? = null
         val reads = mutableListOf<String>()
         val batchReads = mutableListOf<String>()
         val model =
@@ -280,6 +310,11 @@ class MailReviewPanelTest {
 
         init {
             authorization?.let { owners.put("authorization", it) }
+        }
+
+        fun replaceFirstDraft(draft: MailDraft) {
+            drafts[firstMailId] = draft
+            model.refresh(firstMailId)
         }
 
         override suspend fun get(id: String): MailDraft {
@@ -305,8 +340,9 @@ class MailReviewPanelTest {
         override suspend fun part(id: String, partId: String, maxBytes: Long) =
             error("Unexpected part")
 
-        override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) =
-            error("Unexpected part download")
+        override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) {
+            file.writeText(checkNotNull(partText) { "Unexpected part download" })
+        }
 
         override fun close() = owners.clear()
     }

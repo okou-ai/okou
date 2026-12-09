@@ -115,7 +115,7 @@ private fun String.mailContentId() = trim().lowercase().removePrefix("cid:").tri
 
 @Composable
 internal fun MailDraftBody(model: MailDraftModel, id: String, draft: MailDraft) =
-    key(id, draft.body, draft.bodyHtml, draft.inlineImages) {
+    key(id, draft.gmailMessageId, draft.body, draft.bodyHtml, draft.inlineImages) {
         val body by
             produceState(
                 NativeMailBody(AnnotatedString(draft.body), emptyMap()),

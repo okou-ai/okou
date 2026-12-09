@@ -228,7 +228,7 @@ private class ConversationActionRecovery(
     val devices: List<RemoteDeviceActionModel.Entry>,
     val connectors: Map<String, ConnectorConversationModel.Entry>,
     val workspaceActions: WorkspaceConversationActionModel.Recovery?,
-    val mailSends: Set<String>,
+    val mailWrites: Map<String, MailDraftModel.Write>,
 )
 
 private fun NativeSession?.sameSignIn(other: NativeSession?): Boolean =
@@ -333,7 +333,7 @@ class SessionModel(
                         devices?.recoveryEntries().orEmpty(),
                         connectors?.recoveryEntries().orEmpty(),
                         workspaceActions?.recover(),
-                        mailDrafts?.recoverSends().orEmpty(),
+                        mailDrafts?.recoverWrites().orEmpty(),
                     )
             }
         } else {
@@ -956,7 +956,7 @@ class SessionModel(
                                     mailConnectors?.detail(it.connectorSlug)?.entry?.icon
                                 },
                                 changes = chats.mailDraftInvalidations,
-                                recoveredSends = recoveredActions?.mailSends.orEmpty(),
+                                recoveredWrites = recoveredActions?.mailWrites.orEmpty(),
                             )
                         }
                     }

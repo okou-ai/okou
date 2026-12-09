@@ -117,7 +117,7 @@ class MailDraftModelTest {
             model.deactivate(listOf(firstMailId))
             model.deactivate(listOf(firstMailId))
             assertTrue(model.state.value.isEmpty())
-            val restored = fixture.newOwner(model.recoverSends())
+            val restored = fixture.newOwner(model.recoverWrites())
             restored.activate(listOf(firstMailId))
             runCurrent()
             restored.send(firstMailId, reviewed)
@@ -128,7 +128,7 @@ class MailDraftModelTest {
             fixture.changes.emit(ChatChanges(mailDraftIds = setOf(firstMailId)))
             advanceUntilIdle()
             assertEquals(MailDraftStatus.SENT, restored.state.value[firstMailId]?.draft?.status)
-            assertEquals(emptySet<String>(), restored.recoverSends())
+            assertTrue(restored.recoverWrites().isEmpty())
         }
     }
 
@@ -206,7 +206,7 @@ class MailDraftModelTest {
             assertEquals(listOf(firstMailId), fixture.sends)
             assertEquals(MailDraftModel.Error.RateLimited, model.state.value[firstMailId]?.error)
             assertTrue(checkNotNull(model.state.value[firstMailId]).canSend)
-            assertTrue(model.recoverSends().isEmpty())
+            assertTrue(model.recoverWrites().isEmpty())
         }
     }
 
@@ -255,6 +255,37 @@ class MailDraftModelTest {
     }
 
     @Test
+    fun replacingAGmailMessageRequiresReviewWithTheSameAttachmentMetadata() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            val reviewed =
+                mailDraft()
+                    .copy(
+                        gmailMessageId = "original-message",
+                        attachments =
+                            listOf(MailDraftAttachment("notes.txt", "text/plain", 16, "1")),
+                    )
+            fixture.drafts[firstMailId] = reviewed
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            val replacement = reviewed.copy(gmailMessageId = "replacement-message")
+            fixture.drafts[firstMailId] = replacement
+
+            model.send(firstMailId, reviewed)
+            advanceUntilIdle()
+
+            assertTrue(fixture.sends.isEmpty())
+            assertEquals(replacement, model.state.value[firstMailId]?.draft)
+            assertEquals(MailDraftModel.Error.ReviewChanged, model.state.value[firstMailId]?.error)
+
+            model.send(firstMailId, replacement)
+            advanceUntilIdle()
+            assertEquals(listOf(firstMailId), fixture.sends)
+            assertEquals(MailDraftStatus.SENT, model.state.value[firstMailId]?.draft?.status)
+        }
+    }
+
+    @Test
     fun realtimeDemandReceivedDuringDeleteRefreshesOnlyTheAffectedDraft() = runTest {
         withFixture { fixture ->
             val model = fixture.model
@@ -278,15 +309,13 @@ class MailDraftModelTest {
     }
 
     @Test
-    fun failedReadbackPreservesAnUnconfirmedDeleteUntilItsStatusIsKnown() = runTest {
+    fun anUnconfirmedDeleteBlocksWritesUntilItsStatusIsKnown() = runTest {
         withFixture { fixture ->
             val model = fixture.model
             model.activate(listOf(firstMailId))
             runCurrent()
             val reviewed = fixture.drafts.getValue(firstMailId)
             fixture.beforeDelete = {
-                fixture.drafts[firstMailId] =
-                    reviewed.copy(status = MailDraftStatus.DELETED, detailAvailable = false)
                 fixture.readFailure = ApiFailure.IncompatibleResponse()
                 throw ApiFailure.Network(IOException("Lost response"))
             }
@@ -301,8 +330,39 @@ class MailDraftModelTest {
             fixture.readFailure = null
             model.refresh(firstMailId)
             advanceUntilIdle()
+            val unresolved = checkNotNull(model.state.value[firstMailId])
+            assertEquals(MailDraftStatus.DRAFT, unresolved.draft?.status)
+            assertFalse(unresolved.canSend)
+            assertFalse(unresolved.canDelete)
+            model.send(firstMailId, reviewed)
+            model.delete(firstMailId, reviewed)
+            advanceUntilIdle()
+            assertTrue(fixture.sends.isEmpty())
             assertEquals(listOf(firstMailId), fixture.deletes)
-            assertEquals(MailDraftStatus.DELETED, model.state.value[firstMailId]?.draft?.status)
+
+            model.deactivate(listOf(firstMailId))
+            model.activate(listOf(firstMailId))
+            advanceUntilIdle()
+            assertEquals(
+                MailDraftModel.Error.DeleteUnconfirmed,
+                model.state.value[firstMailId]?.error,
+            )
+
+            model.deactivate(listOf(firstMailId))
+            val restored = fixture.newOwner(model.recoverWrites())
+            restored.activate(listOf(firstMailId))
+            advanceUntilIdle()
+            val recovered = checkNotNull(restored.state.value[firstMailId])
+            assertEquals(MailDraftModel.Error.DeleteUnconfirmed, recovered.error)
+            assertFalse(recovered.canSend)
+            assertFalse(recovered.canDelete)
+
+            fixture.drafts[firstMailId] =
+                reviewed.copy(status = MailDraftStatus.DELETED, detailAvailable = false)
+            restored.refresh(firstMailId)
+            advanceUntilIdle()
+            assertEquals(MailDraftStatus.DELETED, restored.state.value[firstMailId]?.draft?.status)
+            assertTrue(restored.recoverWrites().isEmpty())
         }
     }
 
@@ -340,15 +400,15 @@ class MailDraftModelTest {
         var beforeBatch: suspend () -> Unit = {}
         var onSend: suspend (MailDraft) -> MailDraft = { it.copy(status = MailDraftStatus.SENT) }
         var beforeDelete: suspend () -> Unit = {}
-        val model = newOwner(emptySet())
+        val model = newOwner(emptyMap())
 
-        fun newOwner(recovered: Set<String>) =
+        fun newOwner(recovered: Map<String, MailDraftModel.Write>) =
             MailDraftModel(
                     this,
                     { true },
                     { throw AssertionError(it) },
                     changes = changes,
-                    recoveredSends = recovered,
+                    recoveredWrites = recovered,
                 )
                 .also { store.put("mail-${next++}", it) }
 

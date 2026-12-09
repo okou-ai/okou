@@ -849,6 +849,8 @@ Show the provider, From, recipients, subject, body and available attachments.
 Render safe text formatting natively and load CID images only from the
 authenticated draft part route. Keep remote images inert. Open attachments
 with the native preview and an explicit viewer handoff when applicable.
+When Gmail replaces the draft's message, reload inline images and open
+attachment previews even if the displayed file names and sizes still match.
 Closing an attachment preview stops its download. Closing review stops its
 pending inline image loads.
 Reconnect the affected account when the server reports that access is
@@ -856,8 +858,10 @@ missing. Refresh mounted drafts on foreground and matching realtime changes.
 
 Send starts only on explicit user action. Delete requires confirmation.
 Re-read the draft before a write and show any changed details for review
-before another action. During a write, disable both write controls. If a send
-cannot be confirmed, keep the panel and offer readback without resubmitting.
+before another action. Treat a replacement Gmail message as a changed draft.
+Keep both write controls unavailable while a write is in progress or its
+outcome is unknown. For an unconfirmed send or delete, keep the panel open and
+offer `Check status` for the original draft.
 Show sent or deleted state when the canonical result establishes it.
 
 When the mail provider limits requests, retain the reviewed draft and tell
@@ -1021,6 +1025,12 @@ again. Keep the original follow-up text when retrying the same input.
 - Hold a first read. The placeholder stays hidden for the first 250ms and
   then shows one static, accessibly labeled bar in the reserved slot. Repeat
   with reduced motion enabled. A refresh with usable data retains the data.
+- Lose the response to a mail draft deletion. Verify that `Check status`
+  can still read the draft and both writes stay unavailable after reopening
+  the panel until the server confirms the outcome.
+- Replace a Gmail draft attachment with the same name and size. Verify that
+  an open preview reloads. Repeat the replacement just before tapping Send
+  and verify the panel shows the changed draft for review before sending.
 
 ## Inline images and video
 

@@ -31,7 +31,7 @@ internal constructor(
     internal val authorization: ConnectorModel? = null,
     private val providerMark: suspend (MailDraftProvider) -> ConnectorBrandIcon? = { null },
     changes: Flow<ChatChanges> = emptyFlow(),
-    recoveredSends: Set<String> = emptySet(),
+    recoveredWrites: Map<String, Write> = emptyMap(),
 ) : ViewModel() {
     internal enum class Error {
         ReadFailed,
@@ -40,6 +40,11 @@ internal constructor(
         WriteRejected,
         SendUnconfirmed,
         DeleteUnconfirmed,
+    }
+
+    internal enum class Write(val unconfirmedError: Error) {
+        Send(Error.SendUnconfirmed),
+        Delete(Error.DeleteUnconfirmed),
     }
 
     internal data class Entry(
@@ -51,6 +56,7 @@ internal constructor(
         val showWriteActions: Boolean
             get() =
                 error != Error.SendUnconfirmed &&
+                    error != Error.DeleteUnconfirmed &&
                     !unavailable &&
                     draft?.status == MailDraftStatus.DRAFT &&
                     draft.detailAvailable &&
@@ -89,7 +95,7 @@ internal constructor(
     private val pending = mutableSetOf<String>()
     private val batchReads = mutableMapOf<String, Job>()
     private val pendingBatches = mutableSetOf<String>()
-    private val uncertainSends = recoveredSends.toMutableSet()
+    private val unconfirmedWrites = recoveredWrites.toMutableMap()
     private var batchObservers = 0
     private var switchRead: Job? = null
 
@@ -124,7 +130,7 @@ internal constructor(
         }
     }
 
-    internal fun recoverSends(): Set<String> = uncertainSends.toSet()
+    internal fun recoverWrites(): Map<String, Write> = unconfirmedWrites.toMap()
 
     internal suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
         partPermits.withPermit {
@@ -292,19 +298,16 @@ internal constructor(
 
     private fun acceptRead(id: String, draft: MailDraft) {
         if (draft.status == MailDraftStatus.SENT || draft.status == MailDraftStatus.DELETED) {
-            uncertainSends.remove(id)
+            unconfirmedWrites.remove(id)
             confirmBatchMember(id, MailDraftBatchDraftsItemStatus.valueOf(draft.status.name))
         }
         val existing = mutable.value[id]
         val error =
-            when {
-                id in uncertainSends -> Error.SendUnconfirmed
-                draft.status == MailDraftStatus.DRAFT &&
-                    existing?.error in
-                        setOf(Error.DeleteUnconfirmed, Error.WriteRejected, Error.ReviewChanged) ->
-                    existing?.error
-                else -> null
-            }
+            unconfirmedWrites[id]?.unconfirmedError
+                ?: existing?.error?.takeIf {
+                    draft.status == MailDraftStatus.DRAFT &&
+                        (it == Error.WriteRejected || it == Error.ReviewChanged)
+                }
         put(id, Entry(draft, error, busy = existing?.busy == true))
         readProviderMark(draft.provider)
     }
@@ -346,30 +349,25 @@ internal constructor(
                 draft =
                     current.draft.takeUnless { unavailable || error.isWorkspaceSessionFailure() },
                 error =
-                    when {
-                        id in uncertainSends -> Error.SendUnconfirmed
-                        current.error == Error.DeleteUnconfirmed -> Error.DeleteUnconfirmed
-                        error.isMailRateLimited() -> Error.RateLimited
-                        else -> Error.ReadFailed
-                    },
+                    unconfirmedWrites[id]?.unconfirmedError
+                        ?: if (error.isMailRateLimited()) Error.RateLimited else Error.ReadFailed,
                 unavailable = unavailable,
             ),
         )
         report(error)
     }
 
-    internal fun send(id: String, reviewed: MailDraft) = mutate(id, reviewed, sending = true)
+    internal fun send(id: String, reviewed: MailDraft) = mutate(id, reviewed, Write.Send)
 
-    internal fun delete(id: String, reviewed: MailDraft) = mutate(id, reviewed, sending = false)
+    internal fun delete(id: String, reviewed: MailDraft) = mutate(id, reviewed, Write.Delete)
 
-    private fun mutate(id: String, reviewed: MailDraft, sending: Boolean) {
+    private fun mutate(id: String, reviewed: MailDraft, write: Write) {
         val current = mutable.value[id] ?: return
-        if (current.draft != reviewed || !(if (sending) current.canSend else current.canDelete))
-            return
+        val allowed = if (write == Write.Send) current.canSend else current.canDelete
+        if (current.draft != reviewed || !allowed) return
         put(id, current.copy(busy = true, error = null))
         cancelRead(id)
         viewModelScope.launch {
-            var submitted = false
             try {
                 val fresh = permits.withPermit { service.get(id) }
                 if (fresh != reviewed) {
@@ -382,45 +380,47 @@ internal constructor(
                         put(id, Entry(fresh, Error.ReviewChanged, busy = true))
                     return@launch
                 }
-                if (sending) {
-                    uncertainSends.add(id)
-                    submitted = true
-                    val result = service.send(id)
-                    if (result.needsReconnect && result.status == MailDraftStatus.DRAFT)
-                        uncertainSends.remove(id)
-                    acceptRead(id, result)
-                } else {
-                    submitted = true
-                    service.delete(id)
-                    acceptRead(
-                        id,
-                        fresh.copy(status = MailDraftStatus.DELETED, detailAvailable = false),
-                    )
+                unconfirmedWrites[id] = write
+                when (write) {
+                    Write.Send -> {
+                        val result = service.send(id)
+                        if (result.needsReconnect && result.status == MailDraftStatus.DRAFT) {
+                            unconfirmedWrites.remove(id)
+                        }
+                        acceptRead(id, result)
+                    }
+                    Write.Delete -> {
+                        service.delete(id)
+                        acceptRead(
+                            id,
+                            fresh.copy(status = MailDraftStatus.DELETED, detailAvailable = false),
+                        )
+                    }
                 }
             } catch (error: ApiFailure) {
                 val latest = mutable.value[id] ?: current
                 val rateLimited = error.isMailRateLimited()
-                if (rateLimited || error.definitivelyRejectedWrite()) uncertainSends.remove(id)
+                if (rateLimited || error.definitivelyRejectedWrite()) unconfirmedWrites.remove(id)
                 val message =
-                    when {
-                        id in uncertainSends -> Error.SendUnconfirmed
-                        rateLimited -> Error.RateLimited
-                        !submitted || sending || error.definitivelyRejectedWrite() ->
-                            Error.WriteRejected
-                        else -> Error.DeleteUnconfirmed
-                    }
+                    unconfirmedWrites[id]?.unconfirmedError
+                        ?: if (rateLimited) Error.RateLimited else Error.WriteRejected
                 put(id, latest.copy(error = message))
                 report(error)
                 // Readback after a confirmed rate limit adds pressure to the same provider.
                 if (!rateLimited) pending.add(id)
             } finally {
                 val updated = mutable.value[id]
+                val unconfirmed = unconfirmedWrites[id]
                 if (id !in visible.keys) mutable.value = mutable.value - id
-                else if (updated != null) put(id, updated.copy(busy = false))
-                if (id in uncertainSends || pending.remove(id)) {
-                    pending.remove(id)
-                    refresh(id)
-                }
+                else if (updated != null)
+                    put(
+                        id,
+                        updated.copy(
+                            busy = false,
+                            error = unconfirmed?.unconfirmedError ?: updated.error,
+                        ),
+                    )
+                if (pending.remove(id) || unconfirmed != null) refresh(id)
             }
         }
     }

@@ -103,6 +103,7 @@ data class MailDraftResponseMailDraft(
     val `status`: MailDraftResponseMailDraftStatus,
     val `detailAvailable`: Boolean,
     val `attachments`: List<MailDraftResponseMailDraftAttachmentsItem>,
+    val `gmailMessageId`: String? = null,
     val `provider`: MailDraftResponseMailDraftProvider,
 )
 

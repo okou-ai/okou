@@ -35,6 +35,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -373,7 +374,9 @@ internal fun MailReviewPanel(
         attachment
             ?.takeIf { it in draft.attachments }
             ?.let {
-                MailPartPreview(model, id, it) { attachment = null }
+                key(draft.gmailMessageId) {
+                    MailPartPreview(model, id, it) { attachment = null }
+                }
             }
     }
     val repair = reconnect

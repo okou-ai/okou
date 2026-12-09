@@ -75,6 +75,12 @@ class ApiClientTest {
                         """{"mailDraftId":"$id","mailDraft":{"from":"sender@example.com","to":["rec@example.com"],"cc":[],"bcc":[],"subject":"Preview","body":"Contents","status":"draft","detailAvailable":true,"attachments":[],"provider":"outlook"}}""",
                     ),
             )
+            val gmailDraft =
+                """{"mailDraftId":"$id","mailDraft":{"from":"sender@example.com","to":["rec@example.com"],"cc":[],"bcc":[],"subject":"Preview","body":"Contents","status":"draft","detailAvailable":true,"attachments":[{"filename":"notes.txt","contentType":"text/plain","size":12,"partId":"1"}],"provider":"gmail","gmailMessageId":"original-message"}}"""
+            server.enqueue(MockResponse().setBody(gmailDraft))
+            server.enqueue(
+                MockResponse().setBody(gmailDraft.replace("original-message", "replaced-message")),
+            )
             server.enqueue(MockResponse().setChunkedBody("part", 2))
             server.enqueue(MockResponse().setChunkedBody("over limit", 2))
             server.enqueue(MockResponse().setResponseCode(401))
@@ -82,6 +88,10 @@ class ApiClientTest {
             server.enqueue(MockResponse().setResponseCode(401))
             server.enqueue(MockResponse().setChunkedBody("download", 2))
             assertEquals(MailDraftProvider.OUTLOOK, service.get(id).provider)
+            val original = service.get(id)
+            val replacement = service.get(id)
+            assertEquals(original.attachments, replacement.attachments)
+            assertNotEquals(original, replacement)
             assertArrayEquals("part".encodeToByteArray(), service.part(id, part, 4))
             assertTrue(
                 runCatching { service.part(id, part, 4) }.exceptionOrNull()
@@ -101,19 +111,19 @@ class ApiClientTest {
                 file.delete()
             }
             assertEquals(1, tokens.renewals)
-            val requests = List(7) { server.takeRequest() }
+            val requests = List(9) { server.takeRequest() }
             assertEquals(
-                listOf("GET", "GET", "GET", "POST", "DELETE", "GET", "GET"),
+                listOf("GET", "GET", "GET", "GET", "GET", "POST", "DELETE", "GET", "GET"),
                 requests.map { it.method },
             )
-            assertEquals(route, requests[0].path)
+            assertEquals(List(3) { route }, requests.take(3).map { it.path })
             assertEquals(
                 listOf("api", "mail", "drafts", id, "attachments", part),
-                requests[1].requestUrl?.pathSegments,
+                requests[3].requestUrl?.pathSegments,
             )
-            assertEquals("$route/send", requests[3].path)
-            assertEquals(route, requests[4].path)
-            assertEquals(requests[1].path, requests.last().path)
+            assertEquals("$route/send", requests[5].path)
+            assertEquals(route, requests[6].path)
+            assertEquals(requests[3].path, requests.last().path)
             assertTrue(
                 requests.dropLast(1).all {
                     it.getHeader("Authorization") == "Bearer workspace-token"
