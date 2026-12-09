@@ -6,8 +6,7 @@ import {
   literal,
   type infer as ZodInfer,
 } from "zod";
-import { env } from "../../lib/env";
-import { singleton } from "../../lib/singleton";
+import { env, envSingleton } from "../../lib/env";
 import { getStripeClient } from "../external/stripe-client";
 
 const credits = number().int().min(1).max(1_000_000);
@@ -61,23 +60,24 @@ function parseRewardCatalog(
   });
 }
 
-const cached = singleton(() => {
-  return new Map<string, RewardCatalog>();
+const cached = envSingleton<{ catalog: RewardCatalog | undefined }>(() => {
+  return { catalog: undefined };
 });
 export async function readConfiguredRewardCatalog(): Promise<RewardCatalog | null> {
   const id = env("OKOU_REWARD_CATALOG_PRODUCT_ID");
+  // #1122 retires the unconfigured display path after catalog readers/writers
+  // are deployed and retained legacy producers and queues are reconciled.
   if (!id) {
     return null;
   }
-  const existing = cached().get(id);
-  if (existing) {
-    return existing;
+  const cache = cached();
+  if (cache.catalog) {
+    return cache.catalog;
   }
   const catalog = parseRewardCatalog(
     await getStripeClient().products.retrieve(id),
     id,
   );
-  cached().clear();
-  cached().set(id, catalog);
+  cache.catalog = catalog;
   return catalog;
 }
