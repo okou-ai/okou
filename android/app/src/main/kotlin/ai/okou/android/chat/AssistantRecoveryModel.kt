@@ -385,6 +385,7 @@ class AssistantRecoveryModel(
 
 private fun FailureRecoveryData.hasRefreshableDetails(): Boolean =
     classification.kind == FailureKind.Billing ||
+        classification.kind == FailureKind.Unavailable ||
         classification.kind == FailureKind.Usage && selection.model != null ||
         failure is AssistantFailure.Output &&
             selection.model != null &&
