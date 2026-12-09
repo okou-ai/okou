@@ -1279,18 +1279,28 @@ async fn session_events_stay_in_order_across_slow_to_fast_transition() {
         })
         .await;
 
-    // Hold B's lookup so the peer's ordered event queue pauses on Target.targetCreated(B).
-    let mut probe_b = harness
+    // Hold A's re-admission while moving B so A temporarily leaves admitted, and hold C's lookup
+    // so Target.targetCreated(C) pauses the peer's ordered event queue.
+    let mut probe_a = harness
         .provider
-        .hold("Browser.getWindowForTarget", Some("B"))
+        .hold("Browser.getWindowForTarget", Some("A"))
+        .await;
+    let mut probe_c = harness
+        .provider
+        .hold("Browser.getWindowForTarget", Some("C"))
         .await;
     harness
         .provider
         .edit(|browser| browser.move_page("B", 0))
         .await;
-    probe_b.observed().await;
+    probe_a.observed().await;
+    harness
+        .provider
+        .edit(|browser| browser.put("C", "page", "https://c.example", 0, 99, None))
+        .await;
+    probe_c.observed().await;
 
-    // Emit seq=1 while A is not yet re-admitted so router queues it behind B's event.
+    // Emit seq=1 while A is not yet re-admitted so router queues it behind Target.targetCreated(C).
     harness
         .provider
         .edit({
@@ -1298,14 +1308,19 @@ async fn session_events_stay_in_order_across_slow_to_fast_transition() {
             move |browser| browser.emit_session(&session, "Fixture.seq", json!({"seq": 1}))
         })
         .await;
-    // Re-admit A via an out-of-band Target.getTargetInfo while seq=1 is still queued in ordered.
+    assert_eq!(
+        client.result("Runtime.enable", json!({}), None).await,
+        json!({})
+    );
+    // Resume A and confirm A is live again via an unordered session command while ordered is still paused on probe_c.
+    probe_a.resume(&harness.provider).await;
     assert_eq!(
         client
-            .result("Target.getTargetInfo", json!({"targetId": "A"}), None)
-            .await["targetInfo"]["targetId"],
-        "A"
+            .result("Runtime.enable", json!({}), Some(&session))
+            .await,
+        json!({})
     );
-    // Emit seq=2 once A is live again; it must not overtake queued seq=1 on the same session.
+    // Emit seq=2 once A is live again; it must queue behind seq=1 and not overtake it on the fast path.
     harness
         .provider
         .edit({
@@ -1313,8 +1328,20 @@ async fn session_events_stay_in_order_across_slow_to_fast_transition() {
             move |browser| browser.emit_session(&session, "Fixture.seq", json!({"seq": 2}))
         })
         .await;
+    assert_eq!(
+        client.result("Runtime.enable", json!({}), None).await,
+        json!({})
+    );
+    assert!(
+        !client
+            .pending()
+            .iter()
+            .any(|event| event["method"] == "Fixture.seq"),
+        "seq=2 overtook queued seq=1 while ordered was paused: {:?}",
+        client.pending()
+    );
 
-    probe_b.resume(&harness.provider).await;
+    probe_c.resume(&harness.provider).await;
     let first = client
         .event("Fixture.seq", |event| event["sessionId"] == session)
         .await;
@@ -1379,19 +1406,19 @@ async fn auto_attach_related_delivers_attached_events_before_reply() {
         })
         .await;
 
-    let mut probe_b = harness
+    let mut probe_c = harness
         .provider
-        .hold("Browser.getWindowForTarget", Some("B"))
+        .hold("Browser.getWindowForTarget", Some("C"))
         .await;
     harness
         .provider
-        .edit(|browser| browser.move_page("B", 0))
+        .edit(|browser| browser.put("C", "page", "https://c.example", 0, 99, None))
         .await;
-    probe_b.observed().await;
+    probe_c.observed().await;
 
-    // Ensure A is admitted while B remains blocked in ordered.
-    client
-        .result("Target.getTargetInfo", json!({"targetId": "A"}), None)
+    let mut related = harness
+        .provider
+        .hold("Target.autoAttachRelated", Some("A"))
         .await;
     let req = client
         .send(
@@ -1404,20 +1431,19 @@ async fn auto_attach_related_delivers_attached_events_before_reply() {
             None,
         )
         .await;
-    // Wait until upstream has handled Target.autoAttachRelated and queued attachedToTarget.
-    loop {
-        if harness
-            .provider
-            .calls()
-            .await
-            .iter()
-            .any(|call| call.method == "Target.autoAttachRelated")
-        {
-            break;
-        }
-        tokio::task::yield_now().await;
-    }
-    probe_b.resume(&harness.provider).await;
+    related.observed().await;
+    related.resume(&harness.provider).await;
+    // Sync through the upstream socket so Driver has processed attachedToTarget and the
+    // Target.autoAttachRelated reply while ordered is still paused on probe_c.
+    assert_eq!(
+        client.result("Runtime.enable", json!({}), None).await,
+        json!({})
+    );
+    assert!(
+        !client.pending().iter().any(|message| message["id"] == req),
+        "Target.autoAttachRelated reply arrived before ordered events drained"
+    );
+    probe_c.resume(&harness.provider).await;
 
     // Drain until we see the reply and confirm attachedToTarget arrived strictly before it.
     let reply = client.reply(req).await;
