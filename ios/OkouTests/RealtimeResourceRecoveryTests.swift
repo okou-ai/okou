@@ -416,15 +416,15 @@ private final class RealtimeResourceHarness {
       clientID: userID,
       onPresenceEnter: { channel in
         if channel == foregroundChannel { presence.observe() }
-      }
-    ) { action, channel in
-      guard action == 10, !channel.hasPrefix("user-org-foreground:") else { return }
-      let total = count.withLock {
-        $0 += 1
-        return $0
-      }
-      if total <= 2 { attachRequests.fulfill() }
-    }
+      },
+      onProtocol: { action, channel in
+        guard action == 10, !channel.hasPrefix("user-org-foreground:") else { return }
+        let total = count.withLock {
+          $0 += 1
+          return $0
+        }
+        if total <= 2 { attachRequests.fulfill() }
+      })
   }
 
   func prepare() async throws { port = try await server.start() }
