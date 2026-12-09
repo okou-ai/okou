@@ -47,8 +47,9 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         val paneStart = conversation.getUnclippedBoundsInRoot().left
 
         compose.onNodeWithContentDescription("Chat actions").performClick()
+        val findAction = compose.onNodeWithText("Find messages").assertIsDisplayed()
         checkPositionInMotion(find, paneStart, imeHeight = 210.dp) {
-            compose.onNodeWithText("Find messages").performClick()
+            findAction.performClick()
         }
         val query = compose.onNodeWithTag("conversation_find_query")
         query.performTextReplacement("checklist")

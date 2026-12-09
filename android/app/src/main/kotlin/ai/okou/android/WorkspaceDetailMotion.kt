@@ -49,32 +49,32 @@ internal data class WorkspaceDetailRoute(
             }
 }
 
-@Composable
-internal fun WorkspaceDetailPane(
+internal fun workspaceDetailContent(
     route: WorkspaceDetailRoute,
     viewport: IntSize,
-    modifier: Modifier,
     animate: Boolean,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    WorkspacePageHost(
-        route,
-        viewport,
-        modifier,
-        transition = ::workspaceDetailTransition,
-        contentKey = WorkspaceDetailRoute::key,
-        enabled = animate && LocalWorkspacePaneInteractive.current,
-        content =
-            captureWorkspacePageContent {
-                {
-                    Column(
-                        Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        content = content,
-                    )
-                }
-            },
-    )
+    createContent: () -> @Composable ColumnScope.() -> Unit,
+): @Composable (Modifier) -> Unit {
+    // A composable lambda created in the pane would be updated in place on both layers.
+    val content = createContent()
+    val render: @Composable () -> Unit = {
+        Column(
+            Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            content = content,
+        )
+    }
+    return { modifier ->
+        WorkspacePageHost(
+            route,
+            viewport,
+            modifier,
+            transition = ::workspaceDetailTransition,
+            contentKey = WorkspaceDetailRoute::key,
+            enabled = animate && LocalWorkspacePaneInteractive.current,
+            content = render,
+        )
+    }
 }
 
 internal fun workspaceDetailTransition(

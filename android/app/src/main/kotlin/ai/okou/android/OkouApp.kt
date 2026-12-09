@@ -3748,16 +3748,15 @@ internal fun OkouApp(
                         }
                     },
                 detail =
-                    captureWorkspacePageContent<@Composable (Modifier) -> Unit> {
-                        { detailModifier ->
-                            WorkspaceDetailPane(
-                                detailRoute,
-                                detailViewport,
-                                detailModifier,
-                                animateNavigation &&
-                                    !conversationMissing &&
-                                    !lostInMemoryArtifactPreview,
-                            ) detailPane@{
+                    workspaceDetailContent(
+                        detailRoute,
+                        detailViewport,
+                        animate =
+                            animateNavigation &&
+                                !conversationMissing &&
+                                !lostInMemoryArtifactPreview,
+                        createContent = {
+                            detailPane@{
                                 val interactive = LocalWorkspacePaneInteractive.current
                                 if (searchActive && activeHubDetailKind != null) {
                                     when (activeHubDetailKind) {
@@ -4333,8 +4332,9 @@ internal fun OkouApp(
                                                                     .conversationModelEdits[
                                                                         confirmedTarget.threadId]
                                                                     ?.pending
-                                                                    ?.any { it.isModelSwitch } ==
-                                                                    true,
+                                                                    ?.any {
+                                                                        it.isModelSwitch
+                                                                    } == true,
                                                         )
                                                     else
                                                         ConversationFailureCard(
@@ -4557,8 +4557,8 @@ internal fun OkouApp(
                                     }
                                 }
                             }
-                        }
-                    },
+                        },
+                    ),
             )
         }
     }
