@@ -911,7 +911,6 @@ export {
   antigravityDeviceAuthContract,
   type AntigravityDeviceAuthMode,
 } from "./antigravity-device-auth";
-export { atomSubscriptionGrantsContract } from "./atom-subscription-grants";
 export {
   claudeCodeDeviceAuthScopeSchema,
   claudeCodeDeviceAuthContract,
