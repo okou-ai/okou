@@ -1,5 +1,8 @@
 import { Collapsible } from "@base-ui/react/collapsible";
-import type { MailDraft } from "@okouai/api-contracts/contracts/mail";
+import type {
+  MailDraft,
+  MailDraftBatchMember,
+} from "@okouai/api-contracts/contracts/mail";
 import {
   Button,
   buttonVariants,
@@ -28,13 +31,13 @@ import {
   Trash,
   X,
 } from "lucide-react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactElement } from "react";
+import type { Computed } from "ccstate";
 import { useTranslation } from "react-i18next";
 
-import {
-  MAIL_DRAFT_BATCH_PAGE_SIZE,
-  type MailDraftBatchRow,
-  type MailDraftBatchSignals,
+import type {
+  MailDraftBatchRow,
+  MailDraftBatchSignals,
 } from "../../signals/chat-page/mail-draft-batch.ts";
 import type {
   MailConfirmation,
@@ -58,6 +61,11 @@ interface BatchProps {
   readonly signals: MailDraftBatchSignals;
 }
 
+interface PanelMember {
+  readonly status: MailDraftBatchMember["status"];
+  readonly element: ReactElement;
+}
+
 export function MailDraftBatchPanel({
   signals,
   onClose,
@@ -67,7 +75,24 @@ export function MailDraftBatchPanel({
   readonly showCloseButton?: boolean;
 }) {
   const pending = useGet(signals.pending$);
-  const filter = useGet(signals.filter$);
+  const knownMembers = useGet(signals.knownMembers$);
+  const rows = useLoadable(signals.rows$);
+  // Filters share the same row elements until the underlying mail data changes.
+  const members = (rows.state === "hasData" ? rows.data : knownMembers).map(
+    (member): PanelMember => {
+      return {
+        status: member.status,
+        element: (
+          <MailDraftBatchListRow
+            key={member.mailDraftId}
+            row$={signals.rowById.get(member.mailDraftId)!}
+            resolved={"signals" in member ? member : undefined}
+            signals={signals}
+          />
+        ),
+      };
+    },
+  );
   const { t } = useTranslation();
   return (
     <section
@@ -99,9 +124,13 @@ export function MailDraftBatchPanel({
           </Button>
         ) : null}
       </header>
-      <MailDraftBatchFilters signals={signals} />
+      <MailDraftBatchFilters signals={signals} members={members} />
       <MailDraftBatchSelection signals={signals} />
-      <MailDraftBatchRows key={filter} signals={signals} />
+      <MailDraftBatchRows
+        signals={signals}
+        members={members}
+        failed={rows.state === "hasError"}
+      />
       <MailDraftBatchFooter signals={signals} standalone={!onClose} />
       <MailDraftBatchConfirmation signals={signals} />
     </section>
@@ -116,12 +145,13 @@ function mailDraftBatchPanelElement(href: string): HTMLElement | undefined {
   });
 }
 
-function MailDraftBatchFilters({ signals }: BatchProps) {
+function MailDraftBatchFilters({
+  signals,
+  members,
+}: BatchProps & { readonly members: readonly PanelMember[] }) {
   const { t } = useTranslation();
   const filter = useGet(signals.filter$);
   const setFilter = useSet(signals.setFilter$);
-  const rows = useLastLoadable(signals.rows$);
-  const values = rows.state === "hasData" ? rows.data : undefined;
   const filters: readonly { value: ThreadMailFilter; label: string }[] = [
     {
       value: "all",
@@ -169,9 +199,9 @@ function MailDraftBatchFilters({ signals }: BatchProps) {
             <span className="text-xs text-muted-foreground">
               {value === "all"
                 ? signals.mailDraftIds.length
-                : (values?.filter((row) => {
+                : members.filter((row) => {
                     return row.status === value;
-                  }).length ?? "–")}
+                  }).length}
             </span>
           </Toggle>
         );
@@ -263,39 +293,44 @@ function MailDraftBatchSelection({ signals }: BatchProps) {
   );
 }
 
-function MailDraftBatchRows({ signals }: BatchProps) {
+function MailDraftBatchRows({
+  signals,
+  members,
+  failed,
+}: BatchProps & {
+  readonly members: readonly PanelMember[];
+  readonly failed: boolean;
+}) {
   const { t } = useTranslation();
-  const visible = useLastLoadable(signals.visible$);
-  const scrollEndRef = useSet(signals.scrollEndRef$);
-  const rowsRef = useSet(signals.rowsRef$);
-  const allRows = useLastLoadable(signals.rows$);
   const filter = useGet(signals.filter$);
+  const limit = useGet(signals.visibleLimit$);
+  const scrollEndRef = useSet(signals.scrollEndRef$);
+  const rowsRef = useSet(signals.rowsRefs[filter]);
+  const matching =
+    filter === "all"
+      ? members
+      : members.filter((member) => {
+          return member.status === filter;
+        });
+  const visible = matching.slice(0, limit);
   const noDraftsLeft =
     filter === "draft" &&
-    allRows.state === "hasData" &&
-    allRows.data.every((row) => {
-      return row.status === "sent" || row.status === "deleted";
+    members.every((member) => {
+      return member.status === "sent" || member.status === "deleted";
     });
   return (
     <div
+      ref={rowsRef}
       data-testid="mail-draft-batch-scroll"
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4"
     >
-      {visible.state === "loading" ? (
-        <div aria-busy="true">
-          {signals.mailDraftIds
-            .slice(0, MAIL_DRAFT_BATCH_PAGE_SIZE)
-            .map((id) => {
-              return <MailDraftBatchRowSkeleton key={id} />;
-            })}
-        </div>
-      ) : visible.state === "hasError" ? (
+      {failed ? (
         <p className="py-4 text-sm text-muted-foreground">
           {t(($) => {
             return $.chat.mail.manager.loadError;
           })}
         </p>
-      ) : visible.data.rows.length === 0 ? (
+      ) : visible.length === 0 ? (
         <p className="py-4 text-sm text-muted-foreground">
           {t(($) => {
             return noDraftsLeft
@@ -304,24 +339,15 @@ function MailDraftBatchRows({ signals }: BatchProps) {
           })}
         </p>
       ) : (
-        <div
-          ref={rowsRef}
-          className="motion-safe:animate-mail-batch-content-in"
-        >
-          {visible.data.rows.map((row) => {
-            return (
-              <MailDraftBatchEmail
-                key={row.mailDraftId}
-                row={row}
-                signals={signals}
-              />
-            );
+        <div className="motion-safe:animate-mail-batch-content-in">
+          {visible.map((member) => {
+            return member.element;
           })}
         </div>
       )}
-      {visible.state === "hasData" && visible.data.hasMore ? (
+      {visible.length < matching.length ? (
         <div
-          key={visible.data.rows.length}
+          key={`${filter}-${String(limit)}`}
           ref={scrollEndRef}
           aria-hidden="true"
         />
@@ -330,10 +356,35 @@ function MailDraftBatchRows({ signals }: BatchProps) {
   );
 }
 
+// Keep shared rows mounted across filters. A newly visible row can also use
+// the full review's already-resolved value on its first render.
+function MailDraftBatchListRow({
+  signals,
+  row$,
+  resolved,
+}: BatchProps & {
+  readonly row$: Computed<Promise<MailDraftBatchRow | null>>;
+  readonly resolved: MailDraftBatchRow | undefined;
+}) {
+  const current = useLastLoadable(row$);
+  const row = current.state === "hasData" ? current.data : resolved;
+  if (row === null) {
+    return null;
+  }
+  return row ? (
+    <MailDraftBatchEmail row={row} signals={signals} />
+  ) : (
+    <MailDraftBatchRowSkeleton />
+  );
+}
+
 /** One row's resting geometry: checkbox column and two text lines, 57px. */
 function MailDraftBatchRowSkeleton() {
   return (
-    <div className="flex items-center gap-2 border-b border-border/60 py-1.5 last:border-b-0">
+    <div
+      aria-busy="true"
+      className="flex items-center gap-2 border-b border-border/60 py-1.5 last:border-b-0"
+    >
       <Skeleton className="size-4 shrink-0 rounded-md" />
       <div className="flex h-11 min-w-0 flex-1 flex-col justify-center gap-1.5 px-2">
         <Skeleton className="h-3.5 w-1/2 rounded" />
