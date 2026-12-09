@@ -8,6 +8,7 @@ fn socket_paths_fit_sun_path_limit() {
 
     let api = sock.api_sock();
     let vsock = sock.vsock();
+    let browser_cdp = sock.browser_cdp();
 
     // sun_path limit is 108 bytes (including NUL terminator), so max usable = 107.
     assert!(
@@ -22,6 +23,7 @@ fn socket_paths_fit_sun_path_limit() {
         vsock.as_os_str().len(),
         vsock.display()
     );
+    assert!(browser_cdp.as_os_str().len() <= 107, "{browser_cdp:?}");
 }
 
 #[test]
@@ -49,6 +51,7 @@ fn snapshot_socket_paths_fit_sun_path_limit() {
     let api = sock.api_sock();
     let vsock = sock.vsock();
     let control_listener = format!("{}_{}", vsock.display(), guest_control_proto::VSOCK_PORT);
+    let browser_cdp = sock.browser_cdp();
 
     assert!(
         api.as_os_str().len() <= 107,
@@ -66,6 +69,7 @@ fn snapshot_socket_paths_fit_sun_path_limit() {
         control_listener.len() <= 107,
         "snapshot control listener path too long: {control_listener}"
     );
+    assert!(browser_cdp.as_os_str().len() <= 107, "{browser_cdp:?}");
 }
 
 #[test]

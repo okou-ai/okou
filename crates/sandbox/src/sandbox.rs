@@ -618,6 +618,12 @@ pub trait Sandbox: Send + Sync + Any {
         None
     }
 
+    /// Optional Browser CDP stream listener for this exact host-derived Run assignment.
+    /// Obtaining the capability leaves the listener unbound until `arm()`.
+    fn browser_cdp(&self, _expected_run_id: &str) -> Option<Arc<dyn crate::LazyGuestRpcEndpoint>> {
+        None
+    }
+
     /// Optional read-only Guest activity snapshot reader for this exact
     /// host-derived Run assignment. Providers without live guest control return
     /// `None`.

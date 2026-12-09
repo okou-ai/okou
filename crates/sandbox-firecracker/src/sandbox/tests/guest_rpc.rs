@@ -10,6 +10,11 @@ async fn local_drain_during_final_exec_retires_guest_rpc_without_pausing() {
     });
     std::os::unix::fs::symlink(api.socket_path(), sandbox.sock_paths.api_sock()).unwrap();
     let stale = sandbox.guest_rpc("run-a").unwrap();
+    let browser_path = sandbox.sock_paths.browser_cdp();
+    let browser = sandbox.browser_cdp("run-a").unwrap();
+    let browser_acceptor = browser.arm().unwrap();
+    let mut browser_pending = Box::pin(browser_acceptor.accept());
+    assert!(futures_util::poll!(browser_pending.as_mut()).is_pending());
     let mut pending = Box::pin(stale.accept());
     assert!(futures_util::poll!(pending.as_mut()).is_pending());
     let _backlog = UnixStream::connect(&path).await.unwrap();
@@ -77,6 +82,15 @@ async fn local_drain_during_final_exec_retires_guest_rpc_without_pausing() {
     assert!(sandbox.park_fence.is_some());
     assert!(!path.exists());
     assert!(sandbox.guest_rpc("run-a").is_none());
+    assert!(!browser_path.exists());
+    assert!(sandbox.browser_cdp("run-a").is_none());
+    assert!(browser.arm().is_err());
+    assert!(
+        tokio::time::timeout(Duration::from_secs(1), browser_pending)
+            .await
+            .unwrap()
+            .is_err()
+    );
     assert!(
         tokio::time::timeout(Duration::from_secs(1), pending)
             .await
@@ -124,6 +138,7 @@ pub(super) fn prepare_socket_paths(sandbox: &mut FirecrackerSandbox, dir: &Path)
 
 struct BindObserver {
     rpc_path: PathBuf,
+    browser_path: PathBuf,
     observed: bool,
 }
 
@@ -139,6 +154,7 @@ impl SandboxStartObserver for BindObserver {
                     & 0o777,
                 0o600
             );
+            assert!(!self.browser_path.exists());
             self.observed = true;
         }
     }
@@ -151,6 +167,7 @@ async fn fresh_and_restore_entrypoints_bind_before_backend_launch_and_clean_up_o
         let mut sandbox = test_sandbox_with_state(SandboxState::Created);
         prepare_socket_paths(&mut sandbox, dir.path());
         sandbox.bind_run_control("run-a").unwrap();
+        assert!(sandbox.browser_cdp("run-a").is_none());
         if restore {
             sandbox.factory_config.snapshot = Some(crate::SnapshotConfig {
                 snapshot_path: dir.path().join("snapshot.bin"),
@@ -163,6 +180,7 @@ async fn fresh_and_restore_entrypoints_bind_before_backend_launch_and_clean_up_o
         }
         let mut observer = BindObserver {
             rpc_path: sandbox.sock_paths.guest_rpc(),
+            browser_path: sandbox.sock_paths.browser_cdp(),
             observed: false,
         };
         let error = sandbox
@@ -177,6 +195,7 @@ async fn fresh_and_restore_entrypoints_bind_before_backend_launch_and_clean_up_o
         );
         assert!(observer.observed);
         assert!(!observer.rpc_path.exists());
+        assert!(!observer.browser_path.exists());
         assert!(sandbox.guest_rpc("run-a").is_none());
     }
 }
@@ -191,13 +210,24 @@ async fn sandbox_stop_kill_and_drop_remove_the_owned_endpoint() {
         sandbox.guest_rpc_endpoint = Some(sandbox.bind_guest_rpc_endpoint().unwrap());
         let path = sandbox.sock_paths.guest_rpc();
         let stale = sandbox.guest_rpc("run-a").unwrap();
-        match operation {
-            "stop" => sandbox.stop().await.unwrap(),
-            "kill" => sandbox.kill().await.unwrap(),
-            _ => drop(sandbox),
+        let browser_path = sandbox.sock_paths.browser_cdp();
+        let browser = sandbox.browser_cdp("run-a").unwrap();
+        let browser_acceptor = browser.arm().unwrap();
+        if operation == "drop" {
+            drop(sandbox);
+        } else {
+            if operation == "stop" {
+                sandbox.stop().await.unwrap();
+            } else {
+                sandbox.kill().await.unwrap();
+            }
+            assert!(sandbox.browser_cdp("run-a").is_none());
         }
         assert!(!path.exists());
         assert!(stale.accept().await.is_err());
+        assert!(!browser_path.exists());
+        assert!(browser.arm().is_err());
+        assert!(browser_acceptor.accept().await.is_err());
     }
 }
 
@@ -211,6 +241,11 @@ async fn sandbox_stop_and_kill_preserve_crash_and_retire_rpc() {
         sandbox.guest_rpc_endpoint = Some(sandbox.bind_guest_rpc_endpoint().unwrap());
         let path = sandbox.sock_paths.guest_rpc();
         assert!(path.exists());
+        let browser_path = sandbox.sock_paths.browser_cdp();
+        let browser = sandbox.browser_cdp("run-a").unwrap();
+        let browser_acceptor = browser.arm().unwrap();
+        let mut browser_pending = Box::pin(browser_acceptor.accept());
+        assert!(futures_util::poll!(browser_pending.as_mut()).is_pending());
 
         let mut child = monitored_cat_process();
         let stdin = child.stdin.take().unwrap();
@@ -232,6 +267,15 @@ async fn sandbox_stop_and_kill_preserve_crash_and_retire_rpc() {
         .await
         .unwrap();
         assert_eq!(*state.borrow(), SandboxState::Crashed);
+        assert!(sandbox.browser_cdp("run-a").is_none());
+        assert!(browser.arm().is_err());
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), browser_pending)
+                .await
+                .unwrap()
+                .is_err()
+        );
+        assert!(!browser_path.exists());
 
         if graceful {
             sandbox.stop().await.unwrap();
@@ -244,8 +288,14 @@ async fn sandbox_stop_and_kill_preserve_crash_and_retire_rpc() {
 }
 
 #[tokio::test]
-async fn sandbox_park_and_final_exec_park_cannot_cross_an_accepted_guest_rpc_request() {
-    for (final_exec, blank) in [(false, false), (true, false), (false, true)] {
+async fn sandbox_park_and_final_exec_park_cannot_cross_an_accepted_guest_stream() {
+    for (final_exec, blank, browser) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+        (true, false, true),
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let mut sandbox = test_sandbox_with_state(SandboxState::Running);
         prepare_socket_paths(&mut sandbox, dir.path());
@@ -253,10 +303,19 @@ async fn sandbox_park_and_final_exec_park_cannot_cross_an_accepted_guest_rpc_req
         sandbox.guest = guest;
         sandbox.park_coordinator.bind_run_control("run-a").unwrap();
         sandbox.guest_rpc_endpoint = Some(sandbox.bind_guest_rpc_endpoint().unwrap());
-        let _rpc_peer = UnixStream::connect(sandbox.sock_paths.guest_rpc())
-            .await
-            .unwrap();
-        let accepted = sandbox.guest_rpc("run-a").unwrap().accept().await.unwrap();
+        let (path, acceptor) = if browser {
+            (
+                sandbox.sock_paths.browser_cdp(),
+                sandbox.browser_cdp("run-a").unwrap().arm().unwrap(),
+            )
+        } else {
+            (
+                sandbox.sock_paths.guest_rpc(),
+                sandbox.guest_rpc("run-a").unwrap(),
+            )
+        };
+        let _peer = UnixStream::connect(&path).await.unwrap();
+        let accepted = acceptor.accept().await.unwrap();
         let result = if final_exec {
             sandbox
                 .final_exec_and_park(
@@ -280,7 +339,7 @@ async fn sandbox_park_and_final_exec_park_cannot_cross_an_accepted_guest_rpc_req
         };
         assert!(result.is_err());
         assert_eq!(sandbox.park_coordinator.state(), CoordinatorState::Open);
-        assert!(sandbox.sock_paths.guest_rpc().exists());
+        assert!(path.exists());
         assert!(!accepted.cancelled.is_cancelled());
         drop(accepted);
         drop(
@@ -294,6 +353,48 @@ async fn sandbox_park_and_final_exec_park_cannot_cross_an_accepted_guest_rpc_req
                 .unwrap(),
         );
     }
+}
+
+#[tokio::test]
+async fn browser_listener_arms_only_on_demand_and_old_handle_cannot_follow_reuse() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut sandbox, mut peer) = running_rpc_sandbox(dir.path()).await;
+    let api = MockFirecrackerApi::with_handler(|_| async { MockResponse::no_content() });
+    std::os::unix::fs::symlink(api.socket_path(), sandbox.sock_paths.api_sock()).unwrap();
+    let path = sandbox.sock_paths.browser_cdp();
+
+    assert!(sandbox.browser_cdp("").is_none());
+    let old = sandbox.browser_cdp("run-a").unwrap();
+    assert!(sandbox.browser_cdp("other-run").unwrap().arm().is_err());
+    assert!(!path.exists());
+    let stale_acceptor = old.arm().unwrap();
+    park_rpc_sandbox(&mut sandbox, &mut peer).await;
+    assert!(sandbox.browser_cdp("run-a").is_none());
+    assert!(!path.exists());
+    assert!(stale_acceptor.accept().await.is_err());
+
+    // Reuse the same label to test that the old handle is fenced by its epoch.
+    sandbox.bind_run_control("run-a").unwrap();
+    let (result, ()) = tokio::join!(
+        sandbox.unpark(),
+        acknowledge_lifecycle(
+            &mut peer,
+            guest_control_proto::MSG_RESUME_OPERATIONS,
+            guest_control_proto::MSG_OPERATIONS_RESUMED,
+        ),
+    );
+    result.unwrap();
+    assert!(old.arm().is_err());
+    let current = sandbox.browser_cdp("run-a").unwrap();
+    assert!(!path.exists());
+    let acceptor = current.arm().unwrap();
+    old.disarm();
+    assert!(path.exists());
+    let _successor_peer = UnixStream::connect(&path).await.unwrap();
+    drop(acceptor.accept().await.unwrap());
+    current.disarm();
+    park_rpc_sandbox(&mut sandbox, &mut peer).await;
+    assert!(!path.exists());
 }
 
 async fn running_rpc_sandbox(dir: &Path) -> (FirecrackerSandbox, UnixStream) {

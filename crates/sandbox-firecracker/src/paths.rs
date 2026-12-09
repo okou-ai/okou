@@ -193,6 +193,14 @@ impl SockPaths {
             .join(format!("vsock.sock_{}", runner_rpc_proto::VSOCK_PORT))
     }
 
+    /// Browser CDP listener within the private vsock directory.
+    pub(crate) fn browser_cdp(&self) -> PathBuf {
+        self.vsock_dir().join(format!(
+            "vsock.sock_{}",
+            runner_rpc_proto::BROWSER_CDP_VSOCK_PORT
+        ))
+    }
+
     /// Okou control server Unix-domain socket, `control.sock`.
     pub fn control_sock(&self) -> PathBuf {
         self.dir.join("control.sock")
@@ -269,7 +277,7 @@ impl SnapshotOutputPaths {
     /// typically the config hash so each snapshot gets a unique path. It must
     /// satisfy the Firecracker socket-ID requirements documented on
     /// [`sandbox::SnapshotCreateConfig::id`], including room for the
-    /// `_52000` control and `_52001` RPC listener suffixes.
+    /// `_52000` control, `_52001` RPC, and `_52002` Browser CDP listener suffixes.
     ///
     /// This helper only constructs paths; it does not validate `sock_id`.
     /// Callers must ensure these requirements are met before using the returned

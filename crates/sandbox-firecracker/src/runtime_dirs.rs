@@ -349,9 +349,10 @@ fn validate_runtime_vsock_listener_path_len(sock_id: &str, vsock_path: &Path) ->
     // Every guest-facing listener uses the same Firecracker UDS base,
     // suffixed by _<port>. Validate the longest before creating directories.
     let longest_port_len = guest_control_proto::VSOCK_PORT
-        .to_string()
-        .len()
-        .max(runner_rpc_proto::VSOCK_PORT.to_string().len());
+        .max(runner_rpc_proto::VSOCK_PORT)
+        .max(runner_rpc_proto::BROWSER_CDP_VSOCK_PORT)
+        .ilog10() as usize
+        + 1;
     let listener_path_len = vsock_path.as_os_str().as_bytes().len() + 1 + longest_port_len;
     if listener_path_len > MAX_UNIX_SOCKET_PATH_BYTES {
         return Err(io::Error::new(

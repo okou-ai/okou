@@ -1,5 +1,31 @@
 use super::*;
+use std::io;
 use std::sync::Arc;
+
+#[tokio::test]
+async fn browser_cdp_is_exposed_only_for_the_bound_assignment() {
+    struct UnarmedEndpoint;
+
+    impl LazyGuestRpcEndpoint for UnarmedEndpoint {
+        fn arm(&self) -> io::Result<Arc<dyn GuestRpcAcceptor>> {
+            panic!("querying the capability must not arm its listener");
+        }
+
+        fn disarm(&self) {}
+    }
+
+    let endpoint: Arc<dyn LazyGuestRpcEndpoint> = Arc::new(UnarmedEndpoint);
+    let mut sandbox = MockSandbox::new("sandbox").with_browser_cdp(endpoint.clone());
+    assert!(sandbox.browser_cdp("run-a").is_none());
+    sandbox.bind_run_control("run-a").unwrap();
+    assert!(Arc::ptr_eq(
+        &sandbox.browser_cdp("run-a").unwrap(),
+        &endpoint
+    ));
+    assert!(sandbox.browser_cdp("run-b").is_none());
+    sandbox.park().await.unwrap();
+    assert!(sandbox.browser_cdp("run-a").is_none());
+}
 
 #[derive(Default)]
 struct RecordingFinalExecParkObserver {

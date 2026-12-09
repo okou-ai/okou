@@ -11,7 +11,7 @@ use tokio::net::UnixStream;
 use tokio::time::timeout;
 
 use crate::guest_control_test_support::mock_vsock_handshake;
-use crate::park_coordinator::ParkCoordinator;
+use crate::park_coordinator::{DirtyReason, ParkCoordinator, PrepareParkEvidence};
 
 struct Fixture {
     _dir: tempfile::TempDir,
@@ -88,6 +88,148 @@ impl Fixture {
 
     fn acceptor(&self, run: &str) -> Arc<dyn GuestRpcAcceptor> {
         self.endpoint.as_ref().unwrap().acceptor(run)
+    }
+
+    fn browser_handle(
+        &self,
+        slot: &LazyBrowserCdpSlot,
+        path: &std::path::Path,
+    ) -> Arc<dyn LazyGuestRpcEndpoint> {
+        slot.handle(
+            "run-a",
+            path.to_owned(),
+            self.context(),
+            self.runtime_cancel.clone(),
+        )
+    }
+}
+
+#[tokio::test]
+async fn browser_listener_binds_once_and_disarm_retires_only_its_streams() {
+    let fixture = Fixture::new().await;
+    let slot = LazyBrowserCdpSlot::default();
+    let path = fixture.path.with_file_name("vsock.sock_52002");
+    let handle = fixture.browser_handle(&slot, &path);
+    assert!(!path.exists());
+
+    let first = handle.arm().unwrap();
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let second = handle.arm().unwrap();
+    let mut peer = UnixStream::connect(&path).await.unwrap();
+    let mut accepted = timeout(Duration::from_secs(1), first.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    peer.write_all(b"cdp").await.unwrap();
+    let mut bytes = [0; 3];
+    accepted.stream.read_exact(&mut bytes).await.unwrap();
+    assert_eq!(&bytes, b"cdp");
+    assert_eq!(
+        fixture.host.try_fence_normal_operations().err(),
+        Some(guest_control_client::NormalOperationFenceRejection::Busy)
+    );
+
+    let mut pending = Box::pin(second.accept());
+    assert!(futures_util::poll!(pending.as_mut()).is_pending());
+    handle.disarm();
+    assert!(!path.exists());
+    assert!(accepted.cancelled.is_cancelled());
+    assert!(accepted.stream.write_all(b"ignored").await.is_err());
+    assert!(
+        timeout(Duration::from_secs(1), pending)
+            .await
+            .unwrap()
+            .is_err()
+    );
+    drop(accepted);
+    drop(fixture.host.try_fence_normal_operations().unwrap());
+
+    let _rpc_peer = UnixStream::connect(&fixture.path).await.unwrap();
+    drop(fixture.acceptor("run-a").accept().await.unwrap());
+    let rearmed = handle.arm().unwrap();
+    let _browser_peer = UnixStream::connect(&path).await.unwrap();
+    assert!(first.accept().await.is_err());
+    drop(rearmed.accept().await.unwrap());
+    handle.disarm();
+    assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn browser_listener_leaves_a_foreign_socket_owned_by_its_listener() {
+    let fixture = Fixture::new().await;
+    let slot = LazyBrowserCdpSlot::default();
+    let path = fixture.path.with_file_name("vsock.sock_52002");
+    let handle = fixture.browser_handle(&slot, &path);
+    let foreign = UnixListener::bind(&path).unwrap();
+    assert_eq!(handle.arm().err().unwrap().kind(), io::ErrorKind::AddrInUse);
+    handle.disarm();
+    let _peer = UnixStream::connect(&path).await.unwrap();
+    drop(foreign);
+    std::fs::remove_file(&path).unwrap();
+    assert!(handle.arm().is_ok());
+    assert!(path.exists());
+}
+
+#[tokio::test]
+async fn browser_listener_unlinks_when_assignment_or_runtime_ends() {
+    #[derive(Debug)]
+    enum Cancellation {
+        Park,
+        Dirty,
+        Terminate,
+        Runtime,
+    }
+
+    for reason in [
+        Cancellation::Park,
+        Cancellation::Dirty,
+        Cancellation::Terminate,
+        Cancellation::Runtime,
+    ] {
+        let fixture = Fixture::new().await;
+        let slot = LazyBrowserCdpSlot::default();
+        let path = fixture.path.with_file_name("vsock.sock_52002");
+        let handle = fixture.browser_handle(&slot, &path);
+        let acceptor = handle.arm().unwrap();
+        let closed = lock_browser_cdp_slot(slot.inner.get().unwrap())
+            .bound
+            .as_ref()
+            .unwrap()
+            .endpoint
+            .shared
+            .closed
+            .clone();
+        let mut pending = Box::pin(acceptor.accept());
+        assert!(futures_util::poll!(pending.as_mut()).is_pending());
+        match reason {
+            Cancellation::Park => {
+                let attempt = fixture.coordinator.begin_prepare_park().unwrap();
+                fixture
+                    .coordinator
+                    .complete_prepare_park(&attempt, PrepareParkEvidence::AgentQuiesced)
+                    .unwrap();
+                fixture.coordinator.mark_parked(&attempt).unwrap();
+            }
+            Cancellation::Dirty => fixture.coordinator.mark_dirty(DirtyReason::new("test")),
+            Cancellation::Terminate => {
+                fixture.coordinator.begin_terminate(Some("run-a"));
+            }
+            Cancellation::Runtime => fixture.runtime_cancel.cancel(),
+        }
+        timeout(Duration::from_secs(1), closed.cancelled())
+            .await
+            .unwrap();
+        assert!(!path.exists(), "listener survived {reason:?}");
+        assert!(
+            timeout(Duration::from_secs(1), pending)
+                .await
+                .unwrap()
+                .is_err()
+        );
+        assert!(handle.arm().is_err());
     }
 }
 
