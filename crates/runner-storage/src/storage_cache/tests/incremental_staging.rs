@@ -281,8 +281,12 @@ async fn assert_incremental_staging(warm: bool, failure: &str) {
     assert!(!home.storage_cache_dir("last", "v1").exists());
     assert!(!task.is_finished());
     assert_eq!(
+        admission.small_permits.available_permits(),
+        FRESH_DELIVERY_SMALL_RUNNER_LIMIT - 2
+    );
+    assert_eq!(
         admission.permits.available_permits(),
-        FRESH_DELIVERY_RUNNER_LIMIT - 2
+        FRESH_DELIVERY_RUNNER_LIMIT
     );
     if failure == "cancel-staging" {
         cancel.cancel();
@@ -359,6 +363,10 @@ async fn assert_incremental_staging(warm: bool, failure: &str) {
         assert!(failed.load(Ordering::Acquire));
         assert_eq!(sandbox.private_write_file_calls().len(), 1);
     }
+    assert_eq!(
+        admission.small_permits.available_permits(),
+        FRESH_DELIVERY_SMALL_RUNNER_LIMIT
+    );
     assert_eq!(
         admission.permits.available_permits(),
         FRESH_DELIVERY_RUNNER_LIMIT

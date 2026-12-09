@@ -17,6 +17,7 @@ mod lock_lifetime;
 mod mixed_preparation;
 mod phase_diagnostics;
 mod rejected_observation;
+mod small_fresh_budget;
 
 use async_trait::async_trait;
 use httpmock::Method::GET;
@@ -356,6 +357,15 @@ fn artifact_archive_url(plan: &StoragePlan, index: usize) -> Option<&str> {
 
 fn tarball_bytes() -> Vec<u8> {
     tarball_with_contents(b"storage cache test file\n")
+}
+
+fn regular_tarball_bytes() -> Vec<u8> {
+    let bytes = tarball_with_compression(
+        &vec![b'r'; FRESH_DELIVERY_SMALL_ARCHIVE_MAX_BYTES as usize + 1],
+        flate2::Compression::none(),
+    );
+    assert!(bytes.len() as u64 > FRESH_DELIVERY_SMALL_ARCHIVE_MAX_BYTES);
+    bytes
 }
 
 fn tarball_with_contents(content: &[u8]) -> Vec<u8> {
@@ -1088,9 +1098,14 @@ async fn fresh_delivery_missing_ca_child() {
             }
         }
         let held_capacity = (case == "capacity").then(|| {
-            Arc::clone(&admission.permits)
-                .try_acquire_many_owned(FRESH_DELIVERY_RUNNER_LIMIT as u32)
-                .unwrap()
+            (
+                Arc::clone(&admission.permits)
+                    .try_acquire_many_owned(FRESH_DELIVERY_RUNNER_LIMIT as u32)
+                    .unwrap(),
+                Arc::clone(&admission.small_permits)
+                    .try_acquire_many_owned(FRESH_DELIVERY_SMALL_RUNNER_LIMIT as u32)
+                    .unwrap(),
+            )
         });
 
         let mut delivery = prepare_fresh_archive_delivery(
@@ -1414,13 +1429,21 @@ async fn fresh_delivery_retains_runner_capacity_until_guest_staging_finishes() {
         .await
         .expect("fresh archive should reach guest staging");
     assert_eq!(
-        admission.permits.available_permits(),
-        FRESH_DELIVERY_RUNNER_LIMIT - 1,
+        admission.small_permits.available_permits(),
+        FRESH_DELIVERY_SMALL_RUNNER_LIMIT - 1,
         "published bytes must retain runner capacity while guest staging is blocked"
+    );
+    assert_eq!(
+        admission.permits.available_permits(),
+        FRESH_DELIVERY_RUNNER_LIMIT
     );
 
     gate.release_one();
     assert!(task.await.unwrap().unwrap().is_none());
+    assert_eq!(
+        admission.small_permits.available_permits(),
+        FRESH_DELIVERY_SMALL_RUNNER_LIMIT
+    );
     assert_eq!(
         admission.permits.available_permits(),
         FRESH_DELIVERY_RUNNER_LIMIT
@@ -1888,6 +1911,7 @@ async fn fresh_delivery_cancellation_drains_started_publication() {
         classification: JoinSet::new(),
         groups: None,
         owned_keys: HashSet::new(),
+        per_run_regular: Arc::new(AtomicUsize::new(0)),
         apply: Vec::new(),
         fetches: JoinSet::new(),
         publications: JoinSet::new(),
@@ -2078,7 +2102,7 @@ async fn fresh_delivery_reaches_later_misses_after_warm_prefix() {
     }
 
     let server = MockServer::start_async().await;
-    let body = tarball_bytes();
+    let body = regular_tarball_bytes();
     let mut gets = Vec::new();
     for index in WARM_PREFIX_COUNT..WARM_PREFIX_COUNT + 5 {
         gets.push(
@@ -2204,7 +2228,7 @@ async fn fresh_delivery_expanded_misses_require_complete_admission() {
         let temp = tempfile::tempdir().unwrap();
         let home = home_at(&temp);
         let server = MockServer::start_async().await;
-        let body = tarball_bytes();
+        let body = regular_tarball_bytes();
         let cold_get = server
             .mock_async(|when, then| {
                 when.method(GET).path_includes("/expanded-");
@@ -2331,7 +2355,7 @@ async fn fresh_delivery_concurrent_expanded_sets_keep_whole_request_ownership() 
     let temp = tempfile::tempdir().unwrap();
     let home = home_at(&temp);
     let server = MockServer::start_async().await;
-    let body = tarball_bytes();
+    let body = regular_tarball_bytes();
     let mut warm = Vec::new();
     for index in 0..98 {
         let name = format!("shared-warm-{index}");
@@ -2450,7 +2474,7 @@ async fn fresh_delivery_runner_capacity_keeps_late_misses_on_ordinary_source() {
                 format!("https://example.invalid/saturated-{index}.tar.gz"),
                 &format!("saturated-{index}"),
                 "v1",
-                Some(1),
+                Some(FRESH_DELIVERY_SMALL_ARCHIVE_MAX_BYTES + 1),
             )
         })
         .collect();
@@ -2608,7 +2632,7 @@ async fn fresh_delivery_enforces_per_run_and_runner_wide_admission() {
     let home = home_at(&temp);
     let admission = FreshArchiveDeliveryAdmission::new();
     let cancel = CancellationToken::new();
-    let body = tarball_bytes();
+    let body = regular_tarball_bytes();
     let body_size = body.len() as u64;
     let mut telemetry = new_telemetry();
     let server = MockServer::start_async().await;

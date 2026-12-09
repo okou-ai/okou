@@ -29,6 +29,7 @@ async fn dropped_delivery_keeps_publication_joined_by_runner_shutdown() {
         classification: JoinSet::new(),
         groups: None,
         owned_keys: HashSet::new(),
+        per_run_regular: Arc::new(AtomicUsize::new(0)),
         apply: Vec::new(),
         fetches: JoinSet::new(),
         publications: JoinSet::new(),
