@@ -14,6 +14,10 @@ async fn browser_cdp_is_exposed_only_for_the_bound_assignment() {
         fn disarm(&self) {}
     }
 
+    let mut default_sandbox = MockSandbox::new("default");
+    default_sandbox.bind_run_control("run-a").unwrap();
+    assert!(default_sandbox.browser_cdp("run-a").is_none());
+
     let endpoint: Arc<dyn LazyGuestRpcEndpoint> = Arc::new(UnarmedEndpoint);
     let mut sandbox = MockSandbox::new("sandbox").with_browser_cdp(endpoint.clone());
     assert!(sandbox.browser_cdp("run-a").is_none());

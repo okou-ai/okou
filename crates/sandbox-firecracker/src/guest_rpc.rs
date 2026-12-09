@@ -32,13 +32,13 @@ impl Shared {
         if listener.take().is_none() {
             return;
         }
-        self.closed.cancel();
-        self.active.cancel();
         if let Err(error) = std::fs::remove_file(&self.path)
             && error.kind() != io::ErrorKind::NotFound
         {
             tracing::warn!(sandbox_id = %self.context.sandbox_id, error = %error, "remove guest RPC listener failed");
         }
+        self.closed.cancel();
+        self.active.cancel();
     }
 
     fn ensure_running(&self) -> io::Result<()> {

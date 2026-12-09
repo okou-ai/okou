@@ -52,7 +52,7 @@ const MAX_UNIX_SOCKET_PATH_BYTES: usize = 107;
 /// `runtime_paths.sock_base()/<sock_id>`, where [`RuntimePaths::sock_base`]
 /// supplies the base. This helper only derives and validates the path; it does
 /// not create, inspect, or modify filesystem entries. It also checks that the
-/// port-suffixed Guest control and Guest-to-Runner RPC listeners derived from [`SockPaths::vsock`] fit within the 107-byte usable
+/// port-suffixed Guest control, Guest-to-Runner RPC, and Browser CDP listeners derived from [`SockPaths::vsock`] fit within the 107-byte usable
 /// Unix socket pathname limit. Because it does not inspect filesystem entries,
 /// it does not apply the directory ownership or access checks used by the
 /// preparation helpers.

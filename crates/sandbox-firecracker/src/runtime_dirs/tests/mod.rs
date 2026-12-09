@@ -140,8 +140,14 @@ fn checked_runtime_sock_dir_reserves_listener_suffix() {
     let overlong_id = "a".repeat(71);
 
     assert!(checked_runtime_sock_dir(&runtime_paths, &valid_id).is_ok());
-    let rpc = SockPaths::new(runtime_paths.sock_dir(&valid_id)).guest_rpc();
+    let sock_paths = SockPaths::new(runtime_paths.sock_dir(&valid_id));
+    let rpc = sock_paths.guest_rpc();
     assert_eq!(rpc.as_os_str().as_bytes().len(), MAX_UNIX_SOCKET_PATH_BYTES);
+    let browser_cdp = sock_paths.browser_cdp();
+    assert_eq!(
+        browser_cdp.as_os_str().as_bytes().len(),
+        MAX_UNIX_SOCKET_PATH_BYTES
+    );
     let err = checked_runtime_sock_dir(&runtime_paths, &overlong_id).unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
     assert!(err.to_string().contains("vsock listener path too long"));

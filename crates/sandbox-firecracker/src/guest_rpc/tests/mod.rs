@@ -119,6 +119,11 @@ async fn browser_listener_binds_once_and_disarm_retires_only_its_streams() {
     assert!(other_run.arm().is_err());
     assert!(!path.exists());
 
+    let closing = fixture.coordinator.begin_prepare_park().unwrap();
+    assert!(handle.arm().is_err());
+    assert!(!path.exists());
+    fixture.coordinator.abort_prepare_park(&closing).unwrap();
+
     let first = handle.arm().unwrap();
     other_run.disarm();
     assert!(path.exists());
@@ -211,6 +216,16 @@ async fn browser_listener_unlinks_when_assignment_or_runtime_ends() {
             .shared
             .closed
             .clone();
+        let mut active = if matches!(reason, Cancellation::Park) {
+            None
+        } else {
+            let peer = UnixStream::connect(&path).await.unwrap();
+            let accepted = timeout(Duration::from_secs(1), acceptor.accept())
+                .await
+                .unwrap()
+                .unwrap();
+            Some((peer, accepted))
+        };
         let mut pending = Box::pin(acceptor.accept());
         assert!(futures_util::poll!(pending.as_mut()).is_pending());
         match reason {
@@ -232,6 +247,18 @@ async fn browser_listener_unlinks_when_assignment_or_runtime_ends() {
             .await
             .unwrap();
         assert!(!path.exists(), "listener survived {reason:?}");
+        if let Some((_peer, accepted)) = active.as_mut() {
+            assert!(accepted.cancelled.is_cancelled());
+            assert_eq!(
+                accepted
+                    .stream
+                    .write_all(b"ignored")
+                    .await
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::NotConnected
+            );
+        }
         assert!(
             timeout(Duration::from_secs(1), pending)
                 .await
