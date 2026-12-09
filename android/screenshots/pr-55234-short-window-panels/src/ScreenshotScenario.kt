@@ -9,7 +9,6 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.awaitChatList
-import ai.okou.android.openChatListSettings
 import ai.okou.android.testPreferences
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateRecord
@@ -78,11 +77,16 @@ class ScreenshotScenario {
             }
             awaitConfiguration(suffix == "dark")
             device.awaitChatList(app)
-            device.openChatListSettings(app)
+            navigation.await(By.pkg(app.packageName).desc(app.getString(R.string.updates_download)))
+            navigation
+                .await(By.pkg(app.packageName).desc(app.getString(R.string.chat_more_actions)))
+                .click()
+            navigation.await(label(R.string.settings)) { it.isEnabled }.click()
 
-            openSettingsRow(R.string.settings_timezone)
+            val shanghai = "Shanghai (UTC+8)"
+            openSettingsRow(R.string.settings_timezone, value = shanghai)
             val selectedZone =
-                By.pkg(app.packageName).checked(true).hasDescendant(By.text("Shanghai (UTC+8)"))
+                By.pkg(app.packageName).checked(true).hasDescendant(By.text(shanghai))
             val zone = awaitPanel(selectedZone, title = R.string.settings_timezone)
             val selected = checkNotNull(zone.findObject(selectedZone))
             check(
@@ -148,8 +152,9 @@ class ScreenshotScenario {
 
     private fun label(id: Int): BySelector = By.pkg(app.packageName).text(app.getString(id))
 
-    private fun openSettingsRow(id: Int) {
+    private fun openSettingsRow(id: Int, value: String? = null) {
         val row = By.pkg(app.packageName).clickable(true).enabled(true).hasDescendant(label(id))
+        if (value != null) row.hasDescendant(By.text(value))
         navigation
             .reveal(By.pkg(app.packageName).scrollable(true), row, requireFullAction = true)
             .click()
