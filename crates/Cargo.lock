@@ -4179,7 +4179,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.259.22"
+version = "0.259.23"
 dependencies = [
  "api-contracts",
  "async-trait",
