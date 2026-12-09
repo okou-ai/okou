@@ -174,8 +174,8 @@ class SettingsModalLayoutTest {
         val mounted = mutableSetOf<Boolean>()
         compose.setContent {
             val showingDetail = detail.value
-            CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                OkouTheme(false) {
+            OkouTheme(false) {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
                     SettingsSheet(
                         title = if (showingDetail) "Details" else "Options",
                         onDismiss = {},
