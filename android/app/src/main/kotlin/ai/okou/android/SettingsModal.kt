@@ -70,6 +70,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
+import androidx.core.view.WindowCompat
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,8 +103,21 @@ internal fun SettingsModal(
                     else if (dismissible && confirmDismiss?.invoke() != false) onBack()
                 }
             }
-            if (!fullScreen) {
-                val window = (LocalView.current.parent as DialogWindowProvider).window
+            val window = (LocalView.current.parent as DialogWindowProvider).window
+            if (fullScreen) {
+                val lightSystemBars = !LocalOkouDarkMode.current
+                DisposableEffect(window, lightSystemBars) {
+                    val bars = WindowCompat.getInsetsController(window, window.decorView)
+                    val previousLightStatusBars = bars.isAppearanceLightStatusBars
+                    val previousLightNavigationBars = bars.isAppearanceLightNavigationBars
+                    bars.isAppearanceLightStatusBars = lightSystemBars
+                    bars.isAppearanceLightNavigationBars = lightSystemBars
+                    onDispose {
+                        bars.isAppearanceLightStatusBars = previousLightStatusBars
+                        bars.isAppearanceLightNavigationBars = previousLightNavigationBars
+                    }
+                }
+            } else {
                 SideEffect {
                     // Keep window measurement independent of panel height and its animations.
                     // Dialog still centers the measured panel and handles presses outside it.

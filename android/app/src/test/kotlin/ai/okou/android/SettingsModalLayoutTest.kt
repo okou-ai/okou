@@ -41,6 +41,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -59,6 +60,34 @@ import org.robolectric.shadows.ShadowDialog
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w1180dp-h820dp")
 class SettingsModalLayoutTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h400dp")
+    fun shortPanelUpdatesItsOwnSystemBarsWithTheResolvedTheme() {
+        val dark = mutableStateOf(false)
+        lateinit var modalWindow: Window
+        compose.setContent {
+            OkouTheme(dark.value) {
+                SettingsSheet(title = "Settings", onDismiss = {}) {
+                    val dialogWindow = (LocalView.current.parent as DialogWindowProvider).window
+                    SideEffect { modalWindow = dialogWindow }
+                    Text("Panel content")
+                }
+            }
+        }
+
+        fun assertLightBars(light: Boolean) {
+            compose.runOnIdle {
+                val bars = WindowCompat.getInsetsController(modalWindow, modalWindow.decorView)
+                assertEquals(light, bars.isAppearanceLightStatusBars)
+                assertEquals(light, bars.isAppearanceLightNavigationBars)
+            }
+        }
+
+        assertLightBars(true)
+        compose.runOnIdle { dark.value = true }
+        assertLightBars(false)
+    }
 
     @Test
     fun centeredModalKeepsItsWindowHeightWhileAnimatedContentGrows() {
