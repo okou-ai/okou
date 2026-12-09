@@ -2,6 +2,7 @@ package ai.okou.android
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -9,6 +10,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -23,6 +26,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
@@ -36,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 
 private const val DETAIL_TOP_BAR_BACK = "back"
 private const val DETAIL_TOP_BAR_TITLE = "title"
@@ -184,21 +189,77 @@ internal fun WorkspaceTwoPaneLayout(
     showList: Boolean,
     showDetail: Boolean,
     modifier: Modifier = Modifier,
+    contextualHub: Boolean = false,
+    hubDetail: Boolean = false,
     list: @Composable (Modifier) -> Unit,
     detail: @Composable (Modifier) -> Unit,
 ) {
-    Row(modifier.fillMaxSize()) {
-        if (showList) {
-            list(
-                if (listWidth != null) Modifier.width((listWidth - 1).dp).fillMaxHeight()
-                else Modifier.weight(1f).fillMaxHeight(),
-            )
+    val target =
+        when {
+            showList && contextualHub -> WorkspacePhonePane.ContextualHub
+            showList -> WorkspacePhonePane.Start
+            hubDetail -> WorkspacePhonePane.HubDetail
+            else -> WorkspacePhonePane.Detail
+        }
+    val frame =
+        rememberWorkspacePageFrame(
+            target,
+            currentWindowSizeDp(),
+            enabled = listWidth == null && LocalWorkspacePaneInteractive.current,
+            direction = ::workspacePhoneDirection,
+        )
+    val outgoing = frame.outgoing
+    Box(modifier.fillMaxSize().clipToBounds()) {
+        if (showList || outgoing?.start == true) {
+            val render = retainWorkspacePageValue(showList, list)
+            val pane =
+                if (listWidth == null) Modifier.fillMaxSize()
+                else Modifier.width((listWidth - 1).dp).fillMaxHeight().align(Alignment.CenterStart)
+            WorkspacePaneLayer(
+                showList,
+                pane
+                    .zIndex(if (showList && outgoing != null) 1f else 0f)
+                    .then(frame.layer(if (showList) target else checkNotNull(outgoing))),
+            ) {
+                render(Modifier.fillMaxSize())
+            }
         }
         if (listWidth != null && showList) {
-            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            VerticalDivider(
+                modifier = Modifier.align(Alignment.CenterStart).offset(x = (listWidth - 1).dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
         }
-        if (showDetail) {
-            detail(Modifier.weight(1f).fillMaxHeight())
+        if (showDetail || outgoing?.start == false) {
+            val render = retainWorkspacePageValue(showDetail, detail)
+            WorkspacePaneLayer(
+                showDetail,
+                Modifier.fillMaxSize()
+                    .padding(start = if (showList && listWidth != null) listWidth.dp else 0.dp)
+                    .zIndex(if (showDetail && outgoing != null) 1f else 0f)
+                    .then(frame.layer(if (showDetail) target else checkNotNull(outgoing))),
+            ) {
+                render(Modifier.fillMaxSize())
+            }
         }
     }
 }
+
+private enum class WorkspacePhonePane(val start: Boolean) {
+    Start(true),
+    ContextualHub(true),
+    Detail(false),
+    HubDetail(false),
+}
+
+private fun workspacePhoneDirection(
+    from: WorkspacePhonePane,
+    to: WorkspacePhonePane,
+): WorkspacePageDirection? =
+    when {
+        from.start == to.start -> null
+        from == WorkspacePhonePane.ContextualHub && to == WorkspacePhonePane.Detail -> null
+        from == WorkspacePhonePane.Detail && to == WorkspacePhonePane.ContextualHub -> null
+        from.start -> WorkspacePageDirection.Push
+        else -> WorkspacePageDirection.Pop
+    }

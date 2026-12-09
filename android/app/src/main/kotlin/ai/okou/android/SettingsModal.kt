@@ -83,6 +83,7 @@ internal fun SettingsModal(
     onBack: (() -> Unit)? = null,
     content: @Composable (centered: Boolean) -> Unit,
 ) {
+    if (!LocalWorkspacePaneInteractive.current) return
     val window = currentWindowSizeDp()
     if (fullScreen || isWidePanelWindow(window.width)) {
         Dialog(

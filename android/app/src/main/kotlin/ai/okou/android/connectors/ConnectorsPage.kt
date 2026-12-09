@@ -3,12 +3,14 @@ package ai.okou.android.connectors
 import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.WorkspacePaneBackHandler
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
@@ -20,7 +22,6 @@ import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceToolListItemShapes
-import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -124,6 +125,7 @@ internal fun DirectConnectorDetailScreen(
     actionsEnabled: Boolean = true,
     startupRecovery: (@Composable () -> Unit)? = null,
     initialAccountId: String? = null,
+    ownsVisibility: Boolean = true,
     close: () -> Unit,
 ) {
     val modelState = model?.uiState?.collectAsStateWithLifecycle()
@@ -133,17 +135,19 @@ internal fun DirectConnectorDetailScreen(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
-    DisposableEffect(model) {
-        model?.setFilter(null)
-        model?.setOpen(true, loadBrowse = false)
-        onDispose { model?.setOpen(false) }
+    if (ownsVisibility) {
+        DisposableEffect(model) {
+            model?.setFilter(null)
+            model?.setOpen(true, loadBrowse = false)
+            onDispose { model?.setOpen(false) }
+        }
+        LifecycleStartEffect(model) {
+            model?.resume()
+            onStopOrDispose { model?.pause() }
+        }
+        LaunchedEffect(model, slug) { model?.select(slug) }
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model?.resume() }
     }
-    LifecycleStartEffect(model) {
-        model?.resume()
-        onStopOrDispose { model?.pause() }
-    }
-    LaunchedEffect(model, slug) { model?.select(slug) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model?.resume() }
 
     fun closeDetail() {
         focus.clearFocus()
@@ -152,7 +156,7 @@ internal fun DirectConnectorDetailScreen(
         close()
     }
 
-    BackHandler(onBack = ::closeDetail)
+    WorkspacePaneBackHandler(onBack = ::closeDetail)
     ConnectorDetailHost(
         model = model,
         state = state,
@@ -190,14 +194,16 @@ internal fun ConnectorDetailHost(
     initialAccountId: String? = null,
     onCloseInitialAccount: () -> Unit = onBack,
 ) {
-    SideEffect {
-        detailAnnouncements.retain(
-            listOfNotNull(
-                state.detail.failureRound,
-                state.accounts.failureRound,
-                state.permissions.failureRound,
-            ),
-        )
+    if (LocalWorkspacePaneInteractive.current) {
+        SideEffect {
+            detailAnnouncements.retain(
+                listOfNotNull(
+                    state.detail.failureRound,
+                    state.accounts.failureRound,
+                    state.permissions.failureRound,
+                ),
+            )
+        }
     }
     if (selected != null) {
         Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

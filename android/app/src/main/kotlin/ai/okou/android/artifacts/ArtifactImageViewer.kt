@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.LocalOkouDarkMode
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
@@ -194,7 +195,7 @@ internal fun ImageViewerSurface(
             content(Modifier.weight(1f))
         }
     }
-    if (overlayStart != null || fullWindow) {
+    if ((overlayStart != null || fullWindow) && LocalWorkspacePaneInteractive.current) {
         Dialog(
             onDismissRequest = { if (fullWindow) setExpanded(false) else onBack() },
             properties =

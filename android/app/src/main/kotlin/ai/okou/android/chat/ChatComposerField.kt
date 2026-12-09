@@ -4,6 +4,7 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
+import ai.okou.android.WorkspacePaneBackHandler
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.connectors.ChatConnectorOptions
@@ -17,7 +18,6 @@ import ai.okou.android.state.rememberDraftAttachmentsOpen
 import ai.okou.android.state.rememberJournalEditor
 import ai.okou.android.state.rememberUploadedAttachmentReturn
 import ai.okou.android.workspaceListPaneWidth
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -421,7 +421,7 @@ internal fun ChatComposerField(
         if (keyboardWasVisible && !imeVisible && workflowOpen) dismissWorkflow()
         keyboardWasVisible = imeVisible
     }
-    BackHandler(enabled = workflowOpen && !imeVisible, onBack = ::dismissWorkflow)
+    WorkspacePaneBackHandler(enabled = workflowOpen && !imeVisible, onBack = ::dismissWorkflow)
     val latestAttachments by rememberUpdatedState(attachments)
     var requestedImage by remember(target, draftKey) { mutableStateOf<DraftImageRequest?>(null) }
     var returnImage by remember(target, draftKey) { mutableStateOf<String?>(null) }

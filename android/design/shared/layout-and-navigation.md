@@ -106,6 +106,22 @@ retains Back.
 
 [Predictive back](https://developer.android.com/design/ui/mobile/guides/patterns/predictive-back)
 
+### Primary page transitions
+
+On a phone, the chat list and search hub push to a conversation, New Chat,
+For You, or a selected search detail and pop back to their source. The
+workspace pushes to Settings in either pane layout. Settings uses the same
+motion for its child pages, including the Feature Switches page under
+Developer Options. Each destination moves with its own toolbar in one
+clipped viewport. Only the destination can take input, handle Back, expose
+accessibility controls, or present feedback during the transition.
+
+Home and Workspace Search keep their shared toolbar and fade-through. Wide
+workspace panes reflow directly and keep the start pane steady when changing
+the selected chat or tool. Resizing and promoting the first-send draft to a
+conversation update in place. With animations disabled, show the destination
+immediately and preserve the same focus, query, scroll and draft behavior.
+
 ## Stable layout and gestures
 
 - Keep the same scroll container and visible anchor when data refreshes. For
