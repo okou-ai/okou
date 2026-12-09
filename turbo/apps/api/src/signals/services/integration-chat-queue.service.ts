@@ -200,7 +200,7 @@ function integrationModelReplacementSql(
     ), model_events AS (
       INSERT INTO ${chatThreadEvents}
         (id, user_id, org_id, seq_id, chat_thread_id, kind,
-         selected_model, service_tier, cloud_browser_enabled, created_at)
+         selected_model, service_tier, created_at)
       SELECT CASE WHEN event.ordinal = 0 THEN ${modelId}::uuid ELSE ${tierId}::uuid END,
         ${replacement.userId}, ${replacement.orgId},
         model_reserved.last_seq_id - ${count} + 1 + event.ordinal,
@@ -208,7 +208,7 @@ function integrationModelReplacementSql(
         CASE WHEN event.ordinal = 0 THEN 'model_selection_updated'::chat_thread_event_kind
           ELSE 'service_tier_updated'::chat_thread_event_kind END,
         CASE WHEN event.ordinal = 0 THEN ${replacement.selectedModel} ELSE NULL END,
-        CASE WHEN event.ordinal = 1 THEN ${tier} ELSE NULL END, false,
+        CASE WHEN event.ordinal = 1 THEN ${tier} ELSE NULL END,
         ${sql.param(updatedAt, chatThreadEvents.createdAt)}
       FROM model_reserved CROSS JOIN (VALUES (0), (1)) AS event(ordinal)
       WHERE event.ordinal < ${count}

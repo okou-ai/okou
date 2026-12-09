@@ -178,6 +178,7 @@ readonly INVITATION_ATTEMPT_STORAGE_INDEPENDENT_API_PATH=.github/rollback-floors
 readonly RUN_BUILT_IN_ADMISSIONS_INDEPENDENT_API_PATH=.github/rollback-floors/run-built-in-admissions-independent-api
 readonly CHAT_EVENT_V9_RELEASE_1_API_PATH=.github/rollback-floors/chat-event-v9-release-1-api
 readonly IOS_LIVE_ACTIVITIES_INDEPENDENT_API_PATH=.github/rollback-floors/ios-live-activities-independent-api
+readonly CHAT_THREAD_REMOTE_TOGGLES_INDEPENDENT_API_PATH=.github/rollback-floors/chat-thread-remote-toggles-independent-api
 readonly CONNECTOR_DIAGNOSTIC_TARGETS_PATH=.github/rollback-floors/connector-diagnostic-targets
 readonly RUN_STORAGE_OUTPUT_READER_PATH=.github/rollback-floors/run-storage-output-reader
 readonly GUEST_STORAGE_OUTPUT_COMPLETION_READER_PATH=.github/rollback-floors/guest-storage-output-completion-reader
@@ -1160,6 +1161,21 @@ if ! git merge-base --is-ancestor "$ios_live_activities_floor" origin/main; then
 fi
 if ! git merge-base --is-ancestor "$ios_live_activities_floor" "$TARGET_COMMIT"; then
   fail "Rollback target predates the iOS Live Activities retirement: ${ios_live_activities_floor}."
+fi
+
+# #55164 stopped reading and writing org_members_metadata.cloud_browser_enabled_by_default.
+# Earlier APIs still name that dropped column in SQL.
+if ! chat_thread_remote_toggles_floor=$(git show "origin/main:${CHAT_THREAD_REMOTE_TOGGLES_INDEPENDENT_API_PATH}"); then
+  fail "Cannot read the chat-thread remote toggles rollback floor from main."
+fi
+if [[ ! "$chat_thread_remote_toggles_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid chat-thread remote toggles rollback floor."
+fi
+if ! git merge-base --is-ancestor "$chat_thread_remote_toggles_floor" origin/main; then
+  fail "Chat-thread remote toggles rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$chat_thread_remote_toggles_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the chat-thread remote toggles retirement: ${chat_thread_remote_toggles_floor}."
 fi
 
 # PR1 introduced /api/connectors/connected and /api/remotes/overview before

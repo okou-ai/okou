@@ -64,8 +64,7 @@ export function metadataCommitWithEventsSql(args: {
     INSERT INTO ${chatThreadEvents} (
       id, user_id, org_id, seq_id, chat_thread_id, kind,
       title, pin_order, muted, selected_model,
-      model_settings, model_settings_patch, service_tier, computer_use_host_id,
-      cloud_browser_enabled, created_at
+      model_settings, model_settings_patch, service_tier, created_at
     )
     SELECT event.id, ${args.userId}, ${args.orgId},
       reserved.last_seq_id - ${count} + event.ordinal,
@@ -75,7 +74,7 @@ export function metadataCommitWithEventsSql(args: {
       CASE WHEN event.kind = 'service_tier_updated' THEN
         CASE WHEN updated.codex_service_tier = 'fast' THEN 'priority' ELSE updated.codex_service_tier END
       ELSE NULL END,
-      NULL, false, updated.updated_at
+      updated.updated_at
     FROM updated CROSS JOIN reserved CROSS JOIN (
       VALUES ${sql.join(eventValues, sql`, `)}
     ) AS event(ordinal, id, kind, title, model_settings_patch)

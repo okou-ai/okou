@@ -29,9 +29,6 @@ export function orgMembersMetadataColumns() {
     recentWorkflowIds: jsonb("recent_workflow_ids").$type<RecentWorkflowIds>(),
     onboardingRole: text("onboarding_role"),
     sendMode: text("send_mode").notNull().default("enter"),
-    cloudBrowserEnabledByDefault: boolean("cloud_browser_enabled_by_default")
-      .notNull()
-      .default(true),
     theme: text("theme").$type<ThemePreference>(),
     colorTheme: text("color_theme").$type<ColorTheme>(),
     /** Null uses the default For you cover. */

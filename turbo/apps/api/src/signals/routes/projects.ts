@@ -209,6 +209,8 @@ const threads$ = computed(async (get) => {
       renamedAt: t.renamedAt?.toISOString() ?? null,
       serviceTier:
         t.codexServiceTier === "fast" ? "priority" : t.codexServiceTier,
+      computerUseHostId: null,
+      cloudBrowserEnabled: true,
     });
   });
   return {
