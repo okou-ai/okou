@@ -4,7 +4,6 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.ControlFailureSnackbar
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.currentWindowSizeDp
@@ -13,7 +12,6 @@ import ai.okou.android.isKeyboardFocus
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberReducedMotion
-import ai.okou.android.retainWorkspacePageValue
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.state.ConversationSharePosition
 import ai.okou.android.state.rememberConversationSharePosition
@@ -168,7 +166,7 @@ internal fun ConversationRoute(
     recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
-    val state = retainWorkspacePageValue(visible, model.uiState.collectAsStateWithLifecycle().value)
+    val state = model.uiState.collectAsStateWithLifecycle().value
     val mailModel = LocalMailDrafts.current.takeIf { visible && historyAvailable }
     val mailBatchEnabled = mailModel?.batchEnabled?.collectAsStateWithLifecycle()?.value
     var mailReview by
@@ -188,11 +186,7 @@ internal fun ConversationRoute(
             }
     }
     val sharing = shareVisit?.state?.collectAsStateWithLifecycle()?.value
-    val output =
-        retainWorkspacePageValue(
-            visible,
-            controls?.output ?: model.output.state.collectAsStateWithLifecycle().value,
-        )
+    val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
     val input = if (controls == null) composer?.uiState?.collectAsStateWithLifecycle() else null
     val localMessages by
         remember(input, threadId) {
@@ -201,12 +195,11 @@ internal fun ConversationRoute(
     val thread = state.thread?.takeIf { historyAvailable && it.id == threadId }
     val missing = thread != null && state.phase == HistoryPhase.Missing
     val transcript = state.transcript.takeIf { thread != null }
-    val currentPresentation =
+    val presentation =
         controls?.presentation
             ?: remember(transcript, output, threadId, localMessages) {
                 conversationContent(transcript, output, threadId, localMessages, emptySet())
             }
-    val presentation = retainWorkspacePageValue(visible, currentPresentation)
     val content = presentation.messages.takeUnless { missing }.orEmpty()
     val queue = presentation.queue.takeUnless { missing }.orEmpty()
     val hasContent = transcript != null || content.isNotEmpty() || queue.isNotEmpty()
@@ -266,12 +259,11 @@ internal fun ConversationRoute(
     val summarizeRun = activeRun.takeIf {
         execution == HistoryExecution.Running && !missing
     }
-    if (visible) LaunchedEffect(visit, summarizeRun) { visit?.showRunActivity(summarizeRun) }
-    val currentActivityText =
+    LaunchedEffect(visit, summarizeRun) { visit?.showRunActivity(summarizeRun) }
+    val activityText =
         visit?.activityText?.collectAsStateWithLifecycle()?.value?.takeIf {
             it.runId == summarizeRun
         }
-    val activityText = retainWorkspacePageValue(visible, currentActivityText)
     val selectedChat =
         remember(list.threads, threadId) { list.threads.firstOrNull { it.id == threadId } }
             ?: thread
@@ -286,12 +278,11 @@ internal fun ConversationRoute(
     val completion = presentation.completion.takeIf { !missing && activity == null }
     // Request a follow-up only where it can be inserted, and show it only for the current key.
     val followupKey = completion?.followupKey?.takeIf { onFollowup != null && shareVisit == null }
-    if (visible) LaunchedEffect(visit, followupKey) { visit?.showFollowup(followupKey) }
+    LaunchedEffect(visit, followupKey) { visit?.showFollowup(followupKey) }
     // A cached transcript can be laid out before the foreground read visit attaches.
-    val currentFollowupResult =
+    val followupResult =
         visit?.followup?.collectAsStateWithLifecycle()?.value?.takeIf { it.key == followupKey }
             ?: followupKey?.let { model.cachedFollowup(threadId, state.generation, it) }
-    val followupResult = retainWorkspacePageValue(visible, currentFollowupResult)
     val incomingTimeline =
         remember(content, activity, activeMessage, completion, summarizeRun, nextModelNotice) {
             val messages = content.asReversed()
@@ -371,8 +362,7 @@ internal fun ConversationRoute(
             searchTarget == null &&
             !missing &&
             state.phase != HistoryPhase.Failed
-    LaunchedEffect(visible, model, thread?.id, searchMessageAnchor) {
-        if (!visible) return@LaunchedEffect
+    LaunchedEffect(model, thread?.id, searchMessageAnchor) {
         val anchor = searchMessageAnchor ?: return@LaunchedEffect
         if (thread != null && model.searchMessageIsMissing(threadId, anchor.sequence)) {
             revealedSearchTarget = null
@@ -380,13 +370,8 @@ internal fun ConversationRoute(
         }
     }
     val searchPositioned = requestedSearchTarget?.positioned == true
-    LaunchedEffect(visible, searchMessageAnchor, requestedSearchTarget, searchPositioned) {
-        if (
-            visible &&
-                searchMessageAnchor != null &&
-                requestedSearchTarget != null &&
-                searchPositioned
-        ) {
+    LaunchedEffect(searchMessageAnchor, requestedSearchTarget, searchPositioned) {
+        if (searchMessageAnchor != null && requestedSearchTarget != null && searchPositioned) {
             revealedSearchTarget = requestedSearchTarget
             onSearchMessageResolved(searchMessageAnchor, true)
         }
@@ -407,7 +392,7 @@ internal fun ConversationRoute(
     key(model, threadId) {
         val position = rememberLazyListState()
         val timelineFocus = remember { FocusRequester() }
-        val returningCode = codeReading?.returning?.takeIf { visible && it.threadId == threadId }
+        val returningCode = codeReading?.returning?.takeIf { it.threadId == threadId }
         val inputMode = LocalInputModeManager.current
         var returnFromKeyboardQueue by remember { mutableStateOf(false) }
         LaunchedEffect(queueOpen) {
@@ -541,8 +526,7 @@ internal fun ConversationRoute(
             (pendingFind != null && foundIndex < 0 ||
                 restoredAnchor != null && restoredIndex < 0) && state.phase == HistoryPhase.Loading
         val canPosition =
-            visible &&
-                restored != null &&
+            restored != null &&
                 !positioned &&
                 !waitingForAnchor &&
                 !waitingForSearch &&
@@ -705,7 +689,7 @@ internal fun ConversationRoute(
             }
             positioned = true
         }
-        if (visible && onLinkUnavailable != null) {
+        if (onLinkUnavailable != null) {
             val missingLinkTarget =
                 positioned && linkTarget != null && readingTarget === linkTarget && foundIndex < 0
             val linkUnavailable = missing || firstReadFailed || missingLinkTarget
@@ -719,7 +703,7 @@ internal fun ConversationRoute(
             }
         }
         val awaitingFindPosition = foundIndex >= 0 && pendingFind != null
-        val revealTarget = pendingFind?.takeIf { visible && positioned && foundIndex >= 0 }
+        val revealTarget = pendingFind?.takeIf { positioned && foundIndex >= 0 }
         if (revealTarget != null) {
             val findRowKey = timeline[foundIndex].key
             LaunchedEffect(position, findRowKey) {
@@ -750,12 +734,11 @@ internal fun ConversationRoute(
                     }
                 }
             } else null
-        LaunchedEffect(visible, readingTarget, pendingFind) {
-            if (visible && pendingFind == null) readingTarget?.expireHighlight()
+        LaunchedEffect(readingTarget, pendingFind) {
+            if (pendingFind == null) readingTarget?.expireHighlight()
         }
         val readingReady = positioned && !awaitingFindPosition && !waitingForSearch
-        LaunchedEffect(visible, positioned, previewId) {
-            if (!visible) return@LaunchedEffect
+        LaunchedEffect(positioned, previewId) {
             // A newly submitted local preview is an action in this chat. A restored preview
             // belongs to the original attempt and should leave the restored reading position.
             if (
@@ -805,8 +788,8 @@ internal fun ConversationRoute(
                         list.canConfirmCachedRead(threadId, cached.readBoundary)
                     }
             }
-        LaunchedEffect(visible, visit, displayedConfirmation) {
-            if (visible) displayedConfirmation?.let { visit?.confirmDisplayed(it) }
+        LaunchedEffect(visit, displayedConfirmation) {
+            displayedConfirmation?.let { visit?.confirmDisplayed(it) }
         }
         var waitingFollowupKey by remember(position) { mutableStateOf<String?>(null) }
         SideEffect {
@@ -886,7 +869,7 @@ internal fun ConversationRoute(
                         if (review != null) mailReview = ConversationMailVisit(review, link, source)
                         else onLink?.invoke(link, source)
                     },
-                    restoringLink.takeIf { visible && readingReady },
+                    restoringLink.takeIf { readingReady },
                     linkRestored,
                     canOpenTriggerLink,
                     isNativeMail = { nativeMail(it) != null },
@@ -896,17 +879,16 @@ internal fun ConversationRoute(
             remember(onBrowserUnavailable, threadId) {
                 onBrowserUnavailable?.let { report -> { report(threadId) } }
             }
-        val activeLinkFocus = restoringLink.takeIf { visible }
-        val sourceFocus = (artifactActions?.restoreKey ?: restoringLink).takeIf { visible }
+        val sourceFocus = artifactActions?.restoreKey ?: restoringLink
         val imageReply = imageFocusReply(sourceFocus)
         val attachmentMessage = attachmentFocusMessage(sourceFocus)
         val returnMessage =
             imageReply
                 ?: attachmentMessage
                 ?: artifactCardFocusTurn(sourceFocus)
-                ?: triggerFocusMessage(activeLinkFocus)
-                ?: markdownLinkFocusReply(activeLinkFocus)
-        if (visible && returnMessage != null && readingReady) {
+                ?: triggerFocusMessage(restoringLink)
+                ?: markdownLinkFocusReply(restoringLink)
+        if (returnMessage != null && readingReady) {
             LaunchedEffect(sourceFocus, visibleTimeline) {
                 val index = visibleTimeline.indexOfFirst {
                     it is ConversationMessage && it.includes(returnMessage)
@@ -926,8 +908,7 @@ internal fun ConversationRoute(
             }
         }
         val visibleArtifacts =
-            if (!visible || returnMessage != null && !readingReady)
-                artifactActions?.copy(restoreKey = null)
+            if (returnMessage != null && !readingReady) artifactActions?.copy(restoreKey = null)
             else artifactActions
         if (codeReading != null && returningCode != null && readingReady) {
             LaunchedEffect(returningCode, timeline) {
@@ -1273,9 +1254,7 @@ internal fun ConversationRoute(
                                                     usageOpened =
                                                         usageRun != null &&
                                                             usageRun == usageSelection,
-                                                    active =
-                                                        visible &&
-                                                            LocalWorkspacePaneInteractive.current,
+                                                    active = visible,
                                                 )
                                             }
                                         }

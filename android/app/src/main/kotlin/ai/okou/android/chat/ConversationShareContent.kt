@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.ConfirmedShareLink
 import ai.okou.android.LatestCopyJob
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll

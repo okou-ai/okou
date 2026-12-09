@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.state.WorkspaceTarget
 import android.graphics.Insets
 import android.view.WindowInsets
@@ -7,17 +8,21 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -66,6 +71,40 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         checkPositionInMotion(conversation, paneStart) {
             compose.onNodeWithContentDescription("Back").performClick()
         }
+        assertEquals(listBounds, chatList.getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun contextualChatLinkMovesInsideDetailPaneAndReversesMidFlight() {
+        app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        awaitText("Project update", partial = true)
+        val chatList = compose.onNodeWithTag("chat_list")
+        val listBounds = chatList.getUnclippedBoundsInRoot()
+        val conversation = compose.onNodeWithTag("conversation")
+        val paneStart = conversation.getUnclippedBoundsInRoot().left
+        val detailTitle = !hasAnyAncestor(hasTestTag("chat_list"))
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText("Project update", substring = true).performFirstLinkClick()
+            compose.mainClock.advanceTimeBy(140)
+            val enteringLeft = conversation.getUnclippedBoundsInRoot().left
+            assertTrue(
+                "Expected linked chat to slide from right of $paneStart, saw $enteringLeft",
+                enteringLeft > paneStart,
+            )
+            assertEquals(listBounds, chatList.getUnclippedBoundsInRoot())
+
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.mainClock.advanceTimeBy(250)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNode(hasText("Personal chat") and detailTitle).assertIsDisplayed()
+        awaitText("Project update", partial = true)
         assertEquals(listBounds, chatList.getUnclippedBoundsInRoot())
     }
 
@@ -157,11 +196,149 @@ internal class SecondaryPageDirectionTest {
         )
     }
 
+    @Test
+    fun inlineArtifactTransitionsWithItsOwnerOnlyAndUpdatesDirectlyOnPeerSwitches() {
+        val chat = main(original, composerKey = "composer:original")
+        val inline =
+            chat.copy(
+                page =
+                    WorkspaceDetailPage.InlineArtifact(
+                        "chat-artifact-link:artifact-1",
+                        ownerKey = "composer:original",
+                    ),
+            )
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Push),
+            workspaceDetailTransition(chat, inline),
+        )
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Pop),
+            workspaceDetailTransition(inline, chat),
+        )
+        assertNull(
+            workspaceDetailTransition(
+                inline,
+                main(WorkspaceTarget.ForYou, composerKey = null),
+            ),
+        )
+        assertNull(
+            workspaceDetailTransition(
+                inline,
+                main(WorkspaceTarget.NewChat(null), composerKey = "composer:new:"),
+            ),
+        )
+        assertNull(
+            workspaceDetailTransition(
+                inline,
+                main(peer, composerKey = "composer:peer"),
+            ),
+        )
+
+        val draft = main(WorkspaceTarget.NewChat(null), composerKey = "composer:draft")
+        val draftInline =
+            draft.copy(
+                page =
+                    WorkspaceDetailPage.InlineArtifact(
+                        "chat-artifact-link:attachment-1",
+                        ownerKey = "composer:draft",
+                    ),
+            )
+        val promoted = main(original, composerKey = "composer:draft")
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Push),
+            workspaceDetailTransition(draft, draftInline),
+        )
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Pop),
+            workspaceDetailTransition(draftInline, promoted),
+        )
+
+        val forYou = main(WorkspaceTarget.ForYou, composerKey = null)
+        val forYouInline =
+            forYou.copy(
+                page =
+                    WorkspaceDetailPage.InlineArtifact(
+                        "chat-artifact-link:attachment-2",
+                        ownerKey = forYou.page,
+                    ),
+            )
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Push),
+            workspaceDetailTransition(forYou, forYouInline),
+        )
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Pop),
+            workspaceDetailTransition(forYouInline, forYou),
+        )
+        assertNull(
+            workspaceDetailTransition(
+                forYouInline,
+                main(WorkspaceTarget.NewChat(null), composerKey = "composer:new:"),
+            ),
+        )
+    }
+
+    @Test
+    fun fullCodeAndContextualOriginsPushAndPop() {
+        val chat = main(original)
+        val fullCode =
+            chat.copy(
+                page =
+                    WorkspaceDetailPage.FullCode(
+                        original.id,
+                        ConversationCodeTarget("msg-1", 0, "0"),
+                    ),
+            )
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Push),
+            workspaceDetailTransition(chat, fullCode),
+        )
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Pop),
+            workspaceDetailTransition(fullCode, chat),
+        )
+
+        val forYou = main(WorkspaceTarget.ForYou, composerKey = null)
+        val fromForYou = chat.copy(origin = WorkspaceDetailOrigin.ForYou)
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Push),
+            workspaceDetailTransition(forYou, fromForYou),
+        )
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Pop),
+            workspaceDetailTransition(fromForYou, forYou),
+        )
+
+        val hubArtifact =
+            WorkspaceDetailRoute(WorkspaceDetailPage.Hub(HubDetailKind.Artifact), 0, 0)
+        val fromHubArtifact = chat.copy(origin = WorkspaceDetailOrigin.HubArtifact)
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Push),
+            workspaceDetailTransition(hubArtifact, fromHubArtifact),
+        )
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Pop),
+            workspaceDetailTransition(fromHubArtifact, hubArtifact),
+        )
+
+        val recoveryDraft =
+            main(WorkspaceTarget.NewChat(null), composerKey = "composer:new:")
+                .copy(origin = WorkspaceDetailOrigin.Recovery(original))
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Push),
+            workspaceDetailTransition(chat, recoveryDraft),
+        )
+        assertEquals(
+            WorkspacePageTransition(WorkspacePageDirection.Pop),
+            workspaceDetailTransition(recoveryDraft, chat),
+        )
+    }
+
     private fun main(
         target: WorkspaceTarget,
         linkDepth: Int = 0,
         linkGeneration: Int = 0,
-        composerKey: String = target.toString(),
+        composerKey: String? = target.toString(),
     ) =
         WorkspaceDetailRoute(
             WorkspaceDetailPage.Main(target, composerKey),

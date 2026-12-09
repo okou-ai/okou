@@ -1,15 +1,13 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspacePageDirection
 import ai.okou.android.WorkspacePageHost
-import ai.okou.android.WorkspacePaneBackHandler
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.currentWindowSizeDp
-import ai.okou.android.retainWorkspacePageValue
 import ai.okou.android.state.rememberArtifactPageHolder
 import ai.okou.android.state.rememberArtifactPageState
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -42,22 +40,28 @@ internal fun ArtifactDocumentLayers(
 ) {
     val document = (preview?.content as? ArtifactContent.Text)?.markdown
     val documentId = preview?.id?.takeIf { document?.images?.isNotEmpty() == true }
-    val interactive = LocalWorkspacePaneInteractive.current
-    if (interactive && documentId != null) {
+    if (documentId != null) {
         key(model, documentId) {
             LifecycleEventEffect(Lifecycle.Event.ON_START) {
                 model.inlineImages.revisit(artifactDocumentImageScope(documentId))
             }
         }
     }
-    val open =
-        retainWorkspacePageValue(
-            interactive,
-            model.documentImages?.takeIf { it.artifactId == preview?.id },
-        )
+    val open = model.documentImages?.takeIf { it.artifactId == preview?.id }
     val visit = open?.visit?.takeIf { document != null }
     val reading = rememberArtifactPageHolder()
-    fun pageContent(): @Composable () -> Unit = {
+    WorkspacePageHost(
+        visit ?: DocumentPage,
+        currentWindowSizeDp(),
+        Modifier.fillMaxSize(),
+        direction = { from, to ->
+            when {
+                from == DocumentPage -> WorkspacePageDirection.Push
+                to == DocumentPage -> WorkspacePageDirection.Pop
+                else -> null
+            }
+        },
+    ) {
         if (visit != null) {
             val owner = rememberViewModelStoreOwner()
             val viewer =
@@ -65,12 +69,10 @@ internal fun ArtifactDocumentLayers(
                     model.documentImageModel(visit)
                 }
             val back = { model.closeDocumentImages(open) }
-            WorkspacePaneBackHandler(onBack = back)
-            if (LocalWorkspacePaneInteractive.current) {
-                LifecycleStartEffect(viewer) {
-                    viewer.setActive(true, showCatalog = false)
-                    onStopOrDispose { viewer.setActive(false) }
-                }
+            BackHandler(onBack = back)
+            LifecycleStartEffect(viewer) {
+                viewer.setActive(true, showCatalog = false)
+                onStopOrDispose { viewer.setActive(false) }
             }
             val page = rememberArtifactPageState()
             ArtifactPreviewSequence(
@@ -92,8 +94,7 @@ internal fun ArtifactDocumentLayers(
                     openInlineVideo = { _, focus ->
                         if (model.openDocumentImages(id, focus, autoPlay = true)) onOpenImage()
                     },
-                    restoreKey =
-                        open?.openingFocus.takeIf { LocalWorkspacePaneInteractive.current },
+                    restoreKey = open?.openingFocus,
                     restored = { model.restoreDocumentImageFocus(open) },
                     images = model.inlineImages,
                     threadId = artifactDocumentImageScope(id),
@@ -102,18 +103,4 @@ internal fun ArtifactDocumentLayers(
             reading.SaveableStateProvider("artifact") { content(actions) }
         }
     }
-    WorkspacePageHost(
-        visit ?: DocumentPage,
-        currentWindowSizeDp(),
-        Modifier.fillMaxSize(),
-        direction = { from, to ->
-            when {
-                from == DocumentPage -> WorkspacePageDirection.Push
-                to == DocumentPage -> WorkspacePageDirection.Pop
-                else -> null
-            }
-        },
-        enabled = interactive,
-        content = pageContent(),
-    )
 }

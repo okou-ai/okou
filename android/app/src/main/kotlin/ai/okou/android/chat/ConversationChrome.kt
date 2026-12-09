@@ -101,6 +101,7 @@ internal fun ConversationToolbarActions(
                             ) {
                                 menu = false
                                 find(restoreFocus)
+                                restoreFocus = false
                             }
                         },
                         openResources?.let { open ->
@@ -110,6 +111,7 @@ internal fun ConversationToolbarActions(
                             ) {
                                 menu = false
                                 open(restoreFocus)
+                                restoreFocus = false
                             }
                         },
                         onShare

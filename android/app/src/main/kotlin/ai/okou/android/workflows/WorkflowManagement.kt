@@ -2,7 +2,6 @@ package ai.okou.android.workflows
 
 import ai.okou.android.FormFieldValidation
 import ai.okou.android.LocalOkouDarkMode
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.NativeAboveLabelPadding
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
@@ -76,6 +75,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -244,14 +244,7 @@ internal fun WorkflowRuleRow(
                     WorkflowTogglePhase.Unconfirmed -> R.string.workflow_rule_unconfirmed
                     else -> null
                 }
-            val interactive = LocalWorkspacePaneInteractive.current
-            LaunchedEffect(
-                interactive,
-                showSeparateConnection,
-                restoreConnectionFocus,
-                toggleEnabled,
-            ) {
-                if (!interactive) return@LaunchedEffect
+            LaunchedEffect(showSeparateConnection, restoreConnectionFocus, toggleEnabled) {
                 if (restoreConnectionFocus && actionsEnabled) {
                     val target =
                         if (showSeparateConnection && canOpenConnection) recoveryFocus
@@ -417,7 +410,6 @@ internal fun WorkflowEditor(
     restoreConnectionFocus: Boolean,
     onConnectionFocusRestored: () -> Unit,
 ) {
-    val interactive = LocalWorkspacePaneInteractive.current
     val editor = editing.draft
     val horizontalPadding = workflowPaneHorizontalInset(wide)
     val colors = MaterialTheme.colorScheme
@@ -450,14 +442,13 @@ internal fun WorkflowEditor(
             WorkflowFieldFocus(editing, discarding, restoreConnectionFocus)
         }
     val issue = state.issue
-    if (interactive && issue?.rejectedDraft != null) {
+    if (issue?.rejectedDraft != null) {
         LaunchedEffect(model, editing, issue) {
             snapshotFlow { editing.draft.hasSameInput(issue.rejectedDraft) }.first { !it }
             model.clearRejectedEdit(editing, issue)
         }
     }
-    LaunchedEffect(interactive, showConnectionAction, saveEnabled, restoreConnectionFocus) {
-        if (!interactive) return@LaunchedEffect
+    LaunchedEffect(showConnectionAction, saveEnabled, restoreConnectionFocus) {
         if (restoreConnectionFocus && !state.writing) {
             val target =
                 when {
@@ -477,7 +468,7 @@ internal fun WorkflowEditor(
             Column(
                 Modifier.fillMaxSize()
                     .testTag("workflow_editor_fields")
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(key(editing) { rememberScrollState() })
                     .padding(horizontal = horizontalPadding, vertical = OkouFormLayout.GroupGap),
                 verticalArrangement = Arrangement.spacedBy(OkouFormLayout.GroupGap),
             ) {

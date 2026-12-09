@@ -1,7 +1,6 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.FeedbackReceipt
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
@@ -134,7 +133,6 @@ internal fun ArtifactPreview(
     mediaState: ArtifactPreviewMediaState? = null,
     onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
 ) {
-    val active = active && LocalWorkspacePaneInteractive.current
     val colors = MaterialTheme.colorScheme
     val dates = rememberArtifactDates()
     val context = LocalContext.current
@@ -651,9 +649,9 @@ private fun HostedArtifactPreview(
     var currentRead by remember { mutableStateOf(content) }
     var usedRetries by remember(currentRead) { mutableIntStateOf(0) }
     val attempt = remember(currentRead, usedRetries) { HostedDocumentAttempt() }
-    LaunchedEffect(content) {
+    LaunchedEffect(active, content) {
         // A fresh grant can recover a failed view without reloading a healthy document.
-        if (content !== currentRead && attempt.failure != null) {
+        if (active && content !== currentRead && attempt.failure != null) {
             onVisibilityChanged(false)
             currentRead = content
         }
@@ -715,12 +713,14 @@ private fun HostedArtifactPreview(
                 )
             }
             retryDelay != null -> {
-                val lifecycle = LocalLifecycleOwner.current.lifecycle
-                LaunchedEffect(lifecycle) {
-                    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                        delay(retryDelay)
-                        currentCoroutineContext().ensureActive()
-                        usedRetries++
+                if (active) {
+                    val lifecycle = LocalLifecycleOwner.current.lifecycle
+                    LaunchedEffect(lifecycle) {
+                        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                            delay(retryDelay)
+                            currentCoroutineContext().ensureActive()
+                            usedRetries++
+                        }
                     }
                 }
             }

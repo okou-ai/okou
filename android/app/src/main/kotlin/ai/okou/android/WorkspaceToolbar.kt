@@ -9,12 +9,9 @@ import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.updates.UpdateToolbarButton
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -242,61 +239,59 @@ internal fun WorkspaceListSearchToolbar(
         listWidth = listWidth,
         expansion = { expansion.value },
         leading = {
-            transition.AnimatedContent(
-                Modifier.size(workspaceSearchControlHeight()).testTag("workspace_search_leading"),
-                transitionSpec = {
-                    (workspaceSearchFadeIn(150, 60) togetherWith workspaceSearchFadeOut()).using(
-                        null,
-                    )
-                },
+            WorkspaceTransitionSnapshotHost(
+                transition = transition,
+                enterMillis = 150,
+                enterDelayMillis = 60,
+                exitMillis = WorkspacePageExitMillis,
+                modifier =
+                    Modifier.size(workspaceSearchControlHeight())
+                        .testTag("workspace_search_leading"),
                 contentAlignment = Alignment.Center,
             ) { search ->
-                WorkspacePaneLayer(search == transition.targetState, Modifier.fillMaxSize()) {
-                    if (search) searchBack()
-                    else if (avatar != null) avatar()
-                    else
-                        Box(
-                            Modifier.fillMaxSize()
-                                .background(
-                                    MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    CircleShape,
-                                ),
-                        )
-                }
+                if (search) searchBack()
+                else if (avatar != null) avatar()
+                else
+                    Box(
+                        Modifier.fillMaxSize()
+                            .background(
+                                MaterialTheme.colorScheme.surfaceContainerHigh,
+                                CircleShape,
+                            ),
+                    )
             }
         },
         field = { modifier ->
-            transition.AnimatedContent(
-                modifier
-                    .height(workspaceSearchControlHeight())
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
-                transitionSpec = {
-                    (workspaceSearchFadeIn(150, 60) togetherWith workspaceSearchFadeOut()).using(
-                        null,
-                    )
-                },
+            WorkspaceTransitionSnapshotHost(
+                transition = transition,
+                enterMillis = 150,
+                enterDelayMillis = 60,
+                exitMillis = WorkspacePageExitMillis,
+                modifier =
+                    modifier
+                        .height(workspaceSearchControlHeight())
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
                 contentAlignment = Alignment.Center,
+                fillMaxSize = false,
             ) { search ->
-                WorkspacePaneLayer(search == transition.targetState, Modifier.fillMaxWidth()) {
-                    field(Modifier.fillMaxWidth(), search)
-                }
+                field(Modifier.fillMaxWidth(), search)
             }
         },
         actions = { modifier ->
-            transition.AnimatedVisibility(
+            WorkspaceTransitionVisibilitySnapshotHost(
+                transition = transition,
                 visible = { !it },
+                enterMillis = 150,
+                enterDelayMillis = 100,
+                exitMillis = WorkspacePageExitMillis,
                 modifier = modifier,
-                enter = workspaceSearchFadeIn(150, 100),
-                exit = workspaceSearchFadeOut(),
             ) {
-                WorkspacePaneLayer(interactive = !transition.targetState) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        actions()
-                    }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    actions()
                 }
             }
         },
@@ -354,7 +349,6 @@ internal fun WorkspaceToolbarActions(
     openProjectCreation: ((restoreFocus: Boolean) -> Unit)?,
 ) {
     val hasUpdate = update != null
-    val interactive = LocalWorkspacePaneInteractive.current
     val canOpenFilter = selectFilter != null || openProjectCreation != null
     var menu by remember { mutableStateOf<WorkspaceMenuPage?>(null) }
     var restoreMenuFocus by remember { mutableStateOf<FocusRequester?>(null) }
@@ -367,15 +361,12 @@ internal fun WorkspaceToolbarActions(
         }
     val colors = MaterialTheme.colorScheme
     val currentFilter = stringResource(list.filter.label())
-    val activeMenu =
-        menu
-            ?.takeIf { interactive }
-            ?.takeIf {
-                when (it) {
-                    WorkspaceMenuPage.Filter -> showFilter && canOpenFilter
-                    WorkspaceMenuPage.Overflow -> hasUpdate
-                }
-            }
+    val activeMenu = menu?.takeIf {
+        when (it) {
+            WorkspaceMenuPage.Filter -> showFilter && canOpenFilter
+            WorkspaceMenuPage.Overflow -> hasUpdate
+        }
+    }
 
     fun closeMenu() {
         restoreMenuFocus =
@@ -383,11 +374,8 @@ internal fun WorkspaceToolbarActions(
             else filterFocus
         menu = null
     }
-    LaunchedEffect(menu, activeMenu, interactive, showFilter, hasUpdate) {
-        if (!interactive) {
-            menu = null
-            restoreMenuFocus = null
-        } else if (menu != null && activeMenu == null) {
+    LaunchedEffect(menu, activeMenu, showFilter, hasUpdate) {
+        if (menu != null && activeMenu == null) {
             if (menu == WorkspaceMenuPage.Overflow && restoreMenuAnchor)
                 restoreMenuFocus = settingsFocus
             menu = null
@@ -635,7 +623,7 @@ internal fun WorkspaceMenu(
     showSelectedOnOpen: Boolean = false,
     back: () -> Unit = close,
 ) {
-    if (items.isEmpty() || !LocalWorkspacePaneInteractive.current) return
+    if (items.isEmpty()) return
     val window = currentWindowSizeDp()
     val density = LocalDensity.current
     val position =

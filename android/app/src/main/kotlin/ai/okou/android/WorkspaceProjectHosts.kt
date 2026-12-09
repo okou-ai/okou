@@ -122,7 +122,6 @@ internal fun WorkspaceChatListPane(
     onNewChat: (String?) -> Unit,
     onOpenForYou: () -> Unit,
 ) {
-    val interactive = LocalWorkspacePaneInteractive.current
     val observed = listState.value
     val pendingProjectChildren by
         remember(composerInput) {
@@ -165,7 +164,7 @@ internal fun WorkspaceChatListPane(
             onOpenProvisionalChat,
             onRowAction,
             onRequestMove,
-            moveFocus = moveFocus.takeIf { interactive },
+            moveFocus = moveFocus,
             onMoveFocusFinished = onMoveFocusFinished,
             renameThread = { id, restore ->
                 namePresentation?.openChat(
@@ -184,7 +183,7 @@ internal fun WorkspaceChatListPane(
             stepProject = { id, up -> chats?.stepProject(id, up) == true },
             renamingProjectId =
                 (namePresentation?.editor?.target as? WorkspaceRenameTarget.Project)?.id,
-            renameFocus = namePresentation?.focusReturn?.takeIf { interactive },
+            renameFocus = namePresentation?.focusReturn,
             onRenameFocusFinished = onRenameFocusFinished,
             requestDeleteProject = onConfirmProjectDelete,
             confirmingProjectDelete = confirmingProjectDelete,

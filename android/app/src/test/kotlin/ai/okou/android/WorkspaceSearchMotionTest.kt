@@ -82,6 +82,7 @@ internal class WorkspaceSearchMotionTest {
         val firstAction = centerOf("first action")
         val lastAction = centerOf("last action")
         val body = DpOffset(200.dp, 180.dp)
+        assertEquals(Color.Red, pixel(frame(), body))
         compose.mainClock.autoAdvance = false
 
         moveTo(searching = true)

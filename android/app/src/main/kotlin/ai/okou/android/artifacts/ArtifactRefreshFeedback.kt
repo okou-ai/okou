@@ -1,6 +1,5 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
@@ -40,7 +39,6 @@ internal fun rememberResourcesRefreshFeedback(
     announcements: PaneReadAnnouncements,
 ): SnackbarHostState {
     val snackbar = remember(announcements) { SnackbarHostState() }
-    if (!LocalWorkspacePaneInteractive.current) return snackbar
     val failures =
         listOfNotNull(
             artifactFailure?.let { it.order to R.string.artifact_catalog_refresh_failed },

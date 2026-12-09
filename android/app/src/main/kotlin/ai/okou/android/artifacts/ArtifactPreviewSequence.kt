@@ -1,18 +1,16 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
-import ai.okou.android.WorkspacePaneBackHandler
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.chat.ConfirmedChat
-import ai.okou.android.retainWorkspacePageValue
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ArtifactPreviewPageHistory
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.state.rememberImageViewerExpanded
 import android.content.Intent
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.ActivityResultLauncher
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -182,7 +180,7 @@ internal fun ChatArtifactSequence(
     threads: List<ConfirmedChat> = emptyList(),
     onSource: ((ConfirmedChat) -> Unit)? = null,
 ) {
-    WorkspacePaneBackHandler(onBack = onBack)
+    BackHandler(onBack = onBack)
     val diagram = visit.entries.singleOrNull()
     val bitmap = diagram?.localBitmap
     if (bitmap != null) {
@@ -191,11 +189,9 @@ internal fun ChatArtifactSequence(
     }
     val page = rememberArtifactPageState()
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    if (LocalWorkspacePaneInteractive.current) {
-        LifecycleStartEffect(model, visit) {
-            model.setActive(true, showCatalog = false)
-            onStopOrDispose { model.setActive(false) }
-        }
+    LifecycleStartEffect(model, visit) {
+        model.setActive(true, showCatalog = false)
+        onStopOrDispose { model.setActive(false) }
     }
     ArtifactPreviewSequence(
         model,
@@ -231,9 +227,7 @@ internal fun ArtifactPreviewSequence(
     val selectedEntry = visit.entries[settledPage]
     val selected = selectedEntry.source
     val restoreSourceFocus = page.restoreSourceArtifactId == selected
-    val interactive = LocalWorkspacePaneInteractive.current
-    val state =
-        retainWorkspacePageValue(interactive, model.state.collectAsStateWithLifecycle().value)
+    val state by model.state.collectAsStateWithLifecycle()
     val current = state.preview?.takeIf { it.id == selected }
     val revoked = model.previewVisitProblem(selected)
     val image = current?.item?.kind?.let { it == ArtifactKind.Image } ?: selectedEntry.isImage
@@ -243,18 +237,15 @@ internal fun ArtifactPreviewSequence(
     val export =
         rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
     val currentStarted = current?.hasReadResult == true || revoked != null
-    if (interactive) {
-        LaunchedEffect(model, visit, selectedEntry, settledPage) {
-            if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
-            visit.selectedIndex = settledPage
-            model.select(selected, selectedEntry.item)
-        }
-        LaunchedEffect(model, visit, settledPage, visit.entries.size, currentStarted) {
-            model.prepareNeighbors(visit, settledPage, currentStarted)
-        }
+    LaunchedEffect(model, visit, selectedEntry, settledPage) {
+        if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
+        visit.selectedIndex = settledPage
+        model.select(selected, selectedEntry.item)
     }
-    LaunchedEffect(model, visit, pager, interactive) {
-        if (!interactive) return@LaunchedEffect
+    LaunchedEffect(model, visit, settledPage, visit.entries.size, currentStarted) {
+        model.prepareNeighbors(visit, settledPage, currentStarted)
+    }
+    LaunchedEffect(model, visit, pager) {
         snapshotFlow {
             EdgePosition(
                 model.active,
@@ -337,7 +328,7 @@ internal fun ArtifactPreviewSequence(
                 },
             ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
                 val entry = visit.entries[index]
-                val active = index == pager.settledPage && interactive
+                val active = index == pager.settledPage
                 val read = state.preview(entry.source)
                 val problem = model.previewVisitProblem(entry.source)
                 val preview =

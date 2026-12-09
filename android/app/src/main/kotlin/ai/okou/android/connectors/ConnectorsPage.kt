@@ -3,14 +3,12 @@ package ai.okou.android.connectors
 import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.WorkspacePaneBackHandler
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
@@ -20,9 +18,9 @@ import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
-import ai.okou.android.retainWorkspacePageValue
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceToolListItemShapes
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -136,7 +134,7 @@ internal fun DirectConnectorDetailScreen(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
-    if (ownsVisibility && LocalWorkspacePaneInteractive.current) {
+    if (ownsVisibility) {
         DisposableEffect(model) {
             model?.setFilter(null)
             model?.setOpen(true, loadBrowse = false)
@@ -157,7 +155,7 @@ internal fun DirectConnectorDetailScreen(
         close()
     }
 
-    WorkspacePaneBackHandler(onBack = ::closeDetail)
+    BackHandler(onBack = ::closeDetail)
     ConnectorDetailHost(
         model = model,
         state = state,
@@ -195,18 +193,14 @@ internal fun ConnectorDetailHost(
     initialAccountId: String? = null,
     onCloseInitialAccount: () -> Unit = onBack,
 ) {
-    val interactive = LocalWorkspacePaneInteractive.current
-    val state = retainWorkspacePageValue(interactive, state)
-    if (interactive) {
-        SideEffect {
-            detailAnnouncements.retain(
-                listOfNotNull(
-                    state.detail.failureRound,
-                    state.accounts.failureRound,
-                    state.permissions.failureRound,
-                ),
-            )
-        }
+    SideEffect {
+        detailAnnouncements.retain(
+            listOfNotNull(
+                state.detail.failureRound,
+                state.accounts.failureRound,
+                state.permissions.failureRound,
+            ),
+        )
     }
     if (selected != null) {
         Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

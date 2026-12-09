@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CommittedSearchInput
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouTypography
 import ai.okou.android.R
@@ -10,7 +9,6 @@ import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.hasPendingSearchText
 import ai.okou.android.retainSearchResultsWhileComposing
-import ai.okou.android.retainWorkspacePageValue
 import ai.okou.android.searchClearAction
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -238,18 +236,14 @@ internal fun ComposerWorkflowPickerContent(
     val input = pickerState.input
     val position = pickerState.position
     val committedQuery = pickerState.committedQuery
-    val active = LocalWorkspacePaneInteractive.current
-    if (active) {
-        ObserveCommittedSearchInput(input, pickerState::onComposingChange, pickerState::commitQuery)
-        if (refreshOnOpen) LaunchedEffect(catalog) { catalog.refresh() }
-    }
+    ObserveCommittedSearchInput(input, pickerState::onComposingChange, pickerState::commitQuery)
+    if (refreshOnOpen) LaunchedEffect(catalog) { catalog.refresh() }
     val searchFocus = remember { FocusRequester() }
     val state by catalog.state.collectAsStateWithLifecycle()
-    val resultsWhileEditing =
+    val displayedState =
         key(pickerState, committedQuery) {
             retainSearchResultsWhileComposing(state, pickerState.hasPendingInput)
         }
-    val displayedState = retainWorkspacePageValue(active, resultsWhileEditing)
     val candidates =
         remember(displayedState.snapshot, committedQuery) {
             displayedState.snapshot?.candidates(committedQuery) ?: WorkflowCandidates()

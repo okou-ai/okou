@@ -1,6 +1,5 @@
 package ai.okou.android.settings
 
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsChoiceFocus
 import ai.okou.android.SettingsIcon
@@ -249,15 +248,13 @@ internal fun ModelPickerContent(
     // Capture focus before Compose detaches a hidden control.
     val restoreFocus =
         (!showEffortSlider && effortFocused) || (fastMultiplier == null && fastFocused)
-    if (LocalWorkspacePaneInteractive.current) {
-        LaunchedEffect(showEffortSlider, fastMultiplier != null) {
-            if (restoreFocus) {
-                effortFocused = false
-                fastFocused = false
-                val selectedAvailable =
-                    choices != null && (selectedId == null || selected?.canSelect == true)
-                if (!selectedAvailable || !selectedFocus.requestFocus()) backFocus.requestFocus()
-            }
+    LaunchedEffect(showEffortSlider, fastMultiplier != null) {
+        if (restoreFocus) {
+            effortFocused = false
+            fastFocused = false
+            val selectedAvailable =
+                choices != null && (selectedId == null || selected?.canSelect == true)
+            if (!selectedAvailable || !selectedFocus.requestFocus()) backFocus.requestFocus()
         }
     }
     fun activateModel(id: String?) {

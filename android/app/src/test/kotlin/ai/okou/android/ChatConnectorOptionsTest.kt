@@ -532,6 +532,28 @@ class ChatConnectorOptionsTest {
     }
 
     @Test
+    fun closingDirectConnectorAccountDismissesAccountSheetDuringExit() {
+        openNewChat()
+        openPicker()
+        compose.onNodeWithTag(repairTag).performClick()
+        waitText("Update permissions")
+        inSheet(hasText("team@example.com")).assertExists()
+
+        compose.mainClock.autoAdvance = false
+        try {
+            inSheet(hasContentDescription("Back")).performClick()
+            compose.mainClock.advanceTimeBy(48)
+            compose.onNodeWithText("Update permissions").assertDoesNotExist()
+            compose.onNodeWithTag(repairTag).assertExists()
+            compose.mainClock.advanceTimeBy(250)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithTag("connector-detail").assertDoesNotExist()
+        waitTag(repairTag)
+    }
+
+    @Test
     fun aPolicyFailureRollsBackWithAPanelSnackbarAndDoesNotLeakToAnotherComposer() {
         openNewChat()
         openPicker()

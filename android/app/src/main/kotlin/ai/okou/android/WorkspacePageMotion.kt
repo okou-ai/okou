@@ -1,35 +1,39 @@
 package ai.okou.android
 
-import androidx.activity.compose.BackHandler
+import android.graphics.Picture
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.GraphicsContext
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -234,78 +238,314 @@ internal fun <T : Any> WorkspacePageHost(
             pageKey = contentKey,
             transition = transition,
         )
+    val snapshots = rememberWorkspaceSnapshotState()
+    val targetKey = contentKey(target)
+    val outgoing = frame.outgoing
+    val (liveSnapshot, outgoingSnapshot) = snapshots.sync(targetKey, outgoing?.let(contentKey))
+    SideEffect { snapshots.drainReleases() }
     Box(modifier.clipToBounds()) {
-        for (page in listOfNotNull(frame.outgoing, target)) {
-            key(contentKey(page)) {
-                val active = page == target
-                val render = retainWorkspacePageValue(active, content)
-                WorkspacePaneLayer(
-                    active,
-                    Modifier.fillMaxSize().workspacePageLayer(frame, page),
-                    render,
-                )
+        if (outgoing != null && outgoingSnapshot != null) {
+            Box(
+                Modifier.fillMaxSize().workspacePageLayer(frame, outgoing).drawBehind {
+                    outgoingSnapshot.draw(this)
+                },
+            )
+        }
+        key(targetKey) {
+            Box(
+                Modifier.fillMaxSize().workspacePageLayer(frame, target).drawWithContent {
+                    liveSnapshot.record(this)
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                content()
             }
         }
     }
 }
 
-// Create the composable body outside the caller's composer. A memoized composable lambda
-// can replace its backing block in place when its captures change.
-internal fun <T> captureWorkspacePageContent(create: () -> T): T = create()
-
-private class WorkspacePageValue<T>(var value: T)
-
-@Composable
-internal fun <T> retainWorkspacePageValue(active: Boolean, value: T): T {
-    val last = remember { WorkspacePageValue(value) }
-    if (active) SideEffect { last.value = value }
-    return if (active) value else last.value
-}
-
-internal val LocalWorkspacePaneInteractive = staticCompositionLocalOf { true }
-
-@Composable
-internal fun WorkspacePaneBackHandler(enabled: Boolean = true, onBack: () -> Unit) {
-    BackHandler(enabled && LocalWorkspacePaneInteractive.current, onBack)
-}
-
-@Composable
-internal fun WorkspacePaneLayer(
-    interactive: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
+internal class WorkspacePageSnapshot(
+    private val graphicsContext: GraphicsContext,
 ) {
-    val active = interactive && LocalWorkspacePaneInteractive.current
-    val current = rememberUpdatedState(active)
-    val focus = LocalFocusManager.current
-    var hasFocus by remember { mutableStateOf(false) }
-    LaunchedEffect(active) {
-        if (!active && hasFocus) focus.clearFocus(force = true)
-    }
-    val semantics =
-        if (active) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
-    Box(
-        modifier
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (!current.value) event.changes.forEach { it.consume() }
+    private var hardwareLayer: GraphicsLayer? = null
+    private var softwarePicture: Picture? = null
+    private var recording = false
+    var hasContent: Boolean = false
+        private set
+
+    var recordedSize: IntSize = IntSize.Zero
+        private set
+
+    fun record(scope: ContentDrawScope) {
+        val width = scope.size.width.roundToInt()
+        val height = scope.size.height.roundToInt()
+        if (width <= 0 || height <= 0) {
+            scope.drawContent()
+            return
+        }
+        val nativeCanvas = scope.drawContext.canvas.nativeCanvas
+        if (nativeCanvas.isHardwareAccelerated) {
+            softwarePicture = null
+            val layer =
+                hardwareLayer?.takeUnless { it.isReleased }
+                    ?: graphicsContext.createGraphicsLayer().also { hardwareLayer = it }
+            recording = true
+            try {
+                with(scope) {
+                    layer.record(IntSize(width, height)) {
+                        if (recording) {
+                            scope.drawContent()
+                        }
                     }
                 }
+            } finally {
+                recording = false
             }
-            .then(semantics)
-            .onFocusChanged { hasFocus = it.hasFocus }
-            .focusProperties {
-                canFocus = false
-                if (!active) onEnter = { cancelFocusChange() }
+            recordedSize = IntSize(width, height)
+            hasContent = true
+            scope.drawLayer(layer)
+        } else {
+            releaseHardwareLayer()
+            val picture = Picture()
+            val recordingCanvas = picture.beginRecording(width, height)
+            val drawContext = scope.drawContext
+            val previousCanvas = drawContext.canvas
+            val previousLayer = drawContext.graphicsLayer
+            drawContext.canvas = Canvas(recordingCanvas)
+            drawContext.graphicsLayer = null
+            try {
+                scope.drawContent()
+            } finally {
+                drawContext.canvas = previousCanvas
+                drawContext.graphicsLayer = previousLayer
+                picture.endRecording()
             }
-            .focusGroup(),
-        contentAlignment = Alignment.Center,
-    ) {
-        CompositionLocalProvider(
-            LocalWorkspacePaneInteractive provides active,
-            content = content,
-        )
+            softwarePicture = picture
+            recordedSize = IntSize(width, height)
+            hasContent = true
+            previousCanvas.nativeCanvas.drawPicture(picture)
+        }
+    }
+
+    fun draw(scope: DrawScope) {
+        if (!hasContent) return
+        val nativeCanvas = scope.drawContext.canvas.nativeCanvas
+        val layer = hardwareLayer
+        if (nativeCanvas.isHardwareAccelerated && layer != null && !layer.isReleased) {
+            scope.drawLayer(layer)
+        } else {
+            softwarePicture?.let { nativeCanvas.drawPicture(it) }
+        }
+    }
+
+    fun release() {
+        releaseHardwareLayer()
+        softwarePicture = null
+        hasContent = false
+        recordedSize = IntSize.Zero
+    }
+
+    private fun releaseHardwareLayer() {
+        val layer = hardwareLayer ?: return
+        hardwareLayer = null
+        if (!layer.isReleased) graphicsContext.releaseGraphicsLayer(layer)
+    }
+}
+
+internal class WorkspaceSnapshotState(
+    private val graphicsContext: GraphicsContext,
+) {
+    private var liveKey: Any? = null
+    private var live: WorkspacePageSnapshot? = null
+    private var outgoingKey: Any? = null
+    private var outgoing: WorkspacePageSnapshot? = null
+    private val pendingRelease = mutableListOf<WorkspacePageSnapshot>()
+
+    fun sync(
+        targetKey: Any,
+        expectedOutgoingKey: Any?,
+    ): Pair<WorkspacePageSnapshot, WorkspacePageSnapshot?> {
+        val currentLive = live
+        if (currentLive != null && liveKey == targetKey) {
+            if (expectedOutgoingKey == null || outgoingKey != expectedOutgoingKey) {
+                outgoing?.let { pendingRelease.add(it) }
+                outgoing = null
+                outgoingKey = null
+            }
+            return currentLive to outgoing
+        }
+        val previousLiveKey = liveKey
+        val previousLive = live
+        val previousOutgoingKey = outgoingKey
+        val previousOutgoing = outgoing
+        val nextOutgoing: WorkspacePageSnapshot?
+        val nextOutgoingKey: Any?
+        if (
+            expectedOutgoingKey != null &&
+                previousLive != null &&
+                previousLiveKey == expectedOutgoingKey &&
+                previousLive.hasContent
+        ) {
+            nextOutgoing = previousLive
+            nextOutgoingKey = previousLiveKey
+            if (previousOutgoing != null && previousOutgoing !== previousLive) {
+                pendingRelease.add(previousOutgoing)
+            }
+        } else if (
+            expectedOutgoingKey != null &&
+                previousOutgoing != null &&
+                previousOutgoingKey == expectedOutgoingKey &&
+                previousOutgoing.hasContent
+        ) {
+            nextOutgoing = previousOutgoing
+            nextOutgoingKey = previousOutgoingKey
+            if (previousLive != null) pendingRelease.add(previousLive)
+        } else {
+            if (previousLive != null) pendingRelease.add(previousLive)
+            if (previousOutgoing != null) pendingRelease.add(previousOutgoing)
+            nextOutgoing = null
+            nextOutgoingKey = null
+        }
+        val nextLive = WorkspacePageSnapshot(graphicsContext)
+        liveKey = targetKey
+        live = nextLive
+        outgoingKey = nextOutgoingKey
+        outgoing = nextOutgoing
+        return nextLive to nextOutgoing
+    }
+
+    fun drainReleases() {
+        if (pendingRelease.isEmpty()) return
+        for (snapshot in pendingRelease) {
+            snapshot.release()
+        }
+        pendingRelease.clear()
+    }
+
+    fun releaseAll() {
+        drainReleases()
+        live?.release()
+        live = null
+        liveKey = null
+        outgoing?.release()
+        outgoing = null
+        outgoingKey = null
+    }
+}
+
+@Composable
+internal fun rememberWorkspaceSnapshotState(): WorkspaceSnapshotState {
+    val graphicsContext = LocalGraphicsContext.current
+    val state = remember(graphicsContext) { WorkspaceSnapshotState(graphicsContext) }
+    DisposableEffect(state) { onDispose { state.releaseAll() } }
+    return state
+}
+
+@Composable
+internal fun WorkspaceTransitionSnapshotHost(
+    transition: Transition<Boolean>,
+    enterMillis: Int,
+    enterDelayMillis: Int,
+    exitMillis: Int,
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.TopStart,
+    fillMaxSize: Boolean = true,
+    content: @Composable (Boolean) -> Unit,
+) {
+    val target = transition.targetState
+    val trueAlpha by
+        transition.animateFloat(
+            transitionSpec = {
+                if (targetState) tween(enterMillis, enterDelayMillis, OkouMotion.Enter)
+                else tween(exitMillis, easing = OkouMotion.Exit)
+            },
+            label = "workspaceTransitionTrueAlpha",
+        ) {
+            if (it) 1f else 0f
+        }
+    val falseAlpha by
+        transition.animateFloat(
+            transitionSpec = {
+                if (!targetState) tween(enterMillis, enterDelayMillis, OkouMotion.Enter)
+                else tween(exitMillis, easing = OkouMotion.Exit)
+            },
+            label = "workspaceTransitionFalseAlpha",
+        ) {
+            if (it) 0f else 1f
+        }
+    val inFlight = transition.isRunning || transition.currentState != target
+    val snapshots = rememberWorkspaceSnapshotState()
+    val (liveSnapshot, outgoingSnapshot) = snapshots.sync(target, if (inFlight) !target else null)
+    SideEffect { snapshots.drainReleases() }
+    val sizeModifier = if (fillMaxSize) Modifier.fillMaxSize() else Modifier
+    Box(modifier.clipToBounds(), contentAlignment = contentAlignment) {
+        if (inFlight && outgoingSnapshot != null) {
+            Box(
+                Modifier.matchParentSize()
+                    .graphicsLayer { alpha = if (target) falseAlpha else trueAlpha }
+                    .drawBehind { outgoingSnapshot.draw(this) },
+            )
+        }
+        key(target) {
+            Box(
+                sizeModifier
+                    .graphicsLayer { alpha = if (target) trueAlpha else falseAlpha }
+                    .drawWithContent { liveSnapshot.record(this) },
+                contentAlignment = contentAlignment,
+            ) {
+                content(target)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WorkspaceTransitionVisibilitySnapshotHost(
+    transition: Transition<Boolean>,
+    visible: (Boolean) -> Boolean,
+    enterMillis: Int,
+    enterDelayMillis: Int,
+    exitMillis: Int,
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable () -> Unit,
+) {
+    val targetVisible = visible(transition.targetState)
+    val visibilityAlpha by
+        transition.animateFloat(
+            transitionSpec = {
+                if (visible(targetState)) tween(enterMillis, enterDelayMillis, OkouMotion.Enter)
+                else tween(exitMillis, easing = OkouMotion.Exit)
+            },
+            label = "workspaceTransitionVisibilityAlpha",
+        ) {
+            if (visible(it)) 1f else 0f
+        }
+    val inFlight = transition.isRunning || transition.currentState != transition.targetState
+    val snapshots = rememberWorkspaceSnapshotState()
+    val (liveSnapshot, outgoingSnapshot) =
+        snapshots.sync(targetVisible, if (inFlight && !targetVisible) true else null)
+    SideEffect { snapshots.drainReleases() }
+    if (!targetVisible && (!inFlight || outgoingSnapshot == null)) return
+    val density = LocalDensity.current
+    Box(modifier, contentAlignment = contentAlignment) {
+        if (!targetVisible && outgoingSnapshot != null) {
+            val snapshotSize = outgoingSnapshot.recordedSize
+            Box(
+                with(density) {
+                        Modifier.size(snapshotSize.width.toDp(), snapshotSize.height.toDp())
+                    }
+                    .graphicsLayer { alpha = visibilityAlpha }
+                    .drawBehind { outgoingSnapshot.draw(this) },
+            )
+        } else if (targetVisible) {
+            Box(
+                Modifier.graphicsLayer { alpha = visibilityAlpha }
+                    .drawWithContent { liveSnapshot.record(this) },
+                contentAlignment = contentAlignment,
+            ) {
+                content()
+            }
+        }
     }
 }

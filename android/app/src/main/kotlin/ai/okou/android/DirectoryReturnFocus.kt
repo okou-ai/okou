@@ -120,7 +120,6 @@ internal fun Modifier.observeReturnFocus(
     returnFocus: DirectoryReturnFocus,
     active: Boolean = true,
 ): Modifier {
-    if (!LocalWorkspacePaneInteractive.current) return this
     val request = returnFocus.pending.takeIf { active }
     val input = LocalInputModeManager.current
     if (request != null && input.inputMode != request.inputMode) {
@@ -148,7 +147,6 @@ internal fun Modifier.restoreDirectoryFocus(
     revealRow: DirectoryReturnFocus.RowPosition? = null,
     refreshInProgress: Boolean = false,
 ): Modifier {
-    if (!LocalWorkspacePaneInteractive.current) return this
     val request = returnFocus.pending ?: return this
     if (!ready) return observeReturnFocus(returnFocus)
     val input = LocalInputModeManager.current

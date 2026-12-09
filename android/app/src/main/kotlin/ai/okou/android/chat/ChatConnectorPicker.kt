@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
@@ -153,10 +152,9 @@ internal fun ChatConnectorOptionsButton(
     val open = page != ComposerOptionsPage.Closed
     val routeFeedback by rememberUpdatedState(onOptionsFeedbackInOverlay)
     val routeConnectorFeedback by rememberUpdatedState(onConnectorFeedbackInSheet)
-    val interactive = LocalWorkspacePaneInteractive.current
-    DisposableEffect(defaultModel, open, interactive) {
-        if (open && interactive) defaultModel?.showComposerOptions(true)
-        onDispose { if (open && interactive) defaultModel?.showComposerOptions(false) }
+    DisposableEffect(defaultModel, open) {
+        if (open) defaultModel?.showComposerOptions(true)
+        onDispose { if (open) defaultModel?.showComposerOptions(false) }
     }
     LaunchedEffect(editAvailable) {
         if (!editAvailable) {
@@ -165,8 +163,8 @@ internal fun ChatConnectorOptionsButton(
             restoreEntry = null
         }
     }
-    LaunchedEffect(interactive, dismissOptionsToken, dismissChatOptions) {
-        if (interactive && (dismissOptionsToken > 0 || dismissChatOptions)) {
+    LaunchedEffect(dismissOptionsToken, dismissChatOptions) {
+        if (dismissOptionsToken > 0 || dismissChatOptions) {
             presentation = ComposerOptionsPresentation()
             restoreTrigger = false
             restoreEntry = null
@@ -174,10 +172,9 @@ internal fun ChatConnectorOptionsButton(
             if (dismissChatOptions) onChatOptionsDismissed()
         }
     }
-    LaunchedEffect(interactive, page, restoreTrigger, attachmentPickerActive, editAvailable) {
+    LaunchedEffect(page, restoreTrigger, attachmentPickerActive, editAvailable) {
         if (
-            interactive &&
-                editAvailable &&
+            editAvailable &&
                 page == ComposerOptionsPage.Closed &&
                 (restoreTrigger || presentation.restoreEditor) &&
                 !attachmentPickerActive
@@ -222,8 +219,8 @@ internal fun ChatConnectorOptionsButton(
     val canBrowseWorkflows = selectWorkflow != null && composerState.journal != null
     val showConnectors = workspacePreparing || options != null
 
-    LaunchedEffect(interactive, openModelFromRecovery, editAvailable, conversationModel != null) {
-        if (interactive && openModelFromRecovery && editAvailable && conversationModel != null) {
+    LaunchedEffect(openModelFromRecovery, editAvailable, conversationModel != null) {
+        if (openModelFromRecovery && editAvailable && conversationModel != null) {
             presentation =
                 ComposerOptionsPresentation(ComposerOptionsPage.Model, fromRecovery = true)
             focus.clearFocus()
@@ -255,13 +252,7 @@ internal fun ChatConnectorOptionsButton(
             modifier = Modifier.size(24.dp),
         )
     }
-    if (
-        !interactive ||
-            page == ComposerOptionsPage.Closed ||
-            dismissOptionsToken > 0 ||
-            dismissChatOptions
-    )
-        return
+    if (page == ComposerOptionsPage.Closed || dismissOptionsToken > 0 || dismissChatOptions) return
 
     val optionsScroll = rememberScrollState()
     val workflowCatalog = composer.workflowCatalog.takeIf { selectWorkflow != null }
@@ -572,18 +563,14 @@ internal fun ChatConnectorOptionsButton(
             )
         } else if (!showingConnectors) {
             var positioned by remember { mutableStateOf(false) }
-            if (LocalWorkspacePaneInteractive.current) {
-                LaunchedEffect(restoreEntry, positioned, modelEnabled) {
-                    if (restoreEntry != null && positioned) {
-                        if (restoreEntry == ComposerOptionsPage.Model && modelEnabled)
-                            modelFocus.requestFocus()
-                        else if (
-                            restoreEntry == ComposerOptionsPage.Workflow && selectWorkflow != null
-                        )
-                            workflowFocus.requestFocus()
-                        else if (options != null) entryFocus.requestFocus()
-                        restoreEntry = null
-                    }
+            LaunchedEffect(restoreEntry, positioned, modelEnabled) {
+                if (restoreEntry != null && positioned) {
+                    if (restoreEntry == ComposerOptionsPage.Model && modelEnabled)
+                        modelFocus.requestFocus()
+                    else if (restoreEntry == ComposerOptionsPage.Workflow && selectWorkflow != null)
+                        workflowFocus.requestFocus()
+                    else if (options != null) entryFocus.requestFocus()
+                    restoreEntry = null
                 }
             }
             Column(

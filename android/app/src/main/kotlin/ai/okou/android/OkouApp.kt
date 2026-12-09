@@ -1345,7 +1345,10 @@ internal fun OkouApp(
         val returns = if (previous == null) emptyList() else workflowChatReturns.dropLast(1)
         if (previous != null) workflowOrigin = previous.origin
         changeWorkflowRoute(previous?.route ?: WorkflowsRoute())
-        replaceWorkflowReturns(returns, if (returns.isEmpty()) 0 else workflowReturnDepth - 1)
+        replaceWorkflowReturns(
+            returns,
+            if (returns.isEmpty()) 0 else (workflowReturnDepth - 1).coerceAtLeast(0),
+        )
         if (closedId != workflowRoute.id) removeSavedWorkflowDetail(closedId)
         if (!restoreSource) finishWorkflowArtifactSource(restore = false)
     }
@@ -1994,6 +1997,7 @@ internal fun OkouApp(
             return@LaunchedEffect
         }
         val consumed = notificationTaps?.consume(targetNotification.id) ?: return@LaunchedEffect
+        deepLinkEpoch++
         when (resolved) {
             is ThreadResolution.Found -> {
                 openChat(resolved.chat, refreshIfSame = true)
@@ -2674,10 +2678,9 @@ internal fun OkouApp(
     }
 
     fun directWorkflowContent(route: WorkflowsRoute): @Composable () -> Unit = {
-        val interactive = LocalWorkspacePaneInteractive.current
-        val input = retainWorkspacePageValue(interactive, workflowInput?.value)
+        val input = workflowInput?.value
         val linkedWorkflowId = route.id.takeIf { route.triggerSource != null }
-        if (interactive && linkedWorkflowId != null) {
+        if (linkedWorkflowId != null) {
             val state = input ?: WorkflowState()
             val failure = state.detailFailure.takeIf { state.detail == null }
             LaunchedEffect(linkedWorkflowId, failure) {
@@ -2950,215 +2953,196 @@ internal fun OkouApp(
             },
         )
     }
-    val detailActions =
-        captureWorkspacePageContent<@Composable () -> Unit> {
-            {
-                if (queueCount > 0) {
-                    ConversationQueueButton(
-                        queueCount,
-                        onClick = {
-                            restoreQueueTrigger?.value =
-                                returnInputMode.inputMode.isKeyboardFocus(queueTriggerFocused)
-                            queueOpenState?.value = true
-                        },
-                        modifier =
-                            Modifier.focusRequester(queueTrigger).onFocusChanged {
-                                queueTriggerFocused = it.isFocused
-                            },
-                    )
-                }
-                ConversationToolbarActions(
-                    state = listState.value,
-                    thread = actionableThread.takeIf { chats != null },
-                    onRowAction = { id, action -> rowAction(id, action, fromConversation = true) },
-                    onMove = { requestMove(it, fromList = false) },
-                    onRename = { id, restore ->
-                        namePresentation?.openChat(
-                            id,
-                            fromConversation = true,
-                            restoreFocus = restore,
-                            list = listState.value,
-                        )
+    val detailActions: @Composable () -> Unit = {
+        if (queueCount > 0) {
+            ConversationQueueButton(
+                queueCount,
+                onClick = {
+                    restoreQueueTrigger?.value =
+                        returnInputMode.inputMode.isKeyboardFocus(queueTriggerFocused)
+                    queueOpenState?.value = true
+                },
+                modifier =
+                    Modifier.focusRequester(queueTrigger).onFocusChanged {
+                        queueTriggerFocused = it.isFocused
                     },
-                    renameFocus =
-                        (renameFocus as? WorkspaceRenameTarget.Chat)?.takeIf {
-                            it.fromConversation && it.id == visibleConversationId
-                        },
-                    onRenameFocusFinished = ::finishRenameFocus,
-                    openResources =
-                        actionableThread
-                            ?.id
-                            ?.takeIf { chatArtifacts != null }
-                            ?.let { id ->
-                                { restore ->
-                                    cancelNotificationRouting()
-                                    restoreConversationActionsFocus = restore
-                                    focus.clearFocus()
-                                    keyboard?.hide()
-                                    navigation = navigation.copy(chatResourcesId = id)
-                                }
-                            },
-                    actionsFocus = resourcesFocus,
-                    onFind =
-                        actionableThread?.let { selected ->
-                            { restoreFocus ->
-                                cancelNotificationRouting()
-                                val find = findVisit
-                                if (find != null) {
-                                    focus.clearFocus()
-                                    find.returnToResults(returnInputMode.inputMode)
-                                } else {
-                                    val history = chats?.history
-                                    val transcript =
-                                        history
-                                            ?.uiState
-                                            ?.value
-                                            ?.takeIf { it.thread?.id == selected.id }
-                                            ?.transcript
-                                    val rows = history?.checkpoint(selected.id)?.rows.orEmpty()
-                                    findHost.visit =
-                                        ConversationFindVisit(
-                                            transcript,
-                                            rows,
-                                            chatArtifacts != null,
-                                            restoreFocus,
-                                            chatArtifacts?.inlineImages?.names(selected.id),
-                                            threadId = selected.id,
-                                            actionOrgId = actionOrgId,
-                                            actionUserId = actionUserId,
-                                        )
-                                }
-                            }
-                        },
-                    canShare = {
-                        workspaceReady &&
-                            actionableThread?.id?.let { chats?.canShareConversation(it) } == true
-                    },
-                    onShare =
-                        actionableThread?.let { selected ->
-                            { restore ->
-                                cancelNotificationRouting()
-                                restoreShareFocus = restore
-                                focus.clearFocus()
-                                keyboard?.hide()
-                                chats?.shareConversation(selected.id)
-                            }
-                        },
-                    dismissToken = composerOverlayDismiss,
+            )
+        }
+        ConversationToolbarActions(
+            state = listState.value,
+            thread = actionableThread.takeIf { chats != null },
+            onRowAction = { id, action -> rowAction(id, action, fromConversation = true) },
+            onMove = { requestMove(it, fromList = false) },
+            onRename = { id, restore ->
+                namePresentation?.openChat(
+                    id,
+                    fromConversation = true,
+                    restoreFocus = restore,
+                    list = listState.value,
                 )
-                val interactive = LocalWorkspacePaneInteractive.current
-                LaunchedEffect(interactive, restoreConversationActionsFocus) {
-                    if (
-                        interactive && restoreConversationActionsFocus && actionableThread != null
-                    ) {
-                        restoreConversationActionsFocus = false
-                        resourcesFocus.requestFocus()
-                    }
-                }
-            }
-        }
-    val toolbarActions =
-        captureWorkspacePageContent<@Composable () -> Unit> {
-            {
-                if (settings == null) {
-                    key(shareEpoch) {
-                        WorkspaceToolbarActions(
-                            showFilter = showList,
-                            list = listState.value,
-                            selectFilter = listOwner?.let { it::selectFilter },
-                            markAllRead = chats?.let { it::markAllRead },
-                            update = updateToolbarAction.takeIf { showList },
-                            filterFocus = chatFilterFocus,
-                            settingsFocus = settingsFocus,
-                            openSettings = { restore ->
-                                cancelNotificationRouting()
-                                restoreSettingsFocus = restore
-                                restoreModelAccountsFailureId = null
-                                focus.clearFocus()
-                                keyboard?.hide()
-                                navigation =
-                                    navigation.copy(
-                                        settings = SettingsDestination.Overview,
-                                        settingsReturnDirectly = false,
-                                    )
-                            },
-                            openProjectCreation =
-                                namePresentation?.let { names ->
-                                    { restoreFocus -> names.openProjectCreation(restoreFocus) }
-                                },
-                        )
-                    }
-                    val interactive = LocalWorkspacePaneInteractive.current
-                    if (interactive && namePresentation?.restoreCreationFocus == true) {
-                        LaunchedEffect(namePresentation) {
-                            val anchor =
-                                if (showList && updateToolbarAction == null) chatFilterFocus
-                                else settingsFocus
-                            anchor.requestFocus()
-                            namePresentation.finishCreationFocus()
+            },
+            renameFocus =
+                (renameFocus as? WorkspaceRenameTarget.Chat)?.takeIf {
+                    it.fromConversation && it.id == visibleConversationId
+                },
+            onRenameFocusFinished = ::finishRenameFocus,
+            openResources =
+                actionableThread
+                    ?.id
+                    ?.takeIf { chatArtifacts != null }
+                    ?.let { id ->
+                        { restore ->
+                            cancelNotificationRouting()
+                            restoreConversationActionsFocus = restore
+                            focus.clearFocus()
+                            keyboard?.hide()
+                            navigation = navigation.copy(chatResourcesId = id)
+                        }
+                    },
+            actionsFocus = resourcesFocus,
+            onFind =
+                actionableThread?.let { selected ->
+                    { restoreFocus ->
+                        cancelNotificationRouting()
+                        val find = findVisit
+                        if (find != null) {
+                            focus.clearFocus()
+                            find.returnToResults(returnInputMode.inputMode)
+                        } else {
+                            val history = chats?.history
+                            val transcript =
+                                history
+                                    ?.uiState
+                                    ?.value
+                                    ?.takeIf { it.thread?.id == selected.id }
+                                    ?.transcript
+                            val rows = history?.checkpoint(selected.id)?.rows.orEmpty()
+                            findHost.visit =
+                                ConversationFindVisit(
+                                    transcript,
+                                    rows,
+                                    chatArtifacts != null,
+                                    restoreFocus,
+                                    chatArtifacts?.inlineImages?.names(selected.id),
+                                    threadId = selected.id,
+                                    actionOrgId = actionOrgId,
+                                    actionUserId = actionUserId,
+                                )
                         }
                     }
-                    LaunchedEffect(interactive) {
-                        if (interactive && restoreSettingsFocus) {
-                            restoreSettingsFocus = false
-                            settingsFocus.requestFocus()
-                        }
+                },
+            canShare = {
+                workspaceReady &&
+                    actionableThread?.id?.let { chats?.canShareConversation(it) } == true
+            },
+            onShare =
+                actionableThread?.let { selected ->
+                    { restore ->
+                        cancelNotificationRouting()
+                        restoreShareFocus = restore
+                        focus.clearFocus()
+                        keyboard?.hide()
+                        chats?.shareConversation(selected.id)
                     }
-                }
+                },
+            dismissToken = composerOverlayDismiss,
+        )
+        LaunchedEffect(restoreConversationActionsFocus) {
+            if (restoreConversationActionsFocus && actionableThread != null) {
+                restoreConversationActionsFocus = false
+                resourcesFocus.requestFocus()
             }
         }
-    val detailBar =
-        captureWorkspacePageContent<@Composable () -> Unit> {
-            {
-                WorkspaceDetailTopBar(
-                    title =
-                        if (shareVisit != null) stringResource(R.string.conversation_share_title)
-                        else title,
-                    subtitle = projectSubtitle,
-                    titleStyle =
-                        if (useConversationTitleStyle) conversationTitleStyle
-                        else MaterialTheme.typography.titleLarge,
-                    wrapTitle = licensesVisit != null,
-                    onBack =
-                        if (shareVisit != null) ::finishShare
-                        else if (
-                            settings != null || showWorkspaceBack || findVisit?.target != null
-                        ) {
-                            {
-                                focus.clearFocus()
-                                keyboard?.hide()
-                                back()
-                            }
-                        } else null,
-                    backLabel =
-                        stringResource(
-                            if (shareVisit != null) R.string.updates_close
-                            else if (
-                                (artifactSource != null || linkedFrom?.fromPreview == true) &&
-                                    settings == null &&
-                                    findVisit?.target == null
+    }
+    val toolbarActions: @Composable () -> Unit = {
+        if (settings == null) {
+            key(shareEpoch) {
+                WorkspaceToolbarActions(
+                    showFilter = showList,
+                    list = listState.value,
+                    selectFilter = listOwner?.let { it::selectFilter },
+                    markAllRead = chats?.let { it::markAllRead },
+                    update = updateToolbarAction.takeIf { showList },
+                    filterFocus = chatFilterFocus,
+                    settingsFocus = settingsFocus,
+                    openSettings = { restore ->
+                        cancelNotificationRouting()
+                        restoreSettingsFocus = restore
+                        restoreModelAccountsFailureId = null
+                        focus.clearFocus()
+                        keyboard?.hide()
+                        navigation =
+                            navigation.copy(
+                                settings = SettingsDestination.Overview,
+                                settingsReturnDirectly = false,
                             )
-                                R.string.artifact_return_preview
-                            else R.string.back,
-                        ),
-                    backIcon =
-                        if (shareVisit != null) R.drawable.ic_close else R.drawable.ic_arrow_back,
-                    backModifier =
-                        if (shareVisit != null) Modifier.focusRequester(shareCloseFocus)
-                        else Modifier,
-                    noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
-                    actions =
-                        if (shareVisit != null) ({ ConversationShareSelectAll(shareVisit) })
-                        else if (settings == null) ({ detailActions() })
-                        else ({ settingsActions(settings) }),
+                    },
+                    openProjectCreation =
+                        namePresentation?.let { names ->
+                            { restoreFocus -> names.openProjectCreation(restoreFocus) }
+                        },
                 )
-                val interactive = LocalWorkspacePaneInteractive.current
-                LaunchedEffect(shareVisit, interactive) {
-                    if (interactive && shareVisit != null && restoreShareFocus)
-                        shareCloseFocus.requestFocus()
+            }
+            if (namePresentation?.restoreCreationFocus == true) {
+                LaunchedEffect(namePresentation) {
+                    val anchor =
+                        if (showList && updateToolbarAction == null) chatFilterFocus
+                        else settingsFocus
+                    anchor.requestFocus()
+                    namePresentation.finishCreationFocus()
+                }
+            }
+            LaunchedEffect(Unit) {
+                if (restoreSettingsFocus) {
+                    restoreSettingsFocus = false
+                    settingsFocus.requestFocus()
                 }
             }
         }
+    }
+    val detailBar: @Composable () -> Unit = {
+        WorkspaceDetailTopBar(
+            title =
+                if (shareVisit != null) stringResource(R.string.conversation_share_title)
+                else title,
+            subtitle = projectSubtitle,
+            titleStyle =
+                if (useConversationTitleStyle) conversationTitleStyle
+                else MaterialTheme.typography.titleLarge,
+            wrapTitle = licensesVisit != null,
+            onBack =
+                if (shareVisit != null) ::finishShare
+                else if (settings != null || showWorkspaceBack || findVisit?.target != null) {
+                    {
+                        focus.clearFocus()
+                        keyboard?.hide()
+                        back()
+                    }
+                } else null,
+            backLabel =
+                stringResource(
+                    if (shareVisit != null) R.string.updates_close
+                    else if (
+                        (artifactSource != null || linkedFrom?.fromPreview == true) &&
+                            settings == null &&
+                            findVisit?.target == null
+                    )
+                        R.string.artifact_return_preview
+                    else R.string.back,
+                ),
+            backIcon = if (shareVisit != null) R.drawable.ic_close else R.drawable.ic_arrow_back,
+            backModifier =
+                if (shareVisit != null) Modifier.focusRequester(shareCloseFocus) else Modifier,
+            noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
+            actions =
+                if (shareVisit != null) ({ ConversationShareSelectAll(shareVisit) })
+                else if (settings == null) ({ detailActions() })
+                else ({ settingsActions(settings) }),
+        )
+        LaunchedEffect(shareVisit) {
+            if (shareVisit != null && restoreShareFocus) shareCloseFocus.requestFocus()
+        }
+    }
 
     val workflowDepth = workflowReturnDepth * 2 + 1
     val workspaceDepth = if (chatFromWorkflows) workflowDepth + 1 else 0
@@ -3192,22 +3176,26 @@ internal fun OkouApp(
         }
     val inlineArtifactStateKey =
         remember(navigation.chatArtifactLink) { navigation.inlineArtifactPageKey() }
+    val mainDetailPage =
+        WorkspaceDetailPage.Main(
+            target,
+            ((target as? WorkspaceTarget.Chat)?.id ?: newTarget?.key)?.let(
+                conversations::composerKey,
+            ),
+        )
     val detailPage =
         when {
             searchActive && activeHubDetailKind != null ->
                 WorkspaceDetailPage.Hub(activeHubDetailKind)
             codeVisit != null -> WorkspaceDetailPage.FullCode(codeVisit.threadId, codeVisit.target)
             inlineArtifactStateKey != null && inlineArtifactLink != null && !conversationMissing ->
-                WorkspaceDetailPage.InlineArtifact(inlineArtifactStateKey, inlineArtifactThreadId)
+                WorkspaceDetailPage.InlineArtifact(
+                    inlineArtifactStateKey,
+                    mainDetailPage.composerKey ?: mainDetailPage,
+                )
             resourcesId != null -> WorkspaceDetailPage.Resources(resourcesId)
             showingFind -> WorkspaceDetailPage.Find(findVisit.threadId)
-            else ->
-                WorkspaceDetailPage.Main(
-                    target,
-                    ((target as? WorkspaceTarget.Chat)?.id ?: newTarget?.key)?.let(
-                        conversations::composerKey,
-                    ),
-                )
+            else -> mainDetailPage
         }
     val detailRoute =
         WorkspaceDetailRoute(
@@ -3258,493 +3246,472 @@ internal fun OkouApp(
                 contextualHub = managingChatConnectors,
                 hubDetail = phoneHubDetailVisible,
                 animateNavigation = animateNavigation,
-                list =
-                    captureWorkspacePageContent<@Composable (Modifier) -> Unit> {
-                        { listModifier ->
-                            WorkspaceSearchPane(
-                                transition = listSearchTransition,
-                                modifier =
-                                    if (searchActive) {
-                                        listModifier
-                                            .observeReturnFocus(
-                                                activeHubSearch.returnFocus,
-                                                active =
-                                                    hubSelectedArtifactId == null &&
-                                                        workflowRoute.id == null &&
-                                                        hubSelectedConnectorSlug == null,
-                                            )
-                                            .testTag("chat_search")
-                                    } else listModifier,
-                                toolbar = { transition ->
-                                    WorkspaceListSearchToolbar(
-                                        widthDp = window.width,
-                                        listWidth = listWidth,
-                                        transition = transition,
-                                        avatar = workspaceAvatar,
-                                        searchBack = {
-                                            WorkspaceSearchBackButton(::closeSearch)
-                                        },
-                                        field = { modifier, search ->
-                                            if (search) {
-                                                WorkspaceHubSearchField(
-                                                    modifier,
-                                                    renderedHubSearch,
-                                                    searchInputFocus,
-                                                    enabled =
-                                                        workflowInput?.value?.let {
-                                                            it.editing == null && !it.writing
-                                                        } ?: true,
-                                                    focusOnEntry = focusSearch,
-                                                    onFocused = {
-                                                        focusSearch = false
-                                                    },
-                                                    onInputFocusGained = {
-                                                        // A late Find result must
-                                                        // yield to focus in
-                                                        // this pane.
-                                                        findVisit?.returnFocus?.cancel()
-                                                    },
+                list = { listModifier ->
+                    WorkspaceSearchPane(
+                        transition = listSearchTransition,
+                        modifier =
+                            if (searchActive) {
+                                listModifier
+                                    .observeReturnFocus(
+                                        activeHubSearch.returnFocus,
+                                        active =
+                                            hubSelectedArtifactId == null &&
+                                                workflowRoute.id == null &&
+                                                hubSelectedConnectorSlug == null,
+                                    )
+                                    .testTag("chat_search")
+                            } else listModifier,
+                        toolbar = { transition ->
+                            WorkspaceListSearchToolbar(
+                                widthDp = window.width,
+                                listWidth = listWidth,
+                                transition = transition,
+                                avatar = workspaceAvatar,
+                                searchBack = {
+                                    WorkspaceSearchBackButton(::closeSearch)
+                                },
+                                field = { modifier, search ->
+                                    if (search) {
+                                        WorkspaceHubSearchField(
+                                            modifier,
+                                            renderedHubSearch,
+                                            searchInputFocus,
+                                            enabled =
+                                                workflowInput?.value?.let {
+                                                    it.editing == null && !it.writing
+                                                } ?: true,
+                                            focusOnEntry = focusSearch,
+                                            onFocused = {
+                                                focusSearch = false
+                                            },
+                                            onInputFocusGained = {
+                                                // A late Find result must
+                                                // yield to focus in
+                                                // this pane.
+                                                findVisit?.returnFocus?.cancel()
+                                            },
+                                        )
+                                    } else {
+                                        WorkspaceSearchEntry(
+                                            modifier,
+                                            searchEntryFocus,
+                                            onSearchFocusChanged = {
+                                                searchEntryFocused = it
+                                            },
+                                            openSearch = ::openSearch,
+                                        )
+                                        LaunchedEffect(chatFromWorkflows) {
+                                            if (restoreSearchFocus) {
+                                                restoreSearchFocus = false
+                                                searchEntryFocus.requestFocus()
+                                            }
+                                        }
+                                    }
+                                },
+                                actions = toolbarActions,
+                            )
+                        },
+                    ) { search ->
+                        if (search) {
+                            WorkspaceHubPane(
+                                listState = listState,
+                                listOwner = listOwner,
+                                chats = chats,
+                                searchState = renderedHubSearch,
+                                workspaceSearch = workspaceSearch,
+                                artifacts = artifacts,
+                                artifactState = artifactState,
+                                artifactPage = artifactPage,
+                                artifactPosition = artifactPosition,
+                                artifactReturnFocus = artifactReturnFocus,
+                                artifactRefreshAnnouncements = artifactRefreshAnnouncements,
+                                artifactSelectedId =
+                                    if (searchActive) hubSelectedArtifactId
+                                    else searchExit?.artifactId,
+                                workflows = workflows,
+                                workflowState = displayedWorkflowState,
+                                workflowRoute =
+                                    if (searchActive) displayedWorkflowRoute
+                                    else searchExit?.workflow ?: displayedWorkflowRoute,
+                                workflowPosition = workflowDirectoryPosition,
+                                workflowReturnFocus = workflowReturnFocus,
+                                workflowDirectoryAnnouncements = directoryReadAnnouncements,
+                                connectors = connectors,
+                                connectorState = connectorState,
+                                connectorDirectory = connectorDirectory,
+                                connectorFilter = connectorBrowseFilter,
+                                connectorPosition = connectorPosition,
+                                connectorReturnFocus = connectorReturnFocus,
+                                connectorAnnouncements = connectorDirectoryAnnouncements,
+                                connectorSelectedSlug = connectorDirectory.slug,
+                                searchInputFocus = searchInputFocus,
+                                wide = listWidth != null,
+                                workspaceReady = workspaceReady,
+                                startupRecovery = startupRecovery,
+                                searchWorkflowsAvailable = searchWorkflowsAvailable,
+                                searchArtifactsAvailable = searchArtifactsAvailable,
+                                searchConnectorsAvailable = searchConnectorsAvailable,
+                                handoffPending = handoffPending,
+                                createError =
+                                    workflowDraftError?.takeIf { it.workflowId == null }?.message,
+                                onSelectType = { next ->
+                                    val defersUntilDiscard =
+                                        workflowInput?.value?.editing?.draft?.changed == true
+                                    guardWorkflowEdit {
+                                        when (next) {
+                                            WorkspaceSearchType.Artifacts -> {
+                                                clearHubDetails(
+                                                    keepArtifact = true,
                                                 )
-                                            } else {
-                                                WorkspaceSearchEntry(
-                                                    modifier,
-                                                    searchEntryFocus,
-                                                    onSearchFocusChanged = {
-                                                        searchEntryFocused = it
-                                                    },
-                                                    openSearch = ::openSearch,
-                                                )
-                                                val interactive =
-                                                    LocalWorkspacePaneInteractive.current
-                                                LaunchedEffect(
-                                                    chatFromWorkflows,
-                                                    interactive,
-                                                ) {
-                                                    if (interactive && restoreSearchFocus) {
-                                                        restoreSearchFocus = false
-                                                        searchEntryFocus.requestFocus()
-                                                    }
+                                                val searchArtifact = navigation.artifacts
+                                                if (searchArtifact?.searchResultId != null) {
+                                                    artifactPage.selectedId =
+                                                        searchArtifact.searchResultId
+                                                    artifactPage.catalogOpening =
+                                                        ArtifactCatalogOpening(
+                                                            ArtifactQuery(
+                                                                artifactPage.filter,
+                                                                activeHubSearch.keyword,
+                                                            ),
+                                                            searchArtifact.searchResultIsImage,
+                                                            searchArtifact.searchResultIsVideo,
+                                                        )
+                                                    navigation =
+                                                        navigation.copy(
+                                                            artifacts = null,
+                                                        )
                                                 }
                                             }
+                                            WorkspaceSearchType.Workflows ->
+                                                clearHubDetails(
+                                                    keepWorkflow = true,
+                                                )
+                                            WorkspaceSearchType.Connectors ->
+                                                clearHubDetails(
+                                                    keepConnector = true,
+                                                )
+                                            else -> clearHubDetails()
+                                        }
+                                        activeHubSearch.selectType(next)
+                                        if (defersUntilDiscard) {
+                                            if (
+                                                next == WorkspaceSearchType.Messages &&
+                                                    activeHubSearch.keyword.isEmpty()
+                                            ) {
+                                                focusSearch = true
+                                            } else {
+                                                releaseSearchFocus()
+                                            }
+                                        }
+                                    }
+                                },
+                                guardResultNavigation = {
+                                    guardWorkflowEdit(it)
+                                },
+                                actionErrors = { searchSnackbar ->
+                                    listOf(
+                                        listNavigationError
+                                            ?.takeIf { searchPaneVisible }
+                                            ?.let { error ->
+                                                PaneFeedbackError(
+                                                    error.order,
+                                                ) {
+                                                    PaneFeedbackFailure(
+                                                        searchSnackbar,
+                                                        error,
+                                                        error.value,
+                                                    ) {
+                                                        listNavigationErrors.removeAll {
+                                                            it.receipt == error
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                        chats?.let {
+                                            chatRowFailureError(
+                                                it,
+                                                listState.value.rowActionFailures.firstOrNull {
+                                                    failure ->
+                                                    failure.feedbackInSearch
+                                                },
+                                                searchSnackbar,
+                                            )
                                         },
-                                        actions = toolbarActions,
                                     )
                                 },
-                            ) { search ->
-                                if (search) {
-                                    WorkspaceHubPane(
-                                        listState = listState,
-                                        listOwner = listOwner,
-                                        chats = chats,
-                                        searchState = renderedHubSearch,
-                                        workspaceSearch = workspaceSearch,
-                                        artifacts = artifacts,
-                                        artifactState = artifactState,
-                                        artifactPage = artifactPage,
-                                        artifactPosition = artifactPosition,
-                                        artifactReturnFocus = artifactReturnFocus,
-                                        artifactRefreshAnnouncements = artifactRefreshAnnouncements,
-                                        artifactSelectedId =
-                                            if (searchActive) hubSelectedArtifactId
-                                            else searchExit?.artifactId,
-                                        workflows = workflows,
-                                        workflowState = displayedWorkflowState,
-                                        workflowRoute =
-                                            if (searchActive) displayedWorkflowRoute
-                                            else searchExit?.workflow ?: displayedWorkflowRoute,
-                                        workflowPosition = workflowDirectoryPosition,
-                                        workflowReturnFocus = workflowReturnFocus,
-                                        workflowDirectoryAnnouncements = directoryReadAnnouncements,
-                                        connectors = connectors,
-                                        connectorState = connectorState,
-                                        connectorDirectory = connectorDirectory,
-                                        connectorFilter = connectorBrowseFilter,
-                                        connectorPosition = connectorPosition,
-                                        connectorReturnFocus = connectorReturnFocus,
-                                        connectorAnnouncements = connectorDirectoryAnnouncements,
-                                        connectorSelectedSlug = connectorDirectory.slug,
-                                        searchInputFocus = searchInputFocus,
-                                        wide = listWidth != null,
-                                        workspaceReady = workspaceReady,
-                                        startupRecovery = startupRecovery,
-                                        searchWorkflowsAvailable = searchWorkflowsAvailable,
-                                        searchArtifactsAvailable = searchArtifactsAvailable,
-                                        searchConnectorsAvailable = searchConnectorsAvailable,
-                                        handoffPending = handoffPending,
-                                        createError =
-                                            workflowDraftError
-                                                ?.takeIf { it.workflowId == null }
-                                                ?.message,
-                                        onSelectType = { next ->
-                                            val defersUntilDiscard =
-                                                workflowInput?.value?.editing?.draft?.changed ==
-                                                    true
-                                            guardWorkflowEdit {
-                                                when (next) {
-                                                    WorkspaceSearchType.Artifacts -> {
-                                                        clearHubDetails(
-                                                            keepArtifact = true,
-                                                        )
-                                                        val searchArtifact = navigation.artifacts
-                                                        if (
-                                                            searchArtifact?.searchResultId != null
-                                                        ) {
-                                                            artifactPage.selectedId =
-                                                                searchArtifact.searchResultId
-                                                            artifactPage.catalogOpening =
-                                                                ArtifactCatalogOpening(
-                                                                    ArtifactQuery(
-                                                                        artifactPage.filter,
-                                                                        activeHubSearch.keyword,
-                                                                    ),
-                                                                    searchArtifact
-                                                                        .searchResultIsImage,
-                                                                    searchArtifact
-                                                                        .searchResultIsVideo,
-                                                                )
-                                                            navigation =
-                                                                navigation.copy(
-                                                                    artifacts = null,
-                                                                )
-                                                        }
-                                                    }
-                                                    WorkspaceSearchType.Workflows ->
-                                                        clearHubDetails(
-                                                            keepWorkflow = true,
-                                                        )
-                                                    WorkspaceSearchType.Connectors ->
-                                                        clearHubDetails(
-                                                            keepConnector = true,
-                                                        )
-                                                    else -> clearHubDetails()
-                                                }
-                                                activeHubSearch.selectType(next)
-                                                if (defersUntilDiscard) {
-                                                    if (
-                                                        next == WorkspaceSearchType.Messages &&
-                                                            activeHubSearch.keyword.isEmpty()
-                                                    ) {
-                                                        focusSearch = true
-                                                    } else {
-                                                        releaseSearchFocus()
-                                                    }
-                                                }
-                                            }
-                                        },
-                                        guardResultNavigation = {
-                                            guardWorkflowEdit(it)
-                                        },
-                                        actionErrors = { searchSnackbar ->
-                                            listOf(
-                                                listNavigationError
-                                                    ?.takeIf { searchPaneVisible }
-                                                    ?.let { error ->
-                                                        PaneFeedbackError(
-                                                            error.order,
-                                                        ) {
-                                                            PaneFeedbackFailure(
-                                                                searchSnackbar,
-                                                                error,
-                                                                error.value,
-                                                            ) {
-                                                                listNavigationErrors.removeAll {
-                                                                    it.receipt == error
-                                                                }
-                                                            }
-                                                        }
-                                                    },
-                                                chats?.let {
-                                                    chatRowFailureError(
-                                                        it,
-                                                        listState.value.rowActionFailures
-                                                            .firstOrNull { failure ->
-                                                                failure.feedbackInSearch
-                                                            },
-                                                        searchSnackbar,
-                                                    )
-                                                },
+                                onOpenChat = {
+                                    leaveWorkflowChat()
+                                    openChat(it, fromSearch = true)
+                                },
+                                onOpenMessage = ::openSearchMessage,
+                                onOpenSearchWorkflow = { hit ->
+                                    releaseSearchFocus()
+                                    if (hit.id != workflowRoute.id) {
+                                        removeSavedWorkflowDetail(
+                                            workflowRoute.id,
+                                        )
+                                    }
+                                    clearHubDetails(keepWorkflow = true)
+                                    workflowDraftError = null
+                                    replaceHubWorkflowOrigin()
+                                    changeWorkflowRoute(
+                                        workflowRoute.copy(
+                                            mode = WorkflowsMode.Directory,
+                                            id = hit.id,
+                                            tab = WorkflowTab.Instructions,
+                                            draftReturn = null,
+                                            sourceReturnRow = null,
+                                            triggerSource = null,
+                                        ),
+                                    )
+                                },
+                                onOpenSearchArtifact = ::openSearchArtifact,
+                                onOpenSearchConnector = { hit ->
+                                    releaseSearchFocus()
+                                    clearHubDetails(keepConnector = true)
+                                    connectorDirectory.slug = hit.slug
+                                    connectors?.select(hit.slug, hit.entry)
+                                },
+                                onSelectArtifactFilter = { next ->
+                                    if (artifactPage.filter != next) {
+                                        artifactPage.filter = next
+                                        artifactReturnFocus.cancel()
+                                        artifactPosition.requestScrollToItem(0)
+                                        artifacts?.query(
+                                            ArtifactQuery(
+                                                next,
+                                                activeHubSearch.keyword,
+                                            ),
+                                            debounce = false,
+                                        )
+                                    }
+                                },
+                                onSelectArtifactItem = { item, visit ->
+                                    guardWorkflowEdit {
+                                        activeHubSearch.cancelComposition()
+                                        artifactReturnFocus.cancel()
+                                        val previousId =
+                                            navigation.artifacts?.searchResultId
+                                                ?: artifactPage.selectedId
+                                        if (item.id != previousId) {
+                                            removeSavedArtifactPreview(
+                                                previousId,
                                             )
-                                        },
-                                        onOpenChat = {
-                                            leaveWorkflowChat()
-                                            openChat(it, fromSearch = true)
-                                        },
-                                        onOpenMessage = ::openSearchMessage,
-                                        onOpenSearchWorkflow = { hit ->
-                                            releaseSearchFocus()
-                                            if (hit.id != workflowRoute.id) {
-                                                removeSavedWorkflowDetail(
-                                                    workflowRoute.id,
-                                                )
-                                            }
-                                            clearHubDetails(keepWorkflow = true)
+                                        }
+                                        clearHubDetails(keepArtifact = true)
+                                        val row =
+                                            artifactPosition.layoutInfo.visibleItemsInfo
+                                                .firstOrNull {
+                                                    it.key == item.id
+                                                }
+                                        artifactPage.openingRow = row?.let {
+                                            DirectoryOpeningRow(
+                                                it.index,
+                                                it.offset,
+                                            )
+                                        }
+                                        artifactPage.catalogOpening =
+                                            ArtifactCatalogOpening(
+                                                artifactVisibleQuery,
+                                                item.kind == ArtifactKind.Image,
+                                                item.kind == ArtifactKind.Video,
+                                            )
+                                        if (
+                                            listWidth == null ||
+                                                returnInputMode.inputMode != InputMode.Keyboard
+                                        ) {
+                                            focus.clearFocus()
+                                        }
+                                        keyboard?.hide()
+                                        artifacts?.showArtifactVisit(visit)
+                                        artifactPage.selectedId = item.id
+                                        artifactPage.restoreSourceArtifactId = null
+                                        artifacts?.select(item.id, item)
+                                    }
+                                },
+                                onSelectWorkflowScope = { next ->
+                                    if (next != workflowRoute.scope) {
+                                        workflowDirectoryPosition.requestScrollToItem(0)
+                                        changeWorkflowRoute(
+                                            workflowRoute.copy(
+                                                scope = next,
+                                            ),
+                                        )
+                                    }
+                                },
+                                onSelectWorkflowItem = { workflowId ->
+                                    guardWorkflowEdit {
+                                        activeHubSearch.cancelComposition()
+                                        workflowReturnFocus.cancel()
+                                        clearHubDetails(keepWorkflow = true)
+                                        val row =
+                                            workflowDirectoryPosition.layoutInfo.visibleItemsInfo
+                                                .firstOrNull {
+                                                    it.key == workflowId
+                                                }
+                                        workflowOpeningRow = row?.let {
+                                            DirectoryOpeningRow(
+                                                it.index,
+                                                it.offset,
+                                            )
+                                        }
+                                        if (
+                                            listWidth == null ||
+                                                returnInputMode.inputMode != InputMode.Keyboard
+                                        ) {
+                                            focus.clearFocus()
+                                        }
+                                        keyboard?.hide()
+                                        replaceHubWorkflowOrigin()
+                                        if (workflowId != workflowRoute.id) {
+                                            removeSavedWorkflowDetail(
+                                                workflowRoute.id,
+                                            )
                                             workflowDraftError = null
-                                            replaceHubWorkflowOrigin()
                                             changeWorkflowRoute(
                                                 workflowRoute.copy(
                                                     mode = WorkflowsMode.Directory,
-                                                    id = hit.id,
+                                                    id = workflowId,
                                                     tab = WorkflowTab.Instructions,
                                                     draftReturn = null,
                                                     sourceReturnRow = null,
                                                     triggerSource = null,
                                                 ),
                                             )
-                                        },
-                                        onOpenSearchArtifact = ::openSearchArtifact,
-                                        onOpenSearchConnector = { hit ->
-                                            releaseSearchFocus()
-                                            clearHubDetails(keepConnector = true)
-                                            connectorDirectory.slug = hit.slug
-                                            connectors?.select(hit.slug, hit.entry)
-                                        },
-                                        onSelectArtifactFilter = { next ->
-                                            if (artifactPage.filter != next) {
-                                                artifactPage.filter = next
-                                                artifactReturnFocus.cancel()
-                                                artifactPosition.requestScrollToItem(0)
-                                                artifacts?.query(
-                                                    ArtifactQuery(
-                                                        next,
-                                                        activeHubSearch.keyword,
-                                                    ),
-                                                    debounce = false,
-                                                )
-                                            }
-                                        },
-                                        onSelectArtifactItem = { item, visit ->
-                                            guardWorkflowEdit {
-                                                activeHubSearch.cancelComposition()
-                                                artifactReturnFocus.cancel()
-                                                val previousId =
-                                                    navigation.artifacts?.searchResultId
-                                                        ?: artifactPage.selectedId
-                                                if (item.id != previousId) {
-                                                    removeSavedArtifactPreview(
-                                                        previousId,
-                                                    )
+                                        }
+                                    }
+                                },
+                                onCreateWorkflow = { focused ->
+                                    workflowDraft(
+                                        "$workflowCreationPrompt\n\n",
+                                        draftReturn =
+                                            WorkflowDraftReturn(
+                                                WorkflowDraftAction.Create,
+                                                focused,
+                                            ),
+                                    )
+                                },
+                                onWorkflowDraftFocusRestored = {
+                                    workflowRoute =
+                                        workflowRoute.copy(
+                                            draftReturn = null,
+                                        )
+                                },
+                                onSelectConnectorConnectedOnly = { next ->
+                                    if (connectorDirectory.connected != next) {
+                                        connectorOpeningRow = null
+                                        connectorPosition.requestScrollToItem(0)
+                                        connectorDirectory.connected = next
+                                    }
+                                },
+                                onSelectConnectorCategory = { next ->
+                                    if (connectorDirectory.category != next) {
+                                        connectorOpeningRow = null
+                                        connectorPosition.requestScrollToItem(0)
+                                        connectorDirectory.category = next
+                                    }
+                                },
+                                onSelectConnectorItem = { entry ->
+                                    guardWorkflowEdit {
+                                        activeHubSearch.cancelComposition()
+                                        connectorReturnFocus.cancel()
+                                        clearHubDetails(
+                                            keepConnector = true,
+                                        )
+                                        val row =
+                                            connectorPosition.layoutInfo.visibleItemsInfo
+                                                .firstOrNull {
+                                                    it.key == "connector-${entry.slug}"
                                                 }
-                                                clearHubDetails(keepArtifact = true)
-                                                val row =
-                                                    artifactPosition.layoutInfo.visibleItemsInfo
-                                                        .firstOrNull {
-                                                            it.key == item.id
-                                                        }
-                                                artifactPage.openingRow = row?.let {
-                                                    DirectoryOpeningRow(
-                                                        it.index,
-                                                        it.offset,
-                                                    )
-                                                }
-                                                artifactPage.catalogOpening =
-                                                    ArtifactCatalogOpening(
-                                                        artifactVisibleQuery,
-                                                        item.kind == ArtifactKind.Image,
-                                                        item.kind == ArtifactKind.Video,
-                                                    )
-                                                if (
-                                                    listWidth == null ||
-                                                        returnInputMode.inputMode !=
-                                                            InputMode.Keyboard
-                                                ) {
-                                                    focus.clearFocus()
-                                                }
-                                                keyboard?.hide()
-                                                artifacts?.showArtifactVisit(visit)
-                                                artifactPage.selectedId = item.id
-                                                artifactPage.restoreSourceArtifactId = null
-                                                artifacts?.select(item.id, item)
-                                            }
-                                        },
-                                        onSelectWorkflowScope = { next ->
-                                            if (next != workflowRoute.scope) {
-                                                workflowDirectoryPosition.requestScrollToItem(0)
-                                                changeWorkflowRoute(
-                                                    workflowRoute.copy(
-                                                        scope = next,
-                                                    ),
-                                                )
-                                            }
-                                        },
-                                        onSelectWorkflowItem = { workflowId ->
-                                            guardWorkflowEdit {
-                                                activeHubSearch.cancelComposition()
-                                                workflowReturnFocus.cancel()
-                                                clearHubDetails(keepWorkflow = true)
-                                                val row =
-                                                    workflowDirectoryPosition.layoutInfo
-                                                        .visibleItemsInfo
-                                                        .firstOrNull {
-                                                            it.key == workflowId
-                                                        }
-                                                workflowOpeningRow = row?.let {
-                                                    DirectoryOpeningRow(
-                                                        it.index,
-                                                        it.offset,
-                                                    )
-                                                }
-                                                if (
-                                                    listWidth == null ||
-                                                        returnInputMode.inputMode !=
-                                                            InputMode.Keyboard
-                                                ) {
-                                                    focus.clearFocus()
-                                                }
-                                                keyboard?.hide()
-                                                replaceHubWorkflowOrigin()
-                                                if (workflowId != workflowRoute.id) {
-                                                    removeSavedWorkflowDetail(
-                                                        workflowRoute.id,
-                                                    )
-                                                    workflowDraftError = null
-                                                    changeWorkflowRoute(
-                                                        workflowRoute.copy(
-                                                            mode = WorkflowsMode.Directory,
-                                                            id = workflowId,
-                                                            tab = WorkflowTab.Instructions,
-                                                            draftReturn = null,
-                                                            sourceReturnRow = null,
-                                                            triggerSource = null,
-                                                        ),
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        onCreateWorkflow = { focused ->
-                                            workflowDraft(
-                                                "$workflowCreationPrompt\n\n",
-                                                draftReturn =
-                                                    WorkflowDraftReturn(
-                                                        WorkflowDraftAction.Create,
-                                                        focused,
-                                                    ),
+                                        connectorOpeningRow = row?.let {
+                                            DirectoryOpeningRow(
+                                                it.index,
+                                                it.offset,
                                             )
-                                        },
-                                        onWorkflowDraftFocusRestored = {
-                                            workflowRoute =
-                                                workflowRoute.copy(
-                                                    draftReturn = null,
-                                                )
-                                        },
-                                        onSelectConnectorConnectedOnly = { next ->
-                                            if (connectorDirectory.connected != next) {
-                                                connectorOpeningRow = null
-                                                connectorPosition.requestScrollToItem(0)
-                                                connectorDirectory.connected = next
-                                            }
-                                        },
-                                        onSelectConnectorCategory = { next ->
-                                            if (connectorDirectory.category != next) {
-                                                connectorOpeningRow = null
-                                                connectorPosition.requestScrollToItem(0)
-                                                connectorDirectory.category = next
-                                            }
-                                        },
-                                        onSelectConnectorItem = { entry ->
-                                            guardWorkflowEdit {
-                                                activeHubSearch.cancelComposition()
-                                                connectorReturnFocus.cancel()
-                                                clearHubDetails(
-                                                    keepConnector = true,
-                                                )
-                                                val row =
-                                                    connectorPosition.layoutInfo.visibleItemsInfo
-                                                        .firstOrNull {
-                                                            it.key == "connector-${entry.slug}"
-                                                        }
-                                                connectorOpeningRow = row?.let {
-                                                    DirectoryOpeningRow(
-                                                        it.index,
-                                                        it.offset,
-                                                    )
-                                                }
-                                                if (
-                                                    listWidth == null ||
-                                                        returnInputMode.inputMode !=
-                                                            InputMode.Keyboard
-                                                ) {
-                                                    focus.clearFocus()
-                                                }
-                                                keyboard?.hide()
-                                                connectorDirectory.slug = entry.slug
-                                                connectors?.select(
-                                                    entry.slug,
-                                                    entry,
-                                                )
-                                            }
-                                        },
-                                    )
-                                } else {
-                                    WorkspaceChatListPane(
-                                        listState = listState,
-                                        listOwner = listOwner,
-                                        chats = chats,
-                                        cachedStartupChats = cachedStartupChats,
-                                        composer = composer,
-                                        composerInput = composerInput,
-                                        projectExpansion = projectExpansion,
-                                        namePresentation = namePresentation,
-                                        forYouState = forYouState,
-                                        awaitingProjectChildren = awaitingProjectChildren,
-                                        provisionalChats = provisionalChats,
-                                        listPositions = listPositions,
-                                        listUndoFocus = listUndoFocus,
-                                        moveFocus = moveFocus,
-                                        confirmingProjectDelete = confirmingProjectDelete,
-                                        selectedChatId =
-                                            if (listWidth != null)
-                                                (target as? WorkspaceTarget.Chat)?.id
-                                                    ?: provisionalId
-                                            else null,
-                                        wide = listWidth != null,
-                                        forYouVisible = forYouVisible,
-                                        shareEpoch = shareEpoch,
-                                        startupRecovery = startupRecovery,
-                                        snackbar = snackbar,
-                                        onOpenChat = {
-                                            if (target != WorkspaceTarget.Chat(it.id))
-                                                leaveWorkflowChat()
-                                            openChat(it)
-                                        },
-                                        onOpenProvisionalChat = ::openProvisionalChat,
-                                        onRowAction = { id, action ->
-                                            rowAction(id, action)
-                                        },
-                                        onRequestMove = {
-                                            requestMove(it, fromList = true)
-                                        },
-                                        onMoveFocusFinished = { request ->
-                                            if (moveFocus == request) moveFocus = null
-                                        },
-                                        onRenameFocusFinished = ::finishRenameFocus,
-                                        onConfirmProjectDelete = { id ->
-                                            confirmingProjectDelete = id
-                                        },
-                                        onNewChat = { startNewChat(it) },
-                                        onOpenForYou = {
-                                            cancelNotificationRouting()
-                                            leaveWorkflowChat()
-                                            clearConversationLinks()
-                                            closeResources()
-                                            closeFind()
-                                            if (artifactSource != null) {
-                                                resetHubTransientState()
-                                                clearArtifactSelection()
-                                            }
-                                            searchState.reset()
-                                            navigation =
-                                                navigation.copy(
-                                                    target = WorkspaceTarget.ForYou,
-                                                    search = SearchRoute.Closed,
-                                                    forYouReturnThread = null,
-                                                    searchMessageAnchor = null,
-                                                )
-                                        },
-                                    )
-                                }
-                            }
+                                        }
+                                        if (
+                                            listWidth == null ||
+                                                returnInputMode.inputMode != InputMode.Keyboard
+                                        ) {
+                                            focus.clearFocus()
+                                        }
+                                        keyboard?.hide()
+                                        connectorDirectory.slug = entry.slug
+                                        connectors?.select(
+                                            entry.slug,
+                                            entry,
+                                        )
+                                    }
+                                },
+                            )
+                        } else {
+                            WorkspaceChatListPane(
+                                listState = listState,
+                                listOwner = listOwner,
+                                chats = chats,
+                                cachedStartupChats = cachedStartupChats,
+                                composer = composer,
+                                composerInput = composerInput,
+                                projectExpansion = projectExpansion,
+                                namePresentation = namePresentation,
+                                forYouState = forYouState,
+                                awaitingProjectChildren = awaitingProjectChildren,
+                                provisionalChats = provisionalChats,
+                                listPositions = listPositions,
+                                listUndoFocus = listUndoFocus,
+                                moveFocus = moveFocus,
+                                confirmingProjectDelete = confirmingProjectDelete,
+                                selectedChatId =
+                                    if (listWidth != null)
+                                        (target as? WorkspaceTarget.Chat)?.id ?: provisionalId
+                                    else null,
+                                wide = listWidth != null,
+                                forYouVisible = forYouVisible,
+                                shareEpoch = shareEpoch,
+                                startupRecovery = startupRecovery,
+                                snackbar = snackbar,
+                                onOpenChat = {
+                                    if (target != WorkspaceTarget.Chat(it.id)) leaveWorkflowChat()
+                                    openChat(it)
+                                },
+                                onOpenProvisionalChat = ::openProvisionalChat,
+                                onRowAction = { id, action ->
+                                    rowAction(id, action)
+                                },
+                                onRequestMove = {
+                                    requestMove(it, fromList = true)
+                                },
+                                onMoveFocusFinished = { request ->
+                                    if (moveFocus == request) moveFocus = null
+                                },
+                                onRenameFocusFinished = ::finishRenameFocus,
+                                onConfirmProjectDelete = { id ->
+                                    confirmingProjectDelete = id
+                                },
+                                onNewChat = { startNewChat(it) },
+                                onOpenForYou = {
+                                    cancelNotificationRouting()
+                                    leaveWorkflowChat()
+                                    clearConversationLinks()
+                                    closeResources()
+                                    closeFind()
+                                    if (artifactSource != null) {
+                                        resetHubTransientState()
+                                        clearArtifactSelection()
+                                    }
+                                    searchState.reset()
+                                    navigation =
+                                        navigation.copy(
+                                            target = WorkspaceTarget.ForYou,
+                                            search = SearchRoute.Closed,
+                                            forYouReturnThread = null,
+                                            searchMessageAnchor = null,
+                                        )
+                                },
+                            )
                         }
-                    },
+                    }
+                },
                 detail =
                     workspaceDetailContent(
                         detailRoute,
@@ -3753,433 +3720,587 @@ internal fun OkouApp(
                             animateNavigation &&
                                 !conversationMissing &&
                                 !lostInMemoryArtifactPreview,
-                        createContent = {
-                            detailPane@{
-                                val interactive = LocalWorkspacePaneInteractive.current
-                                if (searchActive && activeHubDetailKind != null) {
-                                    when (activeHubDetailKind) {
-                                        HubDetailKind.Workflow -> {
-                                            val workflowId = displayedWorkflowRoute.id
-                                            val workflowContent: @Composable () -> Unit = {
-                                                WorkflowDetailHost(
-                                                    model = workflows,
-                                                    state = displayedWorkflowState,
-                                                    actionsEnabled = workspaceReady,
-                                                    startupRecovery =
-                                                        startupRecovery.takeIf {
-                                                            chats == null
-                                                        },
-                                                    route = displayedWorkflowRoute,
-                                                    changeRoute = {
-                                                        if (
-                                                            it.id != workflowRoute.id &&
-                                                                workflowDraftError?.workflowId !=
-                                                                    null
-                                                        ) {
-                                                            workflowDraftError = null
-                                                        }
-                                                        changeWorkflowRoute(
-                                                            it.copy(
-                                                                draftReturn = null,
-                                                            ),
-                                                        )
-                                                    },
-                                                    positions = workflowPositions,
-                                                    wide = listWidth != null,
-                                                    timezone = workflowTimezone,
-                                                    handoffPending = handoffPending,
-                                                    useError =
-                                                        workflowDraftError
-                                                            ?.takeIf {
-                                                                it.workflowId == workflowId
-                                                            }
-                                                            ?.message,
-                                                    detailReadAnnouncements =
-                                                        detailReadAnnouncements,
-                                                    detailPaneFeedback = {
-                                                        readErrors,
-                                                        detailSnackbar ->
-                                                        WorkspaceWorkflowFeedback(
-                                                            chats,
-                                                            listState,
-                                                            workflowId,
-                                                            readErrors,
-                                                            detailSnackbar,
-                                                        )
-                                                    },
-                                                    onBack = ::closeHubWorkflowDetail,
-                                                    onUse = { detail, focused ->
-                                                        workflowDraft(
-                                                            "/${detail.name} ",
-                                                            detail.id,
-                                                            draftReturn =
-                                                                WorkflowDraftReturn(
-                                                                    WorkflowDraftAction.Use,
-                                                                    focused,
-                                                                ),
-                                                        )
-                                                    },
-                                                    onDraftFocusRestored = {
-                                                        workflowRoute =
-                                                            workflowRoute.copy(
-                                                                draftReturn = null,
-                                                            )
-                                                    },
-                                                    onViewConnection =
-                                                        if (canOpenConnectors) {
-                                                            { slug, ruleId ->
-                                                                focus.clearFocus()
-                                                                keyboard?.hide()
-                                                                workflowConnectionReturn = null
-                                                                workflowConnectorVisit =
-                                                                    WorkflowConnectorVisit(
-                                                                        slug,
-                                                                        ruleId,
-                                                                    )
-                                                            }
-                                                        } else null,
-                                                    connectionReturn = workflowConnectionReturn,
-                                                    onConnectionFocusRestored = {
-                                                        workflowConnectionReturn = null
-                                                    },
-                                                    pendingDiscardAction = pendingHubDiscard,
-                                                    onClearPendingDiscard = {
-                                                        pendingHubDiscard = null
-                                                    },
-                                                    handleSystemBack = hubWorkflowHandlesBack,
-                                                )
-                                            }
-                                            if (workflowId != null) {
-                                                workflowPageState.Content(
-                                                    "workflow:$workflowId",
-                                                    retain = { retainWorkflowPage(workflowId) },
-                                                    content = workflowContent,
-                                                )
-                                            } else {
-                                                workflowContent()
-                                            }
-                                        }
-                                        HubDetailKind.Connector -> {
-                                            ConnectorDetailHost(
-                                                model = connectors,
-                                                state = connectorState,
-                                                selected = hubSelectedConnectorSlug,
-                                                filter = connectorBrowseFilter,
-                                                connectedOnly = connectorDirectory.connected,
-                                                wide = listWidth != null,
-                                                detailAnnouncements = connectorDetailAnnouncements,
-                                                actionsEnabled = workspaceReady,
-                                                startupRecovery =
-                                                    startupRecovery.takeIf {
-                                                        chats == null
-                                                    },
-                                                onBack = ::closeHubConnectorDetail,
-                                            )
-                                        }
-                                        HubDetailKind.Artifact -> {
-                                            val openingIsImage =
-                                                if (artifactsFromAllSearch) {
-                                                    isOpeningSearchImage
-                                                } else {
-                                                    artifactPage.catalogOpening?.isImage == true
+                    ) detailPane@{
+                        if (searchActive && activeHubDetailKind != null) {
+                            when (activeHubDetailKind) {
+                                HubDetailKind.Workflow -> {
+                                    val workflowId = displayedWorkflowRoute.id
+                                    val workflowContent: @Composable () -> Unit = {
+                                        WorkflowDetailHost(
+                                            model = workflows,
+                                            state = displayedWorkflowState,
+                                            actionsEnabled = workspaceReady,
+                                            startupRecovery =
+                                                startupRecovery.takeIf {
+                                                    chats == null
+                                                },
+                                            route = displayedWorkflowRoute,
+                                            changeRoute = {
+                                                if (
+                                                    it.id != workflowRoute.id &&
+                                                        workflowDraftError?.workflowId != null
+                                                ) {
+                                                    workflowDraftError = null
                                                 }
-                                            val openingIsVideo =
-                                                if (artifactsFromAllSearch) {
-                                                    isOpeningSearchVideo
-                                                } else {
-                                                    artifactPage.catalogOpening?.isVideo == true
-                                                }
-                                            val artifactContent: @Composable () -> Unit = {
-                                                ArtifactDetailPane(
-                                                    model = artifacts,
-                                                    state = artifactState,
-                                                    page = artifactPage,
-                                                    selectedId = hubSelectedArtifactId,
-                                                    fromAllSearch = artifactsFromAllSearch,
-                                                    openingIsImage = openingIsImage,
-                                                    openingIsVideo = openingIsVideo,
-                                                    wide = listWidth != null,
-                                                    saveLauncher = artifactSaveLauncher,
-                                                    threads = list.threads,
-                                                    onBack = ::closeHubArtifactDetail,
-                                                    onSource = { source ->
-                                                        leaveWorkflowChat()
-                                                        clearConversationLinks()
-                                                        closeResources()
-                                                        closeFind()
-                                                        codeReading.close()
-                                                        val promoted =
-                                                            promoteManageConnectorsToOpenSearch(
-                                                                keepCurrentArtifact = true,
-                                                            )
-                                                        conversations.open(
-                                                            source.id,
-                                                        )
-                                                        navigation =
-                                                            navigation.copy(
-                                                                search =
-                                                                    if (promoted) SearchRoute.Open
-                                                                    else navigation.search,
-                                                                artifacts =
-                                                                    (navigation.artifacts
-                                                                            ?: ArtifactsDestination())
-                                                                        .copy(
-                                                                            sourceId = source.id,
-                                                                        ),
-                                                            )
-                                                    },
-                                                    startupRecovery =
-                                                        startupRecovery.takeIf {
-                                                            chats == null
-                                                        },
-                                                )
-                                            }
-                                            if (hubSelectedArtifactId != null) {
-                                                artifactVisit.previews.SaveableStateProvider(
-                                                    hubSelectedArtifactId,
-                                                    artifactContent,
-                                                )
-                                            } else {
-                                                artifactContent()
-                                            }
-                                        }
-                                    }
-                                    return@detailPane
-                                }
-                                if (codeVisit != null) {
-                                    key(codeVisit.threadId, codeVisit.target) {
-                                        ConversationFullCode(
-                                            checkNotNull(listOwner).history,
-                                            runActions?.presentation,
-                                            codeVisit,
-                                            wide = listWidth != null,
-                                            back = ::closeCodeReader,
-                                            expand = codeReading::toggleExpanded,
-                                        )
-                                    }
-                                    return@detailPane
-                                }
-                                if (
-                                    inlineArtifactLink != null &&
-                                        chatArtifacts != null &&
-                                        inlineArtifactStateKey != null &&
-                                        !conversationMissing
-                                ) {
-                                    inlineArtifactPageState.Content(
-                                        inlineArtifactStateKey,
-                                        retain = {
-                                            navigation.inlineArtifactPageKey() ==
-                                                inlineArtifactStateKey ||
-                                                linkReturns.any {
-                                                    it.navigation.inlineArtifactPageKey() ==
-                                                        inlineArtifactStateKey
-                                                }
-                                        },
-                                    ) {
-                                        val close = {
-                                            closeResources(returnToCard = true)
-                                        }
-                                        if (inlineArtifactVisit != null) {
-                                            ChatArtifactSequence(
-                                                chatArtifacts,
-                                                inlineArtifactVisit,
-                                                listWidth != null,
-                                                close,
-                                                threads = list.threads,
-                                                onSource = ::showArtifactSource,
-                                            )
-                                        } else {
-                                            ChatArtifactLinkPreview(
-                                                chatArtifacts,
-                                                inlineArtifactLink,
-                                                listWidth != null,
-                                                onClose = close,
-                                                threadId = inlineArtifactThreadId,
-                                                threads = list.threads,
-                                                onSource = ::showArtifactSource,
-                                            )
-                                        }
-                                    }
-                                    return@detailPane
-                                }
-                                if (resourcesId != null && chatArtifacts != null) {
-                                    val conversation by
-                                        checkNotNull(chats)
-                                            .history
-                                            .uiState
-                                            .collectAsStateWithLifecycle()
-                                    if (interactive) {
-                                        LifecycleStartEffect(
-                                            checkNotNull(chats).history,
-                                            resourcesId,
-                                        ) {
-                                            checkNotNull(chats).history.invalidate(resourcesId)
-                                            onStopOrDispose {}
-                                        }
-                                    }
-                                    val availableChats =
-                                        remember(list.threads) {
-                                            list.threads
-                                                .filter { it.hidden != true }
-                                                .associate { it.id to it.title }
-                                        }
-                                    resourcesPageState.Content(
-                                        resourcesPageKey(resourcesId),
-                                        retain = {
-                                            navigation.chatResourcesId == resourcesId ||
-                                                linkReturns.any {
-                                                    it.navigation.chatResourcesId == resourcesId
-                                                }
-                                        },
-                                    ) {
-                                        ChatArtifactResources(
-                                            chatArtifacts,
-                                            resourcesId,
-                                            listWidth != null,
-                                            onClose = {
-                                                closeResources(
-                                                    returnToActions = true,
-                                                )
-                                            },
-                                            history =
-                                                conversation.takeIf {
-                                                    it.thread?.id == resourcesId
-                                                } ?: ConversationUiState(),
-                                            resourceFocusKey = linkFocusKey.takeIf { interactive },
-                                            availableRelatedChats = availableChats,
-                                            threads = list.threads,
-                                            onSource = ::showArtifactSource,
-                                            onResourceFocusTaken = {
-                                                linkFocusKey = null
-                                            },
-                                            onOpenLink = { link, key ->
-                                                openMessageLink(
-                                                    link,
-                                                    ConversationLinkSource(
-                                                        key,
-                                                        null,
+                                                changeWorkflowRoute(
+                                                    it.copy(
+                                                        draftReturn = null,
                                                     ),
                                                 )
                                             },
-                                            onOpenWorkflow =
-                                                if (workflows != null) {
-                                                    { id, key ->
-                                                        openWorkflows(
-                                                            id,
-                                                            WorkflowTab.Automations,
-                                                            key,
+                                            positions = workflowPositions,
+                                            wide = listWidth != null,
+                                            timezone = workflowTimezone,
+                                            handoffPending = handoffPending,
+                                            useError =
+                                                workflowDraftError
+                                                    ?.takeIf {
+                                                        it.workflowId == workflowId
+                                                    }
+                                                    ?.message,
+                                            detailReadAnnouncements = detailReadAnnouncements,
+                                            detailPaneFeedback = { readErrors, detailSnackbar ->
+                                                WorkspaceWorkflowFeedback(
+                                                    chats,
+                                                    listState,
+                                                    workflowId,
+                                                    readErrors,
+                                                    detailSnackbar,
+                                                )
+                                            },
+                                            onBack = ::closeHubWorkflowDetail,
+                                            onUse = { detail, focused ->
+                                                workflowDraft(
+                                                    "/${detail.name} ",
+                                                    detail.id,
+                                                    draftReturn =
+                                                        WorkflowDraftReturn(
+                                                            WorkflowDraftAction.Use,
+                                                            focused,
+                                                        ),
+                                                )
+                                            },
+                                            onDraftFocusRestored = {
+                                                workflowRoute =
+                                                    workflowRoute.copy(
+                                                        draftReturn = null,
+                                                    )
+                                            },
+                                            onViewConnection =
+                                                if (canOpenConnectors) {
+                                                    { slug, ruleId ->
+                                                        focus.clearFocus()
+                                                        keyboard?.hide()
+                                                        workflowConnectionReturn = null
+                                                        workflowConnectorVisit =
+                                                            WorkflowConnectorVisit(
+                                                                slug,
+                                                                ruleId,
+                                                            )
+                                                    }
+                                                } else null,
+                                            connectionReturn = workflowConnectionReturn,
+                                            onConnectionFocusRestored = {
+                                                workflowConnectionReturn = null
+                                            },
+                                            pendingDiscardAction = pendingHubDiscard,
+                                            onClearPendingDiscard = {
+                                                pendingHubDiscard = null
+                                            },
+                                            handleSystemBack = hubWorkflowHandlesBack,
+                                        )
+                                    }
+                                    if (workflowId != null) {
+                                        workflowPageState.Content(
+                                            "workflow:$workflowId",
+                                            retain = { retainWorkflowPage(workflowId) },
+                                            content = workflowContent,
+                                        )
+                                    } else {
+                                        workflowContent()
+                                    }
+                                }
+                                HubDetailKind.Connector -> {
+                                    ConnectorDetailHost(
+                                        model = connectors,
+                                        state = connectorState,
+                                        selected = hubSelectedConnectorSlug,
+                                        filter = connectorBrowseFilter,
+                                        connectedOnly = connectorDirectory.connected,
+                                        wide = listWidth != null,
+                                        detailAnnouncements = connectorDetailAnnouncements,
+                                        actionsEnabled = workspaceReady,
+                                        startupRecovery =
+                                            startupRecovery.takeIf {
+                                                chats == null
+                                            },
+                                        onBack = ::closeHubConnectorDetail,
+                                    )
+                                }
+                                HubDetailKind.Artifact -> {
+                                    val openingIsImage =
+                                        if (artifactsFromAllSearch) {
+                                            isOpeningSearchImage
+                                        } else {
+                                            artifactPage.catalogOpening?.isImage == true
+                                        }
+                                    val openingIsVideo =
+                                        if (artifactsFromAllSearch) {
+                                            isOpeningSearchVideo
+                                        } else {
+                                            artifactPage.catalogOpening?.isVideo == true
+                                        }
+                                    val artifactContent: @Composable () -> Unit = {
+                                        ArtifactDetailPane(
+                                            model = artifacts,
+                                            state = artifactState,
+                                            page = artifactPage,
+                                            selectedId = hubSelectedArtifactId,
+                                            fromAllSearch = artifactsFromAllSearch,
+                                            openingIsImage = openingIsImage,
+                                            openingIsVideo = openingIsVideo,
+                                            wide = listWidth != null,
+                                            saveLauncher = artifactSaveLauncher,
+                                            threads = list.threads,
+                                            onBack = ::closeHubArtifactDetail,
+                                            onSource = { source ->
+                                                leaveWorkflowChat()
+                                                clearConversationLinks()
+                                                closeResources()
+                                                closeFind()
+                                                codeReading.close()
+                                                val promoted =
+                                                    promoteManageConnectorsToOpenSearch(
+                                                        keepCurrentArtifact = true,
+                                                    )
+                                                conversations.open(
+                                                    source.id,
+                                                )
+                                                navigation =
+                                                    navigation.copy(
+                                                        search =
+                                                            if (promoted) SearchRoute.Open
+                                                            else navigation.search,
+                                                        artifacts =
+                                                            (navigation.artifacts
+                                                                    ?: ArtifactsDestination())
+                                                                .copy(
+                                                                    sourceId = source.id,
+                                                                ),
+                                                    )
+                                            },
+                                            startupRecovery =
+                                                startupRecovery.takeIf {
+                                                    chats == null
+                                                },
+                                        )
+                                    }
+                                    if (hubSelectedArtifactId != null) {
+                                        artifactVisit.previews.SaveableStateProvider(
+                                            hubSelectedArtifactId,
+                                            artifactContent,
+                                        )
+                                    } else {
+                                        artifactContent()
+                                    }
+                                }
+                            }
+                            return@detailPane
+                        }
+                        if (codeVisit != null) {
+                            key(codeVisit.threadId, codeVisit.target) {
+                                ConversationFullCode(
+                                    checkNotNull(listOwner).history,
+                                    runActions?.presentation,
+                                    codeVisit,
+                                    wide = listWidth != null,
+                                    back = ::closeCodeReader,
+                                    expand = codeReading::toggleExpanded,
+                                )
+                            }
+                            return@detailPane
+                        }
+                        if (
+                            inlineArtifactLink != null &&
+                                chatArtifacts != null &&
+                                inlineArtifactStateKey != null &&
+                                !conversationMissing
+                        ) {
+                            inlineArtifactPageState.Content(
+                                inlineArtifactStateKey,
+                                retain = {
+                                    navigation.inlineArtifactPageKey() == inlineArtifactStateKey ||
+                                        linkReturns.any {
+                                            it.navigation.inlineArtifactPageKey() ==
+                                                inlineArtifactStateKey
+                                        }
+                                },
+                            ) {
+                                val close = {
+                                    closeResources(returnToCard = true)
+                                }
+                                if (inlineArtifactVisit != null) {
+                                    ChatArtifactSequence(
+                                        chatArtifacts,
+                                        inlineArtifactVisit,
+                                        listWidth != null,
+                                        close,
+                                        threads = list.threads,
+                                        onSource = ::showArtifactSource,
+                                    )
+                                } else {
+                                    ChatArtifactLinkPreview(
+                                        chatArtifacts,
+                                        inlineArtifactLink,
+                                        listWidth != null,
+                                        onClose = close,
+                                        threadId = inlineArtifactThreadId,
+                                        threads = list.threads,
+                                        onSource = ::showArtifactSource,
+                                    )
+                                }
+                            }
+                            return@detailPane
+                        }
+                        if (resourcesId != null && chatArtifacts != null) {
+                            val conversation by
+                                checkNotNull(chats).history.uiState.collectAsStateWithLifecycle()
+                            LifecycleStartEffect(
+                                checkNotNull(chats).history,
+                                resourcesId,
+                            ) {
+                                checkNotNull(chats).history.invalidate(resourcesId)
+                                onStopOrDispose {}
+                            }
+                            val availableChats =
+                                remember(list.threads) {
+                                    list.threads
+                                        .filter { it.hidden != true }
+                                        .associate { it.id to it.title }
+                                }
+                            resourcesPageState.Content(
+                                resourcesPageKey(resourcesId),
+                                retain = {
+                                    navigation.chatResourcesId == resourcesId ||
+                                        linkReturns.any {
+                                            it.navigation.chatResourcesId == resourcesId
+                                        }
+                                },
+                            ) {
+                                ChatArtifactResources(
+                                    chatArtifacts,
+                                    resourcesId,
+                                    listWidth != null,
+                                    onClose = {
+                                        closeResources(
+                                            returnToActions = true,
+                                        )
+                                    },
+                                    history =
+                                        conversation.takeIf {
+                                            it.thread?.id == resourcesId
+                                        } ?: ConversationUiState(),
+                                    resourceFocusKey = linkFocusKey,
+                                    availableRelatedChats = availableChats,
+                                    threads = list.threads,
+                                    onSource = ::showArtifactSource,
+                                    onResourceFocusTaken = {
+                                        linkFocusKey = null
+                                    },
+                                    onOpenLink = { link, key ->
+                                        openMessageLink(
+                                            link,
+                                            ConversationLinkSource(
+                                                key,
+                                                null,
+                                            ),
+                                        )
+                                    },
+                                    onOpenWorkflow =
+                                        if (workflows != null) {
+                                            { id, key ->
+                                                openWorkflows(
+                                                    id,
+                                                    WorkflowTab.Automations,
+                                                    key,
+                                                )
+                                            }
+                                        } else null,
+                                )
+                            }
+                            return@detailPane
+                        }
+                        if (showingFind) {
+                            Box(Modifier.fillMaxSize().imePadding()) {
+                                ConversationFind(
+                                    checkNotNull(findVisit),
+                                    onClose = {
+                                        closeFind(returnToActions = true)
+                                    },
+                                )
+                            }
+                            return@detailPane
+                        }
+                        if (
+                            (target != WorkspaceTarget.List || wideWelcome) && !compactForYouEditor
+                        ) {
+                            detailBar()
+                        }
+                        val contentWidth =
+                            Modifier.widthIn(
+                                max = ConversationContentMaxWidth,
+                            )
+                        Column(
+                            Modifier.fillMaxWidth().weight(1f).imePadding(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            val chatTarget = target as? WorkspaceTarget.Chat
+                            val confirmedTarget = actionableThread?.let {
+                                ComposerTarget(
+                                    threadId = it.id,
+                                    projectId = it.projectId,
+                                )
+                            }
+                            val composerTarget =
+                                newTarget
+                                    ?: confirmedTarget
+                                    ?: chatTarget
+                                        ?.takeIf {
+                                            awaitingCreatedChat && !conversationMissing
+                                        }
+                                        ?.let {
+                                            ComposerTarget(threadId = it.id)
+                                        }
+                            val hasComposer =
+                                composerTarget != null &&
+                                    composer != null &&
+                                    (newTarget != null || pendingNewChat == null)
+                            var followup by
+                                remember(chatTarget, confirmedTarget) {
+                                    mutableStateOf<String?>(null)
+                                }
+                            when (target) {
+                                WorkspaceTarget.ForYou ->
+                                    if (forYou != null && forYouState != null && composer != null)
+                                        ForYouScreen(
+                                            forYou,
+                                            forYouState,
+                                            composer,
+                                            attachmentPicker,
+                                            forYouPositions,
+                                            editorState = forYouEditorState,
+                                            wide = listWidth != null,
+                                            compactEditor = compactForYouEditor,
+                                            workflowOverlay = workflowOverlay,
+                                            appBarHeight =
+                                                if (compactForYouEditor) 0.dp else appBarHeight,
+                                            openUploadedAttachment = openComposerAttachment,
+                                            attachmentImages = chatArtifacts?.inlineImages,
+                                        )
+                                is WorkspaceTarget.Chat ->
+                                    conversations.Content(target.id) {
+                                        ConversationRoute(
+                                            checkNotNull(listOwner).history,
+                                            target.id,
+                                            listState.value,
+                                            Modifier.weight(1f),
+                                            composer = composer,
+                                            historyAvailable = !awaitingCreatedChat,
+                                            controls = runActions,
+                                            workflowOverlay = workflowOverlay,
+                                            feedback =
+                                                conversationSnackbar.takeIf {
+                                                    visibleConversationId == target.id &&
+                                                        !conversationFeedbackInOptions
+                                                },
+                                            feedbackBottomPadding =
+                                                if (hasComposer) 8.dp - ChatComposerTopInset
+                                                else 8.dp,
+                                            restorePaneFocus = {
+                                                resourcesFocus.requestFocus()
+                                            },
+                                            queueOpen = queueOpen,
+                                            queueOpenedFromKeyboard = queueOpenedFromKeyboard,
+                                            queuePosition = queuePosition,
+                                            dismissQueue = {
+                                                queueOpenState?.value = false
+                                            },
+                                            codeReading = codeReading,
+                                            readVisit = conversationReadVisit,
+                                            modelOptions =
+                                                defaultModel
+                                                    ?.state
+                                                    ?.collectAsStateWithLifecycle()
+                                                    ?.value
+                                                    ?.options,
+                                            actionOrgId = actionOrgId,
+                                            actionUserId = actionUserId,
+                                            shareVisit = shareVisit,
+                                            onShareReply =
+                                                if (
+                                                    workspaceReady &&
+                                                        listOwner.conversationSharingAvailable
+                                                ) {
+                                                    { replyId ->
+                                                        listOwner.shareConversation(
+                                                            target.id,
+                                                            replyId,
                                                         )
                                                     }
                                                 } else null,
-                                        )
-                                    }
-                                    return@detailPane
-                                }
-                                if (showingFind) {
-                                    Box(Modifier.fillMaxSize().imePadding()) {
-                                        ConversationFind(
-                                            checkNotNull(findVisit),
-                                            onClose = {
-                                                closeFind(returnToActions = true)
+                                            shareReplyId = replyShare?.replyId,
+                                            usageAuthorized = workspaceReady,
+                                            onFollowup =
+                                                if (hasComposer && confirmedTarget != null) {
+                                                    { prompt ->
+                                                        followup = prompt
+                                                    }
+                                                } else null,
+                                            artifactActions =
+                                                thread?.let {
+                                                    conversationArtifactActions(
+                                                        it.id,
+                                                    )
+                                                },
+                                            findTarget = findVisit?.target,
+                                            linkPosition = displayedLinkPosition,
+                                            onLink = ::openMessageLink,
+                                            onBrowserUnavailable = ::reportBrowserUnavailable,
+                                            onCopyFeedback = {
+                                                copyFeedback.report(target.id, it)
                                             },
-                                        )
-                                    }
-                                    return@detailPane
-                                }
-                                if (
-                                    (target != WorkspaceTarget.List || wideWelcome) &&
-                                        !compactForYouEditor
-                                ) {
-                                    detailBar()
-                                }
-                                val contentWidth =
-                                    Modifier.widthIn(
-                                        max = ConversationContentMaxWidth,
-                                    )
-                                Column(
-                                    Modifier.fillMaxWidth().weight(1f).imePadding(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    val chatTarget = target as? WorkspaceTarget.Chat
-                                    val confirmedTarget = actionableThread?.let {
-                                        ComposerTarget(
-                                            threadId = it.id,
-                                            projectId = it.projectId,
-                                        )
-                                    }
-                                    val composerTarget =
-                                        newTarget
-                                            ?: confirmedTarget
-                                            ?: chatTarget
-                                                ?.takeIf {
-                                                    awaitingCreatedChat && !conversationMissing
+                                            canOpenTriggerLink = ::canOpenTriggerLink,
+                                            linkFocusKey = linkFocusKey,
+                                            onLinkFocusRestored = {
+                                                linkFocusKey = null
+                                            },
+                                            onLinkUnavailable =
+                                                linkedFrom?.let { source ->
+                                                    { confirmed ->
+                                                        returnFromUnavailableLink(
+                                                            source,
+                                                            confirmed,
+                                                        )
+                                                    }
+                                                },
+                                            searchMessageAnchor = searchMessageAnchor,
+                                            onSearchMessageResolved = { anchor, found ->
+                                                if (
+                                                    navigation.target == target &&
+                                                        navigation.searchMessageAnchor == anchor
+                                                ) {
+                                                    navigation =
+                                                        navigation.copy(
+                                                            searchMessageAnchor = null,
+                                                        )
+                                                    if (!found) {
+                                                        showConversationNavigationError(
+                                                            target.id,
+                                                            missingMessage,
+                                                        )
+                                                    }
                                                 }
-                                                ?.let {
-                                                    ComposerTarget(threadId = it.id)
-                                                }
-                                    val hasComposer =
-                                        composerTarget != null &&
-                                            composer != null &&
-                                            (newTarget != null || pendingNewChat == null)
-                                    var followup by
-                                        remember(chatTarget, confirmedTarget) {
-                                            mutableStateOf<String?>(null)
-                                        }
-                                    when (target) {
-                                        WorkspaceTarget.ForYou ->
+                                            },
+                                        ) { failure ->
                                             if (
-                                                forYou != null &&
-                                                    forYouState != null &&
-                                                    composer != null
+                                                recovery != null &&
+                                                    composer != null &&
+                                                    confirmedTarget != null
                                             )
-                                                ForYouScreen(
-                                                    forYou,
-                                                    forYouState,
+                                                AssistantRecoveryPanel(
+                                                    recovery,
                                                     composer,
-                                                    attachmentPicker,
-                                                    forYouPositions,
-                                                    editorState = forYouEditorState,
-                                                    wide = listWidth != null,
-                                                    compactEditor = compactForYouEditor,
-                                                    workflowOverlay = workflowOverlay,
-                                                    appBarHeight =
-                                                        if (compactForYouEditor) 0.dp
-                                                        else appBarHeight,
-                                                    openUploadedAttachment = openComposerAttachment,
-                                                    attachmentImages = chatArtifacts?.inlineImages,
+                                                    confirmedTarget,
+                                                    failure = failure,
+                                                    restoreOpenModelAccountsFocus =
+                                                        if (
+                                                            restoreModelAccountsFailureId ==
+                                                                failure.id
+                                                        ) {
+                                                            {
+                                                                restoreModelAccountsFailureId = null
+                                                            }
+                                                        } else null,
+                                                    onOpenModelAccounts = { restore ->
+                                                        restoreModelAccountsFailureId =
+                                                            failure.id.takeIf {
+                                                                restore
+                                                            }
+                                                        focus.clearFocus()
+                                                        keyboard?.hide()
+                                                        navigation =
+                                                            navigation.copy(
+                                                                settings =
+                                                                    SettingsDestination
+                                                                        .ModelAccounts,
+                                                                settingsReturnDirectly = true,
+                                                            )
+                                                    },
+                                                    onOpenClaude = {
+                                                        openConversationWebLink(
+                                                            "https://claude.ai",
+                                                            confirmedTarget.threadId,
+                                                        )
+                                                    },
+                                                    onOpenCredits = {
+                                                        focus.clearFocus()
+                                                        keyboard?.hide()
+                                                        navigation =
+                                                            navigation.copy(
+                                                                settings =
+                                                                    SettingsDestination
+                                                                        .CreditBalance,
+                                                                settingsReturnDirectly = true,
+                                                            )
+                                                    },
+                                                    onNewChat = {
+                                                        val origin = navigation
+                                                        startNewChat(thread?.projectId)
+                                                        recoveryNewChatOrigin = origin
+                                                    },
+                                                    onChangeModel = {
+                                                        recoveryModelPickerThread =
+                                                            confirmedTarget.threadId
+                                                    },
+                                                    savingModel =
+                                                        listState.value.conversationModelEdits[
+                                                                confirmedTarget.threadId]
+                                                            ?.pending
+                                                            ?.any {
+                                                                it.isModelSwitch
+                                                            } == true,
                                                 )
-                                        is WorkspaceTarget.Chat ->
-                                            conversations.Content(target.id) {
+                                            else
+                                                ConversationFailureCard(
+                                                    failure,
+                                                )
+                                        }
+                                    }
+                                is WorkspaceTarget.NewChat,
+                                WorkspaceTarget.List -> {
+                                    val destinationClearance =
+                                        composerDestinationHeadroom(
+                                            interactive = true,
+                                        ) - ChatComposerTopInset
+                                    val newChatFeedback = conversationSnackbar.takeIf {
+                                        firstSendFeedbackTarget != null &&
+                                            !conversationFeedbackInOptions
+                                    }
+                                    Box(
+                                        Modifier.fillMaxWidth().weight(1f),
+                                    ) {
+                                        if (provisionalId != null) {
+                                            conversations.Content(
+                                                provisionalId,
+                                            ) {
                                                 ConversationRoute(
-                                                    checkNotNull(listOwner).history,
-                                                    target.id,
+                                                    checkNotNull(chats).history,
+                                                    provisionalId,
                                                     listState.value,
-                                                    Modifier.weight(1f),
-                                                    visible = interactive,
+                                                    Modifier.fillMaxSize(),
                                                     composer = composer,
-                                                    historyAvailable = !awaitingCreatedChat,
+                                                    historyAvailable = provisionalChat != null,
                                                     controls = runActions,
-                                                    workflowOverlay = workflowOverlay,
-                                                    feedback =
-                                                        conversationSnackbar.takeIf {
-                                                            visibleConversationId == target.id &&
-                                                                !conversationFeedbackInOptions
-                                                        },
-                                                    feedbackBottomPadding =
-                                                        if (hasComposer) 8.dp - ChatComposerTopInset
-                                                        else 8.dp,
-                                                    restorePaneFocus = {
-                                                        resourcesFocus.requestFocus()
-                                                    },
-                                                    queueOpen = queueOpen,
-                                                    queueOpenedFromKeyboard =
-                                                        queueOpenedFromKeyboard,
-                                                    queuePosition = queuePosition,
-                                                    dismissQueue = {
-                                                        queueOpenState?.value = false
-                                                    },
-                                                    codeReading = codeReading,
-                                                    readVisit = conversationReadVisit,
                                                     modelOptions =
                                                         defaultModel
                                                             ?.state
@@ -4188,375 +4309,180 @@ internal fun OkouApp(
                                                             ?.options,
                                                     actionOrgId = actionOrgId,
                                                     actionUserId = actionUserId,
-                                                    shareVisit = shareVisit,
-                                                    onShareReply =
-                                                        if (
-                                                            workspaceReady &&
-                                                                listOwner
-                                                                    .conversationSharingAvailable
-                                                        ) {
-                                                            { replyId ->
-                                                                listOwner.shareConversation(
-                                                                    target.id,
-                                                                    replyId,
-                                                                )
-                                                            }
-                                                        } else null,
-                                                    shareReplyId = replyShare?.replyId,
                                                     usageAuthorized = workspaceReady,
-                                                    onFollowup =
-                                                        if (
-                                                            hasComposer && confirmedTarget != null
-                                                        ) {
-                                                            { prompt ->
-                                                                followup = prompt
-                                                            }
-                                                        } else null,
-                                                    artifactActions =
-                                                        thread?.let {
-                                                            conversationArtifactActions(
-                                                                it.id,
-                                                            )
-                                                        },
-                                                    findTarget = findVisit?.target,
-                                                    linkPosition = displayedLinkPosition,
-                                                    onLink = ::openMessageLink,
                                                     onBrowserUnavailable =
                                                         ::reportBrowserUnavailable,
                                                     onCopyFeedback = {
-                                                        copyFeedback.report(target.id, it)
+                                                        copyFeedback.report(provisionalId, it)
                                                     },
-                                                    canOpenTriggerLink = ::canOpenTriggerLink,
-                                                    linkFocusKey =
-                                                        linkFocusKey.takeIf { interactive },
-                                                    onLinkFocusRestored = {
-                                                        linkFocusKey = null
-                                                    },
-                                                    onLinkUnavailable =
-                                                        linkedFrom?.let { source ->
-                                                            { confirmed ->
-                                                                returnFromUnavailableLink(
-                                                                    source,
-                                                                    confirmed,
-                                                                )
-                                                            }
+                                                    workflowOverlay = workflowOverlay,
+                                                    feedback =
+                                                        conversationSnackbar.takeIf {
+                                                            visibleConversationId ==
+                                                                provisionalId &&
+                                                                !conversationFeedbackInOptions
                                                         },
-                                                    searchMessageAnchor = searchMessageAnchor,
-                                                    onSearchMessageResolved = { anchor, found ->
-                                                        if (
-                                                            navigation.target == target &&
-                                                                navigation.searchMessageAnchor ==
-                                                                    anchor
-                                                        ) {
-                                                            navigation =
-                                                                navigation.copy(
-                                                                    searchMessageAnchor = null,
-                                                                )
-                                                            if (!found) {
-                                                                showConversationNavigationError(
-                                                                    target.id,
-                                                                    missingMessage,
-                                                                )
-                                                            }
-                                                        }
+                                                    restorePaneFocus = {
+                                                        resourcesFocus.requestFocus()
                                                     },
-                                                ) { failure ->
-                                                    if (
-                                                        recovery != null &&
-                                                            composer != null &&
-                                                            confirmedTarget != null
-                                                    )
-                                                        AssistantRecoveryPanel(
-                                                            recovery,
-                                                            composer,
-                                                            confirmedTarget,
-                                                            failure = failure,
-                                                            restoreOpenModelAccountsFocus =
-                                                                if (
-                                                                    interactive &&
-                                                                        restoreModelAccountsFailureId ==
-                                                                            failure.id
-                                                                ) {
-                                                                    {
-                                                                        restoreModelAccountsFailureId =
-                                                                            null
-                                                                    }
-                                                                } else null,
-                                                            onOpenModelAccounts = { restore ->
-                                                                restoreModelAccountsFailureId =
-                                                                    failure.id.takeIf {
-                                                                        restore
-                                                                    }
-                                                                focus.clearFocus()
-                                                                keyboard?.hide()
-                                                                navigation =
-                                                                    navigation.copy(
-                                                                        settings =
-                                                                            SettingsDestination
-                                                                                .ModelAccounts,
-                                                                        settingsReturnDirectly =
-                                                                            true,
-                                                                    )
-                                                            },
-                                                            onOpenClaude = {
-                                                                openConversationWebLink(
-                                                                    "https://claude.ai",
-                                                                    confirmedTarget.threadId,
-                                                                )
-                                                            },
-                                                            onOpenCredits = {
-                                                                focus.clearFocus()
-                                                                keyboard?.hide()
-                                                                navigation =
-                                                                    navigation.copy(
-                                                                        settings =
-                                                                            SettingsDestination
-                                                                                .CreditBalance,
-                                                                        settingsReturnDirectly =
-                                                                            true,
-                                                                    )
-                                                            },
-                                                            onNewChat = {
-                                                                val origin = navigation
-                                                                startNewChat(thread?.projectId)
-                                                                recoveryNewChatOrigin = origin
-                                                            },
-                                                            onChangeModel = {
-                                                                recoveryModelPickerThread =
-                                                                    confirmedTarget.threadId
-                                                            },
-                                                            savingModel =
-                                                                listState.value
-                                                                    .conversationModelEdits[
-                                                                        confirmedTarget.threadId]
-                                                                    ?.pending
-                                                                    ?.any {
-                                                                        it.isModelSwitch
-                                                                    } == true,
-                                                        )
-                                                    else
-                                                        ConversationFailureCard(
-                                                            failure,
-                                                        )
-                                                }
-                                            }
-                                        is WorkspaceTarget.NewChat,
-                                        WorkspaceTarget.List -> {
-                                            val destinationClearance =
-                                                composerDestinationHeadroom(
-                                                    interactive = true,
-                                                ) - ChatComposerTopInset
-                                            val newChatFeedback = conversationSnackbar.takeIf {
-                                                firstSendFeedbackTarget != null &&
-                                                    !conversationFeedbackInOptions
-                                            }
-                                            Box(
-                                                Modifier.fillMaxWidth().weight(1f),
-                                            ) {
-                                                if (provisionalId != null) {
-                                                    conversations.Content(
-                                                        provisionalId,
-                                                    ) {
-                                                        ConversationRoute(
-                                                            checkNotNull(chats).history,
+                                                    artifactActions =
+                                                        conversationArtifactActions(
                                                             provisionalId,
-                                                            listState.value,
-                                                            Modifier.fillMaxSize(),
-                                                            visible = interactive,
-                                                            composer = composer,
-                                                            historyAvailable =
-                                                                provisionalChat != null,
-                                                            controls = runActions,
-                                                            modelOptions =
-                                                                defaultModel
-                                                                    ?.state
-                                                                    ?.collectAsStateWithLifecycle()
-                                                                    ?.value
-                                                                    ?.options,
-                                                            actionOrgId = actionOrgId,
-                                                            actionUserId = actionUserId,
-                                                            usageAuthorized = workspaceReady,
-                                                            onBrowserUnavailable =
-                                                                ::reportBrowserUnavailable,
-                                                            onCopyFeedback = {
-                                                                copyFeedback.report(
-                                                                    provisionalId,
-                                                                    it,
-                                                                )
-                                                            },
-                                                            workflowOverlay = workflowOverlay,
-                                                            feedback =
-                                                                conversationSnackbar.takeIf {
-                                                                    visibleConversationId ==
-                                                                        provisionalId &&
-                                                                        !conversationFeedbackInOptions
-                                                                },
-                                                            restorePaneFocus = {
-                                                                resourcesFocus.requestFocus()
-                                                            },
-                                                            artifactActions =
-                                                                conversationArtifactActions(
-                                                                    provisionalId,
-                                                                ),
-                                                            queueOpen = queueOpen,
-                                                            queueOpenedFromKeyboard =
-                                                                queueOpenedFromKeyboard,
-                                                            queuePosition = queuePosition,
-                                                            dismissQueue = {
-                                                                queueOpenState?.value = false
-                                                            },
-                                                        )
-                                                    }
-                                                } else if (newTarget != null) {
-                                                    val welcome =
-                                                        contentWidth
-                                                            .align(
-                                                                Alignment.TopCenter,
-                                                            )
-                                                            .then(
-                                                                if (wideWelcome)
-                                                                    Modifier.testTag(
-                                                                        "workspace_new_chat",
-                                                                    )
-                                                                else Modifier,
-                                                            )
-                                                    NewConversationWelcome(
-                                                        welcome.padding(
-                                                            bottom = destinationClearance,
                                                         ),
-                                                    )
-                                                }
-                                                if (newChatFeedback != null) {
-                                                    Box(
-                                                        Modifier.align(
-                                                            Alignment.BottomCenter,
-                                                        ),
-                                                    ) {
-                                                        WorkspaceFeedbackHost(
-                                                            newChatFeedback,
-                                                            Modifier.padding(
-                                                                    bottom =
-                                                                        destinationClearance + 8.dp,
-                                                                )
-                                                                .testTag(
-                                                                    "conversation_feedback",
-                                                                ),
-                                                            manageTimeout = false,
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    if (replyShare != null) {
-                                        ConversationShareSheet(
-                                            replyShare,
-                                            workspaceName,
-                                            onDone = ::finishShare,
-                                        )
-                                    }
-                                    if (shareVisit != null) {
-                                        ConversationShareActions(
-                                            shareVisit,
-                                            workspaceName,
-                                            onDone = ::finishShare,
-                                        )
-                                    } else if (hasComposer) {
-                                        val composerId = chatTarget?.id ?: composerTarget.key
-                                        val conversationModel =
-                                            if (chats != null && actionableThread != null) {
-                                                val modelEdits by
-                                                    remember(
-                                                        listState,
-                                                        actionableThread.id,
-                                                    ) {
-                                                        derivedStateOf {
-                                                            listState.value.conversationModelEdits[
-                                                                    actionableThread.id]
-                                                        }
-                                                    }
-                                                ConversationModelControls(
-                                                    chats,
-                                                    actionableThread,
-                                                    modelEdits,
+                                                    queueOpen = queueOpen,
+                                                    queueOpenedFromKeyboard =
+                                                        queueOpenedFromKeyboard,
+                                                    queuePosition = queuePosition,
+                                                    dismissQueue = {
+                                                        queueOpenState?.value = false
+                                                    },
                                                 )
-                                            } else null
-                                        conversations.ComposerContent(composerId) {
-                                            ChatComposerField(
-                                                composer,
-                                                composerTarget,
-                                                modifier = contentWidth,
-                                                followup = followup,
-                                                onFollowupInserted = {
-                                                    followup = null
-                                                },
-                                                beforeSend = {
-                                                    if (wideWelcome)
-                                                        startNewChat(
-                                                            null,
-                                                            resetDestination = false,
-                                                        )
-                                                },
-                                                sendAvailable =
-                                                    workspaceReady &&
-                                                        (newTarget != null ||
-                                                            confirmedTarget != null),
-                                                workspacePreparing = !workspaceReady,
-                                                connectorOptions = composerConnectorOptions,
-                                                manageConnectors = {
-                                                    manageChatConnectors(
-                                                        composerTarget,
-                                                        it,
+                                            }
+                                        } else if (newTarget != null) {
+                                            val welcome =
+                                                contentWidth
+                                                    .align(
+                                                        Alignment.TopCenter,
                                                     )
-                                                },
-                                                defaultModel =
-                                                    defaultModel.takeIf {
-                                                        newTarget != null || confirmedTarget != null
-                                                    },
-                                                conversationModel = conversationModel,
-                                                openModelFromRecovery =
-                                                    recoveryModelPickerThread != null &&
-                                                        recoveryModelPickerThread ==
-                                                            confirmedTarget?.threadId,
-                                                onRecoveryModelOpened = {
-                                                    recoveryModelPickerThread = null
-                                                },
-                                                conversationSnackbar =
-                                                    conversationSnackbar.takeIf {
-                                                        firstSendFeedbackTarget != null ||
-                                                            chatTarget != null &&
-                                                                visibleConversationId ==
-                                                                    chatTarget.id
-                                                    },
-                                                onOptionsFeedbackInOverlay = {
-                                                    conversationFeedbackInOptions = it
-                                                },
-                                                onConnectorFeedbackInSheet = {
-                                                    connectorFeedbackInSheet = it
-                                                },
-                                                attachmentPicker = attachmentPicker,
-                                                openUploadedAttachment = openComposerAttachment,
-                                                attachmentImages = chatArtifacts?.inlineImages,
-                                                workflowOverlay = workflowOverlay,
-                                                appBarHeight = appBarHeight,
-                                                sendProjects =
-                                                    list.projects.takeIf {
-                                                        newTarget != null
-                                                    },
-                                                dismissOverlaysToken = composerOverlayDismiss,
-                                                dismissChatOptions =
-                                                    composerTarget.key in dismissedComposerOptions,
-                                                onChatOptionsDismissed = {
-                                                    dismissedComposerOptions -= composerTarget.key
-                                                },
-                                                editorKey = Unit,
+                                                    .then(
+                                                        if (wideWelcome)
+                                                            Modifier.testTag(
+                                                                "workspace_new_chat",
+                                                            )
+                                                        else Modifier,
+                                                    )
+                                            NewConversationWelcome(
+                                                welcome.padding(
+                                                    bottom = destinationClearance,
+                                                ),
                                             )
+                                        }
+                                        if (newChatFeedback != null) {
+                                            Box(
+                                                Modifier.align(
+                                                    Alignment.BottomCenter,
+                                                ),
+                                            ) {
+                                                WorkspaceFeedbackHost(
+                                                    newChatFeedback,
+                                                    Modifier.padding(
+                                                            bottom = destinationClearance + 8.dp,
+                                                        )
+                                                        .testTag(
+                                                            "conversation_feedback",
+                                                        ),
+                                                    manageTimeout = false,
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
-                        },
-                    ),
+                            if (replyShare != null) {
+                                ConversationShareSheet(
+                                    replyShare,
+                                    workspaceName,
+                                    onDone = ::finishShare,
+                                )
+                            }
+                            if (shareVisit != null) {
+                                ConversationShareActions(
+                                    shareVisit,
+                                    workspaceName,
+                                    onDone = ::finishShare,
+                                )
+                            } else if (hasComposer) {
+                                val composerId = chatTarget?.id ?: composerTarget.key
+                                val conversationModel =
+                                    if (chats != null && actionableThread != null) {
+                                        val modelEdits by
+                                            remember(
+                                                listState,
+                                                actionableThread.id,
+                                            ) {
+                                                derivedStateOf {
+                                                    listState.value.conversationModelEdits[
+                                                            actionableThread.id]
+                                                }
+                                            }
+                                        ConversationModelControls(
+                                            chats,
+                                            actionableThread,
+                                            modelEdits,
+                                        )
+                                    } else null
+                                conversations.ComposerContent(composerId) {
+                                    ChatComposerField(
+                                        composer,
+                                        composerTarget,
+                                        modifier = contentWidth,
+                                        followup = followup,
+                                        onFollowupInserted = {
+                                            followup = null
+                                        },
+                                        beforeSend = {
+                                            if (wideWelcome)
+                                                startNewChat(
+                                                    null,
+                                                    resetDestination = false,
+                                                )
+                                        },
+                                        sendAvailable =
+                                            workspaceReady &&
+                                                (newTarget != null || confirmedTarget != null),
+                                        workspacePreparing = !workspaceReady,
+                                        connectorOptions = composerConnectorOptions,
+                                        manageConnectors = {
+                                            manageChatConnectors(
+                                                composerTarget,
+                                                it,
+                                            )
+                                        },
+                                        defaultModel =
+                                            defaultModel.takeIf {
+                                                newTarget != null || confirmedTarget != null
+                                            },
+                                        conversationModel = conversationModel,
+                                        openModelFromRecovery =
+                                            recoveryModelPickerThread != null &&
+                                                recoveryModelPickerThread ==
+                                                    confirmedTarget?.threadId,
+                                        onRecoveryModelOpened = {
+                                            recoveryModelPickerThread = null
+                                        },
+                                        conversationSnackbar =
+                                            conversationSnackbar.takeIf {
+                                                firstSendFeedbackTarget != null ||
+                                                    chatTarget != null &&
+                                                        visibleConversationId == chatTarget.id
+                                            },
+                                        onOptionsFeedbackInOverlay = {
+                                            conversationFeedbackInOptions = it
+                                        },
+                                        onConnectorFeedbackInSheet = {
+                                            connectorFeedbackInSheet = it
+                                        },
+                                        attachmentPicker = attachmentPicker,
+                                        openUploadedAttachment = openComposerAttachment,
+                                        attachmentImages = chatArtifacts?.inlineImages,
+                                        workflowOverlay = workflowOverlay,
+                                        appBarHeight = appBarHeight,
+                                        sendProjects =
+                                            list.projects.takeIf {
+                                                newTarget != null
+                                            },
+                                        dismissOverlaysToken = composerOverlayDismiss,
+                                        dismissChatOptions =
+                                            composerTarget.key in dismissedComposerOptions,
+                                        onChatOptionsDismissed = {
+                                            dismissedComposerOptions -= composerTarget.key
+                                        },
+                                        editorKey = Unit,
+                                    )
+                                }
+                            }
+                        }
+                    },
             )
         }
     }

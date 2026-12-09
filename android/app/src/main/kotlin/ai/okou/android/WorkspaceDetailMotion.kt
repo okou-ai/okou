@@ -19,7 +19,7 @@ internal sealed interface WorkspaceDetailPage {
 
     data class Resources(val threadId: String) : WorkspaceDetailPage
 
-    data class InlineArtifact(val stateKey: String, val threadId: String?) : WorkspaceDetailPage
+    data class InlineArtifact(val stateKey: String, val ownerKey: Any) : WorkspaceDetailPage
 
     data class FullCode(val threadId: String, val target: ConversationCodeTarget) :
         WorkspaceDetailPage
@@ -43,7 +43,7 @@ internal data class WorkspaceDetailRoute(
         get() =
             when (page) {
                 is WorkspaceDetailPage.Hub -> "hub:${page.kind.name}"
-                is WorkspaceDetailPage.Main -> page.composerKey ?: page
+                is WorkspaceDetailPage.Main -> page.mainKey()
                 is WorkspaceDetailPage.InlineArtifact -> page.stateKey
                 else -> page
             }
@@ -53,26 +53,20 @@ internal fun workspaceDetailContent(
     route: WorkspaceDetailRoute,
     viewport: IntSize,
     animate: Boolean,
-    createContent: () -> @Composable ColumnScope.() -> Unit,
-): @Composable (Modifier) -> Unit {
-    // A composable lambda created in the pane would be updated in place on both layers.
-    val content = createContent()
-    val render: @Composable () -> Unit = {
+    content: @Composable ColumnScope.() -> Unit,
+): @Composable (Modifier) -> Unit = { modifier ->
+    WorkspacePageHost(
+        route,
+        viewport,
+        modifier,
+        transition = ::workspaceDetailTransition,
+        contentKey = WorkspaceDetailRoute::key,
+        enabled = animate,
+    ) {
         Column(
             Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
             content = content,
-        )
-    }
-    return { modifier ->
-        WorkspacePageHost(
-            route,
-            viewport,
-            modifier,
-            transition = ::workspaceDetailTransition,
-            contentKey = WorkspaceDetailRoute::key,
-            enabled = animate && LocalWorkspacePaneInteractive.current,
-            content = render,
         )
     }
 }
@@ -115,6 +109,8 @@ private fun isFindPair(source: WorkspaceDetailPage, destination: WorkspaceDetail
             destination is WorkspaceDetailPage.Main &&
             destination.target == WorkspaceTarget.Chat(source.threadId))
 
+private fun WorkspaceDetailPage.Main.mainKey(): Any = composerKey ?: this
+
 private fun isConversationSubpage(
     source: WorkspaceDetailPage,
     destination: WorkspaceDetailPage,
@@ -124,8 +120,7 @@ private fun isConversationSubpage(
     return when (destination) {
         is WorkspaceDetailPage.Resources -> threadId == destination.threadId
         is WorkspaceDetailPage.FullCode -> threadId == destination.threadId
-        is WorkspaceDetailPage.InlineArtifact ->
-            threadId == null || threadId == destination.threadId
+        is WorkspaceDetailPage.InlineArtifact -> main.mainKey() == destination.ownerKey
         else -> false
     }
 }

@@ -22,6 +22,7 @@ import androidx.lifecycle.ViewModelProvider
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -217,6 +218,44 @@ internal class WorkflowReturnFocusRootTest : WorkflowRootTestFixture() {
                 RuntimeEnvironment.setQualifiers(originalQualifiers)
             }
         }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun wideWorkflowEditorRetainsDetailGeometryAndSeparatesEditors() {
+        app.gate.countDown()
+        openWorkflowDetail()
+        val detailTitle = compose.onNodeWithTag("workflow_detail_title").assertIsDisplayed()
+        val detailTopBefore = detailTitle.getUnclippedBoundsInRoot().top
+
+        compose.onNodeWithText("Edit instructions").performClick()
+        waitForTag("workflow_editor_fields")
+        val nameField = compose.onNodeWithContentDescription("Display name")
+        nameField.performClick()
+        nameField.performTextReplacement("")
+        back()
+        waitFor("Discard unsaved changes?")
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText("Discard").performClick()
+            compose.mainClock.advanceTimeBy(48)
+            assertEquals(
+                detailTopBefore.value,
+                detailTitle.getUnclippedBoundsInRoot().top.value,
+                1f,
+            )
+
+            compose.onNodeWithTag("workflow_tab_automations").performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText("Add automation").performClick()
+            compose.mainClock.advanceTimeBy(300)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        waitForTag("workflow_editor_fields")
+        compose.onNodeWithText("Add automation").assertIsDisplayed()
+        compose.onNodeWithText("Edit instructions").assertDoesNotExist()
+    }
 
     private fun fillerGithubRules(count: Int): List<String> =
         List(count) { index ->

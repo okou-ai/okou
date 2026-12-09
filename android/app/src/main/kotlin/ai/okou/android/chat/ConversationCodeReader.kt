@@ -1,14 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.copyPlainTextWithFeedback
-import ai.okou.android.retainWorkspacePageValue
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.updateFocusOutline
@@ -387,7 +385,6 @@ internal fun ConversationFullCode(
     back: () -> Unit,
     expand: () -> Unit,
 ) {
-    val interactive = LocalWorkspacePaneInteractive.current
     val historyState by history.uiState.collectAsStateWithLifecycle()
     val availableHistory = historyState.takeIf { it.thread?.id == visit.threadId }
     val messages =
@@ -424,11 +421,9 @@ internal fun ConversationFullCode(
     val code =
         rememberMarkdownLayout(body) { it?.let { conversationMarkdownCode(it, target.path) } }
     val retire = code == null && availableHistory?.phase?.let { it != HistoryPhase.Loading } == true
-    LaunchedEffect(retire, interactive) {
-        if (retire && interactive) back()
-    }
+    LaunchedEffect(retire) { if (retire) back() }
     FullCodePage(
-        retainWorkspacePageValue(interactive, code.takeUnless { missing }),
+        code.takeUnless { missing },
         wide,
         visit.expanded,
         back,
@@ -459,12 +454,11 @@ private fun FullCodePage(
     val backFocus = remember { FocusRequester() }
     val input = LocalInputModeManager.current
     var expansionFocused by remember { mutableStateOf(false) }
-    val interactive = LocalWorkspacePaneInteractive.current
-    LaunchedEffect(backFocus, interactive) {
-        if (interactive && input.inputMode == InputMode.Keyboard) backFocus.requestFocus()
+    LaunchedEffect(backFocus) {
+        if (input.inputMode == InputMode.Keyboard) backFocus.requestFocus()
     }
-    LaunchedEffect(wide, interactive) {
-        if (interactive && !wide && expansionFocused) backFocus.requestFocus()
+    LaunchedEffect(wide) {
+        if (!wide && expansionFocused) backFocus.requestFocus()
     }
     Surface(Modifier.fillMaxSize().testTag("conversation_full_code"), color = colors.surface) {
         Column {

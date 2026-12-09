@@ -4,7 +4,6 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
-import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -12,9 +11,7 @@ import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspacePageDirection
 import ai.okou.android.WorkspacePageHost
-import ai.okou.android.WorkspacePaneBackHandler
 import ai.okou.android.WorkspaceToolDirectoryMedia
-import ai.okou.android.captureWorkspacePageContent
 import ai.okou.android.chat.ChatResourceOrigin
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationLink
@@ -26,7 +23,6 @@ import ai.okou.android.chat.sourceLink
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.restoreDirectoryFocus
-import ai.okou.android.retainWorkspacePageValue
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.DirectoryOpeningRow
@@ -34,6 +30,7 @@ import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceSegmentedRowPadding
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -74,24 +71,18 @@ internal fun ChatArtifactLinkPreview(
     threads: List<ConfirmedChat> = emptyList(),
     onSource: ((ConfirmedChat) -> Unit)? = null,
 ) {
-    val state =
-        retainWorkspacePageValue(
-            LocalWorkspacePaneInteractive.current,
-            model.state.collectAsStateWithLifecycle().value,
-        )
+    val state by model.state.collectAsStateWithLifecycle()
     val initialKind = remember(model, link, threadId) { model.knownArtifactKind(link, threadId) }
     val page = rememberArtifactPageState { id ->
         model.state.value.preview(id)?.info?.item?.kind
     }
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    if (LocalWorkspacePaneInteractive.current) {
-        LifecycleStartEffect(model, link) {
-            model.select(link)
-            model.setActive(true, showCatalog = false)
-            onStopOrDispose { model.setActive(false) }
-        }
+    LifecycleStartEffect(model, link) {
+        model.select(link)
+        model.setActive(true, showCatalog = false)
+        onStopOrDispose { model.setActive(false) }
     }
-    WorkspacePaneBackHandler(onBack = onClose)
+    BackHandler(onBack = onClose)
     Column(Modifier.fillMaxSize()) {
         ArtifactSelectionPreview(
             model,
@@ -125,10 +116,7 @@ internal fun ChatArtifactResources(
     onOpenLink: (ConversationLink, String) -> Unit,
     onOpenWorkflow: ((String, String) -> Unit)?,
 ) {
-    val interactive = LocalWorkspacePaneInteractive.current
-    val state =
-        retainWorkspacePageValue(interactive, model.state.collectAsStateWithLifecycle().value)
-    val history = retainWorkspacePageValue(interactive, history)
+    val state by model.state.collectAsStateWithLifecycle()
     val query = remember(threadId) { ArtifactQuery(chatThreadId = threadId) }
     val page = rememberArtifactPageState { id ->
         model.state.value.preview(id)?.info?.item?.kind
@@ -150,8 +138,8 @@ internal fun ChatArtifactResources(
     val selected = page.selectedId.takeIf { unavailable == null }
     val gallery = model.previewVisit?.takeIf { it.initialLink == selected }
     val refreshAnnouncements = remember(model, query) { PaneReadAnnouncements() }
-    LaunchedEffect(unavailable, interactive) {
-        if (unavailable != null && interactive) {
+    LaunchedEffect(unavailable) {
+        if (unavailable != null) {
             page.selectedId = null
             page.openingRow = null
             page.catalogOpening = null
@@ -161,20 +149,18 @@ internal fun ChatArtifactResources(
     }
     val references = history.transcript?.resources.takeIf { unavailable == null }
     val workflowIds = references?.workflowIds.orEmpty().takeIf { onOpenWorkflow != null }.orEmpty()
-    if (interactive) {
-        LifecycleStartEffect(model, threadId) {
-            model.setActive(true, query)
-            onStopOrDispose { model.setActive(false) }
-        }
-        LaunchedEffect(model, selected, gallery) {
-            if (gallery == null) model.select(selected)
-        }
-        LaunchedEffect(model, threadId, workflowIds) {
-            model.relatedWorkflowIds(threadId, workflowIds)
-        }
+    LifecycleStartEffect(model, threadId) {
+        model.setActive(true, query)
+        onStopOrDispose { model.setActive(false) }
     }
-    LaunchedEffect(focusReturn, resourceFocusKey, selected, interactive) {
-        if (interactive && selected == null && resourceFocusKey != null) {
+    LaunchedEffect(model, selected, gallery) {
+        if (gallery == null) model.select(selected)
+    }
+    LaunchedEffect(model, threadId, workflowIds) {
+        model.relatedWorkflowIds(threadId, workflowIds)
+    }
+    LaunchedEffect(focusReturn, resourceFocusKey, selected) {
+        if (selected == null && resourceFocusKey != null) {
             focusReturn.returningFrom(
                 resourceFocusKey,
                 inputMode.inputMode,
@@ -206,7 +192,7 @@ internal fun ChatArtifactResources(
         }
     }
 
-    WorkspacePaneBackHandler(onBack = ::back)
+    BackHandler(onBack = ::back)
     val destination =
         when {
             unavailable != null -> ResourcesPage.Unavailable(unavailable)
@@ -227,56 +213,51 @@ internal fun ChatArtifactResources(
                 else -> null
             }
         },
-        enabled = interactive,
-        content =
-            captureWorkspacePageContent {
-                {
-                    when (destination) {
-                        is ResourcesPage.Unavailable ->
-                            UnavailableResources(
-                                destination.failure,
-                                focusReturn,
-                                position,
-                                wide,
-                                ::back,
-                            )
-                        is ResourcesPage.Preview ->
-                            ArtifactSelectionPreview(
-                                model,
-                                state,
-                                page,
-                                destination.id,
-                                wide,
-                                saveLauncher,
-                                ::back,
-                                R.string.chat_resources_back,
-                                threads = threads,
-                                onSource = onSource,
-                                scopeTitle = stringResource(R.string.chat_resources),
-                                openingIsImage = opening?.isImage == true,
-                                openingIsVideo = opening?.isVideo == true,
-                            )
-                        ResourcesPage.List ->
-                            ChatResourcesList(
-                                model,
-                                state,
-                                page,
-                                threadId,
-                                query,
-                                history,
-                                focusReturn,
-                                position,
-                                wide,
-                                refreshAnnouncements,
-                                availableRelatedChats,
-                                onOpenLink,
-                                onOpenWorkflow,
-                                ::back,
-                            )
-                    }
-                }
-            },
-    )
+    ) {
+        when (destination) {
+            is ResourcesPage.Unavailable ->
+                UnavailableResources(
+                    destination.failure,
+                    focusReturn,
+                    position,
+                    wide,
+                    ::back,
+                )
+            is ResourcesPage.Preview ->
+                ArtifactSelectionPreview(
+                    model,
+                    state,
+                    page,
+                    destination.id,
+                    wide,
+                    saveLauncher,
+                    ::back,
+                    R.string.chat_resources_back,
+                    threads = threads,
+                    onSource = onSource,
+                    scopeTitle = stringResource(R.string.chat_resources),
+                    openingIsImage = opening?.isImage == true,
+                    openingIsVideo = opening?.isVideo == true,
+                )
+            ResourcesPage.List ->
+                ChatResourcesList(
+                    model,
+                    state,
+                    page,
+                    threadId,
+                    query,
+                    history,
+                    focusReturn,
+                    position,
+                    wide,
+                    refreshAnnouncements,
+                    availableRelatedChats,
+                    onOpenLink,
+                    onOpenWorkflow,
+                    ::back,
+                )
+        }
+    }
 }
 
 private sealed interface ResourcesPage {
@@ -333,7 +314,6 @@ private fun ChatResourcesList(
     onOpenWorkflow: ((String, String) -> Unit)?,
     back: () -> Unit,
 ) {
-    val interactive = LocalWorkspacePaneInteractive.current
     val rowFocus = remember { FocusRequester() }
     val backFocus = remember { FocusRequester() }
     val matchesQuery = state.query == query
@@ -406,7 +386,7 @@ private fun ChatResourcesList(
             relatedError == null &&
             (workflowIds.isEmpty() ||
                 workflows?.confirmedIds == workflowIds && workflowRows.isEmpty())
-    val returnRequest = focusReturn.pending.takeIf { interactive }
+    val returnRequest = focusReturn.pending
     val restoreRow = returnRequest?.rowKey
     val returnRow = restoreRow?.let { key ->
         resourceReturnRow(
@@ -466,7 +446,7 @@ private fun ChatResourcesList(
     @Composable
     fun resourceRowFocus(key: String, clickable: Boolean = true): Modifier =
         when {
-            !interactive || !clickable -> Modifier
+            !clickable -> Modifier
             returnRequest != null && key == returnRow?.key ->
                 Modifier.then(PreserveReturnRowPosition).focusRequester(rowFocus).onFocusChanged {
                     if (!it.hasFocus && returnRequest.refreshRow?.key == key) {
@@ -500,13 +480,11 @@ private fun ChatResourcesList(
                 with(focusReturn) { PreserveReturnRowPosition.alternativeRow(key) }
             else -> Modifier
         }
-    if (interactive) {
-        LoadNextArtifactPage(
-            position,
-            result.takeIf { reading == null && failure == null },
-            model::loadNext,
-        )
-    }
+    LoadNextArtifactPage(
+        position,
+        result.takeIf { reading == null && failure == null },
+        model::loadNext,
+    )
     Column(
         Modifier.fillMaxSize()
             .restoreDirectoryFocus(

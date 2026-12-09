@@ -386,8 +386,7 @@ internal fun SettingsTrigger(
             pendingFallback.inputMode = null
         }
     }
-    val interactive = LocalWorkspacePaneInteractive.current
-    val showContent = interactive && open && enabled && (visible || keepOpenWhenHidden)
+    val showContent = open && enabled && (visible || keepOpenWhenHidden)
     // Latch return focus before Compose removes the trigger from focus traversal.
     val triggerUnavailable = !visible || (!enabled && (fallbackFocus != null || awaitFallbackFocus))
     val triggerHadFocus = triggerUnavailable && (focused || restoreFocus)
@@ -417,7 +416,6 @@ internal fun SettingsTrigger(
     if (showContent) content { open = false }
     LaunchedEffect(
         open,
-        interactive,
         enabled,
         visible,
         showContent,
@@ -425,11 +423,7 @@ internal fun SettingsTrigger(
         awaitFallbackFocus,
         inputMode,
     ) {
-        if (!interactive) {
-            open = false
-            restoreFocus = false
-            pendingFallback.inputMode = null
-        } else if (triggerUnavailable && !showContent) {
+        if (triggerUnavailable && !showContent) {
             open = false
             restoreFocus = false
             val waitingMode = pendingFallback.inputMode ?: inputMode.takeIf { triggerHadFocus }
