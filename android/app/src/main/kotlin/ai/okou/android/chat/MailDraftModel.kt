@@ -249,7 +249,7 @@ internal constructor(
             batch.drafts.map { member ->
                 val known = mutable.value[member.mailDraftId]?.draft?.status
                 val stored = member.draftStatus
-                if (known != null && known.isTerminal() && stored != null && !stored.isTerminal()) {
+                if (known != null && known.isTerminal && stored != null && !stored.isTerminal) {
                     reconciled = true
                     member.copy(status = MailDraftBatchDraftsItemStatus.valueOf(known.name))
                 } else {
@@ -270,11 +270,11 @@ internal constructor(
 
     internal fun activate(ids: List<String>, reviewing: Boolean = false) {
         for (id in ids) {
-            if (visible.enter(id)) refresh(id) else if (reviewing) refreshFailedRead(id)
+            if (visible.enter(id)) refresh(id) else if (reviewing) refreshOnReviewEntry(id)
         }
     }
 
-    internal fun refreshFailedRead(id: String) {
+    internal fun refreshOnReviewEntry(id: String) {
         val entry = mutable.value[id] ?: return
         if (
             !entry.busy &&
@@ -335,7 +335,7 @@ internal constructor(
         val survivingOutlookDraft =
             unconfirmedWrites[id] == PendingWrite.OutlookDeleteAcknowledged &&
                 draft.status == MailDraftStatus.DRAFT
-        if (draft.status.isTerminal()) {
+        if (draft.status.isTerminal) {
             unconfirmedWrites.remove(id)
         } else if (survivingOutlookDraft) {
             unconfirmedWrites.remove(id)
@@ -368,7 +368,7 @@ internal constructor(
                             item.mailDraftId == id &&
                                 item.status != null &&
                                 item.status != target &&
-                                (!item.status.isTerminal() || target.isTerminal())
+                                (!item.status.isTerminal || target.isTerminal)
                         ) {
                             changed = true
                             item.copy(status = target)
@@ -512,12 +512,6 @@ internal constructor(
         if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
     }
 }
-
-private fun MailDraftStatus.isTerminal(): Boolean =
-    this == MailDraftStatus.SENT || this == MailDraftStatus.DELETED
-
-private fun MailDraftBatchDraftsItemStatus.isTerminal(): Boolean =
-    this == MailDraftBatchDraftsItemStatus.SENT || this == MailDraftBatchDraftsItemStatus.DELETED
 
 private fun ApiFailure.isMailRateLimited(): Boolean =
     this is ApiFailure.Http && code == "MAIL_RATE_LIMITED" && (status == 400 || status == 409)

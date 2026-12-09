@@ -274,11 +274,10 @@ internal fun MailReviewPanel(
     var returnRow by remember(review) { mutableStateOf<String?>(null) }
     val id = selected
     val member = batch?.drafts?.firstOrNull { it.mailDraftId == id }
-    val storedStatus = member?.draftStatus
-    val batchAllowsWrite =
-        storedStatus != MailDraftStatus.SENT && storedStatus != MailDraftStatus.DELETED
     val entry = id?.let { if (it in ids) entries[it] else Entry(unavailable = true) }
     val draft = entry?.draft
+    val effectiveStatus = member.effectiveStatus(draft)
+    val batchAllowsWrite = member?.draftStatus?.isTerminal != true
     var deleteConfirmation by remember(id) { mutableStateOf<MailDraft?>(null) }
     var attachment by remember(id) { mutableStateOf<MailDraftAttachment?>(null) }
     var reconnect by remember(id) { mutableStateOf<MailDraft?>(null) }
@@ -352,7 +351,7 @@ internal fun MailReviewPanel(
                         .then(
                             if (member.available)
                                 Modifier.clickable(role = Role.Button) {
-                                    model.refreshFailedRead(mailId)
+                                    model.refreshOnReviewEntry(mailId)
                                     selected = mailId
                                 }
                             else Modifier.focusable(),
@@ -397,8 +396,7 @@ internal fun MailReviewPanel(
         id != null &&
             draft?.detailAvailable == true &&
             !draft.needsReconnect &&
-            draft.status != MailDraftStatus.DELETED &&
-            storedStatus != MailDraftStatus.DELETED
+            effectiveStatus != MailDraftStatus.DELETED
     ) {
         attachment
             ?.takeIf { it in draft.attachments }
@@ -465,11 +463,7 @@ private fun MailDraftDetails(
             Error.DeleteUnconfirmed -> R.string.mail_review_delete_unconfirmed
             null -> null
         }
-    val terminalBatchStatus =
-        member?.draftStatus?.takeIf {
-            it == MailDraftStatus.SENT || it == MailDraftStatus.DELETED
-        }
-    val effectiveStatus = terminalBatchStatus ?: draft?.status ?: member?.draftStatus
+    val effectiveStatus = member.effectiveStatus(draft)
     val unconfirmed = entry.error == Error.SendUnconfirmed || entry.error == Error.DeleteUnconfirmed
     if (error != null && (!entry.unavailable || unconfirmed)) {
         Text(stringResource(error), color = MaterialTheme.colorScheme.error)
@@ -479,12 +473,7 @@ private fun MailDraftDetails(
             Text(stringResource(R.string.mail_review_check_status))
         }
     }
-    if (
-        draft == null ||
-            draft.status == MailDraftStatus.DELETED ||
-            member?.draftStatus == MailDraftStatus.DELETED
-    )
-        return
+    if (draft == null || effectiveStatus == MailDraftStatus.DELETED) return
     if (draft.needsReconnect && model.authorization != null) {
         Button(onClick = { reconnect(draft) }) {
             Text(stringResource(R.string.mail_review_reconnect))
@@ -538,11 +527,7 @@ private val MailDraftBatchDraftsItem.available: Boolean
 @Composable
 private fun MailDraftStatusText(entry: Entry?, member: MailDraftBatchDraftsItem? = null) {
     val draft = entry?.draft
-    val storedStatus = member?.draftStatus
-    val status =
-        storedStatus?.takeIf { it == MailDraftStatus.SENT || it == MailDraftStatus.DELETED }
-            ?: draft?.status
-            ?: storedStatus
+    val status = member.effectiveStatus(draft)
     val label =
         when {
             entry?.unavailable == true || member?.available == false ->

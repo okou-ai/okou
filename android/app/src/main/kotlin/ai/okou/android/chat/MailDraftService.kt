@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.MailDraftBatchDraftsItem
+import ai.okou.android.api.generated.MailDraftBatchDraftsItemStatus
 import ai.okou.android.api.generated.MailDraftResponse
 import ai.okou.android.api.generated.MailDraftResponseMailDraft
 import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
@@ -31,6 +32,19 @@ internal val MailDraftBatchDraftsItem.draftStatus: MailDraftStatus?
 
 internal val MailDraftBatch.commonProvider: MailDraftProvider?
     get() = drafts.map { it.draftProvider }.distinct().singleOrNull()
+
+internal val MailDraftStatus.isTerminal: Boolean
+    get() = this == MailDraftStatus.SENT || this == MailDraftStatus.DELETED
+
+internal val MailDraftBatchDraftsItemStatus.isTerminal: Boolean
+    get() =
+        this == MailDraftBatchDraftsItemStatus.SENT ||
+            this == MailDraftBatchDraftsItemStatus.DELETED
+
+internal fun MailDraftBatchDraftsItem?.effectiveStatus(draft: MailDraft?): MailDraftStatus? {
+    val stored = this?.draftStatus
+    return stored?.takeIf { it.isTerminal } ?: draft?.status ?: stored
+}
 
 internal val MailDraft.needsReconnect: Boolean
     get() = accessStatus == MailDraftResponseMailDraftAccessStatus.RECONNECT
