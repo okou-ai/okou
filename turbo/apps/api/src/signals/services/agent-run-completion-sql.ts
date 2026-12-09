@@ -364,7 +364,6 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
         chatThreadId: locked.chatThreadId,
         triggerSource: locked.triggerSource,
         launchSnapshot: locked.launchSnapshot,
-        framework: locked.framework,
         modelProvider: locked.modelProvider,
         modelProviderCredentialScope: locked.modelProviderCredentialScope,
         selectedModel: locked.selectedModel,

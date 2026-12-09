@@ -121,7 +121,6 @@ interface RunRecord extends AgentRunFailureLogSnapshot {
   readonly chatThreadId: string | null;
   readonly triggerSource: string | null;
   readonly launchSnapshot: (typeof agentRuns.$inferSelect)["launchSnapshot"];
-  readonly framework: string | null;
   readonly runnerHostname: string | null;
   readonly runnerId: string | null;
   readonly runnerHeartbeatGeneration: number | null;
@@ -194,7 +193,6 @@ function createInitialCompletionRun(runId: string, userId: string) {
         chatThreadId: agentRuns.chatThreadId,
         triggerSource: agentRuns.triggerSource,
         launchSnapshot: agentRuns.launchSnapshot,
-        framework: agentRuns.framework,
         modelProvider: agentRuns.modelProvider,
         modelProviderCredentialScope: agentRuns.modelProviderCredentialScope,
         selectedModel: agentRuns.selectedModel,
@@ -579,11 +577,7 @@ function recordWebhookCompletionSnapshot(
       status: commit.responseStatus,
       failureReason: commit.transitionFailureReason ?? null,
       sessionId: input.body.completion?.cliAgentSessionId ?? null,
-      framework:
-        input.body.completion?.cliAgentType ??
-        run.framework ??
-        run.launchSnapshot?.framework ??
-        null,
+      framework: run.launchSnapshot?.framework ?? null,
       triggerSource: run.triggerSource,
       modelProvider: run.modelProvider,
       modelRuntimeProvider: run.modelRuntimeProvider,

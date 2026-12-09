@@ -133,10 +133,9 @@ const runCompletionFields = {
   chatThreadId: agentRuns.chatThreadId,
   failureReason: agentRuns.failureReason,
   sessionId: agentRuns.frameworkSessionId,
-  framework:
-    sql`COALESCE(${agentRuns.framework}, ${agentRuns.launchSnapshot}->>'framework')`
-      .mapWith(nullableDriverValueDecoder(pgTextDecoder))
-      .as("resolved_framework"),
+  framework: sql`${agentRuns.launchSnapshot}->>'framework'`
+    .mapWith(nullableDriverValueDecoder(pgTextDecoder))
+    .as("launch_framework"),
   triggerSource: agentRuns.triggerSource,
   modelProvider: agentRuns.modelProvider,
   modelRuntimeProvider: agentRuns.modelRuntimeProvider,

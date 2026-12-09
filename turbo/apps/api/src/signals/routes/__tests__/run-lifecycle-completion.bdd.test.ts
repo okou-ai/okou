@@ -1087,9 +1087,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           failureReason: "unknown",
           framework: "claude-code",
           triggerSource: "web",
-          runnerHostname: expect.any(String),
-          runnerId: expect.any(String),
-          runnerHeartbeatGeneration: 1,
+          runnerHostname: setup.registeredRunner.hostname,
+          runnerId: setup.registeredRunner.runnerId,
+          runnerHeartbeatGeneration: setup.registeredRunner.heartbeatGeneration,
           sandboxStartupPath: null,
           startedAt: expect.any(String),
         },
@@ -1238,6 +1238,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       );
       expect(repeatCancel.status).toBe(200);
       expect(repeatCancel.body.status).toBe("cancelled");
+      expect(ingest.context(launched.runId)).toContainEqual(
+        expect.objectContaining({
+          recordType: "run-dispatch",
+          promptPreview: "Long task to cancel",
+        }),
+      );
       await expect(ingest.completions(launched.runId)).resolves.toMatchObject([
         {
           status: "cancelled",
@@ -1247,9 +1253,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           framework: "claude-code",
           triggerSource: "web",
           selectedModel: CLAUDE_MODEL,
-          runnerHostname: expect.any(String),
-          runnerId: expect.any(String),
-          runnerHeartbeatGeneration: 1,
+          runnerHostname: setup.registeredRunner.hostname,
+          runnerId: setup.registeredRunner.runnerId,
+          runnerHeartbeatGeneration: setup.registeredRunner.heartbeatGeneration,
           sandboxStartupPath: null,
           startedAt: expect.any(String),
         },
@@ -1305,9 +1311,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           framework: "claude-code",
           triggerSource: "web",
           selectedModel: CLAUDE_MODEL,
-          runnerHostname: expect.any(String),
-          runnerId: expect.any(String),
-          runnerHeartbeatGeneration: 1,
+          runnerHostname: setup.registeredRunner.hostname,
+          runnerId: setup.registeredRunner.runnerId,
+          runnerHeartbeatGeneration: setup.registeredRunner.heartbeatGeneration,
           sandboxStartupPath: null,
           startedAt: expect.any(String),
         },
@@ -1580,9 +1586,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           modelRuntimeProvider: "claude-code-oauth-token",
           modelRuntimeModel: CLAUDE_MODEL,
           selectedModel: CLAUDE_MODEL,
-          runnerHostname: expect.any(String),
-          runnerId: expect.any(String),
-          runnerHeartbeatGeneration: 1,
+          runnerHostname: setup.registeredRunner.hostname,
+          runnerId: setup.registeredRunner.runnerId,
+          runnerHeartbeatGeneration: setup.registeredRunner.heartbeatGeneration,
           sandboxStartupPath: "home",
           sessionId: completionBody.completion.cliAgentSessionId,
           startedAt: expect.any(String),
