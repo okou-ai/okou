@@ -174,4 +174,17 @@
     <string name="settings_feature_switches_beta">Beta</string>
     <string name="settings_feature_switches_alpha">Alpha</string>
     <string name="settings_feature_switches_internal">Internal</string>
+    <string name="settings_about">About</string>
+    <string name="settings_open_source_licenses">Open source licenses</string>
+    <string name="settings_licenses_search">Search licenses</string>
+    <string name="settings_licenses_empty">No matching licenses</string>
+    <string name="settings_licenses_unavailable">Couldn’t read the bundled licenses.</string>
+    <string name="settings_license_name">License</string>
+    <string name="settings_license_copyright">Copyright</string>
+    <string name="settings_license_artifacts">Artifacts</string>
+    <string name="settings_license_source">Source</string>
+    <string name="settings_license_website">Project website</string>
+    <string name="settings_license_notices">Notices</string>
+    <string name="settings_license_text">License text</string>
+    <string name="settings_license_version" translatable="false">%1$s · %2$s</string>
 </resources>

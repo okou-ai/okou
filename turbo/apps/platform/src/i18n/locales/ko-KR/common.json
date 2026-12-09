@@ -2884,6 +2884,7 @@
         "fromSender": "보낸 사람: {{sender}}",
         "moreEmails_other": "외 {{count}}통",
         "noDrafts": "남은 임시보관 메일이 없습니다",
+        "queuedCount_other": "대기 중 {{count}}통",
         "review": "일괄 이메일 검토",
         "selectEmail": "{{subject}} 선택",
         "selectReady": "발송 가능한 이메일 모두 선택",
@@ -2923,6 +2924,9 @@
         "openEmail": "이메일 열기: {{subject}}",
         "result": "{{succeeded}}개 완료 · {{failed}}개 실패",
         "resultAwaiting": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{awaitingConfirmation}} 전송 확인 대기 중",
+        "resultQueued": "{{succeeded}}통 전송됨 · {{queued}}통 대기 중",
+        "resultQueuedFailed": "{{succeeded}}통 전송됨 · {{queued}}통 대기 중 · {{failed}}통 실패",
+        "resultQueuedOnly": "{{queued}}통 대기 중",
         "resultStopped": "{{succeeded}}개 완료 · {{remaining}}개 미전송",
         "resultStoppedAwaiting": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{awaitingConfirmation}} 전송 확인 대기 중 · {{remaining}}개 미전송",
         "resultStoppedFailed": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{remaining}}개 미전송",
@@ -2942,6 +2946,7 @@
       "noSubjectPlain": "제목 없음",
       "openEmail": "{{status}} 이메일 열기: {{subject}}",
       "openInProvider": "{{provider}}에서 열기",
+      "queuedDescription": "발송 대기열에 추가되었습니다. 전송되면 상태가 자동으로 업데이트됩니다.",
       "recipientsLine": "받는 사람: {{recipients}}",
       "reconnectDescription": "이 이메일에 대한 접근 권한이 없습니다. 계속하려면 {{provider}}을 다시 연결하세요.",
       "reconnecting": "다시 연결 중...",
@@ -2953,6 +2958,7 @@
       "status": {
         "deleted": "삭제됨",
         "draft": "초안",
+        "queued": "대기 중",
         "sending": "보내는 중",
         "sent": "전송됨"
       },
@@ -6342,6 +6348,8 @@
         "usage": {
           "balanceDescription": "팀이 사용할 수 있는 잔액입니다.",
           "balanceTitle": "크레딧 잔액",
+          "usageDashboardDescription": "구독 토큰 사용량 및 스레드별 크레딧 내역입니다.",
+          "usageDashboardTitle": "사용량",
           "usageDescription": "스레드별로 그룹화된 크레딧 사용량입니다.",
           "usageTitle": "크레딧 사용량"
         }
@@ -7210,6 +7218,19 @@
       "unavailableThread": "사용할 수 없는 스레드",
       "untitled": "(제목 없음)"
     },
+    "subscriptionTokens": {
+      "breakdownShort": "입력 {{input}} · 출력 {{output}} · 캐시 {{cache}}",
+      "emptyBillingPeriod": "구독 토큰 사용량에 활성화된 결제 주기가 없습니다.",
+      "emptyRange": "이 기간에는 구독 토큰 사용량이 없습니다.",
+      "granularityDaily": "일별",
+      "granularityHourly": "시간별",
+      "loadError": "구독 토큰 사용량을 불러오지 못했습니다.",
+      "noBucketUsage": "이 구간에는 사용량이 없습니다.",
+      "periodMeta": "{{granularity}} · 요청 {{requests}}회",
+      "title": "구독 토큰 사용량",
+      "tokenCount": "{{value}} 토큰",
+      "tokensUnit": "토큰"
+    },
     "units": {
       "credit_one": "{{value}} 크레딧",
       "credit_other": "{{value}} 크레딧",
@@ -7860,6 +7881,16 @@
       "noWorkflows": "아직 워크플로가 없습니다. 계속하려면 채팅에서 만드세요."
     },
     "detail": {
+      "access": {
+        "editorHelp": "멤버가 내용과 파일을 수정할 수 있음",
+        "help": "이 워크플로를 사용하고 편집할 수 있는 사용자를 선택하세요.",
+        "label": "접근 권한",
+        "onlyMeHelp": "나만 접근할 수 있음",
+        "ownerHelp": "나만 접근 권한을 변경하거나 이 워크플로를 삭제할 수 있습니다.",
+        "sharedHelp": "소유자만 접근 권한을 변경하거나 이 워크플로를 삭제할 수 있습니다.",
+        "viewerHelp": "멤버가 사용하고 복사할 수 있음",
+        "workspaceRole": "워크스페이스 · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}} 및 모든 연결된 자동화가 삭제됩니다.",
         "dangerDescription": "이 워크플로와 자동화를 삭제합니다. 이 작업은 되돌릴 수 없습니다.",

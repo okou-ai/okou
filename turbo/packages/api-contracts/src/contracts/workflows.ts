@@ -1640,7 +1640,50 @@ export const workflowsDetailContract = c.router({
 });
 
 /** Visibility transitions. */
+export const workflowAccessSchema = object({
+  visibility: zEnum(["private", "organization"]),
+  organizationRole: zEnum(["viewer", "editor"]),
+  canEdit: boolean(),
+  canManage: boolean(),
+});
+export type WorkflowAccess = zInfer<typeof workflowAccessSchema>;
+
+export const workflowAccessUpdateSchema = workflowAccessSchema.pick({
+  visibility: true,
+  organizationRole: true,
+});
+export type WorkflowAccessUpdate = zInfer<typeof workflowAccessUpdateSchema>;
+
 export const workflowVisibilityContract = c.router({
+  getAccess: {
+    method: "GET",
+    path: "/api/workflows/:workflowId/access",
+    headers: authHeadersSchema,
+    pathParams: workflowIdParams,
+    responses: {
+      200: workflowAccessSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Read workflow sharing and content edit permissions",
+  },
+  updateAccess: {
+    method: "PATCH",
+    path: "/api/workflows/:workflowId/access",
+    headers: authHeadersSchema,
+    pathParams: workflowIdParams,
+    body: workflowAccessUpdateSchema,
+    responses: {
+      200: workflowAccessSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+      409: apiErrorSchema,
+    },
+    summary: "Workflow owner changes workspace sharing and editor access",
+  },
   publish: {
     method: "POST",
     path: "/api/workflows/:workflowId/publish",

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.34.1](https://github.com/okou-ai/okou/compare/runner-remote-v0.34.0...runner-remote-v0.34.1) (2026-12-09)
+
+## [0.34.0](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.66...runner-remote-v0.34.0) (2026-12-09)
+
+
+### Features
+
+* **api:** add unified connector and remote device audit history ([#55299](https://github.com/okou-ai/okou/issues/55299)) ([2768b2d](https://github.com/okou-ai/okou/commit/2768b2dd6d154f94d29e76af6a95d9d2fa81e149))
+
 ## [0.33.66](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.65...runner-remote-v0.33.66) (2026-12-09)
 
 ## [0.33.65](https://github.com/okou-ai/okou/compare/runner-remote-v0.33.64...runner-remote-v0.33.65) (2026-12-09)

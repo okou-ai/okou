@@ -179,8 +179,12 @@ function billingAndMessagingEnvSchema() {
   return {
     AXIOM_TOKEN_SESSIONS: string().min(1),
     AXIOM_TOKEN_TELEMETRY: string().min(1),
+    AXIOM_USAGE_QUERY_TOKEN: string().min(1).optional(),
     AXIOM_DATASET_SUFFIX: zEnum(["dev", "prod"]),
     STRIPE_SECRET_KEY: string().min(1),
+    OKOU_REWARD_CATALOG_PRODUCT_ID: string()
+      .regex(/^prod_[A-Za-z0-9_]+$/)
+      .optional(),
     OKOU_TASK_INVOICE_OFFERS_ONLY: zEnum([
       "true",
       "false",

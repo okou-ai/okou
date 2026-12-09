@@ -77,19 +77,14 @@ export function createWebThreadPrompt(
     if (!message) {
       throw new Error("Queued input event is missing userMessage");
     }
-    const [
-      framework,
-      featureSwitchContext,
-      projectContext,
-      artifactPrompt,
-      workspaceMentionPrompt,
-    ] = await Promise.all([
-      get(framework$),
-      get(featureSwitches$),
-      get(projectContext$),
-      get(artifactPrompt$),
-      get(workspaceMentionPrompt$),
-    ]);
+    const [framework, featureSwitchContext, projectContext, artifactPrompt] =
+      await Promise.all([
+        get(framework$),
+        get(featureSwitches$),
+        get(projectContext$),
+        get(artifactPrompt$),
+      ]);
+    const workspaceMentionPrompt = await get(workspaceMentionPrompt$);
     const triggerSource =
       pickedEvent.contextType === "agent_run" ? "agent" : "web";
     const projection = projectUserMessage(message);

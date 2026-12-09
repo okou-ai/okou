@@ -14,6 +14,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub const VERSION: u16 = 1;
 pub const VSOCK_PORT: u32 = 52001;
+/// Dedicated Guest-to-Runner byte stream for the Browser CDP proxy.
+pub const BROWSER_CDP_VSOCK_PORT: u32 = 52002;
 pub const HOST_CID: u32 = 2;
 pub const MAX_METHOD_BYTES: usize = 64;
 pub const MAX_REQUEST_BYTES: usize = 400 * 1024;

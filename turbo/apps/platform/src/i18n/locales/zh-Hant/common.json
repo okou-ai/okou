@@ -2884,6 +2884,7 @@
         "fromSender": "寄件人：{{sender}}",
         "moreEmails_other": "還有 {{count}} 封",
         "noDrafts": "沒有剩餘草稿",
+        "queuedCount_other": "排隊中 {{count}} 封",
         "review": "檢視批次郵件",
         "selectEmail": "選取 {{subject}}",
         "selectReady": "選取所有可傳送郵件",
@@ -2923,6 +2924,9 @@
         "openEmail": "開啟郵件：{{subject}}",
         "result": "{{succeeded}} 封已完成 · {{failed}} 封失敗",
         "resultAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · {{awaitingConfirmation}} 等待傳送確認",
+        "resultQueued": "已傳送 {{succeeded}} 封 · {{queued}} 封排隊中",
+        "resultQueuedFailed": "已傳送 {{succeeded}} 封 · {{queued}} 封排隊中 · {{failed}} 封失敗",
+        "resultQueuedOnly": "{{queued}} 封排隊中",
         "resultStopped": "{{succeeded}} 封已完成 · 剩餘 {{remaining}} 封未傳送",
         "resultStoppedAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · {{awaitingConfirmation}} 等待傳送確認 · 剩餘 {{remaining}} 封未傳送",
         "resultStoppedFailed": "{{succeeded}} 封已完成 · {{failed}} 封失敗 · 剩餘 {{remaining}} 封未傳送",
@@ -2942,6 +2946,7 @@
       "noSubjectPlain": "無主題",
       "openEmail": "開啟{{status}}郵件：{{subject}}",
       "openInProvider": "在 {{provider}} 中開啟",
+      "queuedDescription": "已加入傳送佇列，稍後會自動傳送並更新狀態。",
       "recipientsLine": "發給{{recipients}}",
       "reconnectDescription": "你已沒有訪問這封郵件的權限。重新連線 {{provider}} 後可繼續。",
       "reconnecting": "正在重新連線…",
@@ -2953,6 +2958,7 @@
       "status": {
         "deleted": "已刪除",
         "draft": "草稿",
+        "queued": "排隊中",
         "sending": "傳送中",
         "sent": "已傳送"
       },
@@ -6342,6 +6348,8 @@
         "usage": {
           "balanceDescription": "團隊還剩多少可用額度。",
           "balanceTitle": "積分餘額",
+          "usageDashboardDescription": "你的訂閱 Token 用量與對話點數消耗記錄。",
+          "usageDashboardTitle": "用量",
           "usageDescription": "按會話統計的積分用量。",
           "usageTitle": "積分用量"
         }
@@ -7210,6 +7218,19 @@
       "unavailableThread": "會話不可用",
       "untitled": "（未命名）"
     },
+    "subscriptionTokens": {
+      "breakdownShort": "輸入 {{input}} · 輸出 {{output}} · 快取 {{cache}}",
+      "emptyBillingPeriod": "目前沒有生效的訂閱帳單週期。",
+      "emptyRange": "此時間範圍內沒有訂閱 Token 消耗。",
+      "granularityDaily": "按天",
+      "granularityHourly": "按小時",
+      "loadError": "無法載入訂閱 Token 用量。",
+      "noBucketUsage": "此時段無消耗。",
+      "periodMeta": "{{granularity}} · {{requests}} 次請求",
+      "title": "訂閱 Token 用量",
+      "tokenCount": "{{value}} tokens",
+      "tokensUnit": "tokens"
+    },
     "units": {
       "credit_one": "{{value}}積分",
       "credit_other": "{{value}}積分",
@@ -7860,6 +7881,16 @@
       "noWorkflows": "還沒有工作流。在對話中建立一個即可繼續。"
     },
     "detail": {
+      "access": {
+        "editorHelp": "成員可以修改內容和檔案",
+        "help": "選擇誰可以使用和編輯此工作流程。",
+        "label": "存取權限",
+        "onlyMeHelp": "僅你可以存取",
+        "ownerHelp": "只有你可以變更存取權限或刪除此工作流程。",
+        "sharedHelp": "只有擁有者可以變更存取權限或刪除此工作流程。",
+        "viewerHelp": "成員可以使用和複製",
+        "workspaceRole": "工作區 · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}}及其綁定的所有自動化都會被刪除。",
         "dangerDescription": "刪除這個工作流及其自動化。此操作無法撤銷。",

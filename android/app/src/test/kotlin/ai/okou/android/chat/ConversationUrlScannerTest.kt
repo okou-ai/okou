@@ -233,19 +233,26 @@ class ConversationUrlScannerTest {
             "https://login.link.com/auth?scope=userinfo%3Aread+payment_methods.agentic&state=sig_abc_123_"
         assertEquals(multiScopeWallet, destination("$multiScopeWallet."))
 
-        val batchWithPunctuatedTitle = "/mail/drafts/batch?ids=$actionId&title=Q4+Update."
-        assertEquals(batchWithPunctuatedTitle, destination(batchWithPunctuatedTitle))
-        val batchWithStarTitle = "https://app.okou.ai/mail/drafts/batch?ids=$actionId&title=Hot*"
-        assertEquals(batchWithStarTitle, destination(batchWithStarTitle))
-        val batchWithoutTitlePeriod = "/mail/drafts/batch?ids=$actionId."
-        assertEquals("/mail/drafts/batch?ids=$actionId", destination(batchWithoutTitlePeriod))
-        assertFalse(
-            isMailDraftBatchUrl(
-                "/mail/drafts/batch?ids=${List(21) { actionId }.joinToString(",")}",
-            ),
+        val storedBatch = "/mail/drafts/batch?batch=$actionId"
+        assertEquals(storedBatch, destination("$storedBatch."))
+        assertEquals(storedBatch, destination("$storedBatch）"))
+    }
+
+    @Test
+    fun mailReviewUsesTrustedStoredBatchIdsAndSingleDraftPaths() {
+        val shortLink = "/mail/drafts/batch?batch=$actionId"
+        assertEquals(MailReviewLink.Batch(actionId), mailReviewLink(shortLink, true))
+        assertNull(mailReviewLink(shortLink, false))
+        assertNull(mailReviewLink("$shortLink&batch=$actionId", true))
+        assertNull(mailReviewLink("$shortLink&title=Other", true))
+        assertNull(mailReviewLink("$shortLink#frag", true))
+        assertNull(mailReviewLink("/mail/drafts/batch?batch=not-a-uuid", true))
+        assertNull(mailReviewLink("https://example.com$shortLink", true))
+        assertNull(mailReviewLink("https://example.com/mail/drafts/$actionId", true))
+        assertEquals(
+            MailReviewLink.Single(actionId),
+            mailReviewLink("/mail/drafts/$actionId/", false),
         )
-        assertFalse(isMailDraftBatchUrl("/mail/drafts/batch?ids=$actionId&title=+++"))
-        assertFalse(isMailDraftBatchUrl("/mail/drafts/batch?ids=$actionId#frag"))
     }
 
     @Test

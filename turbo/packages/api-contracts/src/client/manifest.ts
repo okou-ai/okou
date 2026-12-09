@@ -266,6 +266,7 @@ export const clientDescriptorManifest = [
       "cronMonitorChatEventQueueContract",
       "cronProactiveContract",
       "cronProcessBackgroundJobsContract",
+      "cronProcessGmailSendQueueContract",
       "cronProcessMarketingRewardJobsContract",
       "cronProcessUsageEventsContract",
       "cronProcessUserExportsContract",
@@ -821,6 +822,10 @@ export const clientDescriptorManifest = [
   {
     module: "usage-record",
     contracts: ["usageRecordContract"],
+  },
+  {
+    module: "usage-subscription-tokens",
+    contracts: ["usageSubscriptionTokensContract"],
   },
   {
     module: "usage",

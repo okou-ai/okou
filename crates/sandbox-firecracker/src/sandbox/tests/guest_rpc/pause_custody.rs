@@ -44,6 +44,9 @@ async fn cancelled_physical_pause_rejoins_before_terminal_readiness() {
             std::os::unix::fs::symlink(api.socket_path(), &backend).unwrap();
             let old_control = sandbox.guest_operation_start_gate();
             let old_rpc = sandbox.guest_rpc("run-a").unwrap();
+            let browser_path = sandbox.sock_paths.browser_cdp();
+            let old_browser = sandbox.browser_cdp("run-a").unwrap();
+            let browser_acceptor = old_browser.arm().unwrap();
             let front = dir.path().join("pause-response.sock");
             let (mut request, mut response, mut producer) = gate_request_with_response_control(
                 tokio::net::UnixListener::bind(&front).unwrap(),
@@ -116,6 +119,8 @@ async fn cancelled_physical_pause_rejoins_before_terminal_readiness() {
             assert!(sandbox.unpark().await.is_err());
             assert!(old_control.begin_control_operation().await.is_err());
             assert!(old_rpc.accept().await.is_err());
+            assert!(sandbox.browser_cdp("run-a").is_none());
+            assert!(old_browser.arm().is_err());
             assert!(sandbox.bind_run_control("other-run").is_err());
             assert!(
                 sandbox
@@ -183,6 +188,9 @@ async fn cancelled_physical_pause_rejoins_before_terminal_readiness() {
             assert!(sandbox.park_fence.is_none());
             assert!(sandbox.park_attempt.is_none());
             assert!(sandbox.guest_rpc("run-a").is_none());
+            assert!(sandbox.browser_cdp("run-a").is_none());
+            assert!(!browser_path.exists());
+            assert!(browser_acceptor.accept().await.is_err());
             assert!(matches!(
                 sandbox.park_coordinator.state(),
                 CoordinatorState::Dirty { .. }

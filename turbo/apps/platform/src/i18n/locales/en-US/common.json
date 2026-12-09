@@ -2897,6 +2897,8 @@
         "moreEmails_one": "+{{count}} more",
         "moreEmails_other": "+{{count}} more",
         "noDrafts": "No drafts left",
+        "queuedCount_one": "{{count}} queued",
+        "queuedCount_other": "{{count}} queued",
         "review": "Review batch emails",
         "selectEmail": "Select {{subject}}",
         "selectReady": "Select all ready emails",
@@ -2939,6 +2941,9 @@
         "openEmail": "Open email: {{subject}}",
         "result": "{{succeeded}} completed · {{failed}} failed",
         "resultAwaiting": "{{succeeded}} completed · {{awaitingConfirmation}} awaiting confirmation · {{failed}} failed",
+        "resultQueued": "{{succeeded}} sent · {{queued}} queued",
+        "resultQueuedFailed": "{{succeeded}} sent · {{queued}} queued · {{failed}} failed",
+        "resultQueuedOnly": "{{queued}} queued",
         "resultStopped": "{{succeeded}} completed · {{remaining}} not sent",
         "resultStoppedAwaiting": "{{succeeded}} completed · {{awaitingConfirmation}} awaiting confirmation · {{failed}} failed · {{remaining}} not sent",
         "resultStoppedFailed": "{{succeeded}} completed · {{failed}} failed · {{remaining}} not sent",
@@ -2958,6 +2963,7 @@
       "noSubjectPlain": "No subject",
       "openEmail": "Open {{status}} email: {{subject}}",
       "openInProvider": "Open in {{provider}}",
+      "queuedDescription": "Queued to send shortly. Status updates automatically once sent.",
       "recipientsLine": "to {{recipients}}",
       "reconnectDescription": "You no longer have permission to access this email. Reconnect {{provider}} to continue.",
       "reconnecting": "Reconnecting…",
@@ -2969,6 +2975,7 @@
       "status": {
         "deleted": "Deleted",
         "draft": "Draft",
+        "queued": "Queued",
         "sending": "Sending",
         "sent": "Sent"
       },
@@ -6369,6 +6376,8 @@
         "usage": {
           "balanceDescription": "What your team has left to spend.",
           "balanceTitle": "Credit balance",
+          "usageDashboardDescription": "Your subscription token usage and thread credit history.",
+          "usageDashboardTitle": "Usage",
           "usageDescription": "Your credit usage, grouped by thread.",
           "usageTitle": "Credit usage"
         }
@@ -7240,6 +7249,19 @@
       "unavailableThread": "Unavailable thread",
       "untitled": "(untitled)"
     },
+    "subscriptionTokens": {
+      "breakdownShort": "In {{input}} · Out {{output}} · Cache {{cache}}",
+      "emptyBillingPeriod": "No active billing period for subscription token usage.",
+      "emptyRange": "No subscription token usage in this time range.",
+      "granularityDaily": "Daily",
+      "granularityHourly": "Hourly",
+      "loadError": "Could not load subscription token usage.",
+      "noBucketUsage": "No usage in this interval.",
+      "periodMeta": "{{granularity}} · {{requests}} requests",
+      "title": "Subscription token usage",
+      "tokenCount": "{{value}} tokens",
+      "tokensUnit": "tokens"
+    },
     "units": {
       "credit_one": "{{value}} credit",
       "credit_other": "{{value}} credits",
@@ -7891,6 +7913,16 @@
       "noWorkflows": "No workflows yet. Create one in chat to continue."
     },
     "detail": {
+      "access": {
+        "editorHelp": "Members can update content and files",
+        "help": "Choose who can use and edit this workflow.",
+        "label": "Access",
+        "onlyMeHelp": "Only you can access",
+        "ownerHelp": "Only you can change access or delete this workflow.",
+        "sharedHelp": "Only the owner can change access or delete this workflow.",
+        "viewerHelp": "Members can use and copy",
+        "workspaceRole": "Workspace · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}} and all bound automations will be deleted.",
         "dangerDescription": "Delete this workflow and its automations. This action cannot be undone.",

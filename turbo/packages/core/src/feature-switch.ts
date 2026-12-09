@@ -49,10 +49,21 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.WorkflowSharingRoles]: {
+    maintainer: "yuma@okou.ai",
+    description: "Let workflow owners share with workspace viewers or editors.",
+    enabled: false,
+  },
   [FeatureSwitchKey.AuditEvents]: {
     maintainer: "yuma@okou.ai",
     description:
       "Review your connector and remote device audit history in the current workspace.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.OkouAdminConnector]: {
+    maintainer: "yuma@okou.ai",
+    description: "Connect the Okou organization administration MCP server.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -166,6 +177,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Rate assistant responses and save optional feedback in your chats.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ChatFollowupV2]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Use tail-preserving context extraction, structured turn signals, explicit none suppression, and JSON-schema output for chat follow-up suggestions.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -389,6 +407,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Try the official Google Drive file picker without importing files.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.UsageSubscriptionTokens]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Rename Credit usage to Usage and show personal subscription token usage charts.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

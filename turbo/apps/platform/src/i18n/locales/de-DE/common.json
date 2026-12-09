@@ -2897,6 +2897,8 @@
         "moreEmails_one": "+{{count}} weitere",
         "moreEmails_other": "+{{count}} weitere",
         "noDrafts": "Keine Entwürfe mehr",
+        "queuedCount_one": "{{count}} in Warteschlange",
+        "queuedCount_other": "{{count}} in Warteschlange",
         "review": "E-Mail-Stapel prüfen",
         "selectEmail": "{{subject}} auswählen",
         "selectReady": "Alle sendebereiten E-Mails auswählen",
@@ -2939,6 +2941,9 @@
         "openEmail": "E-Mail öffnen: {{subject}}",
         "result": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen",
         "resultAwaiting": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen · {{awaitingConfirmation}} Sendebestätigung ausstehend",
+        "resultQueued": "{{succeeded}} gesendet · {{queued}} in Warteschlange",
+        "resultQueuedFailed": "{{succeeded}} gesendet · {{queued}} in Warteschlange · {{failed}} fehlgeschlagen",
+        "resultQueuedOnly": "{{queued}} in Warteschlange",
         "resultStopped": "{{succeeded}} abgeschlossen · {{remaining}} nicht gesendet",
         "resultStoppedAwaiting": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen · {{awaitingConfirmation}} Sendebestätigung ausstehend · {{remaining}} nicht gesendet",
         "resultStoppedFailed": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen · {{remaining}} nicht gesendet",
@@ -2958,6 +2963,7 @@
       "noSubjectPlain": "Kein Betreff",
       "openEmail": "E-Mail ({{status}}) öffnen: {{subject}}",
       "openInProvider": "In {{provider}} öffnen",
+      "queuedDescription": "In der Versandwarteschlange. Der Status wird nach dem Versand automatisch aktualisiert.",
       "recipientsLine": "an {{recipients}}",
       "reconnectDescription": "Sie haben keine Berechtigung mehr, auf diese E-Mail zuzugreifen. Verbinden Sie {{provider}} erneut, um fortzufahren.",
       "reconnecting": "Wieder verbinden…",
@@ -2969,6 +2975,7 @@
       "status": {
         "deleted": "Gelöscht",
         "draft": "Entwurf",
+        "queued": "In Warteschlange",
         "sending": "Wird gesendet",
         "sent": "Gesendet"
       },
@@ -6371,6 +6378,8 @@
         "usage": {
           "balanceDescription": "Was deinem Team noch zum Ausgeben bleibt.",
           "balanceTitle": "Credit-Guthaben",
+          "usageDashboardDescription": "Dein Abo-Token-Verbrauch und dein Thread-Guthabenverlauf.",
+          "usageDashboardTitle": "Nutzung",
           "usageDescription": "Ihre Credit-Nutzung, nach Thread gruppiert.",
           "usageTitle": "Credit-Nutzung"
         }
@@ -7242,6 +7251,19 @@
       "unavailableThread": "Nicht verfügbarer Thread",
       "untitled": "(ohne Titel)"
     },
+    "subscriptionTokens": {
+      "breakdownShort": "Ein {{input}} · Aus {{output}} · Cache {{cache}}",
+      "emptyBillingPeriod": "Kein aktiver Abrechnungszeitraum für den Abo-Token-Verbrauch.",
+      "emptyRange": "Kein Abo-Token-Verbrauch in diesem Zeitraum.",
+      "granularityDaily": "Täglich",
+      "granularityHourly": "Stündlich",
+      "loadError": "Abo-Token-Verbrauch konnte nicht geladen werden.",
+      "noBucketUsage": "Keine Nutzung in diesem Intervall.",
+      "periodMeta": "{{granularity}} · {{requests}} Anfragen",
+      "title": "Abo-Token-Verbrauch",
+      "tokenCount": "{{value}} Tokens",
+      "tokensUnit": "Tokens"
+    },
     "units": {
       "credit_one": "{{value}} Credit",
       "credit_other": "{{value}} Credits",
@@ -7893,6 +7915,16 @@
       "noWorkflows": "Noch keine Workflows. Erstellen Sie eine im Chat, um fortzufahren."
     },
     "detail": {
+      "access": {
+        "editorHelp": "Mitglieder können Inhalte und Dateien bearbeiten",
+        "help": "Wähle, wer diesen Workflow verwenden und bearbeiten darf.",
+        "label": "Zugriff",
+        "onlyMeHelp": "Nur du hast Zugriff",
+        "ownerHelp": "Nur du kannst den Zugriff ändern oder diesen Workflow löschen.",
+        "sharedHelp": "Nur der Eigentümer kann den Zugriff ändern oder diesen Workflow löschen.",
+        "viewerHelp": "Mitglieder können verwenden und kopieren",
+        "workspaceRole": "Workspace · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}} und alle gebundenen Automatisierungen werden gelöscht.",
         "dangerDescription": "Löschen Sie diesen Workflow und seine Automatisierungen. Diese Aktion kann nicht rückgängig gemacht werden.",

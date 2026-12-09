@@ -2,7 +2,6 @@ import {
   mailContract,
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
-import { MAIL_RATE_LIMITED_CODE } from "@okouai/api-contracts/validators/mail";
 import { sessionOutputChannelName } from "@okouai/api-contracts/validators/realtime";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -461,44 +460,40 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends up
       batchGmailDraft(7, { status: "sent", sentAt: MAIL_BATCH_TIMESTAMP }),
     ],
   ]);
-  const started = new Map(
-    ids.map((id) => {
-      return [id, context.mocks.deferred<void>()] as const;
-    }),
-  );
-  const releases = new Map(
-    ids.map((id) => {
-      return [id, context.mocks.deferred<void>()] as const;
-    }),
-  );
-  let inFlight = 0;
-  let peakInFlight = 0;
-  context.mocks.api(mailContract.sendDraft, async ({ params, respond }) => {
-    const id = params.mailDraftId;
-    mailbox.sends.push(id);
-    inFlight += 1;
-    peakInFlight = Math.max(peakInFlight, inFlight);
-    started.get(id)?.resolve();
-    try {
-      await releases.get(id)?.promise;
-    } finally {
-      inFlight -= 1;
-    }
-    const draft = mailbox.drafts.get(id);
-    if (!draft) {
-      throw new Error("Expected a selected draft");
-    }
-    const sent: MailDraft = {
-      ...draft,
-      status: "sent",
-      sentAt: MAIL_BATCH_TIMESTAMP,
-    };
-    mailbox.drafts.set(id, sent);
-    return respond(200, mailResponse(id, sent));
+  const batchStarted = context.mocks.deferred<void>();
+  const releaseBatch = context.mocks.deferred<void>();
+  const recordedBatchRequests: string[][] = [];
+  context.mocks.api(mailContract.sendDrafts, async ({ body, respond }) => {
+    recordedBatchRequests.push([...body.mailDraftIds]);
+    mailbox.sends.push(...body.mailDraftIds);
+    batchStarted.resolve();
+    await releaseBatch.promise;
+    const results = body.mailDraftIds.map((id, index) => {
+      const draft = mailbox.drafts.get(id);
+      if (!draft) {
+        throw new Error("Expected a selected draft");
+      }
+      if (index === 0) {
+        const sent: MailDraft = {
+          ...draft,
+          status: "sent",
+          sentAt: MAIL_BATCH_TIMESTAMP,
+        };
+        mailbox.drafts.set(id, sent);
+        return { mailDraftId: id, outcome: "sent" as const, mailDraft: sent };
+      }
+      const queued: MailDraft = {
+        ...draft,
+        status: "queued",
+      };
+      mailbox.drafts.set(id, queued);
+      return { mailDraftId: id, outcome: "queued" as const };
+    });
+    return respond(200, { results });
   });
   installCapabilityChat({
     events: completedConversation(
-      batchMailUrl(context, [...ids, sentId], "Parallel review"),
+      batchMailUrl(context, [...ids, sentId], "Server batch review"),
     ),
   });
   await setupPage({
@@ -518,10 +513,7 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends up
   expect(mailbox.sends).toStrictEqual([]);
   try {
     click(await findMailButton("Send", dialog));
-    await Promise.all([
-      started.get(ids[0])!.promise,
-      started.get(ids[1])!.promise,
-    ]);
+    await batchStarted.promise;
     await waitFor(() => {
       expect(dialog).not.toBeInTheDocument();
     });
@@ -536,63 +528,66 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends up
         name: "Select Proposal 4",
       }),
     ).toHaveAttribute("aria-disabled", "true");
-    expect(mailbox.sends).toStrictEqual([ids[0], ids[1]]);
-    expect(peakInFlight).toBe(2);
+    expect(recordedBatchRequests).toStrictEqual([[...ids]]);
 
-    // A provider event during an in-flight POST must not start a duplicate write.
-    mailbox.drafts.set(
-      ids[0],
-      batchOutlookDraft(1, { status: "sent", sentAt: MAIL_BATCH_TIMESTAMP }),
-    );
+    // A provider event during an in-flight batch POST must not start a duplicate write.
     context.mocks.ably.triggerOnChannel(
       `user-org:${MAIL_BATCH_OWNER_ID}:${MAIL_BATCH_STAFF_ORG_ID}`,
       `mailDraftChanged:${ids[0]}`,
     );
-    expect(mailbox.sends).toStrictEqual([ids[0], ids[1]]);
+    expect(recordedBatchRequests).toHaveLength(1);
 
-    // Releasing draft 2 while draft 1 is still blocked immediately backfills draft 3.
-    releases.get(ids[1])!.resolve();
-    await started.get(ids[2])!.promise;
-    await findBatchStatus(panel, ids[1], "Sent");
-    expect(mailbox.sends).toStrictEqual([ids[0], ids[1], ids[2]]);
-    expect(peakInFlight).toBe(2);
+    releaseBatch.resolve();
+    await findBatchStatus(panel, ids[0], "Sent");
+    for (const id of ids.slice(1)) {
+      await findBatchStatus(panel, id, "Queued");
+    }
+    const resultFooter = panel.querySelector("footer");
+    expect(resultFooter).not.toBeNull();
+    expect(within(resultFooter!).getByRole("status")).toHaveTextContent(
+      "1 sent · 5 queued",
+    );
+
+    // Ably mailDraftChanged refreshes queued drafts from the API and updates them to Sent when delivered.
+    const readsBeforeAbly = mailbox.reads.length;
+    context.mocks.ably.triggerOnChannel(
+      `user-org:${MAIL_BATCH_OWNER_ID}:${MAIL_BATCH_STAFF_ORG_ID}`,
+      `mailDraftChanged:${ids[1]}`,
+    );
     await waitFor(() => {
-      expect(within(footer).getByRole("progressbar")).toHaveAttribute(
-        "aria-valuetext",
-        "Sending 1 of 6…",
-      );
+      expect(mailbox.reads.length).toBeGreaterThan(readsBeforeAbly);
     });
+    await findBatchStatus(panel, ids[1], "Queued");
 
-    for (const id of [ids[0], ids[2], ids[3], ids[4], ids[5]]) {
-      releases.get(id)!.resolve();
+    for (const id of ids.slice(1)) {
+      const current = mailbox.drafts.get(id)!;
+      mailbox.drafts.set(id, {
+        ...current,
+        status: "sent",
+        sentAt: MAIL_BATCH_TIMESTAMP,
+      });
+      context.mocks.ably.triggerOnChannel(
+        `user-org:${MAIL_BATCH_OWNER_ID}:${MAIL_BATCH_STAFF_ORG_ID}`,
+        `mailDraftChanged:${id}`,
+      );
     }
     for (const id of ids) {
       await findBatchStatus(panel, id, "Sent");
     }
-    expect(peakInFlight).toBe(2);
-    expect(new Set(mailbox.sends).size).toBe(6);
-    expect(mailbox.sends).toHaveLength(6);
+    expect(recordedBatchRequests).toHaveLength(1);
     expectSelectionBlocked(batchRow(panel, ids[0]), "Proposal 1");
     expectSelectionBlocked(batchRow(panel, ids[5]), "Proposal 6");
     click(await findMailButton("Drafts", panel));
     await within(panel).findByText("No drafts left");
     expect(mailButton("Expand all", panel)).toBeNull();
-    const resultFooter = panel.querySelector("footer");
-    expect(resultFooter).not.toBeNull();
-    expect(within(resultFooter!).getByRole("status")).toHaveTextContent(
-      "6 completed · 0 failed",
-    );
-    expect(queryAllByRoleFast("button", resultFooter!)).toHaveLength(0);
   } finally {
-    for (const release of releases.values()) {
-      if (!release.settled()) {
-        release.resolve();
-      }
+    if (!releaseBatch.settled()) {
+      releaseBatch.resolve();
     }
   }
 });
 
-test("A MAIL_RATE_LIMITED response stops further dispatches without reloading or locking remaining drafts", async () => {
+test("A rate_limited batch outcome keeps remaining drafts checked for retry without reloading", async () => {
   const ids = [
     batchMailId(1),
     batchMailId(2),
@@ -606,35 +601,42 @@ test("A MAIL_RATE_LIMITED response stops further dispatches without reloading or
       return [id, batchGmailDraft(index + 1)] as const;
     }),
   );
-  const firstStarted = context.mocks.deferred<void>();
-  const releaseFirst = context.mocks.deferred<void>();
-  const rateLimited = context.mocks.deferred<void>();
-  let rateLimitThird = true;
-  context.mocks.api(mailContract.sendDraft, async ({ params, respond }) => {
-    const id = params.mailDraftId;
-    mailbox.sends.push(id);
-    if (id === ids[0]) {
-      firstStarted.resolve();
-      await releaseFirst.promise;
-    } else if (id === ids[2] && rateLimitThird) {
-      // The second worker reaches draft 3 while draft 1 is still in flight.
-      rateLimitThird = false;
-      rateLimited.resolve();
-      return respond(400, {
-        error: {
-          code: MAIL_RATE_LIMITED_CODE,
-          message: "Gmail is temporarily rate-limiting email requests.",
-        },
+  let rateLimitFirstBatch = true;
+  context.mocks.api(mailContract.sendDrafts, ({ body, respond }) => {
+    mailbox.sends.push(...body.mailDraftIds);
+    if (rateLimitFirstBatch) {
+      rateLimitFirstBatch = false;
+      const results = body.mailDraftIds.map((id, index) => {
+        if (index < 2) {
+          const sent: MailDraft = {
+            ...mailbox.drafts.get(id)!,
+            status: "sent",
+            sentAt: MAIL_BATCH_TIMESTAMP,
+          };
+          mailbox.drafts.set(id, sent);
+          return { mailDraftId: id, outcome: "sent" as const, mailDraft: sent };
+        }
+        if (index === 2) {
+          return {
+            mailDraftId: id,
+            outcome: "rate_limited" as const,
+            message: "Gmail is temporarily rate-limiting email requests.",
+          };
+        }
+        return { mailDraftId: id, outcome: "not_started" as const };
       });
+      return respond(200, { results });
     }
-    const draft = mailbox.drafts.get(id)!;
-    const sent: MailDraft = {
-      ...draft,
-      status: "sent",
-      sentAt: MAIL_BATCH_TIMESTAMP,
-    };
-    mailbox.drafts.set(id, sent);
-    return respond(200, mailResponse(id, sent));
+    const results = body.mailDraftIds.map((id) => {
+      const sent: MailDraft = {
+        ...mailbox.drafts.get(id)!,
+        status: "sent",
+        sentAt: MAIL_BATCH_TIMESTAMP,
+      };
+      mailbox.drafts.set(id, sent);
+      return { mailDraftId: id, outcome: "sent" as const, mailDraft: sent };
+    });
+    return respond(200, { results });
   });
   installCapabilityChat({
     events: completedConversation(
@@ -654,58 +656,49 @@ test("A MAIL_RATE_LIMITED response stops further dispatches without reloading or
 
   click(await findBatchSendButton(panel, "Send 5 emails"));
   const dialog = await sendConfirmation(5);
-  try {
-    click(await findMailButton("Send", dialog));
-    await Promise.all([firstStarted.promise, rateLimited.promise]);
-    releaseFirst.resolve();
+  click(await findMailButton("Send", dialog));
 
-    const footer = panel.querySelector("footer")!;
-    await waitFor(() => {
-      expect(within(footer).getByRole("status")).toHaveTextContent(
-        "2 completed · 3 not sent",
-      );
-    });
-    // Drafts 4 and 5 were never dispatched; no reload GET storm fired after 429.
-    expect(mailbox.sends).toStrictEqual([ids[0], ids[1], ids[2]]);
-    expect(mailbox.reads).toHaveLength(readsBeforeSend);
+  const footer = panel.querySelector("footer")!;
+  await waitFor(() => {
+    expect(within(footer).getByRole("status")).toHaveTextContent(
+      "2 completed · 3 not sent",
+    );
+  });
+  expect(mailbox.reads).toHaveLength(readsBeforeSend);
 
-    // Draft 3 (429) and drafts 4–5 remain ready drafts, checked for explicit retry.
-    for (const [id, index] of [
-      [ids[2], 3],
-      [ids[3], 4],
-      [ids[4], 5],
-    ] as const) {
-      expect(within(batchRow(panel, id)).queryByRole("status")).toBeNull();
-      expect(
-        within(batchRow(panel, id)).getByRole("checkbox", {
-          name: `Select Proposal ${String(index)}`,
-        }),
-      ).toBeChecked();
-    }
-
-    // Explicit re-confirmation sends the remaining 3 drafts cleanly.
-    click(await findBatchSendButton(panel, "Send 3 emails"));
-    const retryDialog = await sendConfirmation(3);
-    click(await findMailButton("Send", retryDialog));
-    for (const id of [ids[2], ids[3], ids[4]]) {
-      await findBatchStatus(panel, id, "Sent");
-    }
-    expect(mailbox.sends).toStrictEqual([
-      ids[0],
-      ids[1],
-      ids[2],
-      ids[2],
-      ids[3],
-      ids[4],
-    ]);
-  } finally {
-    if (!releaseFirst.settled()) {
-      releaseFirst.resolve();
-    }
+  for (const [id, index] of [
+    [ids[2], 3],
+    [ids[3], 4],
+    [ids[4], 5],
+  ] as const) {
+    expect(within(batchRow(panel, id)).queryByRole("status")).toBeNull();
+    expect(
+      within(batchRow(panel, id)).getByRole("checkbox", {
+        name: `Select Proposal ${String(index)}`,
+      }),
+    ).toBeChecked();
   }
+
+  // Explicit re-confirmation sends the remaining 3 drafts cleanly.
+  click(await findBatchSendButton(panel, "Send 3 emails"));
+  const retryDialog = await sendConfirmation(3);
+  click(await findMailButton("Send", retryDialog));
+  for (const id of [ids[2], ids[3], ids[4]]) {
+    await findBatchStatus(panel, id, "Sent");
+  }
+  expect(mailbox.sends).toStrictEqual([
+    ids[0],
+    ids[1],
+    ids[2],
+    ids[3],
+    ids[4],
+    ids[2],
+    ids[3],
+    ids[4],
+  ]);
 });
 
-test("A bad-recipient 400 and an uncertain 503 stay isolated while sibling sends complete without auto-retry", async () => {
+test("A failed draft and an uncertain sending draft stay isolated while sibling sends complete without auto-retry", async () => {
   const ids = [
     batchMailId(1),
     batchMailId(2),
@@ -718,27 +711,38 @@ test("A bad-recipient 400 and an uncertain 503 stay isolated while sibling sends
       return [id, batchGmailDraft(index + 1)] as const;
     }),
   );
-  context.mocks.api(mailContract.sendDraft, ({ params, respond }) => {
-    const id = params.mailDraftId;
-    mailbox.sends.push(id);
-    if (id === ids[1]) {
-      return respond(400, {
-        error: { code: "BAD_REQUEST", message: "Invalid recipient" },
-      });
-    }
-    if (id === ids[2]) {
-      return respond(503, {
-        error: { code: "PROVIDER_UNAVAILABLE", message: "Upstream timeout" },
-      });
-    }
-    const draft = mailbox.drafts.get(id)!;
-    const sent: MailDraft = {
-      ...draft,
-      status: "sent",
-      sentAt: MAIL_BATCH_TIMESTAMP,
-    };
-    mailbox.drafts.set(id, sent);
-    return respond(200, mailResponse(id, sent));
+  context.mocks.api(mailContract.sendDrafts, ({ body, respond }) => {
+    const results = body.mailDraftIds.map((id) => {
+      mailbox.sends.push(id);
+      if (id === ids[1]) {
+        return {
+          mailDraftId: id,
+          outcome: "failed" as const,
+          message: "Invalid recipient",
+        };
+      }
+      if (id === ids[2]) {
+        const sending: MailDraft = {
+          ...mailbox.drafts.get(id)!,
+          status: "sending",
+        };
+        mailbox.drafts.set(id, sending);
+        return {
+          mailDraftId: id,
+          outcome: "sending" as const,
+          mailDraft: sending,
+        };
+      }
+      const draft = mailbox.drafts.get(id)!;
+      const sent: MailDraft = {
+        ...draft,
+        status: "sent",
+        sentAt: MAIL_BATCH_TIMESTAMP,
+      };
+      mailbox.drafts.set(id, sent);
+      return { mailDraftId: id, outcome: "sent" as const, mailDraft: sent };
+    });
+    return respond(200, { results });
   });
   installCapabilityChat({
     events: completedConversation(
@@ -772,7 +776,7 @@ test("A bad-recipient 400 and an uncertain 503 stay isolated while sibling sends
   expect(new Set(mailbox.sends).size).toBe(4);
 });
 
-test("A partial send keeps a 409 outcome unknown across close, reopen, and a read that still reports draft", async () => {
+test("A partial send keeps an uncertain sending outcome unknown across close, reopen, and a read that still reports draft", async () => {
   const first = batchMailId(1);
   const uncertain = batchMailId(2);
   const remaining = batchMailId(3);
@@ -781,25 +785,29 @@ test("A partial send keeps a 409 outcome unknown across close, reopen, and a rea
     [uncertain, batchOutlookDraft(2)],
     [remaining, batchGmailDraft(3)],
   ]);
-  context.mocks.api(mailContract.sendDraft, ({ params, respond }) => {
-    const id = params.mailDraftId;
-    mailbox.sends.push(id);
-    if (id === uncertain) {
-      return respond(409, {
-        error: { code: "CONFLICT", message: "Provider outcome not confirmed" },
-      });
-    }
-    const draft = mailbox.drafts.get(id);
-    if (!draft) {
-      throw new Error("Expected a batch member");
-    }
-    const sent: MailDraft = {
-      ...draft,
-      status: "sent",
-      sentAt: MAIL_BATCH_TIMESTAMP,
-    };
-    mailbox.drafts.set(id, sent);
-    return respond(200, mailResponse(id, sent));
+  context.mocks.api(mailContract.sendDrafts, ({ body, respond }) => {
+    const results = body.mailDraftIds.map((id) => {
+      mailbox.sends.push(id);
+      const draft = mailbox.drafts.get(id);
+      if (!draft) {
+        throw new Error("Expected a batch member");
+      }
+      if (id === uncertain) {
+        return {
+          mailDraftId: id,
+          outcome: "sending" as const,
+          mailDraft: { ...draft, status: "sending" as const },
+        };
+      }
+      const sent: MailDraft = {
+        ...draft,
+        status: "sent",
+        sentAt: MAIL_BATCH_TIMESTAMP,
+      };
+      mailbox.drafts.set(id, sent);
+      return { mailDraftId: id, outcome: "sent" as const, mailDraft: sent };
+    });
+    return respond(200, { results });
   });
   installCapabilityChat({
     events: completedConversation(
@@ -941,10 +949,19 @@ test("A sent member is shared by the batch and the existing single email card an
 test("An unknown batch member also blocks the existing single email sidebar after a draft readback", async () => {
   const id = batchMailId(1);
   const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
-  context.mocks.api(mailContract.sendDraft, ({ params, respond }) => {
-    mailbox.sends.push(params.mailDraftId);
-    return respond(409, {
-      error: { code: "CONFLICT", message: "Send outcome not confirmed" },
+  context.mocks.api(mailContract.sendDrafts, ({ body, respond }) => {
+    mailbox.sends.push(...body.mailDraftIds);
+    return respond(200, {
+      results: body.mailDraftIds.map((mailDraftId) => {
+        return {
+          mailDraftId,
+          outcome: "sending" as const,
+          mailDraft: {
+            ...mailbox.drafts.get(mailDraftId)!,
+            status: "sending" as const,
+          },
+        };
+      }),
     });
   });
   installCapabilityChat({
@@ -1140,31 +1157,39 @@ test("A 100-draft review filters its loaded rows locally and keeps the batch sel
   expect(location.hash).toBe("#inbox");
   expect(within(panel).getAllByTestId("mail-draft-batch-row")).toHaveLength(20);
   expect(mailButton("Next page", panel)).toBeNull();
+
+  // The confirmation includes selected drafts beyond the rendered page.
+  selectMail(panel, 3);
+  click(await findBatchSendButton(panel, "Send 97 emails"));
+  const dialog = await sendConfirmation(97);
+  click(await findMailButton("Cancel", dialog));
+
+  const batchReads = mailbox.batchReads.length;
+  expect(mailbox.reads).toHaveLength(100);
+  click(await findMailButton("Sent", panel));
+  expect(within(panel).queryByTestId("mail-draft-batch-row")).toBeNull();
+  click(await findMailButton("All", panel));
+  await findBatchSendButton(panel, "Send 97 emails");
+
   for (const count of [40, 60, 80, 100]) {
     scrollBatchList(panel);
     await within(panel).findByText(`Proposal ${count}`);
     expect(within(panel).getAllByTestId("mail-draft-batch-row")).toHaveLength(
       count,
     );
-    await findBatchSendButton(panel, "Send 98 emails");
   }
+  await findBatchSendButton(panel, "Send 97 emails");
   selectMail(panel, 100);
-  click(await findBatchSendButton(panel, "Send 97 emails"));
-  const dialog = await sendConfirmation(97);
-  click(await findMailButton("Cancel", dialog));
+  await findBatchSendButton(panel, "Send 96 emails");
   const allRows = within(panel).getAllByTestId("mail-draft-batch-row");
-  const batchReads = mailbox.batchReads.length;
-  expect(mailbox.reads).toHaveLength(100);
   click(await findMailButton("Drafts", panel));
   const matching = within(panel).getAllByTestId("mail-draft-batch-row");
   expect(matching).toHaveLength(100);
   for (const [index, row] of matching.entries()) {
     expect(row).toBe(allRows[index]);
   }
-  click(await findMailButton("Sent", panel));
-  expect(within(panel).queryByTestId("mail-draft-batch-row")).toBeNull();
   click(await findMailButton("All", panel));
-  await findBatchSendButton(panel, "Send 97 emails");
+  await findBatchSendButton(panel, "Send 96 emails");
   expect(mailbox.reads).toHaveLength(100);
   expect(mailbox.batchReads).toHaveLength(batchReads);
   await closeBatch(panel);

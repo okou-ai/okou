@@ -2884,6 +2884,7 @@
         "fromSender": "发件人：{{sender}}",
         "moreEmails_other": "还有 {{count}} 封",
         "noDrafts": "没有剩余草稿",
+        "queuedCount_other": "排队中 {{count}} 封",
         "review": "查看批量邮件",
         "selectEmail": "选择 {{subject}}",
         "selectReady": "选择所有可发送邮件",
@@ -2923,6 +2924,9 @@
         "openEmail": "打开邮件：{{subject}}",
         "result": "{{succeeded}} 封已完成 · {{failed}} 封失败",
         "resultAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失败 · {{awaitingConfirmation}} 等待发送确认",
+        "resultQueued": "已发送 {{succeeded}} 封 · {{queued}} 封排队中",
+        "resultQueuedFailed": "已发送 {{succeeded}} 封 · {{queued}} 封排队中 · {{failed}} 封失败",
+        "resultQueuedOnly": "{{queued}} 封排队中",
         "resultStopped": "{{succeeded}} 封已完成 · 剩余 {{remaining}} 封未发送",
         "resultStoppedAwaiting": "{{succeeded}} 封已完成 · {{failed}} 封失败 · {{awaitingConfirmation}} 等待发送确认 · 剩余 {{remaining}} 封未发送",
         "resultStoppedFailed": "{{succeeded}} 封已完成 · {{failed}} 封失败 · 剩余 {{remaining}} 封未发送",
@@ -2942,6 +2946,7 @@
       "noSubjectPlain": "无主题",
       "openEmail": "打开{{status}}邮件：{{subject}}",
       "openInProvider": "在 {{provider}} 中打开",
+      "queuedDescription": "已加入发送队列，稍后会自动发送并更新状态。",
       "recipientsLine": "发给{{recipients}}",
       "reconnectDescription": "你已没有访问这封邮件的权限。重新连接 {{provider}} 后可继续。",
       "reconnecting": "正在重新连接…",
@@ -2953,6 +2958,7 @@
       "status": {
         "deleted": "已删除",
         "draft": "草稿",
+        "queued": "排队中",
         "sending": "发送中",
         "sent": "已发送"
       },
@@ -6342,6 +6348,8 @@
         "usage": {
           "balanceDescription": "团队还剩多少可用额度。",
           "balanceTitle": "积分余额",
+          "usageDashboardDescription": "你的订阅 Token 用量和对话积分消耗记录。",
+          "usageDashboardTitle": "用量",
           "usageDescription": "按会话统计的积分用量。",
           "usageTitle": "积分用量"
         }
@@ -7210,6 +7218,19 @@
       "unavailableThread": "会话不可用",
       "untitled": "（未命名）"
     },
+    "subscriptionTokens": {
+      "breakdownShort": "输入 {{input}} · 输出 {{output}} · 缓存 {{cache}}",
+      "emptyBillingPeriod": "当前没有生效的订阅账单周期。",
+      "emptyRange": "该时间窗口内没有订阅 Token 消耗。",
+      "granularityDaily": "按天",
+      "granularityHourly": "按小时",
+      "loadError": "无法加载订阅 Token 用量。",
+      "noBucketUsage": "该时段无消耗。",
+      "periodMeta": "{{granularity}} · {{requests}} 次请求",
+      "title": "订阅 Token 用量",
+      "tokenCount": "{{value}} tokens",
+      "tokensUnit": "tokens"
+    },
     "units": {
       "credit_one": "{{value}}积分",
       "credit_other": "{{value}}积分",
@@ -7860,6 +7881,16 @@
       "noWorkflows": "还没有工作流。在对话中创建一个即可继续。"
     },
     "detail": {
+      "access": {
+        "editorHelp": "成员可以修改内容和文件",
+        "help": "选择谁可以使用和编辑此工作流。",
+        "label": "访问权限",
+        "onlyMeHelp": "仅你可以访问",
+        "ownerHelp": "只有你可以更改访问权限或删除此工作流。",
+        "sharedHelp": "只有所有者可以更改访问权限或删除此工作流。",
+        "viewerHelp": "成员可以使用和复制",
+        "workspaceRole": "工作区 · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}}及其绑定的所有自动化都会被删除。",
         "dangerDescription": "删除这个工作流及其自动化。此操作无法撤销。",

@@ -1,4 +1,4 @@
-import { computed, type Computed } from "ccstate";
+import { command, computed, type Computed } from "ccstate";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
@@ -111,78 +111,81 @@ export function workspaceMentionPrompt(args: {
   return lines.join("\n");
 }
 
-export async function loadWorkspaceMentionTargets(
-  db: ReturnType<(typeof db$)["read"]>,
-  input: {
-    readonly orgId: string;
-    readonly userId: string;
-    readonly workspaceIds: readonly string[];
-  },
-): Promise<Map<string, ResolvedWorkspaceMentionTarget>> {
-  if (input.workspaceIds.length === 0) {
-    return new Map();
-  }
-  const rows = await db
-    .select({
-      workspaceId: workspaces.id,
-      name: workspaces.name,
-      path: workspaces.path,
-      connectionId: computerUseHosts.id,
-      deviceId: remoteDevices.id,
-      computerName: remoteDevices.displayName,
-    })
-    .from(workspaces)
-    .innerJoin(
-      computerUseHosts,
-      and(
-        eq(computerUseHosts.id, workspaces.connectionId),
-        eq(computerUseHosts.orgId, workspaces.orgId),
-        eq(computerUseHosts.userId, workspaces.userId),
-        isNull(computerUseHosts.revokedAt),
-      ),
-    )
-    .innerJoin(
-      remoteDevices,
-      and(
-        eq(remoteDevices.id, computerUseHosts.remoteDeviceId),
-        eq(remoteDevices.orgId, computerUseHosts.orgId),
-        eq(remoteDevices.userId, computerUseHosts.userId),
-      ),
-    )
-    .where(
-      and(
-        eq(workspaces.orgId, input.orgId),
-        eq(workspaces.userId, input.userId),
-        inArray(workspaces.id, [...input.workspaceIds]),
-      ),
-    );
-
-  return new Map(
-    rows.map((row) => {
-      return [row.workspaceId, row] as const;
-    }),
-  );
-}
-
-export async function resolveWorkspaceMentionPrompt(
-  db: ReturnType<(typeof db$)["read"]>,
-  input: WorkspaceMentionInput,
-): Promise<string> {
-  const { refs, workspaceIds } = workspaceMentionTargetsQuery(input);
-  if (workspaceIds.length === 0) {
-    return "";
-  }
-  const targets = await loadWorkspaceMentionTargets(db, {
+function workspaceMentionTargetsSubquery(input: {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly workspaceIds: readonly string[];
+}) {
+  return {
     orgId: input.orgId,
     userId: input.userId,
-    workspaceIds,
-  });
-  return workspaceMentionPrompt({
-    workspaceFiles: refs.workspaceFiles,
-    workspaceSkills: refs.workspaceSkills,
-    targets,
-  });
+    workspaceIds: [...input.workspaceIds],
+  };
 }
+
+export const resolveWorkspaceMentionPrompt$ = command(
+  async (
+    { get },
+    input: WorkspaceMentionInput,
+    signal: AbortSignal,
+  ): Promise<string> => {
+    signal.throwIfAborted();
+    const { refs, workspaceIds } = workspaceMentionTargetsQuery(input);
+    if (workspaceIds.length === 0) {
+      return "";
+    }
+    const queryInput = workspaceMentionTargetsSubquery({
+      orgId: input.orgId,
+      userId: input.userId,
+      workspaceIds,
+    });
+    const rows = await get(db$)
+      .select({
+        workspaceId: workspaces.id,
+        name: workspaces.name,
+        path: workspaces.path,
+        connectionId: computerUseHosts.id,
+        deviceId: remoteDevices.id,
+        computerName: remoteDevices.displayName,
+      })
+      .from(workspaces)
+      .innerJoin(
+        computerUseHosts,
+        and(
+          eq(computerUseHosts.id, workspaces.connectionId),
+          eq(computerUseHosts.orgId, workspaces.orgId),
+          eq(computerUseHosts.userId, workspaces.userId),
+          isNull(computerUseHosts.revokedAt),
+        ),
+      )
+      .innerJoin(
+        remoteDevices,
+        and(
+          eq(remoteDevices.id, computerUseHosts.remoteDeviceId),
+          eq(remoteDevices.orgId, computerUseHosts.orgId),
+          eq(remoteDevices.userId, computerUseHosts.userId),
+        ),
+      )
+      .where(
+        and(
+          eq(workspaces.orgId, queryInput.orgId),
+          eq(workspaces.userId, queryInput.userId),
+          inArray(workspaces.id, queryInput.workspaceIds),
+        ),
+      );
+    signal.throwIfAborted();
+    const targets = new Map(
+      rows.map((row) => {
+        return [row.workspaceId, row] as const;
+      }),
+    );
+    return workspaceMentionPrompt({
+      workspaceFiles: refs.workspaceFiles,
+      workspaceSkills: refs.workspaceSkills,
+      targets,
+    });
+  },
+);
 
 export function createWorkspaceMentionPrompt(
   input$: Computed<Promise<WorkspaceMentionInput | null>>,
@@ -192,6 +195,53 @@ export function createWorkspaceMentionPrompt(
     if (!input) {
       return "";
     }
-    return await resolveWorkspaceMentionPrompt(get(db$), input);
+    const { refs, workspaceIds } = workspaceMentionTargetsQuery(input);
+    if (workspaceIds.length === 0) {
+      return "";
+    }
+    const rows = await get(db$)
+      .select({
+        workspaceId: workspaces.id,
+        name: workspaces.name,
+        path: workspaces.path,
+        connectionId: computerUseHosts.id,
+        deviceId: remoteDevices.id,
+        computerName: remoteDevices.displayName,
+      })
+      .from(workspaces)
+      .innerJoin(
+        computerUseHosts,
+        and(
+          eq(computerUseHosts.id, workspaces.connectionId),
+          eq(computerUseHosts.orgId, workspaces.orgId),
+          eq(computerUseHosts.userId, workspaces.userId),
+          isNull(computerUseHosts.revokedAt),
+        ),
+      )
+      .innerJoin(
+        remoteDevices,
+        and(
+          eq(remoteDevices.id, computerUseHosts.remoteDeviceId),
+          eq(remoteDevices.orgId, computerUseHosts.orgId),
+          eq(remoteDevices.userId, computerUseHosts.userId),
+        ),
+      )
+      .where(
+        and(
+          eq(workspaces.orgId, input.orgId),
+          eq(workspaces.userId, input.userId),
+          inArray(workspaces.id, workspaceIds),
+        ),
+      );
+    const targets = new Map(
+      rows.map((row) => {
+        return [row.workspaceId, row] as const;
+      }),
+    );
+    return workspaceMentionPrompt({
+      workspaceFiles: refs.workspaceFiles,
+      workspaceSkills: refs.workspaceSkills,
+      targets,
+    });
   });
 }

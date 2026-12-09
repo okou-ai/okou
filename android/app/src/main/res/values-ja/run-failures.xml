@@ -9,9 +9,9 @@
     <string name="run_failure_provider_insufficient_credits_title">サブスクリプションアカウントのクレジットが不足しています</string>
     <string name="run_failure_provider_insufficient_credits_description">サブスクリプションアカウントの使用量またはクレジット残高を確認してから、もう一度お試しください。</string>
     <string name="run_failure_invalid_api_key_title">サブスクリプションのサインインを更新する必要があります</string>
-    <string name="run_failure_invalid_api_key_description">「設定 &gt; モデル」でアカウントを再接続または更新してから、再試行してください。</string>
+    <string name="run_failure_invalid_api_key_description">「モデルアカウント」でアカウントを再接続または更新してから、再試行してください。</string>
     <string name="run_failure_invalid_credentials_title">モデルとの接続を確認してください</string>
-    <string name="run_failure_invalid_credentials_description">「設定 &gt; モデル」でアカウントを再接続または更新してから、再試行してください。</string>
+    <string name="run_failure_invalid_credentials_description">「モデルアカウント」でアカウントを再接続または更新してから、再試行してください。</string>
     <string name="run_failure_terms_acceptance_required_title">Claude の規約への同意が必要です</string>
     <string name="run_failure_terms_acceptance_required_description">Claude で最新の利用規約に同意してから、こちらで再試行してください。</string>
     <string name="run_failure_context_window_exceeded_title">このチャットは長すぎます</string>
@@ -37,7 +37,7 @@
     <string name="run_failure_safety_policy_refusal_title">モデルはこのリクエストに対応できませんでした</string>
     <string name="run_failure_safety_policy_refusal_description">リクエストを修正してから再送信してください。</string>
     <string name="run_failure_reconnect_required_title">モデルアカウントを再接続</string>
-    <string name="run_failure_reconnect_required_description">「設定 &gt; モデル」でアカウントを再接続または更新してから、再試行してください。</string>
+    <string name="run_failure_reconnect_required_description">「モデルアカウント」でアカウントを再接続または更新してから、再試行してください。</string>
     <string name="run_failure_unsupported_model_title">選択したモデルは利用できません</string>
     <string name="run_failure_unsupported_model_description">このプロバイダーアカウントで使える別のモデルを選んでください。</string>
     <string name="run_failure_usage_limit_title">モデルプロバイダーの上限に達しました</string>

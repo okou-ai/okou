@@ -672,6 +672,7 @@ export const clientContractImportManifest = [
       "cronMonitorChatEventQueueContract",
       "cronProactiveContract",
       "cronProcessBackgroundJobsContract",
+      "cronProcessGmailSendQueueContract",
       "cronProcessMarketingRewardJobsContract",
       "cronProcessUsageEventsContract",
       "cronProcessUserExportsContract",
@@ -2039,6 +2040,11 @@ export const clientContractImportManifest = [
   {
     module: "usage-record",
     contracts: ["usageRecordContract"],
+    bindings: [],
+  },
+  {
+    module: "usage-subscription-tokens",
+    contracts: ["usageSubscriptionTokensContract"],
     bindings: [],
   },
   {

@@ -245,6 +245,7 @@ import {
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
   cronProactiveContract as OriginalCronProactiveContract,
   cronProcessBackgroundJobsContract as OriginalCronProcessBackgroundJobsContract,
+  cronProcessGmailSendQueueContract as OriginalCronProcessGmailSendQueueContract,
   cronProcessMarketingRewardJobsContract as OriginalCronProcessMarketingRewardJobsContract,
   cronProcessUsageEventsContract as OriginalCronProcessUsageEventsContract,
   cronProcessUserExportsContract as OriginalCronProcessUserExportsContract,
@@ -278,6 +279,7 @@ import {
   cronMonitorChatEventQueueContract,
   cronProactiveContract,
   cronProcessBackgroundJobsContract,
+  cronProcessGmailSendQueueContract,
   cronProcessMarketingRewardJobsContract,
   cronProcessUsageEventsContract,
   cronProcessUserExportsContract,
@@ -707,6 +709,8 @@ import { uploadsContract as OriginalUploadsContract } from "../contracts/uploads
 import { uploadsContract } from "./uploads";
 import { usageRecordContract as OriginalUsageRecordContract } from "../contracts/usage-record";
 import { usageRecordContract } from "./usage-record";
+import { usageSubscriptionTokensContract as OriginalUsageSubscriptionTokensContract } from "../contracts/usage-subscription-tokens";
+import { usageSubscriptionTokensContract } from "./usage-subscription-tokens";
 import { usageMembersContract as OriginalUsageMembersContract } from "../contracts/usage";
 import { usageMembersContract } from "./usage";
 import { userExportContract as OriginalUserExportContract } from "../contracts/user-export";
@@ -1004,6 +1008,10 @@ export const clientDescriptorContracts: readonly (readonly [
   [
     cronProcessBackgroundJobsContract,
     OriginalCronProcessBackgroundJobsContract,
+  ],
+  [
+    cronProcessGmailSendQueueContract,
+    OriginalCronProcessGmailSendQueueContract,
   ],
   [
     cronProcessMarketingRewardJobsContract,
@@ -1346,6 +1354,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [transcribeContract, OriginalTranscribeContract],
   [uploadsContract, OriginalUploadsContract],
   [usageRecordContract, OriginalUsageRecordContract],
+  [usageSubscriptionTokensContract, OriginalUsageSubscriptionTokensContract],
   [usageMembersContract, OriginalUsageMembersContract],
   [userExportContract, OriginalUserExportContract],
   [userModelPreferenceContract, OriginalUserModelPreferenceContract],

@@ -50,6 +50,7 @@ export interface MailDraftBatchCardPreview {
   readonly count: number;
   readonly provider: MailProvider | null;
   readonly drafts: number;
+  readonly queued: number;
   readonly sent: number;
 }
 
@@ -72,6 +73,9 @@ function mailDraftBatchCardPreview(
         : null,
     drafts: members.filter((row) => {
       return row.status === "draft";
+    }).length,
+    queued: members.filter((row) => {
+      return row.status === "queued";
     }).length,
     sent: members.filter((row) => {
       return row.status === "sent";

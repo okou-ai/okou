@@ -9,6 +9,11 @@ import {
   feedConsumeArtifactTransforms,
 } from "./artifact-mentions";
 import { chatThreadDetailTransforms } from "./chat-thread-detail";
+import {
+  mailDraftBatchGetIosTransforms,
+  mailDraftGetIosTransforms,
+  mailDraftSendIosTransforms,
+} from "./mail-draft-queued";
 import type { ClientResponseTransform } from "./types";
 
 // Complete compatibility inventory for build-time checks. Runtime routes import
@@ -21,6 +26,9 @@ export const iosResponseTransforms: readonly ClientResponseTransform[] = [
   ...feedListArtifactTransforms,
   ...feedSummaryArtifactTransforms,
   ...feedConsumeArtifactTransforms,
+  ...mailDraftGetIosTransforms,
+  ...mailDraftSendIosTransforms,
+  ...mailDraftBatchGetIosTransforms,
 ].filter((entry) => {
   return entry.client === "ios";
 });

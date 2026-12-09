@@ -2884,6 +2884,7 @@
         "fromSender": "差出人: {{sender}}",
         "moreEmails_other": "ほか {{count}} 通",
         "noDrafts": "下書きは残っていません",
+        "queuedCount_other": "送信待ち {{count}} 通",
         "review": "一括メールを確認",
         "selectEmail": "{{subject}} を選択",
         "selectReady": "送信可能なメールをすべて選択",
@@ -2923,6 +2924,9 @@
         "openEmail": "メールを開く：{{subject}}",
         "result": "{{succeeded}} 件完了 · {{failed}} 件失敗",
         "resultAwaiting": "{{succeeded}} 件完了 · {{failed}} 件失敗 · {{awaitingConfirmation}} 送信確認待ち",
+        "resultQueued": "{{succeeded}} 通送信済み · {{queued}} 通送信待ち",
+        "resultQueuedFailed": "{{succeeded}} 通送信済み · {{queued}} 通送信待ち · {{failed}} 通失敗",
+        "resultQueuedOnly": "{{queued}} 通送信待ち",
         "resultStopped": "{{succeeded}} 件完了 · {{remaining}} 件未送信",
         "resultStoppedAwaiting": "{{succeeded}} 件完了 · {{failed}} 件失敗 · {{awaitingConfirmation}} 送信確認待ち · {{remaining}} 件未送信",
         "resultStoppedFailed": "{{succeeded}} 件完了 · {{failed}} 件失敗 · {{remaining}} 件未送信",
@@ -2942,6 +2946,7 @@
       "noSubjectPlain": "件名なし",
       "openEmail": "{{status}} メールを開きます: {{subject}}",
       "openInProvider": "{{provider}} で開く",
+      "queuedDescription": "送信キューに追加されました。送信されると状態が自動的に更新されます。",
       "recipientsLine": "{{recipients}} へ",
       "reconnectDescription": "このメールにアクセスする権限がありません。続行するには、{{provider}} を再接続します。",
       "reconnecting": "再接続中…",
@@ -2953,6 +2958,7 @@
       "status": {
         "deleted": "削除されました",
         "draft": "草案",
+        "queued": "送信待ち",
         "sending": "送信中",
         "sent": "送信済み"
       },
@@ -6342,6 +6348,8 @@
         "usage": {
           "balanceDescription": "チームが使える残高です。",
           "balanceTitle": "クレジット残高",
+          "usageDashboardDescription": "サブスクリプションのトークン使用量とスレッドごとのクレジット履歴。",
+          "usageDashboardTitle": "使用量",
           "usageDescription": "スレッドごとにまとめたクレジット使用量。",
           "usageTitle": "クレジット使用量"
         }
@@ -7210,6 +7218,19 @@
       "unavailableThread": "利用できないスレッド",
       "untitled": "(無題)"
     },
+    "subscriptionTokens": {
+      "breakdownShort": "入力 {{input}} · 出力 {{output}} · キャッシュ {{cache}}",
+      "emptyBillingPeriod": "サブスクリプションのトークン使用量に対応する請求期間がありません。",
+      "emptyRange": "この期間にサブスクリプションのトークン使用量はありません。",
+      "granularityDaily": "日別",
+      "granularityHourly": "時間別",
+      "loadError": "サブスクリプションのトークン使用量を読み込めませんでした。",
+      "noBucketUsage": "この時間帯の使用量はありません。",
+      "periodMeta": "{{granularity}} · {{requests}} 件のリクエスト",
+      "title": "サブスクリプション トークン使用量",
+      "tokenCount": "{{value}} トークン",
+      "tokensUnit": "トークン"
+    },
     "units": {
       "credit_one": "{{value}}クレジット",
       "credit_other": "{{value}}クレジット",
@@ -7860,6 +7881,16 @@
       "noWorkflows": "ワークフローはまだありません。続行するには、チャットで作成してください。"
     },
     "detail": {
+      "access": {
+        "editorHelp": "メンバーは内容とファイルを編集できます",
+        "help": "このワークフローを使用・編集できるユーザーを選択します。",
+        "label": "アクセス権",
+        "onlyMeHelp": "自分だけがアクセスできます",
+        "ownerHelp": "アクセス権の変更と削除ができるのは自分だけです。",
+        "sharedHelp": "アクセス権の変更と削除ができるのは所有者だけです。",
+        "viewerHelp": "メンバーは使用とコピーができます",
+        "workspaceRole": "ワークスペース · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}} とバインドされたすべてのオートメーションが削除されます。",
         "dangerDescription": "このワークフローとそのオートメーションを削除します。この操作は元に戻すことができません。",

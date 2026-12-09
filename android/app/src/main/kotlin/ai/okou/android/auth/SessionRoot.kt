@@ -18,6 +18,7 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.chat.ConnectorConversationAuthorizationHost
 import ai.okou.android.chat.LocalConnectorConversation
+import ai.okou.android.chat.LocalMailDrafts
 import ai.okou.android.chat.LocalRemoteDeviceActions
 import ai.okou.android.chat.LocalWorkspaceConversationActions
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
@@ -312,6 +313,7 @@ internal fun SessionRoot(
                         LocalRemoteDeviceActions provides
                             (ready?.remoteDeviceActions ?: opened?.remoteDeviceActions),
                         LocalConnectorConversation provides connectorConversation,
+                        LocalMailDrafts provides (ready?.mailDrafts ?: opened?.mailDrafts),
                         LocalWorkspaceConversationActions provides
                             (ready?.workspaceActions ?: opened?.workspaceActions),
                     ) {
@@ -530,6 +532,8 @@ private fun WorkspaceSettingsContent(
         return
     }
     when (destination) {
+        SettingsDestination.OpenSourceLicenses,
+        SettingsDestination.OpenSourceLicenseDetail -> Unit // The app shell owns the offline pages.
         SettingsDestination.ModelAccounts,
         SettingsDestination.CreditBalance ->
             WorkspaceSettingsDataPage(
@@ -688,6 +692,14 @@ private fun WorkspaceSettingsContent(
                             )
                         }
                     } else null,
+                about = {
+                    SettingsRow(
+                        stringResource(R.string.settings_open_source_licenses),
+                        leading = { SettingsIcon(R.drawable.ic_description) },
+                        modifier = focusFor(SettingsDestination.OpenSourceLicenses),
+                        onClick = { openPage(SettingsDestination.OpenSourceLicenses) },
+                    )
+                },
             )
             if (instructionsOpen && interactive) {
                 PersonalInstructionsSettings(

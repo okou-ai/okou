@@ -18,6 +18,8 @@ import { recordDailyCheckin$ } from "../services/marketing-reward-checkin.servic
 import { readGetStartedStatus$ } from "../services/get-started-status.service";
 import { orgPlanCapabilities } from "../services/org-plan-entitlement-read.service";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
+import { readConfiguredRewardCatalog } from "../services/reward-catalog";
+import { settle } from "../utils";
 
 const FREE_PLAN_KEY = "limited-free-1";
 
@@ -41,6 +43,14 @@ const status$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const capabilities = await get(planCapabilities$);
   signal.throwIfAborted();
+  const catalog = await settle(readConfiguredRewardCatalog());
+  signal.throwIfAborted();
+  if (!catalog.ok) {
+    return createErrorResponse(
+      "PROVIDER_UNAVAILABLE",
+      "Reward catalog is temporarily unavailable",
+    );
+  }
   const body = await set(
     readGetStartedStatus$,
     {
@@ -49,6 +59,7 @@ const status$ = command(async ({ get, set }, signal: AbortSignal) => {
       admin: auth.orgRole === "admin",
       showInvites: capabilities?.planKey !== FREE_PLAN_KEY,
     },
+    catalog.value,
     signal,
   );
   return { status: 200 as const, body };

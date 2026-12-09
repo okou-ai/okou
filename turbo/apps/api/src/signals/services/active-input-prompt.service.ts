@@ -46,7 +46,7 @@ import {
   artifactMentionResourcesQuery,
   materializeArtifactMentionRows,
 } from "./artifact-mention.service";
-import { resolveWorkspaceMentionPrompt } from "./workspace-mention.service";
+import { resolveWorkspaceMentionPrompt$ } from "./workspace-mention.service";
 
 type ChatEventContextType = NonNullable<
   (typeof chatEvents.$inferSelect)["contextType"]
@@ -323,11 +323,15 @@ const materializeActiveInputPrompt$ = command(
     const artifactPrompt = artifactMentionPrompt(
       materializeArtifactMentionRows(projection.artifacts, artifactRows),
     );
-    const workspacePrompt = await resolveWorkspaceMentionPrompt(get(db$), {
-      orgId: args.orgId,
-      userId: args.userId,
-      document: userMessage,
-    });
+    const workspacePrompt = await set(
+      resolveWorkspaceMentionPrompt$,
+      {
+        orgId: args.orgId,
+        userId: args.userId,
+        document: userMessage,
+      },
+      signal,
+    );
     signal.throwIfAborted();
     const [disabledImageGeneration] =
       projection.templates.length === 0

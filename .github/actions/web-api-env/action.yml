@@ -543,7 +543,7 @@ runs:
         done
         add_var ATOM_GRANT_PRICE ATOM_GRANT_PRICE
         if [[ "$INPUT_APP" == "api" ]]; then
-          for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE; do
+          for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE OKOU_REWARD_CATALOG_PRODUCT_ID; do
             add_var "$key" "$key"
           done
           task_invoice_offers_only="$(task_invoice_offer_mode)"

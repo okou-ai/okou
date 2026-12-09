@@ -2897,6 +2897,8 @@
         "moreEmails_one": "+{{count}} और",
         "moreEmails_other": "+{{count}} और",
         "noDrafts": "कोई ड्राफ़्ट बाकी नहीं है",
+        "queuedCount_one": "{{count}} कतार में",
+        "queuedCount_other": "{{count}} कतार में",
         "review": "ईमेल समूह की समीक्षा करें",
         "selectEmail": "{{subject}} चुनें",
         "selectReady": "सभी तैयार ईमेल चुनें",
@@ -2939,6 +2941,9 @@
         "openEmail": "ईमेल खोलें: {{subject}}",
         "result": "{{succeeded}} पूरे · {{failed}} विफल",
         "resultAwaiting": "{{succeeded}} पूरे · {{failed}} विफल · {{awaitingConfirmation}} भेजने की पुष्टि की प्रतीक्षा",
+        "resultQueued": "{{succeeded}} भेजे गए · {{queued}} कतार में",
+        "resultQueuedFailed": "{{succeeded}} भेजे गए · {{queued}} कतार में · {{failed}} विफल",
+        "resultQueuedOnly": "{{queued}} कतार में",
         "resultStopped": "{{succeeded}} पूरे · {{remaining}} नहीं भेजे गए",
         "resultStoppedAwaiting": "{{succeeded}} पूरे · {{failed}} विफल · {{awaitingConfirmation}} भेजने की पुष्टि की प्रतीक्षा · {{remaining}} नहीं भेजे गए",
         "resultStoppedFailed": "{{succeeded}} पूरे · {{failed}} विफल · {{remaining}} नहीं भेजे गए",
@@ -2958,6 +2963,7 @@
       "noSubjectPlain": "कोई विषय नहीं",
       "openEmail": "{{status}} ईमेल खोलें: {{subject}}",
       "openInProvider": "{{provider}} में खोलें",
+      "queuedDescription": "शीघ्र भेजने के लिए कतार में है। भेजे जाने के बाद स्थिति अपने आप अपडेट हो जाएगी।",
       "recipientsLine": "{{recipients}} को",
       "reconnectDescription": "अब आपको इस ईमेल तक पहुंचने की अनुमति नहीं है. जारी रखने के लिए {{provider}} को पुनः कनेक्ट करें।",
       "reconnecting": "पुनः कनेक्ट हो रहा है...",
@@ -2969,6 +2975,7 @@
       "status": {
         "deleted": "हटाए गए",
         "draft": "मसौदा",
+        "queued": "कतार में",
         "sending": "भेजा जा रहा है",
         "sent": "भेजा"
       },
@@ -6371,6 +6378,8 @@
         "usage": {
           "balanceDescription": "आपकी टीम के पास खर्च करने के लिए कितना बचा है।",
           "balanceTitle": "क्रेडिट शेष",
+          "usageDashboardDescription": "आपका सब्सक्रिप्शन टोकन उपयोग और थ्रेड क्रेडिट इतिहास।",
+          "usageDashboardTitle": "उपयोग",
           "usageDescription": "आपका क्रेडिट उपयोग, थ्रेड के अनुसार समूहीकृत।",
           "usageTitle": "क्रेडिट उपयोग"
         }
@@ -7242,6 +7251,19 @@
       "unavailableThread": "अनुपलब्ध थ्रेड",
       "untitled": "(शीर्षक रहित)"
     },
+    "subscriptionTokens": {
+      "breakdownShort": "इनपुट {{input}} · आउटपुट {{output}} · कैश {{cache}}",
+      "emptyBillingPeriod": "सब्सक्रिप्शन टोकन उपयोग के लिए कोई सक्रिय बिलिंग अवधि नहीं है।",
+      "emptyRange": "इस समय सीमा में कोई सब्सक्रिप्शन टोकन उपयोग नहीं है।",
+      "granularityDaily": "दैनिक",
+      "granularityHourly": "प्रति घंटा",
+      "loadError": "सब्सक्रिप्शन टोकन उपयोग लोड नहीं किया जा सका।",
+      "noBucketUsage": "इस अंतराल में कोई उपयोग नहीं।",
+      "periodMeta": "{{granularity}} · {{requests}} अनुरोध",
+      "title": "सब्सक्रिप्शन टोकन उपयोग",
+      "tokenCount": "{{value}} टोकन",
+      "tokensUnit": "टोकन"
+    },
     "units": {
       "credit_one": "{{value}} क्रेडिट",
       "credit_other": "{{value}} क्रेडिट",
@@ -7893,6 +7915,16 @@
       "noWorkflows": "अभी तक कोई वर्कफ़्लो नहीं. जारी रखने के लिए चैट में एक बनाएं."
     },
     "detail": {
+      "access": {
+        "editorHelp": "सदस्य सामग्री और फ़ाइलें बदल सकते हैं",
+        "help": "चुनें कि इस वर्कफ़्लो का उपयोग और संपादन कौन कर सकता है।",
+        "label": "पहुँच",
+        "onlyMeHelp": "केवल आप पहुँच सकते हैं",
+        "ownerHelp": "केवल आप पहुँच बदल सकते हैं या इस वर्कफ़्लो को हटा सकते हैं।",
+        "sharedHelp": "केवल स्वामी पहुँच बदल सकता है या इस वर्कफ़्लो को हटा सकता है।",
+        "viewerHelp": "सदस्य उपयोग और कॉपी कर सकते हैं",
+        "workspaceRole": "वर्कस्पेस · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}} और सभी बाउंड ऑटोमेशन हटा दिए जाएंगे।",
         "dangerDescription": "इस वर्कफ़्लो और इसके ऑटोमेशन को हटाएँ। इस एक्शन को वापस नहीं किया जा सकता।",

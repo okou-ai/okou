@@ -430,6 +430,8 @@ class ChatListModel(
     internal val walletInvalidations = walletChanges.asSharedFlow()
     private val connectorAccessChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val connectorAccessInvalidations = connectorAccessChanges.asSharedFlow()
+    private val mailChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+    internal val mailDraftInvalidations = mailChanges.asSharedFlow()
     private val modelChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val modelInvalidations = modelChanges.asSharedFlow()
     private val readMutations =
@@ -688,6 +690,15 @@ class ChatListModel(
                 if (changes.resync || changes.connectorAccountAccess)
                     connectorAccessChanges.tryEmit(Unit)
                 if (changes.resync || changes.runModels) modelChanges.tryEmit(Unit)
+                if (
+                    changes.resync ||
+                        changes.mailDraftIds.isNotEmpty() ||
+                        changes.mailConnectorSlugs.isNotEmpty()
+                ) {
+                    if (!mailChanges.tryEmit(changes)) {
+                        viewModelScope.launch { mailChanges.emit(changes) }
+                    }
+                }
                 if (changes.resync || changes.list) {
                     refreshList()
                     projectOwner.invalidate()

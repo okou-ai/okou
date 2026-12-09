@@ -245,6 +245,27 @@ export function installBatchMailApi(
     drafts.set(id, sent);
     return respond(200, mailResponse(id, sent));
   });
+  context.mocks.api(mailContract.sendDrafts, ({ body, respond }) => {
+    const results = body.mailDraftIds.map((id) => {
+      sends.push(id);
+      const draft = drafts.get(id);
+      if (!draft || draft.status !== "draft") {
+        return { mailDraftId: id, outcome: "skipped" as const };
+      }
+      const sent: MailDraft = {
+        ...draft,
+        status: "sent",
+        sentAt: MAIL_BATCH_TIMESTAMP,
+      };
+      drafts.set(id, sent);
+      return {
+        mailDraftId: id,
+        outcome: "sent" as const,
+        mailDraft: sent,
+      };
+    });
+    return respond(200, { results });
+  });
   context.mocks.api(mailContract.deleteDraft, ({ params, respond }) => {
     discards.push(params.mailDraftId);
     drafts.delete(params.mailDraftId);

@@ -2937,6 +2937,9 @@
         "moreEmails_many": "+{{count}} más",
         "moreEmails_other": "+{{count}} más",
         "noDrafts": "No quedan borradores",
+        "queuedCount_one": "{{count}} en cola",
+        "queuedCount_many": "{{count}} en cola",
+        "queuedCount_other": "{{count}} en cola",
         "review": "Revisar lote de correos",
         "selectEmail": "Seleccionar {{subject}}",
         "selectReady": "Seleccionar todos los correos listos",
@@ -2982,6 +2985,9 @@
         "openEmail": "Abrir correo: {{subject}}",
         "result": "{{succeeded}} completados · {{failed}} fallidos",
         "resultAwaiting": "{{succeeded}} completados · {{failed}} fallidos · {{awaitingConfirmation}} Esperando confirmación de envío",
+        "resultQueued": "{{succeeded}} enviados · {{queued}} en cola",
+        "resultQueuedFailed": "{{succeeded}} enviados · {{queued}} en cola · {{failed}} fallidos",
+        "resultQueuedOnly": "{{queued}} en cola",
         "resultStopped": "{{succeeded}} completados · {{remaining}} sin enviar",
         "resultStoppedAwaiting": "{{succeeded}} completados · {{failed}} fallidos · {{awaitingConfirmation}} Esperando confirmación de envío · {{remaining}} sin enviar",
         "resultStoppedFailed": "{{succeeded}} completados · {{failed}} fallidos · {{remaining}} sin enviar",
@@ -3001,6 +3007,7 @@
       "noSubjectPlain": "Sin asunto",
       "openEmail": "Abrir correo {{status}}: {{subject}}",
       "openInProvider": "Abrir en {{provider}}",
+      "queuedDescription": "En cola para enviarse pronto. El estado se actualizará automáticamente al enviarse.",
       "recipientsLine": "para {{recipients}}",
       "reconnectDescription": "Ya no tienes permiso para acceder a este correo. Vuelve a conectar {{provider}} para continuar.",
       "reconnecting": "Volviendo a conectar...",
@@ -3012,6 +3019,7 @@
       "status": {
         "deleted": "Eliminado",
         "draft": "Borrador",
+        "queued": "En cola",
         "sending": "Enviando",
         "sent": "Enviado"
       },
@@ -6446,6 +6454,8 @@
         "usage": {
           "balanceDescription": "Lo que le queda a tu equipo para gastar.",
           "balanceTitle": "Saldo de créditos",
+          "usageDashboardDescription": "Tu consumo de tokens de suscripción y el historial de créditos por hilo.",
+          "usageDashboardTitle": "Uso",
           "usageDescription": "Tu consumo de créditos, agrupado por hilo.",
           "usageTitle": "Consumo de créditos"
         }
@@ -7322,6 +7332,19 @@
       "unavailableThread": "Hilo no disponible",
       "untitled": "(sin título)"
     },
+    "subscriptionTokens": {
+      "breakdownShort": "Ent. {{input}} · Sal. {{output}} · Caché {{cache}}",
+      "emptyBillingPeriod": "No hay un período de facturación activo para el consumo de tokens de suscripción.",
+      "emptyRange": "No hay consumo de tokens de suscripción en este período.",
+      "granularityDaily": "Diario",
+      "granularityHourly": "Por hora",
+      "loadError": "No se pudo cargar el consumo de tokens de suscripción.",
+      "noBucketUsage": "Sin uso en este intervalo.",
+      "periodMeta": "{{granularity}} · {{requests}} solicitudes",
+      "title": "Consumo de tokens de suscripción",
+      "tokenCount": "{{value}} tokens",
+      "tokensUnit": "tokens"
+    },
     "units": {
       "credit_one": "{{value}} crédito",
       "credit_many": "{{value}} créditos",
@@ -7980,6 +8003,16 @@
       "noWorkflows": "Todavía no hay flujos de trabajo. Crea uno en el chat para continuar."
     },
     "detail": {
+      "access": {
+        "editorHelp": "Los miembros pueden editar contenido y archivos",
+        "help": "Elige quién puede usar y editar este flujo de trabajo.",
+        "label": "Acceso",
+        "onlyMeHelp": "Solo tú puedes acceder",
+        "ownerHelp": "Solo tú puedes cambiar el acceso o eliminar este flujo de trabajo.",
+        "sharedHelp": "Solo el propietario puede cambiar el acceso o eliminar este flujo de trabajo.",
+        "viewerHelp": "Los miembros pueden usar y copiar",
+        "workspaceRole": "Espacio de trabajo · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}} y todas las automatizaciones vinculadas serán eliminadas.",
         "dangerDescription": "Elimina este flujo de trabajo y sus automatizaciones. Esta acción no puede deshacerse.",

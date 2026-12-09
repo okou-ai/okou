@@ -2937,6 +2937,9 @@
         "moreEmails_many": "+{{count}} de plus",
         "moreEmails_other": "+{{count}} de plus",
         "noDrafts": "Il ne reste aucun brouillon",
+        "queuedCount_one": "{{count}} en file d'attente",
+        "queuedCount_many": "{{count}} en file d'attente",
+        "queuedCount_other": "{{count}} en file d'attente",
         "review": "Vérifier le lot d’e-mails",
         "selectEmail": "Sélectionner {{subject}}",
         "selectReady": "Sélectionner tous les e-mails prêts",
@@ -2982,6 +2985,9 @@
         "openEmail": "Ouvrir : {{subject}}",
         "result": "{{succeeded}} terminés · {{failed}} en échec",
         "resultAwaiting": "{{succeeded}} terminés · {{failed}} en échec · {{awaitingConfirmation}} En attente de confirmation d’envoi",
+        "resultQueued": "{{succeeded}} envoyés · {{queued}} en file d'attente",
+        "resultQueuedFailed": "{{succeeded}} envoyés · {{queued}} en file d'attente · {{failed}} échecs",
+        "resultQueuedOnly": "{{queued}} en file d'attente",
         "resultStopped": "{{succeeded}} terminés · {{remaining}} non envoyés",
         "resultStoppedAwaiting": "{{succeeded}} terminés · {{failed}} en échec · {{awaitingConfirmation}} En attente de confirmation d’envoi · {{remaining}} non envoyés",
         "resultStoppedFailed": "{{succeeded}} terminés · {{failed}} en échec · {{remaining}} non envoyés",
@@ -3001,6 +3007,7 @@
       "noSubjectPlain": "Pas de sujet",
       "openEmail": "Ouvrir l'e-mail {{status}} : {{subject}}",
       "openInProvider": "Ouvrir dans {{provider}}",
+      "queuedDescription": "En file d'attente pour envoi prochain. Le statut se mettra à jour automatiquement une fois envoyé.",
       "recipientsLine": "à {{recipients}}",
       "reconnectDescription": "Vous n'avez plus l'autorisation d'accéder à cet e-mail. Reconnectez {{provider}} pour continuer.",
       "reconnecting": "Reconnexion…",
@@ -3012,6 +3019,7 @@
       "status": {
         "deleted": "Supprimé",
         "draft": "Brouillon",
+        "queued": "En file d'attente",
         "sending": "Envoi en cours",
         "sent": "Envoyé"
       },
@@ -6446,6 +6454,8 @@
         "usage": {
           "balanceDescription": "Ce qu'il reste à dépenser à votre équipe.",
           "balanceTitle": "Solde de crédits",
+          "usageDashboardDescription": "Votre consommation de jetons d’abonnement et l’historique de crédits par fil.",
+          "usageDashboardTitle": "Utilisation",
           "usageDescription": "Votre utilisation des crédits, regroupée par fil de discussion.",
           "usageTitle": "Utilisation des crédits"
         }
@@ -7322,6 +7332,19 @@
       "unavailableThread": "Fil de discussion indisponible",
       "untitled": "(sans titre)"
     },
+    "subscriptionTokens": {
+      "breakdownShort": "Entrée {{input}} · Sortie {{output}} · Cache {{cache}}",
+      "emptyBillingPeriod": "Aucune période de facturation active pour la consommation de jetons d’abonnement.",
+      "emptyRange": "Aucune consommation de jetons d’abonnement sur cette période.",
+      "granularityDaily": "Quotidien",
+      "granularityHourly": "Horaire",
+      "loadError": "Impossible de charger la consommation de jetons d’abonnement.",
+      "noBucketUsage": "Aucune utilisation sur cet intervalle.",
+      "periodMeta": "{{granularity}} · {{requests}} requêtes",
+      "title": "Consommation de jetons d’abonnement",
+      "tokenCount": "{{value}} jetons",
+      "tokensUnit": "jetons"
+    },
     "units": {
       "credit_one": "{{value}} crédit",
       "credit_many": "{{value}} crédits",
@@ -7980,6 +8003,16 @@
       "noWorkflows": "Pas encore de workflow. Créez-en un en chat pour continuer."
     },
     "detail": {
+      "access": {
+        "editorHelp": "Les membres peuvent modifier le contenu et les fichiers",
+        "help": "Choisissez qui peut utiliser et modifier ce workflow.",
+        "label": "Accès",
+        "onlyMeHelp": "Vous seul avez accès",
+        "ownerHelp": "Vous seul pouvez modifier l’accès ou supprimer ce workflow.",
+        "sharedHelp": "Seul le propriétaire peut modifier l’accès ou supprimer ce workflow.",
+        "viewerHelp": "Les membres peuvent utiliser et copier",
+        "workspaceRole": "Espace de travail · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}} et toutes les automatisations associées seront supprimés.",
         "dangerDescription": "Supprimer ce workflow et ses automatisations. Cette action est irréversible.",

@@ -14,6 +14,7 @@ import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ConnectorConversationModel
 import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.chat.MailDraftModel
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectExpansionStore
 import ai.okou.android.chat.RemoteDeviceActionModel
@@ -23,6 +24,7 @@ import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.WorkspaceConversationActionModel
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
+import ai.okou.android.chat.connectorSlug
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsModel
@@ -98,6 +100,7 @@ data class ReadyWorkspace(
     val remoteDeviceActions: RemoteDeviceActionModel? = null,
     val connectorConversation: ConnectorConversationModel? = null,
     val workspaceActions: WorkspaceConversationActionModel? = null,
+    val mailDrafts: MailDraftModel? = null,
 ) {
     val instructions
         get() = entries.instructions
@@ -169,6 +172,7 @@ sealed interface OpeningWorkspace {
         val remoteDeviceActions: RemoteDeviceActionModel? = null,
         val connectorConversation: ConnectorConversationModel? = null,
         val workspaceActions: WorkspaceConversationActionModel? = null,
+        val mailDrafts: MailDraftModel? = null,
     ) : OpeningWorkspace
 }
 
@@ -224,6 +228,7 @@ private class ConversationActionRecovery(
     val devices: List<RemoteDeviceActionModel.Entry>,
     val connectors: Map<String, ConnectorConversationModel.Entry>,
     val workspaceActions: WorkspaceConversationActionModel.Recovery?,
+    val mailWrites: Map<String, MailDraftModel.PendingWrite>,
 )
 
 private fun NativeSession?.sameSignIn(other: NativeSession?): Boolean =
@@ -314,9 +319,13 @@ class SessionModel(
             val devices = ready?.remoteDeviceActions ?: opened?.remoteDeviceActions
             val connectors = ready?.connectorConversation ?: opened?.connectorConversation
             val workspaceActions = ready?.workspaceActions ?: opened?.workspaceActions
+            val mailDrafts = ready?.mailDrafts ?: opened?.mailDrafts
             if (
                 identity != null &&
-                    (devices != null || connectors != null || workspaceActions != null)
+                    (devices != null ||
+                        connectors != null ||
+                        workspaceActions != null ||
+                        mailDrafts != null)
             ) {
                 actionRecovery =
                     ConversationActionRecovery(
@@ -324,6 +333,7 @@ class SessionModel(
                         devices?.recoveryEntries().orEmpty(),
                         connectors?.recoveryEntries().orEmpty(),
                         workspaceActions?.recover(),
+                        mailDrafts?.recoverWrites().orEmpty(),
                     )
             }
         } else {
@@ -920,6 +930,36 @@ class SessionModel(
                             )
                         }
                     }
+                val mailDrafts =
+                    owner.mailDrafts?.let { service ->
+                        val mailConnectors = owner.connectors
+                        val authorization = mailConnectors?.let {
+                            store.workspaceModel("mail-draft-authorization") {
+                                ConnectorModel(
+                                    it,
+                                    authorized = { current(ticket, snapshot) },
+                                    sessionFailure = { error ->
+                                        workspaceFailure(ticket, snapshot, error)
+                                    },
+                                )
+                            }
+                        }
+                        store.workspaceModel {
+                            MailDraftModel(
+                                service,
+                                readBatchSwitch = {
+                                    "mailBatchSend" in owner.featureSwitches().enabled
+                                },
+                                onSessionFailure = { workspaceFailure(ticket, snapshot, it) },
+                                authorization = authorization,
+                                providerMark = {
+                                    mailConnectors?.detail(it.connectorSlug)?.entry?.icon
+                                },
+                                changes = chats.mailDraftInvalidations,
+                                recoveredWrites = recoveredActions?.mailWrites.orEmpty(),
+                            )
+                        }
+                    }
                 val opened =
                     OpeningWorkspace.Authorized(
                         identity,
@@ -936,6 +976,7 @@ class SessionModel(
                         remoteDeviceActions,
                         connectorConversation,
                         workspaceActions,
+                        mailDrafts,
                     )
                 entrySelection = null
                 setUiState(
@@ -1347,6 +1388,7 @@ class SessionModel(
                         remoteDeviceActions = opened.remoteDeviceActions,
                         connectorConversation = opened.connectorConversation,
                         workspaceActions = opened.workspaceActions,
+                        mailDrafts = opened.mailDrafts,
                     ),
                 working = false,
                 cachedPreferences = null,

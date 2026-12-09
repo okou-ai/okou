@@ -1,4 +1,5 @@
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Tabs, TabsList, TabsTrigger } from "@okouai/ui";
 
@@ -7,6 +8,8 @@ import {
   TeamUsageRecord,
   UsageRangeSelect,
 } from "../../preferences/personal-usage-record.tsx";
+import { SubscriptionTokenUsage } from "../../preferences/subscription-token-usage.tsx";
+import { featureSwitches$ } from "../../../../../signals/external/feature-switch.ts";
 import { isOrgAdmin$ } from "../../../../../signals/org.ts";
 import {
   creditBalanceTab$,
@@ -20,6 +23,9 @@ import {
 
 export function UsageRecordsSection() {
   const { t } = useTranslation();
+  const features = useLastResolved(featureSwitches$);
+  const showSubscriptionTokens =
+    features?.[FeatureSwitchKey.UsageSubscriptionTokens] ?? false;
   const isAdminLoadable = useLoadable(isOrgAdmin$);
   const isAdmin =
     isAdminLoadable.state === "hasData" ? isAdminLoadable.data : false;
@@ -38,6 +44,7 @@ export function UsageRecordsSection() {
         <div className="flex justify-end">
           <UsageRangeSelect value={myRange} onChange={setMyRange} />
         </div>
+        {showSubscriptionTokens && <SubscriptionTokenUsage range={myRange} />}
         <PersonalUsageRecord range={myRange} />
       </div>
     );
@@ -72,7 +79,10 @@ export function UsageRecordsSection() {
         <UsageRangeSelect value={activeRange} onChange={setActiveRange} />
       </div>
       {tab === "mine" ? (
-        <PersonalUsageRecord range={myRange} />
+        <>
+          {showSubscriptionTokens && <SubscriptionTokenUsage range={myRange} />}
+          <PersonalUsageRecord range={myRange} />
+        </>
       ) : (
         <TeamUsageRecord range={teamRange} />
       )}

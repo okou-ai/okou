@@ -74,14 +74,22 @@ export const orgMembersRoutes: readonly RouteEntry[] = [
   {
     route: orgMembersContract.updateRole,
     handler: authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        orgAdminOAuth: "write",
+      },
       updateRoleInner$,
     ),
   },
   {
     route: orgMembersContract.removeMember,
     handler: authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        orgAdminOAuth: "write",
+      },
       removeMemberInner$,
     ),
   },

@@ -2937,6 +2937,9 @@
         "moreEmails_many": "+{{count}} a mais",
         "moreEmails_other": "+{{count}} a mais",
         "noDrafts": "Não há mais rascunhos",
+        "queuedCount_one": "{{count}} na fila",
+        "queuedCount_many": "{{count}} na fila",
+        "queuedCount_other": "{{count}} na fila",
         "review": "Revisar lote de e-mails",
         "selectEmail": "Selecionar {{subject}}",
         "selectReady": "Selecionar todos os e-mails prontos",
@@ -2982,6 +2985,9 @@
         "openEmail": "Abrir e-mail: {{subject}}",
         "result": "{{succeeded}} concluídos · {{failed}} com falha",
         "resultAwaiting": "{{succeeded}} concluídos · {{failed}} com falha · {{awaitingConfirmation}} Aguardando confirmação de envio",
+        "resultQueued": "{{succeeded}} enviados · {{queued}} na fila",
+        "resultQueuedFailed": "{{succeeded}} enviados · {{queued}} na fila · {{failed}} falharam",
+        "resultQueuedOnly": "{{queued}} na fila",
         "resultStopped": "{{succeeded}} concluídos · {{remaining}} não enviados",
         "resultStoppedAwaiting": "{{succeeded}} concluídos · {{failed}} com falha · {{awaitingConfirmation}} Aguardando confirmação de envio · {{remaining}} não enviados",
         "resultStoppedFailed": "{{succeeded}} concluídos · {{failed}} com falha · {{remaining}} não enviados",
@@ -3001,6 +3007,7 @@
       "noSubjectPlain": "Sem assunto",
       "openEmail": "Abrir e-mail ({{status}}): {{subject}}",
       "openInProvider": "Abrir no {{provider}}",
+      "queuedDescription": "Na fila para envio em breve. O status será atualizado automaticamente após o envio.",
       "recipientsLine": "para {{recipients}}",
       "reconnectDescription": "Você não tem mais permissão para acessar este e-mail. Reconecte o {{provider}} para continuar.",
       "reconnecting": "Reconectando…",
@@ -3012,6 +3019,7 @@
       "status": {
         "deleted": "Excluído",
         "draft": "Rascunho",
+        "queued": "Na fila",
         "sending": "Enviando",
         "sent": "Enviado"
       },
@@ -6446,6 +6454,8 @@
         "usage": {
           "balanceDescription": "O que resta para a sua equipe gastar.",
           "balanceTitle": "Saldo de créditos",
+          "usageDashboardDescription": "Seu uso de tokens de assinatura e o histórico de créditos por conversa.",
+          "usageDashboardTitle": "Uso",
           "usageDescription": "Seu uso de créditos, agrupado por conversa.",
           "usageTitle": "Uso de créditos"
         }
@@ -7322,6 +7332,19 @@
       "unavailableThread": "Conversa indisponível",
       "untitled": "(sem título)"
     },
+    "subscriptionTokens": {
+      "breakdownShort": "Entrada {{input}} · Saída {{output}} · Cache {{cache}}",
+      "emptyBillingPeriod": "Nenhum período de cobrança ativo para o uso de tokens de assinatura.",
+      "emptyRange": "Nenhum uso de tokens de assinatura neste período.",
+      "granularityDaily": "Diário",
+      "granularityHourly": "Por hora",
+      "loadError": "Não foi possível carregar o uso de tokens de assinatura.",
+      "noBucketUsage": "Sem uso neste intervalo.",
+      "periodMeta": "{{granularity}} · {{requests}} solicitações",
+      "title": "Uso de tokens de assinatura",
+      "tokenCount": "{{value}} tokens",
+      "tokensUnit": "tokens"
+    },
     "units": {
       "credit_one": "{{value}} crédito",
       "credit_many": "{{value}} créditos",
@@ -7980,6 +8003,16 @@
       "noWorkflows": "Nenhum fluxo de trabalho ainda. Crie um no chat para continuar."
     },
     "detail": {
+      "access": {
+        "editorHelp": "Membros podem editar conteúdo e arquivos",
+        "help": "Escolha quem pode usar e editar este fluxo de trabalho.",
+        "label": "Acesso",
+        "onlyMeHelp": "Somente você pode acessar",
+        "ownerHelp": "Somente você pode alterar o acesso ou excluir este fluxo de trabalho.",
+        "sharedHelp": "Somente o proprietário pode alterar o acesso ou excluir este fluxo de trabalho.",
+        "viewerHelp": "Membros podem usar e copiar",
+        "workspaceRole": "Espaço de trabalho · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}} e todas as automações vinculadas serão excluídos.",
         "dangerDescription": "Exclua este fluxo de trabalho e suas automações. Esta ação não pode ser desfeita.",

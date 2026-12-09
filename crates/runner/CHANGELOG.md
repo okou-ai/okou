@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.261.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.261.1...runner-rs-v0.261.2) (2026-12-09)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.261.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.261.0...runner-rs-v0.261.1) (2026-12-09)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.261.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.260.5...runner-rs-v0.261.0) (2026-12-09)
+
+
+### Features
+
+* **api:** add unified connector and remote device audit history ([#55299](https://github.com/okou-ai/okou/issues/55299)) ([2768b2d](https://github.com/okou-ai/okou/commit/2768b2dd6d154f94d29e76af6a95d9d2fa81e149))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.260.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.260.4...runner-rs-v0.260.5) (2026-12-09)
 
 ### Release Dependencies

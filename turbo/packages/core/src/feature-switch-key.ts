@@ -39,8 +39,10 @@ export enum FeatureSwitchKey {
   Lab = "_lab",
   TestOauthConnector = "_testOauthConnector",
   ZoomConnector = "zoomConnector",
+  OkouAdminConnector = "okouAdminConnector",
   RealAgentInPreview = "_realAgentInPreview",
   ArtifactLibrary = "artifactLibrary",
+  WorkflowSharingRoles = "workflowSharingRoles",
   ArtifactLinkHoverCard = "artifactLinkHoverCard",
   ChatDirectDownloadUnsupportedFiles = "chatDirectDownloadUnsupportedFiles",
   ProjectArtifactMentions = "projectArtifactMentions",
@@ -58,4 +60,6 @@ export enum FeatureSwitchKey {
   CloudBrowserPanel = "cloudBrowserPanel",
   ComposerQuickActions = "composerQuickActions",
   ToolsSettingsCards = "toolsSettingsCards",
+  ChatFollowupV2 = "chatFollowupV2",
+  UsageSubscriptionTokens = "usageSubscriptionTokens",
 }
