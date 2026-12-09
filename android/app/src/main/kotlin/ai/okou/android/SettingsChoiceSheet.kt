@@ -141,7 +141,7 @@ internal fun SettingsChoiceFocus(
     val focus = remember(openingKey) { FocusRequester() }
     val reveal = if (revealOnOpen) remember(openingKey) { BringIntoViewRequester() } else null
     var positioned by remember(openingKey, active) { mutableStateOf(false) }
-    var coordinates by remember(openingKey, active) { mutableStateOf<LayoutCoordinates?>(null) }
+    var coordinates by remember(openingKey) { mutableStateOf<LayoutCoordinates?>(null) }
     if (active) {
         LaunchedEffect(coordinates) {
             if (!positioned && coordinates?.isAttached == true) {

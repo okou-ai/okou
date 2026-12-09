@@ -137,6 +137,7 @@ internal fun ChatConnectorOptionsButton(
     val modelBackFocus = remember { FocusRequester() }
     val workflowFocus = remember { FocusRequester() }
     val accountFocus = remember { FocusRequester() }
+    val manageFocus = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
@@ -395,7 +396,7 @@ internal fun ChatConnectorOptionsButton(
             withFrameNanos {}
             if (summary != null && restoreEntry == ComposerOptionsPage.ConnectorAccounts)
                 serviceFocus.requestFocus()
-            else accountFocus.requestFocus()
+            else manageFocus.requestFocus()
             restoreEntry = null
             presentation = presentation.copy(returnAccount = null)
         }
@@ -444,7 +445,7 @@ internal fun ChatConnectorOptionsButton(
                         stringResource(R.string.chat_connector_manage),
                         onClick = { openDirectory(null) },
                         modifier =
-                            Modifier.focusRequester(accountFocus).testTag("chat-connector-manage"),
+                            Modifier.focusRequester(manageFocus).testTag("chat-connector-manage"),
                         treatment = ConnectorButtonTreatment.Text,
                     )
                 }

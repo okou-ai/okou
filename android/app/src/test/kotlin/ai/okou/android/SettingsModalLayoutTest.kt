@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -266,7 +267,10 @@ class SettingsModalLayoutTest {
         val overviewScroll = ScrollState(0)
         val snackbar = SnackbarHostState()
         val message = "Could not change the model."
+        val replacement = "Could not save the setting."
+        lateinit var scope: CoroutineScope
         compose.setContent {
+            scope = rememberCoroutineScope()
             val showingDetail = detail.value
             LaunchedEffect(snackbar) {
                 snackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite)
@@ -317,6 +321,214 @@ class SettingsModalLayoutTest {
         notice.assertIsDisplayed()
         open.assertIsDisplayed()
         compose.runOnIdle { assertEquals(previousOffset, overviewScroll.value) }
+
+        compose.runOnIdle {
+            snackbar.currentSnackbarData?.dismiss()
+            scope.launch {
+                snackbar.showSnackbar(replacement, duration = SnackbarDuration.Indefinite)
+            }
+        }
+        val secondNotice = compose.onNodeWithText(replacement).assertIsDisplayed()
+        open.performClick()
+        compose.onNodeWithText("Account").assertIsDisplayed()
+        secondNotice.assertDoesNotExist()
+        compose.runOnIdle { assertEquals(previousOffset, overviewScroll.value) }
+        compose.onNodeWithContentDescription("Back").performClick()
+        secondNotice.assertIsDisplayed()
+        open.assertIsDisplayed()
+        compose.runOnIdle { assertEquals(previousOffset, overviewScroll.value) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h320dp")
+    fun interruptedSubpageReturnKeepsScrollAndChoiceFocusInShortWindow() {
+        val input = InstrumentationRegistry.getInstrumentation()
+        input.setInTouchMode(false)
+        try {
+            val showingModel = mutableStateOf(false)
+            val optionsScroll = ScrollState(0)
+            val choices = (1..20).map { "Model $it" }
+            val mounted = mutableSetOf<Boolean>()
+            compose.setContent {
+                val model = showingModel.value
+                OkouTheme(false) {
+                    SettingsSheet(
+                        title = if (model) "Model" else "Options",
+                        onDismiss = {},
+                        onBack = if (model) ({ showingModel.value = false }) else null,
+                        retainedScroll = optionsScroll.takeUnless { model },
+                        contentKey = model,
+                        navigationDepth = if (model) 1 else 0,
+                        content =
+                            captureWorkspacePageContent<@Composable ColumnScope.() -> Unit> {
+                                {
+                                    DisposableEffect(model) {
+                                        mounted += model
+                                        onDispose { mounted -= model }
+                                    }
+                                    if (model) {
+                                        val focusedKey = remember { mutableStateOf<String?>(null) }
+                                        SettingsChoiceFocus(
+                                            focusedKey = focusedKey,
+                                            initialKey = choices[16],
+                                            isAvailable = { it in choices },
+                                        ) { position ->
+                                            Column(Modifier.fillMaxWidth()) {
+                                                for (choice in choices) {
+                                                    SettingsRadioRow(
+                                                        title = choice,
+                                                        selected = choice == choices[16],
+                                                        enabled = true,
+                                                        supportingText = null,
+                                                        modifier = position(choice),
+                                                        onClick = {},
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        TextButton(
+                                            onClick = { showingModel.value = true },
+                                            modifier = Modifier.height(56.dp),
+                                        ) {
+                                            Text("Open model")
+                                        }
+                                    }
+                                }
+                            },
+                    )
+                }
+            }
+
+            fun drawFrames(count: Int) {
+                repeat(count) {
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                }
+            }
+
+            compose.onNodeWithText("Open model").performClick()
+            val focusedChoice = compose.onNodeWithText(choices[16])
+            compose.onNodeWithText(choices.last()).performScrollTo().assertIsDisplayed()
+            focusedChoice.assertIsDisplayed().assertIsFocused()
+            val scrollRange = {
+                compose
+                    .onNode(hasScrollAction())
+                    .fetchSemanticsNode()
+                    .config[SemanticsProperties.VerticalScrollAxisRange]
+                    .value()
+            }
+            val scrolledOffset = scrollRange()
+            assertTrue(scrolledOffset > 0f)
+
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.onNodeWithContentDescription("Back").performClick()
+                drawFrames(2)
+                compose.runOnIdle { assertEquals(setOf(false, true), mounted) }
+                compose.onNodeWithText("Open model").performClick()
+                drawFrames(1)
+                compose.mainClock.advanceTimeBy(200)
+                compose.waitForIdle()
+                compose.runOnIdle { assertEquals(setOf(true), mounted) }
+                assertEquals(scrolledOffset, scrollRange())
+                focusedChoice.assertIsDisplayed().assertIsFocused()
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+        } finally {
+            input.resetInTouchMode()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h160dp")
+    fun shortWindowScrolledActionsKeepOverviewScrollDuringSubpageMotion() {
+        val detail = mutableStateOf(false)
+        val overviewScroll = ScrollState(0)
+        val mounted = mutableSetOf<Boolean>()
+        compose.setContent {
+            val showingDetail = detail.value
+            OkouTheme(false) {
+                SettingsSheet(
+                    title = if (showingDetail) "Accounts" else "Connectors",
+                    onDismiss = {},
+                    onBack = if (showingDetail) ({ detail.value = false }) else null,
+                    actions =
+                        if (showingDetail) null else ({ Text("Manage", Modifier.height(48.dp)) }),
+                    pinActions = true,
+                    retainedScroll = overviewScroll.takeUnless { showingDetail },
+                    contentKey = showingDetail,
+                    navigationDepth = if (showingDetail) 2 else 1,
+                    content =
+                        captureWorkspacePageContent<@Composable ColumnScope.() -> Unit> {
+                            {
+                                DisposableEffect(showingDetail) {
+                                    mounted += showingDetail
+                                    onDispose { mounted -= showingDetail }
+                                }
+                                if (showingDetail) {
+                                    Text("Account", Modifier.height(48.dp))
+                                } else {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Box(Modifier.height(240.dp))
+                                        TextButton(onClick = { detail.value = true }) {
+                                            Text("Open accounts")
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                )
+            }
+        }
+
+        fun drawFrames(count: Int) {
+            repeat(count) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+        }
+
+        val open = compose.onNodeWithText("Open accounts")
+        val manage = compose.onNodeWithText("Manage")
+        manage.performScrollTo().assertIsDisplayed()
+        open.performScrollTo().assertIsDisplayed()
+        val previousOffset = compose.runOnIdle { overviewScroll.value }
+        assertTrue(previousOffset > 0)
+
+        compose.mainClock.autoAdvance = false
+        try {
+            open.performClick()
+            drawFrames(3)
+            compose.runOnIdle {
+                assertEquals(setOf(false, true), mounted)
+                assertEquals(previousOffset, overviewScroll.value)
+            }
+            manage.assertDoesNotExist()
+            compose.onNodeWithText("Account").assertExists()
+
+            compose.mainClock.advanceTimeBy(200)
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(setOf(true), mounted) }
+            compose.onNodeWithText("Account").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Back").performClick()
+            drawFrames(3)
+            compose.runOnIdle {
+                assertEquals(setOf(false, true), mounted)
+                assertEquals(previousOffset, overviewScroll.value)
+            }
+            compose.mainClock.advanceTimeBy(200)
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertEquals(setOf(false), mounted)
+                assertEquals(previousOffset, overviewScroll.value)
+            }
+            open.assertIsDisplayed()
+            manage.performScrollTo().assertIsDisplayed()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test

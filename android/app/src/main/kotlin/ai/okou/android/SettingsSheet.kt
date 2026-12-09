@@ -97,9 +97,18 @@ internal data class SettingsSheetFeedback(
     val manageTimeout: Boolean = true,
 )
 
-private data class SettingsSheetPage(val key: Any, val depth: Int)
+private data class SettingsSheetPage(
+    val key: Any,
+    val depth: Int,
+    val hasBack: Boolean,
+    val scrollHeader: Boolean,
+)
 
 private data class SheetNoticeSize(val notice: SnackbarData, val height: Int)
+
+private class SheetNoticeCache {
+    var measured: SheetNoticeSize? = null
+}
 
 private val LocalSettingsSheetBodyHeight = compositionLocalOf { 0.dp }
 private val LocalSettingsSheetSnackbarClearance = compositionLocalOf { 0.dp }
@@ -147,10 +156,6 @@ internal fun SettingsSheet(
     val headerBackAction = onBack ?: onDismiss
     val separateBody = pinActions || (actions == null && scroll == SettingsSheetScroll.Body)
     val scrollWholePanel = scroll == SettingsSheetScroll.Panel && !fullScreen && !separateBody
-    val sheetScroll =
-        if (scroll == SettingsSheetScroll.None) null
-        else retainedScroll ?: key(contentKey) { rememberScrollState() }
-    val scrollModifier = sheetScroll?.let { Modifier.verticalScroll(it) } ?: Modifier
     val modalFeedback = feedback?.takeIf {
         !fullScreen && it.placement == SettingsSheetFeedbackPlacement.OutsidePanel
     }
@@ -180,101 +185,100 @@ internal fun SettingsSheet(
             },
         onBack = onBack,
     ) { centered ->
-        val pageFrame =
-            if (navigationDepth != null && separateBody) {
-                rememberWorkspacePageFrame(
-                    SettingsSheetPage(contentKey, navigationDepth),
-                    window,
-                    motion = WorkspacePageMotion.Compact,
-                ) { from, to ->
-                    when {
-                        from.depth < to.depth -> WorkspacePageDirection.Push
-                        from.depth > to.depth -> WorkspacePageDirection.Pop
-                        else -> null
-                    }
-                }
-            } else null
-        val header: @Composable (compactBottomPadding: Dp) -> Unit = { compactBottomPadding ->
-            Box(Modifier.fillMaxWidth()) {
-                val titleFocusModifier =
-                    if (titleFocus != null) Modifier.focusRequester(titleFocus).focusable()
-                    else Modifier
-                val backFocusModifier =
-                    if (backFocus != null) Modifier.focusRequester(backFocus) else Modifier
-                if (fullScreen) {
-                    Box(Modifier.padding(bottom = compactBottomPadding)) {
-                        CompactPanelTopAppBar(
-                            title,
-                            back = headerBackAction,
-                            backEnabled = dismissible,
-                            backFocus = backFocus,
-                            titleFocus = titleFocus,
-                        )
-                    }
-                } else if (hasHeaderBack || pageFrame != null) {
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .padding(bottom = if (separateBody) 8.dp else 0.dp)
-                            .heightIn(min = if (separateBody) 48.dp else 64.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.size(48.dp)) {
-                            val backTransition =
-                                pageFrame?.segment?.takeIf {
-                                    (it.from.depth == 0) != (it.to.depth == 0)
-                                }
-                            if (hasHeaderBack || backTransition != null) {
-                                val fade =
-                                    if (backTransition == null) Modifier
-                                    else
-                                        Modifier.graphicsLayer {
-                                            val progress = backTransition.progress.value
-                                            alpha =
-                                                if (backTransition.to.depth > 0) progress
-                                                else 1f - progress
-                                        }
-                                val accessibility =
-                                    if (hasHeaderBack) Modifier
-                                    else Modifier.clearAndSetSemantics { hideFromAccessibility() }
-                                val colors = IconButtonDefaults.iconButtonColors()
-                                IconButton(
-                                    headerBackAction,
-                                    backFocusModifier.fillMaxSize().then(fade).then(accessibility),
-                                    enabled = dismissible && hasHeaderBack,
-                                    colors =
-                                        if (hasHeaderBack) colors
+        val header:
+            @Composable
+            (compactBottomPadding: Dp, pageFrame: WorkspacePageFrame<SettingsSheetPage>?) -> Unit =
+            { compactBottomPadding, pageFrame ->
+                Box(Modifier.fillMaxWidth()) {
+                    val titleFocusModifier =
+                        if (titleFocus != null) Modifier.focusRequester(titleFocus).focusable()
+                        else Modifier
+                    val backFocusModifier =
+                        if (backFocus != null) Modifier.focusRequester(backFocus) else Modifier
+                    if (fullScreen) {
+                        Box(Modifier.padding(bottom = compactBottomPadding)) {
+                            CompactPanelTopAppBar(
+                                title,
+                                back = headerBackAction,
+                                backEnabled = dismissible,
+                                backFocus = backFocus,
+                                titleFocus = titleFocus,
+                            )
+                        }
+                    } else if (hasHeaderBack || pageFrame != null) {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .padding(bottom = if (separateBody) 8.dp else 0.dp)
+                                .heightIn(min = if (separateBody) 48.dp else 64.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(48.dp)) {
+                                val backTransition =
+                                    pageFrame?.segment?.takeIf { it.from.hasBack != it.to.hasBack }
+                                if (hasHeaderBack || backTransition != null) {
+                                    val fade =
+                                        if (backTransition == null) Modifier
                                         else
-                                            colors.copy(disabledContentColor = colors.contentColor),
-                                ) {
-                                    Icon(
-                                        painterResource(R.drawable.ic_arrow_back),
-                                        stringResource(R.string.back),
-                                    )
+                                            Modifier.graphicsLayer {
+                                                val progress = backTransition.progress.value
+                                                alpha =
+                                                    if (backTransition.to.hasBack) progress
+                                                    else 1f - progress
+                                            }
+                                    val accessibility =
+                                        if (hasHeaderBack) Modifier
+                                        else
+                                            Modifier.clearAndSetSemantics {
+                                                hideFromAccessibility()
+                                            }
+                                    val colors = IconButtonDefaults.iconButtonColors()
+                                    IconButton(
+                                        headerBackAction,
+                                        backFocusModifier
+                                            .fillMaxSize()
+                                            .then(fade)
+                                            .then(accessibility),
+                                        enabled = dismissible && hasHeaderBack,
+                                        colors =
+                                            if (hasHeaderBack) colors
+                                            else
+                                                colors.copy(
+                                                    disabledContentColor = colors.contentColor,
+                                                ),
+                                    ) {
+                                        Icon(
+                                            painterResource(R.drawable.ic_arrow_back),
+                                            stringResource(R.string.back),
+                                        )
+                                    }
                                 }
                             }
+                            Text(
+                                title,
+                                Modifier.weight(1f).then(titleFocusModifier).semantics {
+                                    heading()
+                                },
+                                style = titleStyle,
+                                maxLines = titleMaxLines,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
+                    } else {
                         Text(
                             title,
-                            Modifier.weight(1f).then(titleFocusModifier).semantics { heading() },
+                            Modifier.padding(bottom = 8.dp).then(titleFocusModifier).semantics {
+                                heading()
+                            },
                             style = titleStyle,
                             maxLines = titleMaxLines,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                } else {
-                    Text(
-                        title,
-                        Modifier.padding(bottom = 8.dp).then(titleFocusModifier).semantics {
-                            heading()
-                        },
-                        style = titleStyle,
-                        maxLines = titleMaxLines,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (progress != null) {
+                        Box(Modifier.align(Alignment.BottomCenter)) { progress() }
+                    }
                 }
-                if (progress != null) Box(Modifier.align(Alignment.BottomCenter)) { progress() }
             }
-        }
         val sizeAnimation =
             if (animateSize && !fullScreen) {
                 Modifier.animateContentSize(
@@ -285,12 +289,6 @@ internal fun SettingsSheet(
         val topPadding = if (centered && !fullScreen) 16.dp else 0.dp
         val frame = if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
         if (separateBody) {
-            val bodyScroll =
-                if (keyboardReadingBody && sheetScroll != null) {
-                    val pageKeys =
-                        if (centered) Modifier else Modifier.settingsSheetPageKeys(sheetScroll)
-                    pageKeys.keyboardReadingScroll(sheetScroll)
-                } else scrollModifier
             BoxWithConstraints(
                 modifier
                     .then(frame)
@@ -333,43 +331,77 @@ internal fun SettingsSheet(
                 val scrollHeader =
                     scrollActions &&
                         (!fullScreen || maxHeight < compactBarHeight + headerGap + 48.dp)
+                val scrollBodyActions = scrollActions && !scrollHeader
+                val pageFrame =
+                    if (navigationDepth != null) {
+                        rememberWorkspacePageFrame(
+                            SettingsSheetPage(
+                                contentKey,
+                                navigationDepth,
+                                hasHeaderBack,
+                                scrollHeader,
+                            ),
+                            window,
+                            motion = WorkspacePageMotion.Compact,
+                        ) { from, to ->
+                            when {
+                                from.scrollHeader || to.scrollHeader -> null
+                                from.depth < to.depth -> WorkspacePageDirection.Push
+                                from.depth > to.depth -> WorkspacePageDirection.Pop
+                                else -> null
+                            }
+                        }
+                    } else null
+                val headerScrollState =
+                    if (scrollHeader && scroll != SettingsSheetScroll.None) {
+                        retainedScroll ?: key(contentKey) { rememberScrollState() }
+                    } else null
+                val headerScroll =
+                    settingsSheetBodyScroll(headerScrollState, keyboardReadingBody, centered)
                 Column(
                     when {
-                        scrollHeader -> Modifier.fillMaxWidth().then(bodyScroll)
+                        scrollHeader -> Modifier.fillMaxWidth().then(headerScroll)
                         fullScreen -> Modifier.fillMaxSize()
                         else -> Modifier.fillMaxWidth()
                     },
                 ) {
-                    header(bodyTopGap)
+                    header(bodyTopGap, pageFrame)
                     val controls =
                         if (scrollHeader) Modifier.fillMaxWidth()
                         else Modifier.weight(1f, fill = fullScreen).fillMaxWidth()
                     Column(
-                        controls
-                            .then(bodySidePadding)
-                            .then(if (scrollActions && !scrollHeader) bodyScroll else Modifier),
+                        controls.then(bodySidePadding),
                         verticalArrangement = Arrangement.spacedBy(actionGap),
                     ) {
                         val body =
-                            if (scrollActions) Modifier.fillMaxWidth()
+                            if (scrollHeader) Modifier.fillMaxWidth()
                             else Modifier.weight(1f, fill = fullScreen).fillMaxWidth()
                         SettingsSheetBodyViewport(
                             modifier = body,
                             contentKey = contentKey,
                             feedback = panelFeedback,
                             outsideAnchor = snackbarBodyBottom,
-                            scrollModifier = if (scrollActions) Modifier else bodyScroll,
+                            scroll = if (scrollHeader) SettingsSheetScroll.None else scroll,
+                            retainedScroll = retainedScroll,
+                            keyboardReadingBody = keyboardReadingBody,
+                            centered = centered,
                             fullScreen = fullScreen,
                             centerCompactContent = centerCompactContent,
                             scrollTogether = scrollActions,
+                            scrolledActions = actions.takeIf { scrollBodyActions },
+                            actionGap = actionGap,
                             pageFrame = pageFrame,
                             content = content,
                         )
-                        actions?.invoke()
+                        if (!scrollBodyActions) actions?.invoke()
                     }
                 }
             }
         } else {
+            val sheetScroll =
+                if (scroll == SettingsSheetScroll.None) null
+                else retainedScroll ?: key(contentKey) { rememberScrollState() }
+            val scrollModifier = sheetScroll?.let { Modifier.verticalScroll(it) } ?: Modifier
             val panelSnackbar = bodyFeedback?.state
             val density = LocalDensity.current
             var panelBottom by remember { mutableFloatStateOf(0f) }
@@ -404,7 +436,7 @@ internal fun SettingsSheet(
                         .padding(top = topPadding)
                         .then(if (scrollWholePanel) scrollModifier else Modifier),
                 ) {
-                    Box(Modifier.onSizeChanged { headerHeight = it.height }) { header(0.dp) }
+                    Box(Modifier.onSizeChanged { headerHeight = it.height }) { header(0.dp, null) }
                     val lockedBodyHeight =
                         if (
                             !fullScreen &&
@@ -493,43 +525,97 @@ private fun Modifier.trackSettingsSheetBodyBottom(outsideAnchor: MutableState<In
     else onGloballyPositioned { outsideAnchor.value = it.boundsInWindow().bottom.toInt() }
 
 @Composable
+private fun settingsSheetBodyScroll(
+    scroll: ScrollState?,
+    keyboardReadingBody: Boolean,
+    centered: Boolean,
+): Modifier =
+    when {
+        scroll == null -> Modifier
+        keyboardReadingBody -> {
+            val pageKeys = if (centered) Modifier else Modifier.settingsSheetPageKeys(scroll)
+            pageKeys.keyboardReadingScroll(scroll)
+        }
+        else -> Modifier.verticalScroll(scroll)
+    }
+
+@Composable
 private fun SettingsSheetBodyViewport(
     modifier: Modifier,
     contentKey: Any,
     feedback: SettingsSheetFeedback?,
     outsideAnchor: MutableState<Int?>?,
-    scrollModifier: Modifier,
+    scroll: SettingsSheetScroll,
+    retainedScroll: ScrollState?,
+    keyboardReadingBody: Boolean,
+    centered: Boolean,
     fullScreen: Boolean,
     centerCompactContent: Boolean,
     scrollTogether: Boolean,
+    scrolledActions: (@Composable () -> Unit)?,
+    actionGap: Dp,
     pageFrame: WorkspacePageFrame<SettingsSheetPage>?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val lastMeasuredNotice =
         if (pageFrame == null) null
-        else
-            remember(pageFrame.viewport, LocalDensity.current) {
-                mutableStateOf<SheetNoticeSize?>(null)
-            }
+        else remember(pageFrame.viewport, LocalDensity.current) { SheetNoticeCache() }
     val render =
         captureWorkspacePageContent<@Composable (Modifier, Boolean) -> Unit> {
             { viewport, active ->
-                BoxWithConstraints(
-                    viewport.trackSettingsSheetBodyBottom(outsideAnchor.takeIf { active }),
-                    propagateMinConstraints = true,
-                ) {
-                    SettingsSheetFeedbackBody(
-                        contentKey = contentKey,
-                        feedback = feedback,
-                        modifier = scrollModifier,
-                        availableWidth = maxWidth,
-                        availableHeight = maxHeight,
-                        fullScreen = fullScreen,
-                        centerCompactContent = centerCompactContent,
-                        scrollTogether = scrollTogether,
-                        lastMeasuredNotice = lastMeasuredNotice,
-                        content = content,
-                    )
+                val pageScroll =
+                    if (scroll == SettingsSheetScroll.None) null
+                    else if (pageFrame == null)
+                        retainedScroll ?: key(contentKey) { rememberScrollState() }
+                    else retainedScroll ?: rememberScrollState()
+                val bodyScroll = settingsSheetBodyScroll(pageScroll, keyboardReadingBody, centered)
+                if (scrolledActions != null) {
+                    Column(
+                        viewport
+                            .then(
+                                if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
+                            )
+                            .then(bodyScroll),
+                        verticalArrangement = Arrangement.spacedBy(actionGap),
+                    ) {
+                        BoxWithConstraints(
+                            Modifier.fillMaxWidth()
+                                .trackSettingsSheetBodyBottom(outsideAnchor.takeIf { active }),
+                            propagateMinConstraints = true,
+                        ) {
+                            SettingsSheetFeedbackBody(
+                                contentKey = contentKey,
+                                feedback = feedback,
+                                modifier = Modifier,
+                                availableWidth = maxWidth,
+                                availableHeight = maxHeight,
+                                fullScreen = fullScreen,
+                                centerCompactContent = centerCompactContent,
+                                scrollTogether = true,
+                                lastMeasuredNotice = lastMeasuredNotice,
+                                content = content,
+                            )
+                        }
+                        scrolledActions()
+                    }
+                } else {
+                    BoxWithConstraints(
+                        viewport.trackSettingsSheetBodyBottom(outsideAnchor.takeIf { active }),
+                        propagateMinConstraints = true,
+                    ) {
+                        SettingsSheetFeedbackBody(
+                            contentKey = contentKey,
+                            feedback = feedback,
+                            modifier = bodyScroll,
+                            availableWidth = maxWidth,
+                            availableHeight = maxHeight,
+                            fullScreen = fullScreen,
+                            centerCompactContent = centerCompactContent,
+                            scrollTogether = scrollTogether,
+                            lastMeasuredNotice = lastMeasuredNotice,
+                            content = content,
+                        )
+                    }
                 }
             }
         }
@@ -549,7 +635,7 @@ private fun SettingsSheetPageBody(
         modifier = modifier.clipToBounds(),
         content = {
             for (page in pages) {
-                key(page.key) {
+                key(page.key, page.depth) {
                     val active = page == frame.target
                     val render = retainWorkspacePageValue(active, content)
                     WorkspacePaneLayer(active, Modifier.fillMaxWidth()) {
@@ -585,7 +671,7 @@ private fun SettingsSheetFeedbackBody(
     fullScreen: Boolean,
     centerCompactContent: Boolean,
     scrollTogether: Boolean,
-    lastMeasuredNotice: MutableState<SheetNoticeSize?>?,
+    lastMeasuredNotice: SheetNoticeCache?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val active = LocalWorkspacePaneInteractive.current
@@ -722,13 +808,15 @@ private class SheetFeedbackMeasurements(initialNoticeHeight: Int) {
 private fun rememberSheetFeedbackMeasurements(
     snackbar: SnackbarHostState?,
     contentKey: Any,
-    lastMeasuredNotice: MutableState<SheetNoticeSize?>? = null,
+    lastMeasuredNotice: SheetNoticeCache? = null,
 ): SheetFeedbackMeasurements {
     val measurements =
         remember(contentKey) {
             // A returning page may already have a scroll offset for this visible notice.
             val previous =
-                lastMeasuredNotice?.value?.takeIf { it.notice === snackbar?.currentSnackbarData }
+                lastMeasuredNotice?.measured?.takeIf {
+                    it.notice === snackbar?.currentSnackbarData
+                }
             SheetFeedbackMeasurements(previous?.height ?: 0)
         }
     // Preserve the outgoing scroll range after the current page takes over feedback.
@@ -741,14 +829,25 @@ private fun SettingsSheetInlineNotice(
     feedback: SettingsSheetFeedback,
     measurements: SheetFeedbackMeasurements,
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    lastMeasuredNotice: MutableState<SheetNoticeSize?>? = null,
+    lastMeasuredNotice: SheetNoticeCache? = null,
 ) {
-    val notice = lastMeasuredNotice?.let { feedback.state.currentSnackbarData }
+    if (lastMeasuredNotice != null) {
+        val notice = feedback.state.currentSnackbarData
+        val height = measurements.noticeHeight
+        SideEffect {
+            lastMeasuredNotice.measured =
+                if (notice != null && height > 0) SheetNoticeSize(notice, height) else null
+        }
+    }
     Box(
         Modifier.onSizeChanged {
             measurements.noticeHeight = it.height
-            if (notice != null && it.height > 0)
-                lastMeasuredNotice?.value = SheetNoticeSize(notice, it.height)
+            if (lastMeasuredNotice != null) {
+                val current = feedback.state.currentSnackbarData
+                if (current != null && it.height > 0) {
+                    lastMeasuredNotice.measured = SheetNoticeSize(current, it.height)
+                }
+            }
         },
     ) {
         WorkspaceFeedbackHost(
