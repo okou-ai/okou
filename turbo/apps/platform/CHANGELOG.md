@@ -14,6 +14,18 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1247.0](https://github.com/okou-ai/okou/compare/app-v0.1246.0...app-v0.1247.0) (2026-12-09)
+
+
+### Features
+
+* **platform:** move remote access guide to compact toolbar icon button ([#55210](https://github.com/okou-ai/okou/issues/55210)) ([5cdfd58](https://github.com/okou-ai/okou/commit/5cdfd585880612b02b2455ef5ff4076bb392afee))
+
+
+### Bug Fixes
+
+* **platform:** unify remote access dialogs with standard components ([#55193](https://github.com/okou-ai/okou/issues/55193)) ([0cec930](https://github.com/okou-ai/okou/commit/0cec930425b5084d1bfc8739720baf7bb9637a16))
+
 ## [0.1246.0](https://github.com/okou-ai/okou/compare/app-v0.1245.1...app-v0.1246.0) (2026-12-09)
 
 

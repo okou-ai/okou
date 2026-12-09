@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.91.1](https://github.com/okou-ai/okou/compare/ios-v0.91.0...ios-v0.91.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **ios:** stop batch mail sends when a draft reports rejection ([#55192](https://github.com/okou-ai/okou/issues/55192)) ([be9108b](https://github.com/okou-ai/okou/commit/be9108b93efabcd637447872358ffdfb4037bce6))
+
 ## [0.91.0](https://github.com/okou-ai/okou/compare/ios-v0.90.1...ios-v0.91.0) (2026-12-09)
 
 

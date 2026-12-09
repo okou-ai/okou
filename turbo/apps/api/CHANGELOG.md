@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.4.1](https://github.com/okou-ai/okou/compare/api-v3.4.0...api-v3.4.1) (2026-12-09)
+
+
+### Performance Improvements
+
+* **api:** prewarm Run connector catalog from immutable snapshots ([#55184](https://github.com/okou-ai/okou/issues/55184)) ([0476afe](https://github.com/okou-ai/okou/commit/0476afec24f1fbc31777a009fbe2586b7d58111a))
+
 ## [3.4.0](https://github.com/okou-ai/okou/compare/api-v3.3.0...api-v3.4.0) (2026-12-09)
 
 
