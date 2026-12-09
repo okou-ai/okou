@@ -38,6 +38,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
@@ -62,6 +63,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -376,38 +378,44 @@ class ConnectorConversationCardTest {
         )
 
     @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun continuingAfterAPermissionIsRevokedRequiresExplicitApprovalAndDuration() {
-        val apiFixture = PermissionApi()
-        apiFixture.setGrant("github", "repo:read")
-        apiFixture.setGrant("slack", "messages:read")
-        val sent = CopyOnWriteArrayList<SendRequestVariant1>()
-        withPermissions(apiFixture) { service ->
-            renderActionCard(service, batchRequest()) { request ->
-                sent += request
-                AcceptedInput(checkNotNull(request.threadId))
-            }
-            compose.waitUntilAtLeastOneExists(hasText("Review"), 10_000)
-            compose.onNodeWithText("Review").performClick()
-            compose.onNodeWithText("Continue").assertIsDisplayed()
-            apiFixture.setGrant("github", null)
+        val keyboard = InstrumentationRegistry.getInstrumentation()
+        keyboard.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            val apiFixture = PermissionApi()
+            apiFixture.setGrant("github", "repo:read")
+            apiFixture.setGrant("slack", "messages:read")
+            val sent = CopyOnWriteArrayList<SendRequestVariant1>()
+            withPermissions(apiFixture) { service ->
+                renderActionCard(service, batchRequest()) { request ->
+                    sent += request
+                    AcceptedInput(checkNotNull(request.threadId))
+                }
+                compose.waitUntilAtLeastOneExists(hasText("Review"), 10_000)
+                compose.onNodeWithText("Review").performSemanticsAction(SemanticsActions.OnClick) {
+                    assertTrue(it())
+                }
+                compose.onNodeWithText("Continue").assertIsDisplayed()
+                apiFixture.setGrant("github", null)
 
-            compose.onNodeWithText("Continue").performClick()
-            val allow = hasText("Allow") and hasClickAction()
-            compose.waitUntil(10_000) {
-                apiFixture.writes.isNotEmpty() ||
-                    compose.onAllNodes(allow).fetchSemanticsNodes().isNotEmpty()
-            }
-            assertEquals(emptyList<String>(), apiFixture.writes.toList())
-            assertEquals(0, sent.size)
-            val keyboard = InstrumentationRegistry.getInstrumentation()
-            keyboard.setInTouchMode(false)
-            try {
+                compose.onNodeWithText("Continue").performSemanticsAction(
+                    SemanticsActions.OnClick,
+                ) {
+                    assertTrue(it())
+                }
+                val allow = hasText("Allow") and hasClickAction()
+                compose.waitUntil(10_000) {
+                    apiFixture.writes.isNotEmpty() ||
+                        compose.onAllNodes(allow).fetchSemanticsNodes().isNotEmpty()
+                }
+                assertEquals(emptyList<String>(), apiFixture.writes.toList())
+                assertEquals(0, sent.size)
                 val duration = compose.onNodeWithText("Access duration")
-                duration.assertTextContains("24 hours")
-                duration
-                    .performSemanticsAction(SemanticsActions.RequestFocus)
-                    .assertIsFocused()
-                    .performKeyInput { pressKey(Key.Enter) }
+                duration.performScrollTo().assertIsDisplayed().assertTextContains("24 hours")
+                duration.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                duration.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
                 val menu = hasAnyAncestor(hasTestTag("workspace_popup"))
                 val day = compose.onNode(hasText("24 hours") and menu)
                 day.assertIsFocused().assertIsSelected().performKeyInput {
@@ -420,14 +428,14 @@ class ConnectorConversationCardTest {
                 duration.performKeyInput { pressKey(Key.Enter) }
                 week.assertIsFocused().assertIsSelected().performKeyInput { pressKey(Key.Escape) }
                 duration.assertIsFocused().assertTextContains("7 days")
-            } finally {
-                keyboard.resetInTouchMode()
-            }
-            compose.onNode(allow).performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
+                compose.onNode(allow).performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
 
-            assertEquals(listOf("github:7d"), apiFixture.writes.toList())
-            assertEquals(1, sent.size)
+                assertEquals(listOf("github:7d"), apiFixture.writes.toList())
+                assertEquals(1, sent.size)
+            }
+        } finally {
+            keyboard.resetInTouchMode()
         }
     }
 
