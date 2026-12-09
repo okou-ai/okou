@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.5.0](https://github.com/okou-ai/okou/compare/api-v3.4.4...api-v3.5.0) (2026-12-09)
+
+
+### Features
+
+* **api,app:** enrich run debug snapshots and restore chat links ([#55259](https://github.com/okou-ai/okou/issues/55259)) ([1672727](https://github.com/okou-ai/okou/commit/1672727090b48bac1da819957339d00ae7859047))
+
 ## [3.4.4](https://github.com/okou-ai/okou/compare/api-v3.4.3...api-v3.4.4) (2026-12-09)
 
 

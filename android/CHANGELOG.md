@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.111.1](https://github.com/okou-ai/okou/compare/android-v0.111.0...android-v0.111.1) (2026-12-09)
+
+
+### Refactoring
+
+* **android:** unify short-window full-screen adaptive panels ([#55255](https://github.com/okou-ai/okou/issues/55255)) ([9000abd](https://github.com/okou-ai/okou/commit/9000abd580c0240b830fc4ade0a457c60aacdd03))
+
 ## [0.111.0](https://github.com/okou-ai/okou/compare/android-v0.110.1...android-v0.111.0) (2026-12-09)
 
 

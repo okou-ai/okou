@@ -14,6 +14,18 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1249.0](https://github.com/okou-ai/okou/compare/app-v0.1248.0...app-v0.1249.0) (2026-12-09)
+
+
+### Features
+
+* **api,app:** enrich run debug snapshots and restore chat links ([#55259](https://github.com/okou-ai/okou/issues/55259)) ([1672727](https://github.com/okou-ai/okou/commit/1672727090b48bac1da819957339d00ae7859047))
+
+
+### Bug Fixes
+
+* **app:** confirm asynchronous daily check-ins before reward settlement ([#55261](https://github.com/okou-ai/okou/issues/55261)) ([0b1c9ad](https://github.com/okou-ai/okou/commit/0b1c9adb780ce9e1e168ae8dc84096d0d89ff83a))
+
 ## [0.1248.0](https://github.com/okou-ai/okou/compare/app-v0.1247.1...app-v0.1248.0) (2026-12-09)
 
 
