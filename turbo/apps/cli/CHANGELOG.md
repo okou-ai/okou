@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.1.0](https://github.com/okou-ai/okou/compare/cli-v11.0.1...cli-v11.1.0) (2026-12-09)
+
+
+### Features
+
+* **chat:** store workspace in thread meta and retire legacy remote toggles ([#55164](https://github.com/okou-ai/okou/issues/55164)) ([a0aad8b](https://github.com/okou-ai/okou/commit/a0aad8bf2ec24eee4b588f48156ccf78726e13cc))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.2.0
+    * @okouai/core bumped to 8.927.0
+    * @okouai/pi-agent-runtime bumped to 1.53.26
+
 ## [11.0.1](https://github.com/okou-ai/okou/compare/cli-v11.0.0...cli-v11.0.1) (2026-12-09)
 
 
