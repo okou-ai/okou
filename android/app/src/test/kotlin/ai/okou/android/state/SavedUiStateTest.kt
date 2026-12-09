@@ -359,8 +359,8 @@ class SavedUiStateTest {
             List(3) { index ->
                 SearchWorkflowHit(
                     "workflow-$index",
-                    "release-$index",
-                    "Release workflow $index",
+                    "team-release-$index",
+                    "Team release workflow $index",
                     null,
                     true,
                 )
@@ -387,13 +387,13 @@ class SavedUiStateTest {
         val progress = compose.onNode(searchProgress)
         val notice = compose.onNodeWithText("Some search results are temporarily unavailable.")
         val first = compose.onNodeWithText("Release chat 0")
-        val scrolled = compose.onNodeWithText("Release chat 2")
+        val scrolled = compose.onNodeWithText("Release chat 1")
         val results = compose.onNodeWithTag("chat_search_results")
         compose.mainClock.advanceTimeBy(260)
         progress.assertIsDisplayed()
         compose.onNode(hasContentDescription("Searching…") and !searchProgress).assertDoesNotExist()
         first.assertIsDisplayed()
-        results.performScrollToIndex(3)
+        results.performScrollToIndex(2)
         val top = scrolled.fetchSemanticsNode().boundsInRoot.top
 
         compose.runOnIdle { remote = remote.copy(messages = SearchRead.Retrying) }

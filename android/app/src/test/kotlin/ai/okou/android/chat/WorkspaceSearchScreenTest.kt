@@ -625,7 +625,7 @@ class WorkspaceSearchScreenTest {
             )
         assertEquals(all.getUnclippedBoundsInRoot().left, row.getUnclippedBoundsInRoot().left)
         assertEquals(
-            all.getUnclippedBoundsInRoot().left + 52.dp,
+            all.getUnclippedBoundsInRoot().left + 48.dp,
             title.getUnclippedBoundsInRoot().left,
         )
         compose.onNodeWithText("Launch message 2").assertDoesNotExist()
@@ -789,7 +789,7 @@ class WorkspaceSearchScreenTest {
         val chatTitle =
             compose.onNodeWithText("Launch plan", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertEquals(56.dp, chatRow.bottom - chatRow.top)
-        assertEquals(52.dp, chatTitle.left - chatRow.left)
+        assertEquals(48.dp, chatTitle.left - chatRow.left)
         assertEquals(chatRow.left, firstChatHeading.getUnclippedBoundsInRoot().left)
         assertEquals(8.dp, chatRow.top - firstChatHeading.getUnclippedBoundsInRoot().bottom)
         assertEquals(
