@@ -94,7 +94,7 @@ const GMAIL_ACCESS_TOKEN_ENV = "GMAIL_TOKEN";
 // Gmail can decline a draft send transiently. drafts.send removes the draft
 // when it sends the email, so a declined send, or a draft that still exists
 // after a backend failure, was not sent and can be attempted again.
-const GMAIL_TRANSIENT_SEND_RETRY_DELAYS_MS = [1000, 2000] as const;
+const GMAIL_TRANSIENT_SEND_RETRY_DELAYS_MS = [1000, 2000, 4000] as const;
 const oauthScopesSchema = array(string());
 
 interface GmailMessagePart {

@@ -783,7 +783,7 @@ describe("POST /api/mail/drafts/link", () => {
   it("mail-080 retries a send Gmail declines with failedPrecondition until Gmail accepts it", async () => {
     const delays = recordRetryDelays();
     const { actor, gmail, thread } = await gmailMember();
-    let declines = 2;
+    let declines = 3;
     const recorder = mockGmail(
       gmail.token,
       { "r-draft": gmailJson("r-draft") },
@@ -803,8 +803,9 @@ describe("POST /api/mail/drafts/link", () => {
       { id: "r-draft" },
       { id: "r-draft" },
       { id: "r-draft" },
+      { id: "r-draft" },
     ]);
-    expect(delays).toStrictEqual([1000, 2000]);
+    expect(delays).toStrictEqual([1000, 2000, 4000]);
   });
 
   it("mail-081 reports a retryable non-send after Gmail declines every failedPrecondition retry", async () => {
@@ -825,8 +826,8 @@ describe("POST /api/mail/drafts/link", () => {
           "Gmail temporarily declined to send this email, so it was not sent. Try again in a few minutes.",
       },
     });
-    expect(recorder.sends).toHaveLength(3);
-    expect(delays).toStrictEqual([1000, 2000]);
+    expect(recorder.sends).toHaveLength(4);
+    expect(delays).toStrictEqual([1000, 2000, 4000]);
     const draft = await draftOf(actor, mailDraftId);
     expect(draft.status).toBe("draft");
     expect("sentGmailMessageId" in draft).toBeFalsy();
