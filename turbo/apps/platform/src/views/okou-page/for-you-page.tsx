@@ -185,7 +185,7 @@ function ForYouCover() {
           event.currentTarget.dataset.loaded = "";
           markPainted(cover.id);
         }}
-        className="pointer-events-none size-full select-none object-cover object-[50%_65%] opacity-0 transition-opacity duration-300 ease-out data-loaded:opacity-100 motion-reduce:transition-none"
+        className="pointer-events-none size-full select-none object-cover object-[50%_65%] opacity-0 duration-300 ease-out data-loaded:opacity-100 motion-safe:transition-opacity"
       />
       {/* The artwork settles into the page instead of ending on a hard edge. */}
       <div
