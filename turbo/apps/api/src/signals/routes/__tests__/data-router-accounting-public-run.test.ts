@@ -17,7 +17,7 @@ import { flushWaitUntilForTest } from "../../context/wait-until";
 import { dataRouterHistoryRoutes } from "../data-router-history";
 import { webhooksAgentDataRequestRoutes } from "../webhooks-agent-data-request";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
+import { createFirewallApi } from "./helpers/api-bdd-firewall";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import type { RunnerExecutionInput } from "./helpers/chat-events-fixture";
@@ -53,6 +53,18 @@ function session(actor: ApiTestUser) {
 }
 function bearer(token: string) {
   return { authorization: `Bearer ${token}` };
+}
+
+function dataRouterAuthHeaders(input: RunnerExecutionInput) {
+  for (const entry of input.firewalls ?? []) {
+    if (entry.kind === "inline" && entry.firewall.name === "data-router") {
+      const headers = entry.firewall.apis[0]?.auth.headers;
+      if (headers) {
+        return headers;
+      }
+    }
+  }
+  throw new Error("Expected Data Router firewall headers");
 }
 
 function register(input: RunnerExecutionInput, requestId: string) {
@@ -124,6 +136,7 @@ test(
         });
       }),
     );
+    await bdd.readMe(owner.actor);
     const launched = await owner.sendChatRun(owner.actor, {
       prompt: "Research two public references",
     });
@@ -131,16 +144,17 @@ test(
     expect(input.platformEnvironment.OKOU_DATA_ROUTER_URL).toBe(endpoint);
     expect(JSON.stringify(input)).not.toContain(token);
     const headers = bearer(input.firewallToken);
-    const authHeaders = {
-      Authorization: `Bearer ${secretTemplate("OKOU_DATA_TOKEN")}`,
-    };
+    const authHeaders = dataRouterAuthHeaders(input);
     const credential = await firewall.requestFirewallAuth(
       headers,
       { authHeaders, firewallBillable: true },
       [200],
     );
     expect(credential.body).toMatchObject({
-      headers: { Authorization: `Bearer ${token}` },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "X-Okou-Data-Caller-Type": "external",
+      },
       resolvedSecrets: ["OKOU_DATA_TOKEN"],
       expiresAt: expect.any(Number),
     });
@@ -181,12 +195,19 @@ test(
   "data-router-005 (1/2) rejects cross-Run registration and isolates history from a same-organization peer",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const owner = await publicChatActor(context, { stripeTransport: "http" });
+    const owner = await publicChatActor(context, {
+      stripeTransport: "http",
+      optionalEnvironmentNames: ["OKOU_DATA_ROUTER_URL", "OKOU_DATA_TOKEN"],
+    });
+    mockEnv("OKOU_DATA_ROUTER_URL", "https://router-peer.example.test/mcp");
+    mockEnv("OKOU_DATA_TOKEN", "synthetic-router-service-token");
     const peer = bdd.user({
       orgId: owner.actor.orgId,
       orgRole: "org:member",
+      email: "research@vm0.ai",
     });
     await bdd.completeOnboarding(peer);
+    await bdd.readMe(peer);
 
     const ownerLaunched = await owner.sendChatRun(owner.actor, {
       prompt: "Owner data lookup",
@@ -196,6 +217,9 @@ test(
       prompt: "Peer data lookup",
     });
     const peerInput = await owner.executionInput(peerLaunched.runId);
+    expect(dataRouterAuthHeaders(peerInput)["X-Okou-Data-Caller-Type"]).toBe(
+      "internal",
+    );
 
     const ownerReq = randomUUID();
     const peerReq = randomUUID();

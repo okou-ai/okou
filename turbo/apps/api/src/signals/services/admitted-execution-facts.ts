@@ -9,6 +9,7 @@ import type {
   ResolvedModelProviderEnvironment,
 } from "./agent-run-contracts";
 import type { Environment } from "./run-environment";
+import type { DataRouterCallerType } from "./data-router-environment";
 import type { ConnectorServerFirewallMetadataCatalog } from "./connector-server-firewall-catalog.service";
 import type { ResolvedPermissionGrant } from "./connector-network-policy-refresh.service";
 
@@ -33,6 +34,7 @@ export interface AdmittedExecutionFacts {
   readonly apiStartTime: number | undefined;
   /** First accepted non-secret Connector environment, before source precedence. */
   readonly connectorEnvironment: Environment;
+  readonly dataRouterCallerType: DataRouterCallerType;
   readonly integration: string | undefined;
   readonly captureNetworkBodies: boolean;
   readonly debugRun: boolean;

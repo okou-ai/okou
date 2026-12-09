@@ -7,6 +7,7 @@ import {
   PROACTIVE_SELECTED_MODEL,
 } from "./proactive-run-context.service";
 import { launchFrameworkForProviderType } from "./launch-framework";
+import { dataRouterCallerType } from "./data-router-environment";
 import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
 import { revokeDeletedWorkflowAutomationInputs$ } from "./workflow-automation-queue-revocation.service";
 import { writeDb$ } from "../external/db";
@@ -3422,6 +3423,7 @@ function prepareRunnerLaunch(input: {
   const { args } = input;
   const facts = {
     ...args.facts,
+    dataRouterCallerType: dataRouterCallerType(args.featureSwitchContext),
     debugRun: isFeatureEnabled(
       FeatureSwitchKey.OkouDebug,
       args.featureSwitchContext,

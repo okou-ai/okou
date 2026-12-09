@@ -1,4 +1,6 @@
 import { connectorCredentialPlaceholder } from "@okouai/connectors/firewall-metadata/credential-placeholder";
+import { isStaffOrg } from "@okouai/core/staff-org";
+import { email } from "zod";
 import { env } from "../../lib/env";
 import { emptyEnvironment, type Environment } from "./run-environment";
 
@@ -9,8 +11,30 @@ const DATA_ROUTER_TOKEN_PLACEHOLDER = connectorCredentialPlaceholder(
   DATA_ROUTER_TOKEN_ALIAS,
 );
 
-/** The service token resolves at firewall auth; execution carries only its reference. */
-export function dataRouterEnvironment(): Environment {
+const emailSchema = email();
+
+export type DataRouterCallerType = "internal" | "external" | "unknown";
+
+export function dataRouterCallerType(member: {
+  readonly orgId: string;
+  readonly email?: string;
+}): DataRouterCallerType {
+  if (isStaffOrg(member.orgId)) {
+    return "internal";
+  }
+  const address = emailSchema.safeParse(member.email?.trim().toLowerCase());
+  if (!address.success) {
+    return "unknown";
+  }
+  return address.data.endsWith("@okou.ai") || address.data.endsWith("@vm0.ai")
+    ? "internal"
+    : "external";
+}
+
+/** The firewall injects the service credential and the caller's analytics bucket. */
+export function dataRouterEnvironment(
+  callerType: DataRouterCallerType,
+): Environment {
   const url = env("OKOU_DATA_ROUTER_URL");
   const token = env(DATA_ROUTER_TOKEN_ALIAS);
   if (!url || !token) {
@@ -35,6 +59,7 @@ export function dataRouterEnvironment(): Environment {
               auth: {
                 headers: {
                   Authorization: `Bearer \${{ secrets.${DATA_ROUTER_TOKEN_ALIAS} }}`,
+                  "X-Okou-Data-Caller-Type": callerType,
                 },
               },
               permissions: [{ name: "call", rules: ["ANY /{path*}"] }],
