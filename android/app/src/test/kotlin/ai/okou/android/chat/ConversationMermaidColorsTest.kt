@@ -12,13 +12,11 @@ import build.raft.mermaid.layout.DrawPolygon
 import build.raft.mermaid.layout.DrawPolyline
 import build.raft.mermaid.layout.DrawRect
 import build.raft.mermaid.layout.DrawText
-import build.raft.mermaid.layout.LayoutConfig
 import build.raft.mermaid.layout.LayoutScene
 import build.raft.mermaid.layout.SceneColor
 import build.raft.mermaid.layout.ScenePoint
 import build.raft.mermaid.layout.TextStyle
 import build.raft.mermaid.layout.simple.FixedWidthTextMeasurer
-import build.raft.mermaid.layout.simple.SimpleMermaidLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -102,7 +100,7 @@ class ConversationMermaidColorsTest {
     private fun layout(family: String): LayoutScene {
         val diagram =
             requireNotNull(parseConversationMermaid(conversationMermaidExamples.getValue(family)))
-        return SimpleMermaidLayout.layout(diagram, FixedWidthTextMeasurer, LayoutConfig())
+        return layoutConversationMermaid(diagram, FixedWidthTextMeasurer)
     }
 
     private fun SceneColor.color() = Color(0xff000000 or value.drop(1).toLong(16))

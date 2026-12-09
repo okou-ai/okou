@@ -18,8 +18,6 @@ import build.raft.mermaid.compose.drawMermaidScene
 import build.raft.mermaid.compose.mermaidTextMeasurer
 import build.raft.mermaid.core.FlowNodeShape
 import build.raft.mermaid.core.FlowchartDiagram
-import build.raft.mermaid.layout.LayoutConfig
-import build.raft.mermaid.layout.simple.SimpleMermaidLayout
 import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +31,6 @@ private const val CacheBytes = 16 * 1024 * 1024
 private const val MaxBitmapSide = 2560.0
 private const val MaxBitmapPixels = 2_000_000.0
 private val diagramDensity = Density(1f)
-private val diagramLayout = LayoutConfig(padding = 8.0, nodeGap = 24.0)
 
 internal data class MermaidRenderRequest(
     val source: String,
@@ -88,8 +85,7 @@ internal class ConversationMermaidRenderer(context: Context) {
         val parsed = parseConversationMermaid(request.source) ?: return null
         val diagram = if (parsed is FlowchartDiagram) parsed.withDecisionColors(request) else parsed
         currentCoroutineContext().ensureActive()
-        val scene =
-            SimpleMermaidLayout.layout(diagram, mermaidTextMeasurer(textMeasurer), diagramLayout)
+        val scene = layoutConversationMermaid(diagram, mermaidTextMeasurer(textMeasurer))
         currentCoroutineContext().ensureActive()
         if (!scene.withinRenderBudget()) return null
         val (width, height) = scene

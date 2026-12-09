@@ -18,7 +18,10 @@ import build.raft.mermaid.core.XyChartDiagram
 import build.raft.mermaid.layout.DrawPath
 import build.raft.mermaid.layout.DrawPolygon
 import build.raft.mermaid.layout.DrawPolyline
+import build.raft.mermaid.layout.LayoutConfig
 import build.raft.mermaid.layout.LayoutScene
+import build.raft.mermaid.layout.TextMeasurer
+import build.raft.mermaid.layout.simple.SimpleMermaidLayout
 import kotlin.math.abs
 
 private const val MaxDiagramItems = 200
@@ -29,6 +32,19 @@ private const val MaxSceneSegments = 20_000
 private val erGroup = Regex("subgraph", RegexOption.IGNORE_CASE)
 private val mermaidEntity = Regex("#(?:([0-9]{1,7})|[A-Za-z][A-Za-z0-9]*);")
 private val ganttExclusion = Regex("excludes(?: |%%\\{)")
+private val diagramLayout = LayoutConfig(padding = 8.0, nodeGap = 24.0)
+// The pie layout's canvas height assumes the library's default padding.
+private val pieLayout = LayoutConfig()
+
+internal fun layoutConversationMermaid(
+    diagram: MermaidDiagram,
+    textMeasurer: TextMeasurer,
+): LayoutScene =
+    SimpleMermaidLayout.layout(
+        diagram,
+        textMeasurer,
+        if (diagram is PieDiagram) pieLayout else diagramLayout,
+    )
 
 internal fun parseConversationMermaid(source: String): MermaidDiagram? {
     if (source.length > 50_000 || source.lineSequence().take(501).count() > 500) return null

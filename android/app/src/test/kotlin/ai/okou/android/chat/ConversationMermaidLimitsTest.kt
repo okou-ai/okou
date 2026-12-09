@@ -4,12 +4,11 @@ import ai.okou.android.conversationMermaidExamples
 import build.raft.mermaid.core.MermaidParseResult
 import build.raft.mermaid.core.MermaidParser
 import build.raft.mermaid.layout.DrawLine
+import build.raft.mermaid.layout.DrawPolygon
 import build.raft.mermaid.layout.DrawPolyline
-import build.raft.mermaid.layout.LayoutConfig
 import build.raft.mermaid.layout.LayoutScene
 import build.raft.mermaid.layout.ScenePoint
 import build.raft.mermaid.layout.simple.FixedWidthTextMeasurer
-import build.raft.mermaid.layout.simple.SimpleMermaidLayout
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -41,9 +40,23 @@ class ConversationMermaidLimitsTest {
         for ((name, source) in sources) {
             val diagram =
                 checkNotNull(parseConversationMermaid(source)) { "Expected $name to parse" }
-            val scene = SimpleMermaidLayout.layout(diagram, FixedWidthTextMeasurer, LayoutConfig())
+            val scene = layoutConversationMermaid(diagram, FixedWidthTextMeasurer)
             assertTrue("Expected a renderable $name scene", scene.withinRenderBudget())
         }
+    }
+
+    @Test
+    fun keepsTheEntirePieInsideTheBitmap() {
+        val pie =
+            requireNotNull(parseConversationMermaid(conversationMermaidExamples.getValue("pie")))
+        val scene = layoutConversationMermaid(pie, FixedWidthTextMeasurer)
+        val slices = scene.commands.filterIsInstance<DrawPolygon>()
+        assertTrue(slices.isNotEmpty())
+        assertTrue(
+            slices
+                .flatMap { it.points }
+                .all { it.x in 0.0..scene.width && it.y in 0.0..scene.height },
+        )
     }
 
     @Test
