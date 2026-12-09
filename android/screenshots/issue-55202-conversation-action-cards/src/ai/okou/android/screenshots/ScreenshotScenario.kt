@@ -101,7 +101,7 @@ class ScreenshotScenario {
             }
             screen(
                 "connector-authorization",
-                "/connectors/custom:$accountId/connect?threadId=$CHAT_PERSONAL",
+                "/connectors/_design-sandbox/connect?threadId=$CHAT_PERSONAL",
             ) {
                 text("Authorize connector in your browser.")
                 action(R.string.chat_continue_authorization)
@@ -166,8 +166,13 @@ class ScreenshotScenario {
             action(R.string.chat_connector_review).click()
             text("GitHub")
             text("Slack")
+            navigation.reveal(
+                By.pkg(app.packageName)
+                    .scrollable(true)
+                    .hasDescendant(By.text(app.getString(R.string.chat_connector_access_duration))),
+                By.pkg(app.packageName).text(app.getString(R.string.chat_connector_duration_day)),
+            )
             action(R.string.chat_connector_access_duration)
-            text(R.string.chat_connector_duration_day)
             val cancel = action(R.string.settings_cancel).visibleBounds
             val confirm = action(R.string.chat_connector_allow).visibleBounds
             assertTrue(
