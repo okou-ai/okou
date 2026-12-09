@@ -32,7 +32,6 @@ import {
   forYouPagination$,
   guardForYouCardClicksOnRef$,
   pageForYouWithKeysOnRef$,
-  swipeForYouOnRef$,
 } from "../../signals/okou-page/for-you.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -60,7 +59,7 @@ const STACK_LAYERS = [
 ] as const;
 
 const STACK_CARD =
-  "@container/suggestion col-start-1 row-start-1 flex min-h-0 origin-[50%_85%] touch-pan-y flex-col p-7 shadow-[0_1px_2px_rgb(37_33_33/0.05),0_10px_26px_rgb(37_33_33/0.06)]";
+  "@container/suggestion col-start-1 row-start-1 flex min-h-0 origin-[50%_85%] flex-col p-7 shadow-[0_1px_2px_rgb(37_33_33/0.05),0_10px_26px_rgb(37_33_33/0.06)]";
 
 // An empty grid item reserves the same height for loading and short cards.
 // Taller cards still size to their content. The reserve shrinks with the grid
@@ -177,18 +176,12 @@ function ForYouCardContents({
   readonly children: ReactNode;
 }) {
   const read = useSet(entry.readOnRef$);
-  const swipe = useSet(swipeForYouOnRef$);
   return (
     <div
       ref={active ? read : undefined}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <div
-        ref={active ? swipe : undefined}
-        className="flex min-h-0 flex-1 flex-col"
-      >
-        {children}
-      </div>
+      {children}
     </div>
   );
 }

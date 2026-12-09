@@ -124,23 +124,6 @@ function activeCard(item: SuggestionCard) {
   return screen.findByRole("article", { name: item.content.title });
 }
 
-function swipeCard(card: HTMLElement, direction: "next" | "previous") {
-  fireEvent.pointerDown(card, {
-    pointerId: 1,
-    pointerType: "touch",
-    button: 0,
-    clientX: 150,
-    clientY: 100,
-  });
-  fireEvent.pointerUp(card, {
-    pointerId: 1,
-    pointerType: "touch",
-    button: 0,
-    clientX: direction === "next" ? 50 : 250,
-    clientY: 100,
-  });
-}
-
 test("agent-suggestions-001 a removed feed item sends the choice with its original consume token", async () => {
   const item = proposal("Vendor renewals");
   const items = [item];
@@ -369,43 +352,6 @@ test("agent-suggestions-042 dragging across an option's text selects it instead 
   await expect(choice.promise).resolves.toBe("summarize");
 });
 
-test("agent-suggestions-020 changing cards discards the first inline direction", async () => {
-  const one = proposal("Supply forecast");
-  const two = proposal("Packing list", 1);
-  feed([one, two]);
-  await openDeck();
-  click(
-    await findFastControl(
-      "button",
-      "What do you have in mind?",
-      await activeCard(one),
-    ),
-  );
-  const first = await screen.findByRole("region", {
-    name: "What do you have in mind?",
-  });
-  const edit = await within(first).findByRole("textbox", { name: /message/i });
-  await appendDirection(edit, "Expedite shipping");
-  expect(edit).toHaveTextContent("Expedite shipping");
-  swipeCard(await activeCard(one), "next");
-  await activeCard(two);
-  expect(first).not.toBeInTheDocument();
-  click(
-    await findFastControl(
-      "button",
-      "What do you have in mind?",
-      await activeCard(two),
-    ),
-  );
-  const next = await screen.findByRole("region", {
-    name: "What do you have in mind?",
-  });
-  await within(next).findByRole("textbox", { name: /message/i });
-  expect(next).toHaveTextContent("Packing list");
-  expect(next).not.toHaveTextContent("Supply forecast");
-  expect(next).not.toHaveTextContent("Expedite shipping");
-});
-
 test("agent-suggestions-023 undo restores the second suggestion after Won't do", async () => {
   const first = proposal("Produce order", 30),
     second = proposal("Bread order", 20),
@@ -416,7 +362,7 @@ test("agent-suggestions-023 undo restores the second suggestion after Won't do",
   });
   await openDeck();
   await activeCard(first);
-  swipeCard(await activeCard(first), "next");
+  await userEvent.keyboard("{ArrowRight}");
   click(await findFastControl("button", "Won't do", await activeCard(second)));
   await activeCard(third);
   click(await findFastControl("button", "Undo"));
@@ -720,7 +666,7 @@ test("agent-suggestions-025 a withdrawn second choice refreshes the pool and pre
     await refresh.promise;
     await expect(activeCard(three)).resolves.toBeVisible();
     expect(screen.getByText("2 to go")).toBeInTheDocument();
-    swipeCard(await activeCard(three), "next");
+    await userEvent.keyboard("{ArrowRight}");
     await expect(activeCard(four)).resolves.toBeVisible();
     expect(
       screen.getByRole("progressbar", { name: "For you" }),
@@ -733,7 +679,7 @@ test("agent-suggestions-025 a withdrawn second choice refreshes the pool and pre
   );
   const alert = await screen.findByRole("alert");
   expect(screen.getByText("2 to go")).toBeInTheDocument();
-  swipeCard(await activeCard(four), "previous");
+  await userEvent.keyboard("{ArrowLeft}");
   await expect(activeCard(three)).resolves.toBeVisible();
   click(await findFastControl("button", "Try again", alert));
   await expect(activeCard(offer)).resolves.toBeVisible();
@@ -1595,9 +1541,9 @@ test("For you keeps the first and second cards in order when the model list is e
   click(choose);
   await screen.findByText("The selected model is not available");
   await activeCard(first);
-  swipeCard(await activeCard(first), "next");
+  await userEvent.keyboard("{ArrowRight}");
   await activeCard(second);
-  swipeCard(await activeCard(second), "previous");
+  await userEvent.keyboard("{ArrowLeft}");
   await expect(activeCard(first)).resolves.toBeInTheDocument();
 });
 
