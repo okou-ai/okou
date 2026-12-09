@@ -823,6 +823,10 @@ export const clientDescriptorManifest = [
     contracts: ["usageRecordContract"],
   },
   {
+    module: "usage-subscription-tokens",
+    contracts: ["usageSubscriptionTokensContract"],
+  },
+  {
     module: "usage",
     contracts: ["usageMembersContract"],
   },

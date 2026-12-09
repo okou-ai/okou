@@ -6342,6 +6342,8 @@
         "usage": {
           "balanceDescription": "チームが使える残高です。",
           "balanceTitle": "クレジット残高",
+          "usageDashboardDescription": "サブスクリプションのトークン使用量とスレッドごとのクレジット履歴。",
+          "usageDashboardTitle": "使用量",
           "usageDescription": "スレッドごとにまとめたクレジット使用量。",
           "usageTitle": "クレジット使用量"
         }
@@ -7209,6 +7211,19 @@
       "thread": "スレッド",
       "unavailableThread": "利用できないスレッド",
       "untitled": "(無題)"
+    },
+    "subscriptionTokens": {
+      "breakdownShort": "入力 {{input}} · 出力 {{output}} · キャッシュ {{cache}}",
+      "emptyBillingPeriod": "サブスクリプションのトークン使用量に対応する請求期間がありません。",
+      "emptyRange": "この期間にサブスクリプションのトークン使用量はありません。",
+      "granularityDaily": "日別",
+      "granularityHourly": "時間別",
+      "loadError": "サブスクリプションのトークン使用量を読み込めませんでした。",
+      "noBucketUsage": "この時間帯の使用量はありません。",
+      "periodMeta": "{{granularity}} · {{requests}} 件のリクエスト",
+      "title": "サブスクリプション トークン使用量",
+      "tokenCount": "{{value}} トークン",
+      "tokensUnit": "トークン"
     },
     "units": {
       "credit_one": "{{value}}クレジット",

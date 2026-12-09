@@ -6342,6 +6342,8 @@
         "usage": {
           "balanceDescription": "團隊還剩多少可用額度。",
           "balanceTitle": "積分餘額",
+          "usageDashboardDescription": "你的訂閱 Token 用量與對話點數消耗記錄。",
+          "usageDashboardTitle": "用量",
           "usageDescription": "按會話統計的積分用量。",
           "usageTitle": "積分用量"
         }
@@ -7209,6 +7211,19 @@
       "thread": "會話",
       "unavailableThread": "會話不可用",
       "untitled": "（未命名）"
+    },
+    "subscriptionTokens": {
+      "breakdownShort": "輸入 {{input}} · 輸出 {{output}} · 快取 {{cache}}",
+      "emptyBillingPeriod": "目前沒有生效的訂閱帳單週期。",
+      "emptyRange": "此時間範圍內沒有訂閱 Token 消耗。",
+      "granularityDaily": "按天",
+      "granularityHourly": "按小時",
+      "loadError": "無法載入訂閱 Token 用量。",
+      "noBucketUsage": "此時段無消耗。",
+      "periodMeta": "{{granularity}} · {{requests}} 次請求",
+      "title": "訂閱 Token 用量",
+      "tokenCount": "{{value}} tokens",
+      "tokensUnit": "tokens"
     },
     "units": {
       "credit_one": "{{value}}積分",

@@ -6342,6 +6342,8 @@
         "usage": {
           "balanceDescription": "团队还剩多少可用额度。",
           "balanceTitle": "积分余额",
+          "usageDashboardDescription": "你的订阅 Token 用量和对话积分消耗记录。",
+          "usageDashboardTitle": "用量",
           "usageDescription": "按会话统计的积分用量。",
           "usageTitle": "积分用量"
         }
@@ -7209,6 +7211,19 @@
       "thread": "会话",
       "unavailableThread": "会话不可用",
       "untitled": "（未命名）"
+    },
+    "subscriptionTokens": {
+      "breakdownShort": "输入 {{input}} · 输出 {{output}} · 缓存 {{cache}}",
+      "emptyBillingPeriod": "当前没有生效的订阅账单周期。",
+      "emptyRange": "该时间窗口内没有订阅 Token 消耗。",
+      "granularityDaily": "按天",
+      "granularityHourly": "按小时",
+      "loadError": "无法加载订阅 Token 用量。",
+      "noBucketUsage": "该时段无消耗。",
+      "periodMeta": "{{granularity}} · {{requests}} 次请求",
+      "title": "订阅 Token 用量",
+      "tokenCount": "{{value}} tokens",
+      "tokensUnit": "tokens"
     },
     "units": {
       "credit_one": "{{value}}积分",

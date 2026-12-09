@@ -6446,6 +6446,8 @@
         "usage": {
           "balanceDescription": "Ce qu'il reste à dépenser à votre équipe.",
           "balanceTitle": "Solde de crédits",
+          "usageDashboardDescription": "Votre consommation de jetons d’abonnement et l’historique de crédits par fil.",
+          "usageDashboardTitle": "Utilisation",
           "usageDescription": "Votre utilisation des crédits, regroupée par fil de discussion.",
           "usageTitle": "Utilisation des crédits"
         }
@@ -7321,6 +7323,19 @@
       "thread": "Fil de discussion",
       "unavailableThread": "Fil de discussion indisponible",
       "untitled": "(sans titre)"
+    },
+    "subscriptionTokens": {
+      "breakdownShort": "Entrée {{input}} · Sortie {{output}} · Cache {{cache}}",
+      "emptyBillingPeriod": "Aucune période de facturation active pour la consommation de jetons d’abonnement.",
+      "emptyRange": "Aucune consommation de jetons d’abonnement sur cette période.",
+      "granularityDaily": "Quotidien",
+      "granularityHourly": "Horaire",
+      "loadError": "Impossible de charger la consommation de jetons d’abonnement.",
+      "noBucketUsage": "Aucune utilisation sur cet intervalle.",
+      "periodMeta": "{{granularity}} · {{requests}} requêtes",
+      "title": "Consommation de jetons d’abonnement",
+      "tokenCount": "{{value}} jetons",
+      "tokensUnit": "jetons"
     },
     "units": {
       "credit_one": "{{value}} crédit",

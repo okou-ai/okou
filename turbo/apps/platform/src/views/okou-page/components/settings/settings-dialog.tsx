@@ -160,6 +160,8 @@ function SettingsDialog({
   const features = useLastResolved(featureSwitches$);
   const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
   const showDebug = features?.[FeatureSwitchKey.OkouDebug] ?? false;
+  const showUsageDashboard =
+    features?.[FeatureSwitchKey.UsageSubscriptionTokens] ?? false;
 
   const sectionMeta = {
     "my-okou": {
@@ -243,12 +245,20 @@ function SettingsDialog({
       }),
     },
     "usage-records": {
-      title: t(($) => {
-        return $.settings.dialog.sections.usage.usageTitle;
-      }),
-      description: t(($) => {
-        return $.settings.dialog.sections.usage.usageDescription;
-      }),
+      title: showUsageDashboard
+        ? t(($) => {
+            return $.settings.dialog.sections.usage.usageDashboardTitle;
+          })
+        : t(($) => {
+            return $.settings.dialog.sections.usage.usageTitle;
+          }),
+      description: showUsageDashboard
+        ? t(($) => {
+            return $.settings.dialog.sections.usage.usageDashboardDescription;
+          })
+        : t(($) => {
+            return $.settings.dialog.sections.usage.usageDescription;
+          }),
     },
     wallet: {
       title: t(($) => {

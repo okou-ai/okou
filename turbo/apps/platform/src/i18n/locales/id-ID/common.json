@@ -6342,6 +6342,8 @@
         "usage": {
           "balanceDescription": "Sisa yang bisa dibelanjakan tim Anda.",
           "balanceTitle": "Saldo kredit",
+          "usageDashboardDescription": "Penggunaan token langganan dan riwayat kredit per percakapan Anda.",
+          "usageDashboardTitle": "Penggunaan",
           "usageDescription": "Penggunaan kredit Anda, dikelompokkan berdasarkan utas.",
           "usageTitle": "Penggunaan kredit"
         }
@@ -7209,6 +7211,19 @@
       "thread": "Utas",
       "unavailableThread": "Utas tidak tersedia",
       "untitled": "(tanpa judul)"
+    },
+    "subscriptionTokens": {
+      "breakdownShort": "Masuk {{input}} · Keluar {{output}} · Cache {{cache}}",
+      "emptyBillingPeriod": "Tidak ada periode penagihan aktif untuk penggunaan token langganan.",
+      "emptyRange": "Tidak ada penggunaan token langganan dalam rentang waktu ini.",
+      "granularityDaily": "Harian",
+      "granularityHourly": "Per jam",
+      "loadError": "Tidak dapat memuat penggunaan token langganan.",
+      "noBucketUsage": "Tidak ada penggunaan pada interval ini.",
+      "periodMeta": "{{granularity}} · {{requests}} permintaan",
+      "title": "Penggunaan token langganan",
+      "tokenCount": "{{value}} token",
+      "tokensUnit": "token"
     },
     "units": {
       "credit_one": "{{value}} kredit",

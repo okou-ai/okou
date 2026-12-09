@@ -6446,6 +6446,8 @@
         "usage": {
           "balanceDescription": "O que resta para a sua equipe gastar.",
           "balanceTitle": "Saldo de créditos",
+          "usageDashboardDescription": "Seu uso de tokens de assinatura e o histórico de créditos por conversa.",
+          "usageDashboardTitle": "Uso",
           "usageDescription": "Seu uso de créditos, agrupado por conversa.",
           "usageTitle": "Uso de créditos"
         }
@@ -7321,6 +7323,19 @@
       "thread": "Conversa",
       "unavailableThread": "Conversa indisponível",
       "untitled": "(sem título)"
+    },
+    "subscriptionTokens": {
+      "breakdownShort": "Entrada {{input}} · Saída {{output}} · Cache {{cache}}",
+      "emptyBillingPeriod": "Nenhum período de cobrança ativo para o uso de tokens de assinatura.",
+      "emptyRange": "Nenhum uso de tokens de assinatura neste período.",
+      "granularityDaily": "Diário",
+      "granularityHourly": "Por hora",
+      "loadError": "Não foi possível carregar o uso de tokens de assinatura.",
+      "noBucketUsage": "Sem uso neste intervalo.",
+      "periodMeta": "{{granularity}} · {{requests}} solicitações",
+      "title": "Uso de tokens de assinatura",
+      "tokenCount": "{{value}} tokens",
+      "tokensUnit": "tokens"
     },
     "units": {
       "credit_one": "{{value}} crédito",

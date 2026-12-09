@@ -6369,6 +6369,8 @@
         "usage": {
           "balanceDescription": "What your team has left to spend.",
           "balanceTitle": "Credit balance",
+          "usageDashboardDescription": "Your subscription token usage and thread credit history.",
+          "usageDashboardTitle": "Usage",
           "usageDescription": "Your credit usage, grouped by thread.",
           "usageTitle": "Credit usage"
         }
@@ -7239,6 +7241,19 @@
       "thread": "Thread",
       "unavailableThread": "Unavailable thread",
       "untitled": "(untitled)"
+    },
+    "subscriptionTokens": {
+      "breakdownShort": "In {{input}} · Out {{output}} · Cache {{cache}}",
+      "emptyBillingPeriod": "No active billing period for subscription token usage.",
+      "emptyRange": "No subscription token usage in this time range.",
+      "granularityDaily": "Daily",
+      "granularityHourly": "Hourly",
+      "loadError": "Could not load subscription token usage.",
+      "noBucketUsage": "No usage in this interval.",
+      "periodMeta": "{{granularity}} · {{requests}} requests",
+      "title": "Subscription token usage",
+      "tokenCount": "{{value}} tokens",
+      "tokensUnit": "tokens"
     },
     "units": {
       "credit_one": "{{value}} credit",

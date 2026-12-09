@@ -231,6 +231,7 @@ import { uploadsMultipartRoutes } from "./routes/uploads-multipart";
 import { uploadsPrepareRoutes } from "./routes/uploads-prepare";
 import { usageMembersRoutes } from "./routes/usage-members";
 import { usageRecordRoutes } from "./routes/usage-record";
+import { usageSubscriptionTokensRoutes } from "./routes/usage-subscription-tokens";
 import { userExportRoutes } from "./routes/user-export";
 import { userModelPreferenceRoutes } from "./routes/user-model-preference";
 import { userPreferencesRoutes } from "./routes/user-preferences";
@@ -534,6 +535,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...registryResourceDownloadRoutes,
   ...usageMembersRoutes,
   ...usageRecordRoutes,
+  ...usageSubscriptionTokensRoutes,
   ...runnersRoutes,
   ...runnerCancellationRoutes,
 ];
