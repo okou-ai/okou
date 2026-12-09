@@ -2019,18 +2019,6 @@ function normalSendPublicationQuery(
   };
 }
 
-const preloadNormalSendAdmitContext$ = command(
-  (
-    { get, set },
-    context: AgentRunContextSignals,
-    signal: AbortSignal,
-  ): void => {
-    signal.throwIfAborted();
-    waitUntil(settle(get(context.executionPackageSources$)));
-    set(preloadAgentRunContext$, context, signal);
-  },
-);
-
 const executeNormalSendPublication$ = command(
   async (
     { set },
@@ -2054,7 +2042,7 @@ const executeNormalSendPublication$ = command(
           }
           admitPrefetchStartedOnAcquire = true;
           args.enqueueTiming?.setPublicationAdmitPrefetchStart("on_acquire");
-          set(preloadNormalSendAdmitContext$, args.context, signal);
+          set(preloadAgentRunContext$, args.context, signal);
         };
     if (preloaded) {
       args.enqueueTiming?.setPublicationAdmitPrefetchStart("spare_idle");
@@ -2746,7 +2734,6 @@ const startSpareIdleAdmitPrefetches$ = command(
       hasRequestTemplates,
       mandatoryEnqueueReads,
     } = args;
-    let packageStarted = false;
     let templateStarted = !hasRequestTemplates;
     let catalogStarted = false;
     let allPreloaded = false;
@@ -2755,11 +2742,6 @@ const startSpareIdleAdmitPrefetches$ = command(
     // Drizzle queries invoke pool.connect() inside a thenable microtask, so
     // subtract mandatory enqueue reads started in this turn explicitly.
     let initialSpare = availableIdleDbConnections() - mandatoryEnqueueReads;
-    if (initialSpare >= 1) {
-      waitUntil(settle(get(context.executionPackageSources$)));
-      packageStarted = true;
-      initialSpare -= 1;
-    }
     if (!templateStarted && initialSpare >= 1) {
       waitUntil(settle(get(context.requestTemplateSources$)));
       templateStarted = true;
@@ -2769,7 +2751,7 @@ const startSpareIdleAdmitPrefetches$ = command(
       set(preloadAgentRunContext$, context, signal);
       catalogStarted = true;
       templateStarted = true;
-      allPreloaded = packageStarted;
+      allPreloaded = true;
     }
     if (!allPreloaded) {
       waitUntil(
@@ -2784,19 +2766,14 @@ const startSpareIdleAdmitPrefetches$ = command(
             }
             // Reserve one idle client for sequential pre-publication reads and
             // appendNormalSendInput$.
-            let spare = availableIdleDbConnections() - 1;
-            if (!packageStarted && spare >= 1) {
-              waitUntil(settle(get(context.executionPackageSources$)));
-              packageStarted = true;
-              spare -= 1;
-            }
+            const spare = availableIdleDbConnections() - 1;
             const neededForPreload =
               (catalogStarted ? 0 : 1) + (templateStarted ? 0 : 1);
             if (spare >= neededForPreload) {
               set(preloadAgentRunContext$, context, signal);
               catalogStarted = true;
               templateStarted = true;
-              allPreloaded = packageStarted;
+              allPreloaded = true;
             } else if (!catalogStarted && spare >= 1) {
               catalogStarted = true;
               waitUntil(settle(get(context.catalog$)));

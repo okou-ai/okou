@@ -77,7 +77,11 @@ import {
   contextProjectionSchema,
 } from "./context-rowset";
 import type { ExecutionSnapshotTimingObserver } from "./execution-global-model-context.service";
-import { createExecutionPackageSources } from "./execution-package-sources";
+import {
+  createExecutionPackageSources,
+  executionPackageSourcesSchema,
+  executionPackageSourcesSql,
+} from "./execution-package-sources";
 import { createExecutionOrgMemberContext } from "./execution-org-member-context.signals";
 import type { ExecutionMemberMetadata } from "./execution-member-metadata.service";
 import {
@@ -510,10 +514,12 @@ function createIdentityContext(
         ]);
         return capturedFeatureSwitchContext(scope, member, overrides);
       });
-  const connectorContext = createConnectorContext(
-    scope,
-    requestInputs?.newThread ?? false,
-  );
+  const { foldedExecutionPackageSources$, ...connectorContext } =
+    createConnectorContext(
+      scope,
+      requestInputs?.newThread ?? false,
+      requestInputs !== undefined,
+    );
   const disabledPaidTools$ =
     sharedMember?.disabledPaidTools$ ?? memberContext.disabledPaidTools$;
   const context: AgentRunContextSignals = {
@@ -531,6 +537,7 @@ function createIdentityContext(
     ...requestSources,
     executionPackageSources$:
       sharedMember?.executionPackageSources$ ??
+      foldedExecutionPackageSources$ ??
       createExecutionPackageSources(scope),
     ...connectorContext,
     featureSwitches$: featureSwitchContext$,
@@ -766,6 +773,7 @@ function bootstrapConnectorAccountRows(
 function createAgentEnvironment(
   member: ChatRunContextIdentity,
   newThread: boolean,
+  includeExecutionPackages: boolean,
 ) {
   return computed(async (get) => {
     const { userId, orgId } = member;
@@ -801,6 +809,12 @@ function createAgentEnvironment(
           bootstrapAccountRowsDecoder,
         ),
         ...memberConnectorContextColumns(member, nowDate()),
+        executionPackages: (includeExecutionPackages
+          ? executionPackageSourcesSql(member)
+          : sql`NULL`
+        ).mapWith(
+          zodDriverValueDecoder(executionPackageSourcesSchema.nullable()),
+        ),
         threadSources: threadConnectorSourcesColumn(member, newThread),
         catalogIdentity:
           bootstrapConnectorCatalogIdentityColumn(catalogIdentity),
@@ -855,6 +869,7 @@ function createAgentEnvironment(
     return {
       ...snapshot,
       custom: first.custom,
+      executionPackages: first.executionPackages,
       permissions: first.permissions,
       threadSources: first.threadSources,
       catalogIdentity: first.catalogIdentity,
@@ -967,8 +982,29 @@ function bootstrapCredentialSnapshot(userId: string, orgId: string) {
 function createConnectorContext(
   member: ChatRunContextIdentity,
   newThread: boolean,
+  includeExecutionPackages: boolean,
 ) {
-  const environmentSnapshot$ = createAgentEnvironment(member, newThread);
+  const environmentSnapshot$ = createAgentEnvironment(
+    member,
+    newThread,
+    includeExecutionPackages,
+  );
+  const foldedExecutionPackageSources$ = includeExecutionPackages
+    ? computed(async (get) => {
+        const snapshot = await get(environmentSnapshot$);
+        if (snapshot.executionPackages === null) {
+          throw new Error(
+            "Normal send environment is missing execution packages",
+          );
+        }
+        return {
+          result: { ok: true as const, value: snapshot.executionPackages },
+          // The environment observation owns the SQL and pool acquisition.
+          durationMs: 0,
+          finishedAt: snapshot.observation?.query?.finishedAt ?? now(),
+        };
+      })
+    : undefined;
   const threadConnectorSources$ = computed(async (get) => {
     return (await get(environmentSnapshot$)).threadSources;
   });
@@ -1037,6 +1073,7 @@ function createConnectorContext(
   });
   return {
     threadConnectorSources$,
+    foldedExecutionPackageSources$,
     runVariables$,
     memberConnectorSelection$: connectorSelection$,
     authorizedConnectors$,
