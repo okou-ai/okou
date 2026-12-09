@@ -817,7 +817,7 @@ class ConnectorAccountFlowTest {
                 try {
                     compose.activityRule.scenario.close()
                 } finally {
-                    compose.runOnIdle { store.clear() }
+                    compose.runOnUiThread { store.clear() }
                     compose.waitUntil(10_000) {
                         shadowOf(Looper.getMainLooper()).idle()
                         modelJob.isCompleted
