@@ -16,7 +16,8 @@ final class ChatIndicatorRefreshTests: XCTestCase {
       beforeRead: { path in callbacks.withLock { $0.append(path) } })
     let path = "/api/chat-threads/snapshot"
     let client = fixture.http.client
-    for (method, query) in [("PATCH", []), ("GET", [URLQueryItem(name: "unexpected", value: "1")])] {
+    let extra = [URLQueryItem(name: "unexpected", value: "1")]
+    for (method, query) in [("PATCH", []), ("GET", extra)] {
       do {
         _ = try await client.data(path, method: method, query: query)
         XCTFail("Expected the fixture to reject \(method) \(path) \(query)")
@@ -130,7 +131,7 @@ private final class IndicatorListFixture: Sendable {
     let threadID = threadID
     http = ChatHTTPFixture(onUnhandledRequest: onUnhandledRequest) { request in
       let path = request.url!.path
-      if path == "/api/chat-threads/snapshot" { try requireChatThreadListSnapshot(request) }
+      if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
       let current = state.values.withLock { value in
         value.requests[path, default: 0] += 1
         return (value.title, value.indicator)

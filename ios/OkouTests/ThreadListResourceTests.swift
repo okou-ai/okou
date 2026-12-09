@@ -164,7 +164,7 @@ private final class ThreadListReadFixture: Sendable {
     http = ChatHTTPFixture { request in
       switch request.url!.path {
       case "/api/chat-threads/snapshot":
-        try requireChatThreadListSnapshot(request)
+        try requireListSnapshotRead(request)
         let response = state.value.withLock { value in
           value.reads += 1
           return (value.title, value.status, value.reads)

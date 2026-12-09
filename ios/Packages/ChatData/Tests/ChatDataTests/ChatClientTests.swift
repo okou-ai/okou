@@ -82,7 +82,7 @@ final class ChatClientTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
-        try requireChatThreadListSnapshot(request)
+        try requireListSnapshotRead(request)
         return ChatHTTPResponse(
           body: """
             {"chatThreads":[\(threadJSON(id: fixtureThread, date: "2026-09-17T10:00:00.123456")),\(threadJSON(id: deletedThread, date: "2026-09-17T10:00:00"))],"latestEventId":"\(eventIdentity(10))","latestSeqId":10}
@@ -123,7 +123,7 @@ final class ChatClientTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
-        try requireChatThreadListSnapshot(request)
+        try requireListSnapshotRead(request)
         return ChatHTTPResponse(
           body: "{\"chatThreads\":[\(snapshot)],\"latestEventId\":null,\"latestSeqId\":null}")
       case "/api/chat-threads/events":
@@ -160,7 +160,7 @@ final class ChatClientTests: XCTestCase {
     let snapshotOnly = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
-        try requireChatThreadListSnapshot(request)
+        try requireListSnapshotRead(request)
         return ChatHTTPResponse(
           body: "{\"chatThreads\":[\(archivedThread)],\"latestSeqId\":null}")
       case "/api/chat-threads/events":
@@ -176,7 +176,7 @@ final class ChatClientTests: XCTestCase {
     let unarchivedEvent = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
-        try requireChatThreadListSnapshot(request)
+        try requireListSnapshotRead(request)
         return ChatHTTPResponse(
           body: "{\"chatThreads\":[\(archivedThread)],\"latestSeqId\":10}")
       case "/api/chat-threads/events":
@@ -199,7 +199,7 @@ final class ChatClientTests: XCTestCase {
     let requests = Mutex<[String]>([])
     let fixture = ChatHTTPFixture { request in
       let path = request.url?.path ?? ""
-      if path == "/api/chat-threads/snapshot" { try requireChatThreadListSnapshot(request) }
+      if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
       let since = chatQueryValue("sinceSeqId", in: request)
       requests.withLock { $0.append("\(path)?\(since ?? "")") }
       switch path {
@@ -289,7 +289,7 @@ final class ChatClientTests: XCTestCase {
       let current = compact.withLock { $0 }
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
-        try requireChatThreadListSnapshot(request)
+        try requireListSnapshotRead(request)
         let thread = threadJSON(id: fixtureThread)
           .replacingOccurrences(
             of: "Original title", with: current ? "Compacted title" : "Original title")
@@ -371,7 +371,7 @@ final class ChatCursorRecoveryTests: XCTestCase {
     let requests = Mutex<[String]>([])
     let fixture = ChatHTTPFixture { request in
       let path = request.url?.path ?? ""
-      if path == "/api/chat-threads/snapshot" { try requireChatThreadListSnapshot(request) }
+      if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
       let since = chatQueryValue("sinceSeqId", in: request)
       let current = generation.withLock { $0 }
       requests.withLock { $0.append("\(path)?\(since ?? "")") }
@@ -468,7 +468,7 @@ final class ChatCursorRecoveryTests: XCTestCase {
     let snapshotReads = Mutex(0)
     let fixture = ChatHTTPFixture { request in
       let path = request.url?.path ?? ""
-      if path == "/api/chat-threads/snapshot" { try requireChatThreadListSnapshot(request) }
+      if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
       let since = chatQueryValue("sinceSeqId", in: request)
       requests.withLock { $0.append("\(path)?\(since ?? "")") }
       switch path {

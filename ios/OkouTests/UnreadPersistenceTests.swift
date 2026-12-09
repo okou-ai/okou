@@ -15,7 +15,7 @@ final class UnreadPersistenceTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
-        try requireChatThreadListSnapshot(request)
+        try requireListSnapshotRead(request)
         return ChatHTTPResponse(
           body: #"{"chatThreads":[],"latestEventId":null,"latestSeqId":null}"#)
       case "/api/chat-threads/events":

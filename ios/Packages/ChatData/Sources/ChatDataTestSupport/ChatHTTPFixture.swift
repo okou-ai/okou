@@ -184,7 +184,7 @@ public func matchesChatRequest(
     }
 }
 
-public func requireChatThreadListSnapshot(_ request: URLRequest) throws {
+public func requireListSnapshotRead(_ request: URLRequest) throws {
   guard matchesChatRequest(request, method: "GET", path: "/api/chat-threads/snapshot") else {
     throw URLError(.unsupportedURL)
   }

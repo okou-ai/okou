@@ -14,7 +14,7 @@ final class WorkspaceStoreTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
-        try requireChatThreadListSnapshot(request)
+        try requireListSnapshotRead(request)
         return threadSnapshot(title: "Drafts", threadIDs: [storeThreadID, otherID])
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
@@ -73,7 +73,7 @@ final class WorkspaceStoreTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
-        try requireChatThreadListSnapshot(request)
+        try requireListSnapshotRead(request)
         return threadSnapshot(title: "Recent chat", threadIDs: ids)
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
@@ -122,7 +122,7 @@ final class WorkspaceStoreTests: XCTestCase {
     let releaseWarming = HTTPResponseGate()
     let requests = Mutex<[String]>([])
     let fixture = ChatHTTPFixture { request in
-      if request.url?.path == "/api/chat-threads/snapshot" { try requireChatThreadListSnapshot(request) }
+      if request.url?.path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
       requests.withLock { $0.append(request.url?.path ?? "") }
       switch request.url?.path {
       case "/api/chat-threads/snapshot": return threadSnapshot(title: "Chat")
@@ -164,7 +164,7 @@ final class WorkspaceStoreTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
-        try requireChatThreadListSnapshot(request)
+        try requireListSnapshotRead(request)
         return threadSnapshot(title: "Unread reply")
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
@@ -240,7 +240,7 @@ final class WorkspaceStoreTests: XCTestCase {
       let fixture = ChatHTTPFixture { request in
         switch request.url?.path {
         case "/api/chat-threads/snapshot":
-          try requireChatThreadListSnapshot(request)
+          try requireListSnapshotRead(request)
           return threadSnapshot(title: "Existing chat")
         case "/api/chat-threads/events":
           return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
@@ -406,7 +406,7 @@ final class WorkspaceStoreTests: XCTestCase {
       let requests = Mutex<[String]>([])
       let fixture = ChatHTTPFixture { request in
         let path = request.url?.path ?? ""
-        if path == "/api/chat-threads/snapshot" { try requireChatThreadListSnapshot(request) }
+        if path == "/api/chat-threads/snapshot" { try requireListSnapshotRead(request) }
         requests.withLock { $0.append(path) }
         if path == endpoint {
           return ChatHTTPResponse(
@@ -448,7 +448,7 @@ final class WorkspaceRefreshTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
-        try requireChatThreadListSnapshot(request)
+        try requireListSnapshotRead(request)
         return threadSnapshot(title: "Priority conversation")
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
@@ -517,7 +517,7 @@ final class WorkspaceRefreshTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
-        try requireChatThreadListSnapshot(request)
+        try requireListSnapshotRead(request)
         return threadSnapshot(title: "Draft recovery")
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
@@ -618,7 +618,7 @@ final class WorkspaceRefreshTests: XCTestCase {
       case "/api/chat-threads/\(storeThreadID)" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
       case "/api/chat-threads/snapshot":
-        try requireChatThreadListSnapshot(request)
+        try requireListSnapshotRead(request)
         return threadSnapshot(title: "Existing chat")
       case "/api/chat-threads/events":
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
@@ -669,7 +669,7 @@ final class WorkspaceRefreshTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
-        try requireChatThreadListSnapshot(request)
+        try requireListSnapshotRead(request)
         let firstRead = snapshotReads.withLock {
           $0 += 1
           return $0 == 1

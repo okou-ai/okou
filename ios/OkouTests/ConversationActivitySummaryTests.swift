@@ -427,7 +427,7 @@ private final class ActivityScenario: Sendable {
       case "/api/feature-switches/enabled" where request.httpMethod == "GET":
         return ChatHTTPResponse(body: "{\"enabled\":[]}")
       case "/api/chat-threads/snapshot":
-        try requireChatThreadListSnapshot(request)
+        try requireListSnapshotRead(request)
         return ChatHTTPResponse(
           body: """
             {"chatThreads":[{"id":"\(Self.thread)","title":"Activity summary","sortAt":"2026-10-20T00:00:00Z","createdAt":"2026-10-20T00:00:00Z","updatedAt":"2026-10-20T00:00:00Z","pinnedAt":null,"renamedAt":null,"selectedModel":null,"serviceTier":null,"computerUseHostId":null,"cloudBrowserEnabled":false}],"latestEventId":null,"latestSeqId":null}

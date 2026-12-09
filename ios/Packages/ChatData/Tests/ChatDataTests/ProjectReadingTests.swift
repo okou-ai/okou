@@ -15,7 +15,7 @@ final class ProjectReadingTests: XCTestCase {
     let fixture = ChatHTTPFixture { request in
       switch request.url?.path {
       case "/api/chat-threads/snapshot":
-        try requireChatThreadListSnapshot(request)
+        try requireListSnapshotRead(request)
         return ChatHTTPResponse(
           body: """
             {"chatThreads":[{"id":"\(thread)","title":"Planning","createdAt":"2026-11-02T00:00:00Z","updatedAt":"2026-11-02T00:00:00Z","sortAt":"2026-11-02T00:00:00Z"}],"latestEventId":"30000000-0000-4000-8000-000000000011","latestSeqId":1}

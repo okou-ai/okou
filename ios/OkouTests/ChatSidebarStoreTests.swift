@@ -182,7 +182,7 @@ private final class SidebarProjectionFixture: Sendable {
         state.value.withLock { $0.name = name }
         return ChatHTTPResponse(body: Self.projectRecord(Self.project, name: name))
       case "/api/chat-threads/snapshot":
-        try requireChatThreadListSnapshot(request)
+        try requireListSnapshotRead(request)
         let rows = (1...8).map { index in
           let project =
             [2, 4, 7, 8].contains(index) ? Self.project : index == 3 ? Self.id(999) : nil
