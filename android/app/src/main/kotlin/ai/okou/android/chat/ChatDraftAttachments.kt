@@ -531,6 +531,8 @@ internal fun attachmentIcon(type: String) =
         else -> R.drawable.ic_folder
     }
 
+private val ConcreteMediaType = Regex("^[a-z0-9!#\$&^_.+-]+/[a-z0-9!#\$&^_.+-]+$")
+
 @Composable
 internal fun ChatAttachmentFilePreview(
     filename: String,
@@ -546,10 +548,16 @@ internal fun ChatAttachmentFilePreview(
     val snackbar = remember { SnackbarHostState() }
     val savedMessage = stringResource(R.string.artifact_saved)
     val mediaType =
-        contentType.substringBefore(';').trim().lowercase(Locale.ROOT).takeIf { '/' in it }
-            ?: "application/octet-stream"
+        contentType.substringBefore(';').trim().lowercase(Locale.ROOT).takeIf {
+            ConcreteMediaType.matches(it)
+        } ?: "application/octet-stream"
     val safeFilename =
-        filename.substringAfterLast('/').substringAfterLast('\\').ifBlank { "attachment" }
+        filename
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .filterNot { it.isISOControl() }
+            .trim()
+            .takeUnless { it.isEmpty() || it == "." || it == ".." } ?: "attachment"
     var unavailable by remember(cached) { mutableStateOf(!cached) }
     val text by
         produceState<String?>(null, file, cached, mediaType) {
@@ -637,6 +645,8 @@ internal fun ChatAttachmentFilePreview(
                                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
                                     )
                                 } catch (_: ActivityNotFoundException) {
+                                    unavailable = true
+                                } catch (_: SecurityException) {
                                     unavailable = true
                                 }
                             },

@@ -228,8 +228,10 @@ internal fun MailPartPreview(
             }
             var file: File? = null
             try {
-                file = withContext(Dispatchers.IO) { createMailPreviewFile(context.cacheDir) }
-                val target = checkNotNull(file)
+                val target =
+                    withContext(Dispatchers.IO) {
+                        createMailPreviewFile(context.cacheDir).also { file = it }
+                    }
                 model.downloadPart(id, part.partId, target, MaxChatAttachmentBytes)
                 value = MailPartFile.Ready(target)
                 awaitCancellation()
