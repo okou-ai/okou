@@ -5,6 +5,7 @@ import {
   type SuggestionDirection,
 } from "../../lib/posthog.ts";
 import { command, computed, state } from "ccstate";
+import { animationFrame } from "signal-timers";
 import type {
   Suggestion,
   SuggestionOption,
@@ -134,27 +135,50 @@ const collapseSuggestionDirection$ = command(({ get, set }) => {
 });
 
 /**
- * A press anywhere else on the page folds the open direction. Menus and dialogs
- * the composer opens are layered outside the page, so using them keeps it open.
+ * Wires a card's direction panel. A press anywhere else on the page folds it
+ * while it is open; menus and dialogs the composer opens are layered outside
+ * the page, so using them keeps it open. The panel is marked settled once its
+ * height stops moving, which is when it stops clipping the composer.
  */
-export const foldSuggestionDirectionOnOutsidePressOnRef$ = onRef<HTMLElement>(
-  command(({ get, set }, panel: HTMLElement, signal: AbortSignal) => {
+export const suggestionDirectionPanelOnRef$ = onRef<HTMLElement>(
+  command(({ set }, panel: HTMLElement, signal: AbortSignal) => {
     const page = panel.closest("main");
     panel.ownerDocument.addEventListener(
       "pointerdown",
       (event) => {
         const target = event.target;
         if (
+          panel.dataset.open !== "true" ||
           !(target instanceof Node) ||
           panel.contains(target) ||
-          !page?.contains(target) ||
-          !get(suggestionDirectionExpanded$)
+          !page?.contains(target)
         ) {
           return;
         }
         set(collapseSuggestionDirection$);
       },
       { capture: true, signal },
+    );
+    panel.addEventListener(
+      "transitionrun",
+      (event) => {
+        if (event.target === panel) {
+          delete panel.dataset.settled;
+        }
+      },
+      { signal },
+    );
+    panel.addEventListener(
+      "transitionend",
+      (event) => {
+        if (
+          event.target === panel &&
+          event.propertyName === "grid-template-rows"
+        ) {
+          panel.dataset.settled = "";
+        }
+      },
+      { signal },
     );
   }),
 );
@@ -291,11 +315,14 @@ const prepareDirectionComposer$ = command(
  * Unfolds a direction that was folded away, with the draft it already holds.
  */
 export const unfoldSuggestionDirection$ = command(
-  ({ set }, composer: ComposerSignals) => {
+  ({ set }, composer: ComposerSignals, signal: AbortSignal) => {
     set(directionCollapsed$, false);
-    requestAnimationFrame(() => {
-      set(composer.editor.focus$);
-    });
+    animationFrame(
+      () => {
+        set(composer.editor.focus$);
+      },
+      { signal },
+    );
   },
 );
 
