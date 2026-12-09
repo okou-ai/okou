@@ -59,6 +59,9 @@ class ScreenshotScenario {
         val font = device.executeShellCommand("settings get system font_scale").trim()
         val failures = mutableListOf<Throwable>()
         try {
+            instrumentation.uiAutomation.adoptShellPermissionIdentity(
+                "android.permission.MODIFY_DAY_NIGHT_MODE",
+            )
             if (narrow) {
                 device.executeShellCommand("wm size 320x800")
                 device.executeShellCommand("wm density 160")
@@ -69,10 +72,14 @@ class ScreenshotScenario {
             uiMode.nightMode =
                 if (dark) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO
             fun screen(name: String, url: String, examine: () -> Unit) {
-                withChat("$variant-$name", url, dark, narrow) {
-                    examine()
-                    ScreenshotCapture.capture("$variant-$name.png")
-                }
+                runCatching {
+                        withChat("$variant-$name", url, dark, narrow) {
+                            examine()
+                            ScreenshotCapture.capture("$variant-$name.png")
+                        }
+                    }
+                    .exceptionOrNull()
+                    ?.let(failures::add)
             }
 
             val reason = "Open the design file on the studio desktop."
@@ -99,7 +106,9 @@ class ScreenshotScenario {
                 text("Authorize connector in your browser.")
                 action(R.string.chat_continue_authorization)
             }
-            capturePermissionReview(variant, dark, narrow)
+            runCatching { capturePermissionReview(variant, dark, narrow) }
+                .exceptionOrNull()
+                ?.let(failures::add)
             screen("cloud-browser", "/browser/authorize/$browserToken") {
                 text(R.string.conversation_browser_title)
                 val allow = action(R.string.conversation_browser_allow).visibleBounds
@@ -136,6 +145,7 @@ class ScreenshotScenario {
                             else "settings put system font_scale $font"
                         device.executeShellCommand(command)
                     },
+                    { instrumentation.uiAutomation.dropShellPermissionIdentity() },
                 )
             cleanup.forEach { restore ->
                 runCatching(restore).exceptionOrNull()?.let(failures::add)
@@ -151,12 +161,12 @@ class ScreenshotScenario {
             "/connectors/permissions/batch?items=${URLEncoder.encode(items, "UTF-8")}" +
                 "&action=allow&expiresIn=24h&orgId=org-a&userId=user-a"
         withChat("$variant-connector-permission", url, dark, narrow) {
-            val review = action(R.string.chat_connector_review)
+            action(R.string.chat_connector_review)
             ScreenshotCapture.capture("$variant-connector-permission.png")
-            review.click()
+            action(R.string.chat_connector_review).click()
             text("GitHub")
             text("Slack")
-            val duration = action(R.string.chat_connector_access_duration)
+            action(R.string.chat_connector_access_duration)
             text(R.string.chat_connector_duration_day)
             val cancel = action(R.string.settings_cancel).visibleBounds
             val confirm = action(R.string.chat_connector_allow).visibleBounds
@@ -165,11 +175,11 @@ class ScreenshotScenario {
                 cancel.bottom < confirm.top || cancel.right < confirm.left,
             )
             ScreenshotCapture.capture("$variant-permission-panel.png")
-            duration.click()
-            val week = action(R.string.chat_connector_duration_week)
+            action(R.string.chat_connector_access_duration).click()
+            action(R.string.chat_connector_duration_week)
             text(R.string.chat_connector_duration_always)
             ScreenshotCapture.capture("$variant-permission-duration-menu.png")
-            week.click()
+            action(R.string.chat_connector_duration_week).click()
             assertTrue(
                 "Menu dismisses after selection",
                 device.wait(

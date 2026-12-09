@@ -278,6 +278,7 @@ open class TestOkouApplication : OkouApplication() {
             override val workflowService = workflows
             override val connectors = connectorService
             override val conversationActions = fixture?.conversationActions
+            override val remoteDevices = fixture?.remoteDevices
             override val proactivePreferences = proactivePreferencesService
 
             override suspend fun usagePackCredits() =
