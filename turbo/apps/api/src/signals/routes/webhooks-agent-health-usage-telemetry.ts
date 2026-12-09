@@ -842,6 +842,7 @@ function telemetryOomEvents(
 function recordTelemetrySandboxOperations(
   body: TelemetryBody,
   attribution: SandboxOperationAttribution,
+  userId?: string,
 ): void {
   const sourceDimensions = sandboxOperationSourceDimensions(attribution);
   for (const op of body.sandboxOperations ?? []) {
@@ -851,6 +852,7 @@ function recordTelemetrySandboxOperations(
       durationMs: op.duration_ms,
       success: op.success,
       runId: body.runId ?? op.run_id,
+      ...(userId === undefined ? {} : { userId }),
       timestamp: op.ts,
       dimensions: sandboxOperationDimensions(op, body, sourceDimensions),
     });
@@ -900,7 +902,11 @@ const runnerTelemetry$ = command(
         }
       }
     }
-    recordTelemetrySandboxOperations(body, { runnerAuthType: runnerAuth.type });
+    recordTelemetrySandboxOperations(
+      body,
+      { runnerAuthType: runnerAuth.type },
+      runnerAuth.type === "user" ? runnerAuth.userId : undefined,
+    );
     return { status: 200 as const, body: { success: true } };
   },
 );
@@ -1045,7 +1051,7 @@ const telemetry$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   if (run.attribution) {
-    recordTelemetrySandboxOperations(body, run.attribution);
+    recordTelemetrySandboxOperations(body, run.attribution, auth.userId);
   }
 
   return {

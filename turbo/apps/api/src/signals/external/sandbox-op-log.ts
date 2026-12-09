@@ -25,6 +25,7 @@ interface OperationTimingAttrs {
 interface SandboxOperationAttrs extends OperationTimingAttrs {
   readonly sandboxType: "runner" | "docker" | "chat";
   readonly runId?: string;
+  readonly userId?: string;
 }
 
 interface UnlinkedOperationAttrs extends OperationTimingAttrs {
@@ -100,6 +101,7 @@ function recordOperationTimings(
         : {
             sandbox_type: attrs.sandboxType,
             ...(attrs.runId === undefined ? {} : { run_id: attrs.runId }),
+            ...(attrs.userId === undefined ? {} : { user_id: attrs.userId }),
           }),
       ...attrs.dimensions,
     };
