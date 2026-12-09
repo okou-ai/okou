@@ -62,7 +62,6 @@
     <string name="connector_open_provider">打开服务方页面</string>
     <string name="connector_return_browser">授权后返回 Okou 确认连接。</string>
     <string name="connector_verify_authorization">检查授权状态</string>
-    <string name="connector_browser_unavailable">没有可打开授权页面的浏览器。</string>
     <string name="connector_incomplete">服务方尚未确认授权。</string>
     <string name="connector_verify_pending">结果尚未确认。</string>
     <string name="connector_verify_network">结果尚未确认。请检查网络连接。</string>

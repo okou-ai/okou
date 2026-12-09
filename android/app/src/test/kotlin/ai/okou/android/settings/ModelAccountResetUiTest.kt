@@ -165,6 +165,7 @@ class ModelAccountResetUiTest {
                         state = state,
                         viewportHeight = 800.dp,
                         activateAccount = {},
+                        openOnWeb = {},
                         nowMillis = { fixedNowMillis },
                     )
                 }
@@ -212,6 +213,7 @@ class ModelAccountResetUiTest {
                         state = state.value,
                         viewportHeight = 800.dp,
                         activateAccount = { activated += it },
+                        openOnWeb = {},
                         resetAccount = { id ->
                             resets += id
                             state.value = state.value.copy(resetting = state.value.resetting + id)
@@ -338,6 +340,7 @@ class ModelAccountResetUiTest {
                             state = state.value,
                             viewportHeight = 800.dp,
                             activateAccount = {},
+                            openOnWeb = {},
                             nowMillis = { fixedNowMillis },
                         )
                     }
@@ -432,6 +435,7 @@ class ModelAccountResetUiTest {
                             state = state.value,
                             viewportHeight = 800.dp,
                             activateAccount = {},
+                            openOnWeb = {},
                             resetAccount = { id ->
                                 state.value = state.value.copy(resetting = setOf(id))
                             },

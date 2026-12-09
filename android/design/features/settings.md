@@ -9,6 +9,9 @@ and a matching child page or panel for multi-value settings. Back restores
 the previous scroll and originating focus. Closing Settings preserves the
 workspace page, draft or conversation.
 
+The Web action in `Account and security` follows the shared
+[external link rule](../shared/layout-and-navigation.md#external-links).
+
 | Group       | Contents                                                                                                                                    |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Workspace   | Workspace logo and name open the shared switcher. Credits opens scoped balance. Successful switching goes to the new workspace list.        |
@@ -190,8 +193,10 @@ server-scheduled continuation follows ordinary recovery.
 
 Display scoped account and quota cache and refresh on open, foreground
 or Web return. On failure restore confirmed account and
-`Couldn’t switch model accounts.` via Settings Snackbar. Connection and
-reauthorization use Web. An unconnected ChatGPT or Claude
+`Couldn’t switch model accounts.` via Settings Snackbar. Web connection,
+reauthorization, and management actions follow the
+[external link rule](../shared/layout-and-navigation.md#external-links).
+An unconnected ChatGPT or Claude
 provider keeps its header and `No accounts connected` with the common management link.
 When no visible account remains after a read, use shared empty
 `No model accounts connected` and explain that linking ChatGPT or Claude
@@ -260,7 +265,9 @@ after confirmed loss. Use top bar loading and shared terminal status,
 with `Couldn’t refresh the balance. Showing the last loaded balance.` in a
 Snackbar if the previous balance remains readable.
 Use a default `TextButton` for `View credit details on Web` for expiration,
-purchase and history. For expiration reminders see [For You](for-you.md#purchased-credit-expiration).
+purchase and history. Follow the
+[external link rule](../shared/layout-and-navigation.md#external-links).
+For expiration reminders see [For You](for-you.md#purchased-credit-expiration).
 
 ## Time zone
 
@@ -394,8 +401,7 @@ row without a leading icon or reserved icon slot, the APK's 40-character lowerca
 in monospace `bodyMedium` (`OnSurfaceVariant`) supporting text wrapping without
 truncation at `320dp` and `200%` font scale, and trailing `open_in_new` icon.
 Activating the row opens `https://github.com/okou-ai/okou/commit/<sha>` using the
-same [Custom Tabs behavior as conversation reference links](conversation.md#links-and-cards).
-Show the standard browser-unavailable Toast if Android cannot open the link.
+[external link rule](../shared/layout-and-navigation.md#external-links).
 
 Below Build commit, show peer `Push diagnostics` and `Recent push records`
 Settings sections with the standard outside heading, 8dp heading gap and 24dp
@@ -477,6 +483,10 @@ account changes or cross-device immediate propagation.
   Tools group has one row and restores the source scroll and focus. Check
   light and dark themes and 320dp at 200% font scale. When Built-in tools
   is unavailable, verify that the group is absent.
+- Open the Web actions for Model accounts, Credits, Account and security, and
+  Build commit. Verify Custom Tabs and the original destination. If Android
+  cannot launch the link, show the shared error in the current Settings
+  page's Snackbar while keeping its controls available.
 - Change setting scope, switch workspace, and visit Settings across
   a due refresh. Verify pause, invalidation, pending write settlement,
   and return to current focus and scroll. Fail an ordinary save and an
@@ -548,6 +558,6 @@ account changes or cross-device immediate propagation.
   restores immediately from workspace-scoped cache on reopen without layout jump,
   opens the child page showing the full 40-character monospace build commit SHA
   without truncation at `320dp` and `200%` font scale, launches
-  `https://github.com/okou-ai/okou/commit/<sha>` (with browser-unavailable Toast
-  fallback), restores keyboard focus on Back, and exits cleanly to Overview if
+  `https://github.com/okou-ai/okou/commit/<sha>`, restores keyboard focus on Back,
+  and exits cleanly to Overview if
   `_debug` is turned off while viewing the page.

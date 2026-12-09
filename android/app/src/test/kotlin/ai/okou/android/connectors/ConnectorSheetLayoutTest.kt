@@ -16,6 +16,7 @@ import ai.okou.android.chat.WorkspaceSearchType
 import android.content.Intent
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -422,11 +423,24 @@ class ConnectorSheetLayoutTest {
                 compose.waitUntilAtLeastOneExists(hasText(CONNECTOR_EXAMPLE_DEVICE_CODE), 10_000)
                 assertEquals(1, fixture.deviceStartRequests.get())
 
+                val footer = hasAnyAncestor(hasTestTag("connector-authorization-actions"))
+                val browserError = "Couldn’t open a browser."
+                val application = shadowOf(compose.activity.application)
+                compose.runOnIdle { application.checkActivities(true) }
+                try {
+                    submit.assertIsEnabled().performClick()
+                    compose.onNode(hasText(browserError) and footer).assertIsDisplayed()
+                    compose.onNodeWithText(CONNECTOR_EXAMPLE_DEVICE_CODE).assertIsDisplayed()
+                    assertEquals(0, fixture.devicePollRequests.get())
+                } finally {
+                    compose.runOnIdle { application.checkActivities(false) }
+                }
+
                 fixture.devicePollStatus = "denied"
                 submit.assertIsEnabled().performClick()
                 val denial = "The provider denied authorization."
                 compose.waitUntilAtLeastOneExists(hasText(denial), 10_000)
-                val footer = hasAnyAncestor(hasTestTag("connector-authorization-actions"))
+                compose.onNodeWithText(browserError).assertDoesNotExist()
                 compose.onAllNodes(hasText(denial)).assertCountEquals(1)
                 compose
                     .onNode(hasText(denial) and footer)
@@ -469,6 +483,7 @@ class ConnectorSheetLayoutTest {
                     val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
                     assertEquals(Intent.ACTION_VIEW, intent.action)
                     assertEquals(CONNECTOR_AUTHORIZATION_URL, intent.dataString)
+                    assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
                     poll.countDown()
                     compose.waitUntil(10_000) {
                         compose.runOnIdle { fixture.deviceAccountReadStarted.count == 0L }

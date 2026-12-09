@@ -244,14 +244,7 @@ class MainActivity : AppCompatActivity() {
                         account = account,
                         openWorkspaceSetup = {
                             authentication.openWorkspaceSetup(presentedGeneration) {
-                                try {
-                                    startActivity(
-                                        Intent(Intent.ACTION_VIEW, BuildConfig.WEB_ORIGIN.toUri()),
-                                    )
-                                    true
-                                } catch (_: ActivityNotFoundException) {
-                                    false
-                                }
+                                openWebLink(this@MainActivity, BuildConfig.WEB_ORIGIN)
                             }
                         },
                         appUpdates = {

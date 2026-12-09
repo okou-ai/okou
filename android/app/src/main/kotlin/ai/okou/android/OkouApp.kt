@@ -843,7 +843,7 @@ internal fun OkouApp(
     }
     val context = LocalContext.current
     val linkUnavailable = stringResource(R.string.conversation_link_unavailable)
-    val browserUnavailable = stringResource(R.string.conversation_link_no_browser)
+    val browserUnavailable = stringResource(R.string.browser_unavailable)
 
     fun clearConversationLinks() {
         conversationNavigationErrors.clear()
@@ -1511,6 +1511,12 @@ internal fun OkouApp(
         showConversationNavigationError(threadId, browserUnavailable)
     }
 
+    fun openConversationWebLink(url: String, threadId: String?) {
+        if (!openWebLink(context, url) && threadId != null) {
+            reportBrowserUnavailable(threadId)
+        }
+    }
+
     fun returnFromUnavailableLink(source: ConversationLinkReturn, confirmed: Boolean = false) {
         if (linkReturns.lastOrNull() !== source) return
         val destination = linkPosition?.destination
@@ -1568,10 +1574,11 @@ internal fun OkouApp(
                     } else null
                 if (artifactLink != null) {
                     openChatArtifact(artifactLink, "link/${source.key}")
-                } else if (!openWebLink(context, link.url)) {
-                    (target as? WorkspaceTarget.Chat)?.let {
-                        reportBrowserUnavailable(it.id)
-                    }
+                } else {
+                    openConversationWebLink(
+                        link.url.toString(),
+                        (target as? WorkspaceTarget.Chat)?.id,
+                    )
                 }
             }
             is ConversationLink.Chat -> {
@@ -3872,6 +3879,12 @@ internal fun OkouApp(
                                                                         settingsReturnDirectly =
                                                                             true,
                                                                     )
+                                                            },
+                                                            onOpenClaude = {
+                                                                openConversationWebLink(
+                                                                    "https://claude.ai",
+                                                                    confirmedTarget.threadId,
+                                                                )
                                                             },
                                                         )
                                                     else ConversationFailureCard(failure)

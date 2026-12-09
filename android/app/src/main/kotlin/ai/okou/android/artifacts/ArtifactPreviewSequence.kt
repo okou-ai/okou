@@ -450,6 +450,8 @@ internal fun ArtifactPreviewSequence(
                                 saveResult = export.result.takeIf { active },
                                 sharing = active && export.sharing,
                                 shareSnackbar = export.snackbar.takeIf { active },
+                                onBrowserLaunchFailure =
+                                    export.onBrowserLaunchFailure.takeIf { active },
                                 active = active,
                                 paging = pager.isScrollInProgress,
                                 localFile = entry.localFile,

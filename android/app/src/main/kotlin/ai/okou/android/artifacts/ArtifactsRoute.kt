@@ -164,6 +164,7 @@ internal fun ArtifactDetailPane(
                         saveResult = null,
                         sharing = false,
                         shareSnackbar = null,
+                        onBrowserLaunchFailure = null,
                         startupLoading = startupPreviewLoading,
                     )
                 }
@@ -374,6 +375,7 @@ internal fun ArtifactSelectionPreview(
                             saveResult = export.result,
                             sharing = export.sharing,
                             shareSnackbar = export.snackbar,
+                            onBrowserLaunchFailure = export.onBrowserLaunchFailure,
                             modifier = modifier,
                             documentActions = documentActions,
                             startupLoading = startupLoading,
@@ -412,6 +414,7 @@ internal data class ArtifactExportControls(
     val save: (ArtifactSave) -> Unit,
     val share: (() -> Unit)?,
     val onLinkCopied: (Int) -> Unit,
+    val onBrowserLaunchFailure: () -> Unit,
     val leavePreview: () -> Unit,
 )
 
@@ -430,13 +433,13 @@ internal fun rememberArtifactExportControls(
         val snackbar = remember { SnackbarHostState() }
         var sharing by remember { mutableStateOf(false) }
         var pickerFailed by remember { mutableStateOf(false) }
-        val shareFailures = remember { mutableStateListOf<FeedbackReceipt<Int>>() }
+        val actionFailures = remember { mutableStateListOf<FeedbackReceipt<Int>>() }
         var copyResult by remember { mutableStateOf<FeedbackReceipt<Int>?>(null) }
         val saveResult = state.saveResult?.takeIf { it.first == id }
         ArtifactExportFeedback(
             snackbar,
-            shareFailures.firstOrNull(),
-            dismissFailure = { shareFailures.remove(it) },
+            actionFailures.firstOrNull(),
+            dismissFailure = { actionFailures.remove(it) },
             saveResult = saveResult,
             dismissSaved = model::dismissSaveSuccess,
             copyResult = copyResult,
@@ -470,7 +473,7 @@ internal fun rememberArtifactExportControls(
                                 else -> null
                             }
                         if (message != null) {
-                            shareFailures.add(FeedbackReceipt(message))
+                            actionFailures.add(FeedbackReceipt(message))
                         }
                     }
                 }
@@ -505,10 +508,13 @@ internal fun rememberArtifactExportControls(
             },
             share = share,
             onLinkCopied = { copyResult = FeedbackReceipt(it) },
+            onBrowserLaunchFailure = {
+                actionFailures.add(FeedbackReceipt(R.string.browser_unavailable))
+            },
             leavePreview = {
                 model.clearSaveConfirmation()
                 scope.coroutineContext.cancelChildren()
-                shareFailures.clear()
+                actionFailures.clear()
                 copyResult = null
             },
         )

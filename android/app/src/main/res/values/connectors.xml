@@ -62,7 +62,6 @@
     <string name="connector_open_provider">Open provider page</string>
     <string name="connector_return_browser">After authorizing, return to Okou to confirm the connection.</string>
     <string name="connector_verify_authorization">Check authorization</string>
-    <string name="connector_browser_unavailable">Couldn’t open a browser.</string>
     <string name="connector_incomplete">The provider has not confirmed authorization yet.</string>
     <string name="connector_verify_pending">The outcome is still unconfirmed.</string>
     <string name="connector_verify_network">The outcome is still unconfirmed. Check your connection.</string>

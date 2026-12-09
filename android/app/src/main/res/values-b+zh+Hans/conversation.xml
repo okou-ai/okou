@@ -46,7 +46,6 @@
     </plurals>
     <string name="conversation_find_attachment">附件</string>
     <string name="conversation_link_unavailable">这个对话链接暂不可用</string>
-    <string name="conversation_link_no_browser">没有可打开此链接的浏览器</string>
     <string name="chat_model_save_failed">无法保存此聊天的模型。</string>
     <string name="conversation_code_generic">代码</string>
     <string name="conversation_code_copy">复制代码</string>

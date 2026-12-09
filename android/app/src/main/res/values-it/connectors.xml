@@ -62,7 +62,6 @@
     <string name="connector_open_provider">Apri la pagina del fornitore</string>
     <string name="connector_return_browser">Dopo aver autorizzato, torna a Okou per confermare la connessione.</string>
     <string name="connector_verify_authorization">Verifica autorizzazione</string>
-    <string name="connector_browser_unavailable">Nessun browser è riuscito ad aprire la pagina di autorizzazione.</string>
     <string name="connector_incomplete">Il fornitore non ha ancora confermato l’autorizzazione.</string>
     <string name="connector_verify_pending">L’esito non è ancora confermato.</string>
     <string name="connector_verify_network">L’esito non è ancora confermato. Controlla la connessione.</string>

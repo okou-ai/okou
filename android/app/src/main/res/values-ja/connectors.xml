@@ -62,7 +62,6 @@
     <string name="connector_open_provider">提供元のページを開く</string>
     <string name="connector_return_browser">認証が完了したら Okou に戻り、接続を確認してください。</string>
     <string name="connector_verify_authorization">認証を確認</string>
-    <string name="connector_browser_unavailable">認証ページを開けるブラウザがありませんでした。</string>
     <string name="connector_incomplete">提供元からの認証確認がまだ届いていません。</string>
     <string name="connector_verify_pending">結果はまだ確認できていません。</string>
     <string name="connector_verify_network">結果はまだ確認できていません。ネットワーク接続を確認してください。</string>

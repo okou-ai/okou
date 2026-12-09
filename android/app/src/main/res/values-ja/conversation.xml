@@ -46,7 +46,6 @@
         <item quantity="other">%d件のメッセージが一致</item>
     </plurals>
     <string name="conversation_link_unavailable">この会話リンクは利用できません</string>
-    <string name="conversation_link_no_browser">このリンクを開けるブラウザがありません</string>
     <string name="chat_model_save_failed">このチャットのモデルを保存できませんでした。</string>
     <string name="conversation_code_generic">コード</string>
     <string name="conversation_code_copy">コードをコピー</string>

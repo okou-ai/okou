@@ -141,9 +141,10 @@ memory metrics distinct from Java heap measurements.
 ## Native Presentation
 
 Use Kotlin and Compose for application UI and native APIs for OS interactions.
-External OAuth should retain its own system-browser/session and server-receipt
-verification contract. Do not render provider credentials or first-party
-application flows as an unowned embedded website.
+Use the [external link rule](../../android/design/shared/layout-and-navigation.md#external-links)
+for browser launches. External OAuth stays in the browser's session and uses
+server-receipt verification. Keep provider credentials and first-party
+application flows out of embedded WebViews.
 
 Use the generated Android Material 3 Tonal Spot scheme. Palette identifiers
 follow the shared workspace preferences. Shared brand
