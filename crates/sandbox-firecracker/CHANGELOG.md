@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.55.1](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.55.0...sandbox-firecracker-v0.55.1) (2026-12-09)
+
+
+### Performance Improvements
+
+* **runner:** eliminate host payload copies in guest storage apply via vectored framing ([#55338](https://github.com/okou-ai/okou/issues/55338)) ([525132c](https://github.com/okou-ai/okou/commit/525132c86d3d60615af68fea8dab2ffe53780e20))
+
 ## [0.55.0](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.54.37...sandbox-firecracker-v0.55.0) (2026-12-09)
 
 

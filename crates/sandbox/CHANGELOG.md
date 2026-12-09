@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.1](https://github.com/okou-ai/okou/compare/sandbox-v0.30.0...sandbox-v0.30.1) (2026-12-09)
+
+
+### Performance Improvements
+
+* **runner:** eliminate host payload copies in guest storage apply via vectored framing ([#55338](https://github.com/okou-ai/okou/issues/55338)) ([525132c](https://github.com/okou-ai/okou/commit/525132c86d3d60615af68fea8dab2ffe53780e20))
+
 ## [0.30.0](https://github.com/okou-ai/okou/compare/sandbox-v0.29.26...sandbox-v0.30.0) (2026-12-09)
 
 

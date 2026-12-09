@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.3...runner-executor-v0.30.4) (2026-12-09)
+
+
+### Performance Improvements
+
+* **runner:** eliminate host payload copies in guest storage apply via vectored framing ([#55338](https://github.com/okou-ai/okou/issues/55338)) ([525132c](https://github.com/okou-ai/okou/commit/525132c86d3d60615af68fea8dab2ffe53780e20))
+
 ## [0.30.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.2...runner-executor-v0.30.3) (2026-12-09)
 
 ## [0.30.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.1...runner-executor-v0.30.2) (2026-12-09)

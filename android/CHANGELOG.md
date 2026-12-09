@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.117.0](https://github.com/okou-ai/okou/compare/android-v0.116.0...android-v0.117.0) (2026-12-09)
+
+
+### Features
+
+* **android:** add cloud browser session preview cards ([#55339](https://github.com/okou-ai/okou/issues/55339)) ([ba8d8f2](https://github.com/okou-ai/okou/commit/ba8d8f2aa88664ab26a5f298d543d73f5c515644))
+
+
+### Bug Fixes
+
+* **android:** align reply actions and spacing with material 3 extra small ([#55322](https://github.com/okou-ai/okou/issues/55322)) ([eda92ef](https://github.com/okou-ai/okou/commit/eda92ef501695bc25b1c999c4037c7eda98d0fc8))
+
+
+### Refactoring
+
+* **android:** keep run stop in the conversation activity row ([#55348](https://github.com/okou-ai/okou/issues/55348)) ([2170573](https://github.com/okou-ai/okou/commit/2170573de4e4b4e76d7c2632ee59080df4bf2f25))
+
 ## [0.116.0](https://github.com/okou-ai/okou/compare/android-v0.115.0...android-v0.116.0) (2026-12-09)
 
 

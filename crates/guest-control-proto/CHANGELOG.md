@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.27](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.26...guest-control-proto-v0.23.27) (2026-12-09)
+
+
+### Performance Improvements
+
+* **runner:** eliminate host payload copies in guest storage apply via vectored framing ([#55338](https://github.com/okou-ai/okou/issues/55338)) ([525132c](https://github.com/okou-ai/okou/commit/525132c86d3d60615af68fea8dab2ffe53780e20))
+
 ## [0.23.26](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.25...guest-control-proto-v0.23.26) (2026-12-09)
 
 ## [0.23.25](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.24...guest-control-proto-v0.23.25) (2026-12-09)

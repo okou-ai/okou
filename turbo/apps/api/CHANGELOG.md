@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.10.0](https://github.com/okou-ai/okou/compare/api-v3.9.0...api-v3.10.0) (2026-12-09)
+
+
+### Features
+
+* **api:** add owner and summary fields to run telemetry snapshots ([#55345](https://github.com/okou-ai/okou/issues/55345)) ([48f385a](https://github.com/okou-ai/okou/commit/48f385a842460b871dd587506eba256c5ae32135))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.9.0
+    * @okouai/core bumped to 8.932.2
+    * @okouai/db bumped to 3.5.1
+    * @okouai/pi-agent-runtime bumped to 1.54.9
+
 ## [3.9.0](https://github.com/okou-ai/okou/compare/api-v3.8.0...api-v3.9.0) (2026-12-09)
 
 
