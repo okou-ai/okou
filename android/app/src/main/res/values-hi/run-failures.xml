@@ -9,9 +9,9 @@
     <string name="run_failure_provider_insufficient_credits_title">आपके सब्सक्रिप्शन खाते में और क्रेडिट चाहिए</string>
     <string name="run_failure_provider_insufficient_credits_description">अपने सब्सक्रिप्शन खाते का उपयोग या क्रेडिट बैलेंस जाँचें, फिर से कोशिश करें।</string>
     <string name="run_failure_invalid_api_key_title">आपके सब्सक्रिप्शन साइन-इन को अपडेट करना होगा</string>
-    <string name="run_failure_invalid_api_key_description">सेटिंग्स &gt; मॉडल में खाता फिर से जोड़ें या अपडेट करें, फिर दोबारा कोशिश करें।</string>
+    <string name="run_failure_invalid_api_key_description">मॉडल खाते में अपना खाता फिर से जोड़ें या अपडेट करें, फिर दोबारा कोशिश करें।</string>
     <string name="run_failure_invalid_credentials_title">मॉडल कनेक्शन की जाँच ज़रूरी है</string>
-    <string name="run_failure_invalid_credentials_description">सेटिंग्स &gt; मॉडल में खाता फिर से जोड़ें या अपडेट करें, फिर दोबारा कोशिश करें।</string>
+    <string name="run_failure_invalid_credentials_description">मॉडल खाते में अपना खाता फिर से जोड़ें या अपडेट करें, फिर दोबारा कोशिश करें।</string>
     <string name="run_failure_terms_acceptance_required_title">Claude की नई शर्तें स्वीकार करनी होंगी</string>
     <string name="run_failure_terms_acceptance_required_description">Claude में नई शर्तें स्वीकार करें, फिर यहाँ आकर दोबारा कोशिश करें।</string>
     <string name="run_failure_context_window_exceeded_title">यह चैट बहुत लंबी है</string>
@@ -37,7 +37,7 @@
     <string name="run_failure_safety_policy_refusal_title">मॉडल इस अनुरोध में मदद नहीं कर सका</string>
     <string name="run_failure_safety_policy_refusal_description">दोबारा भेजने से पहले अपने अनुरोध में बदलाव करें।</string>
     <string name="run_failure_reconnect_required_title">अपने मॉडल खाते को फिर से कनेक्ट करें</string>
-    <string name="run_failure_reconnect_required_description">सेटिंग्स &gt; मॉडल में खाता फिर से जोड़ें या अपडेट करें, फिर दोबारा कोशिश करें।</string>
+    <string name="run_failure_reconnect_required_description">मॉडल खाते में अपना खाता फिर से जोड़ें या अपडेट करें, फिर दोबारा कोशिश करें।</string>
     <string name="run_failure_unsupported_model_title">चुना गया मॉडल उपलब्ध नहीं है</string>
     <string name="run_failure_unsupported_model_description">ऐसा दूसरा मॉडल चुनें जो आपके प्रदाता खाते के साथ काम करता हो।</string>
     <string name="run_failure_usage_limit_title">मॉडल प्रदाता की सीमा पूरी हो गई</string>

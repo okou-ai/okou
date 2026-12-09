@@ -7,11 +7,12 @@
     <string name="handoff_wallet_connect_title">Izinkan dompet Link</string>
     <string name="handoff_wallet_spend_title">Tinjau pembelian</string>
     <string name="handoff_wallet_hosted_title">Lanjutkan di Link</string>
+    <string name="handoff_wallet_open_link">Buka Link</string>
     <string name="handoff_wallet_check_failed">Tidak dapat memeriksa otorisasi.</string>
     <string name="handoff_wallet_spend_pending">Menunggu persetujuan pembelian</string>
     <string name="handoff_wallet_connect_pending">Menunggu otorisasi</string>
     <string name="handoff_wallet_authorized">Diizinkan</string>
-    <string name="handoff_wallet_approved">Disetujui. menunggu untuk melanjutkan</string>
+    <string name="handoff_wallet_approved">Disetujui. Menunggu untuk melanjutkan.</string>
     <string name="handoff_wallet_spend_continued">Permintaan pembelian dilanjutkan</string>
     <string name="handoff_wallet_expired">Otorisasi kedaluwarsa</string>
     <string name="handoff_wallet_failed">Otorisasi belum selesai</string>

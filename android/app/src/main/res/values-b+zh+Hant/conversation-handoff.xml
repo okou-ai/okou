@@ -7,11 +7,12 @@
     <string name="handoff_wallet_connect_title">授權 Link 錢包</string>
     <string name="handoff_wallet_spend_title">審核購買</string>
     <string name="handoff_wallet_hosted_title">繼續 Link 錢包操作</string>
+    <string name="handoff_wallet_open_link">開啟 Link</string>
     <string name="handoff_wallet_check_failed">無法檢查授權狀態。</string>
     <string name="handoff_wallet_spend_pending">等待購買審批</string>
     <string name="handoff_wallet_connect_pending">等待授權</string>
     <string name="handoff_wallet_authorized">已授權</string>
-    <string name="handoff_wallet_approved">審批已通過，等待接續</string>
+    <string name="handoff_wallet_approved">已核准，等待繼續。</string>
     <string name="handoff_wallet_spend_continued">已接續此購買請求</string>
     <string name="handoff_wallet_expired">授權已過期</string>
     <string name="handoff_wallet_failed">授權未完成</string>

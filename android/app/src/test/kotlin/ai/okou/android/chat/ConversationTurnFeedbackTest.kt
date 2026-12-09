@@ -925,6 +925,12 @@ class ConversationTurnFeedbackTest {
                     )) {
                     compose.runOnIdle { renderedReason.value = reason }
                     val cta = compose.onNodeWithText("Open Model accounts").assertIsDisplayed()
+                    if (reason != "provider_insufficient_credits")
+                        compose
+                            .onNodeWithText(
+                                "Reconnect or update your account in Model accounts, then try again.",
+                            )
+                            .assertIsDisplayed()
                     compose.onNodeWithText("Loading recovery options…").assertDoesNotExist()
                     compose.onNodeWithText("Continue").assertDoesNotExist()
                     compose.onNodeWithText("Retry").assertDoesNotExist()
