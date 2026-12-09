@@ -78,6 +78,12 @@ class ConversationClipboardFeedbackTest {
         feedback.report("first", failedCode)
         feedback.report("first", copiedCode)
         assertEquals(listOf(failedReply, failedCode, copiedCode), feedback.notices.map { it.value })
+        assertEquals(
+            listOf(failedReply, failedCode, copiedCode),
+            feedback.noticesFor("first").map { it.value },
+        )
+        assertTrue(feedback.noticesFor("second").isEmpty())
+        assertTrue(feedback.noticesFor(null).isEmpty())
 
         feedback.dismiss(feedback.notices.first())
         assertEquals(listOf(failedCode, copiedCode), feedback.notices.map { it.value })
@@ -86,8 +92,11 @@ class ConversationClipboardFeedbackTest {
         assertTrue(feedback.notices.isEmpty())
 
         feedback.report("second", failedReply)
+        assertEquals(listOf(failedReply), feedback.noticesFor("second").map { it.value })
+        assertTrue(feedback.noticesFor("first").isEmpty())
         feedback.showFor(null)
         assertTrue(feedback.notices.isEmpty())
+        assertTrue(feedback.noticesFor("second").isEmpty())
     }
 
     private suspend fun Clipboard.copyCode(text: String) =

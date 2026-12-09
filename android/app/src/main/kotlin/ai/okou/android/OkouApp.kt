@@ -2484,15 +2484,19 @@ internal fun OkouApp(
     LaunchedEffect(suspendedReadVisit) {
         suspendedReadVisit?.showRunActivity(null)
     }
+    val copyFeedbackThreadId =
+        visibleConversationId ?: provisionalId?.takeIf { detailPaneVisible && !conversationMissing }
     if (visibleConversationId != null) {
-        DisposableEffect(copyFeedback, visibleConversationId) {
-            copyFeedback.showFor(visibleConversationId)
+        DisposableEffect(visibleConversationId) {
             onDispose {
                 // The destination can already have its own navigation error.
                 conversationNavigationErrors.removeAll { it.threadId == visibleConversationId }
-                copyFeedback.showFor(null)
             }
         }
+    }
+    DisposableEffect(copyFeedback, copyFeedbackThreadId) {
+        copyFeedback.showFor(copyFeedbackThreadId)
+        onDispose { copyFeedback.showFor(null) }
     }
     DisposableEffect(controls, visibleConversationId) {
         controls?.showActionFeedbackFor(visibleConversationId)
@@ -2576,7 +2580,7 @@ internal fun OkouApp(
                 conversationNavigationErrors.firstOrNull { it.threadId == visibleConversationId },
             dismissNavigationError = { conversationNavigationErrors.remove(it) },
             runControls = runActions,
-            copyFeedback = copyFeedback.notices.takeIf { visibleConversationId != null }.orEmpty(),
+            copyFeedback = copyFeedback.noticesFor(copyFeedbackThreadId),
             dismissCopyFeedback = copyFeedback::dismiss,
             visibleWorkflowId =
                 workflowRoute.id.takeIf { showingDirectWorkflow || hubSelectedWorkflowId != null },
