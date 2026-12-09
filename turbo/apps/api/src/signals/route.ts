@@ -204,6 +204,7 @@ import { realtimeTokenRoutes } from "./routes/realtime-token";
 import { registryResourceDownloadRoutes } from "./routes/registry-resources-download";
 import { runModelsRoutes } from "./routes/run-models";
 import { runPhaseTimingRoutes } from "./routes/run-phase-timing";
+import { runnerBrowserRoutes } from "./routes/runner-browser";
 import { runnerCancellationRoutes } from "./routes/runner-cancellation";
 import { runnerSshRoutes } from "./routes/runner-ssh";
 import { runnerVncRoutes } from "./routes/runner-vnc";
@@ -416,6 +417,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...tailscaleRoutes,
   ...sshAccessRoutes,
   ...runnerSshRoutes,
+  ...runnerBrowserRoutes,
   ...browserRoutes,
   ...browserAuthorizationRoutes,
   ...browserUserActionRoutes,

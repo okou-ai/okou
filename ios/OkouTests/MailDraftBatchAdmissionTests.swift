@@ -101,20 +101,16 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
 
   func testRateLimitedSendStopsFurtherDispatchesAndKeepsDraftsReadyForExplicitRetry() async throws {
     typealias Fixture = MailDraftBatchHTTPFixture
-    let firstPosted = expectation(description: "First send is in flight")
     let secondPosted = expectation(description: "Second POST reached the provider")
     let rejected = expectation(description: "The rate limit reached the conversation")
     let thirdReading = expectation(description: "Third draft is still in readFresh")
-    let firstGate = ModelResponseGate()
     let thirdReadGate = ModelResponseGate()
     let rejectionGate = ModelResponseGate()
     let armed = Mutex(false)
+    // Draft 1 completes first, so its slot starts draft 3 while draft 2's POST is pending.
     let fixture = Fixture { request, _ in
       guard armed.withLock({ $0 }) else { return }
-      if request.httpMethod == "POST", request.url?.path == Fixture.path(Fixture.ids[0]) + "/send" {
-        firstPosted.fulfill()
-        await firstGate.wait()
-      } else if request.httpMethod == "POST",
+      if request.httpMethod == "POST",
         request.url?.path == Fixture.path(Fixture.ids[1]) + "/send"
       {
         secondPosted.fulfill()
@@ -148,7 +144,6 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
       }, didContinue: {})
     addTeardownBlock { @MainActor in
       registry.close()
-      firstGate.open()
       thirdReadGate.open()
       rejectionGate.open()
       fixture.http.session.invalidateAndCancel()
@@ -162,17 +157,15 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
     let operation = Task { await batch.send(ids: Fixture.ids) }
     addTeardownBlock { @MainActor in
       operation.cancel()
-      firstGate.open()
       thirdReadGate.open()
       rejectionGate.open()
       await operation.value
     }
-    await fulfillment(of: [firstPosted, secondPosted, thirdReading], timeout: 3)
+    await fulfillment(of: [secondPosted, thirdReading], timeout: 3)
     rejectionGate.open()
     await fulfillment(of: [rejected], timeout: 3)
     armed.withLock { $0 = false }
     thirdReadGate.open()
-    firstGate.open()
     await operation.value
     XCTAssertFalse(batch.isWorking)
     XCTAssertEqual(Set(fixture.postedIDs), Set([Fixture.ids[0], Fixture.ids[1]]))
@@ -194,7 +187,7 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
     XCTAssertTrue(retried.allSatisfy { $0.draft?.status == .sent })
   }
 
-  func testConfirmedSelectionSendsWithRollingConcurrencyOfThreeAndSkipsSentAndUnselectedDrafts()
+  func testConfirmedSelectionSendsWithRollingConcurrencyOfTwoAndSkipsSentAndUnselectedDrafts()
     async throws
   {
     typealias Fixture = MailDraftBatchHTTPFixture
@@ -255,19 +248,24 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
       for gate in gates.values { gate.open() }
       await operation.value
     }
-    await fulfillment(
-      of: [began[allIDs[0]]!, began[allIDs[1]]!, began[allIDs[3]]!], timeout: 3)
+    await fulfillment(of: [began[allIDs[0]]!, began[allIDs[1]]!], timeout: 3)
     XCTAssertTrue(batch.isWorking)
     await batch.send(ids: selectedIDs)
-    XCTAssertEqual(concurrency.withLock { $0.peak }, 3)
+    XCTAssertEqual(concurrency.withLock { $0.peak }, 2)
+    XCTAssertEqual(Set(fixture.postedIDs), Set([allIDs[0], allIDs[1]]))
+
+    // Releasing draft #2 while draft #1 is still blocked skips the externally sent draft #3
+    // and backfills draft #4 immediately.
+    gates[allIDs[1]]!.open()
+    await fulfillment(of: [began[allIDs[3]]!], timeout: 3)
+    XCTAssertEqual(concurrency.withLock { $0.peak }, 2)
     XCTAssertEqual(Set(fixture.postedIDs), Set([allIDs[0], allIDs[1], allIDs[3]]))
 
-    // Releasing draft #2 while draft #1 is still blocked backfills draft #4 immediately.
-    gates[allIDs[1]]!.open()
-    await fulfillment(of: [began[allIDs[5]]!], timeout: 3)
-    XCTAssertEqual(concurrency.withLock { $0.peak }, 3)
-    gates[allIDs[0]]!.open()
+    // Unselected draft #5 is skipped, so releasing draft #4 backfills draft #6.
     gates[allIDs[3]]!.open()
+    await fulfillment(of: [began[allIDs[5]]!], timeout: 3)
+    XCTAssertEqual(concurrency.withLock { $0.peak }, 2)
+    gates[allIDs[0]]!.open()
     gates[allIDs[5]]!.open()
     await operation.value
     XCTAssertFalse(batch.isWorking)

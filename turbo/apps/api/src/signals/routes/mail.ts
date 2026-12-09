@@ -1,6 +1,9 @@
 import { command } from "ccstate";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
-import { MAIL_RATE_LIMITED_CODE } from "@okouai/api-contracts/validators/mail";
+import {
+  MAIL_RATE_LIMITED_CODE,
+  MAIL_SEND_TEMPORARILY_REJECTED_CODE,
+} from "@okouai/api-contracts/validators/mail";
 import {
   MAIL_DRAFT_BATCH_TITLE_LIMIT,
   mailDraftBatchRefUrl,
@@ -294,6 +297,18 @@ const sendDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   if (result.kind === "rate_limited") {
     return set(mailRateLimitedResponse$, 400, result);
+  }
+  if (result.kind === "temporarily_rejected") {
+    // 400 is a confirmed non-send for every client, so the draft stays retryable.
+    return {
+      status: 400 as const,
+      body: {
+        error: {
+          code: MAIL_SEND_TEMPORARILY_REJECTED_CODE,
+          message: result.message,
+        },
+      },
+    };
   }
   return result.kind === "rejected"
     ? badRequestMessage(result.message)

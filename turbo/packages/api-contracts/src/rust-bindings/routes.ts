@@ -1,5 +1,6 @@
 import { integrationsHeartbeatContract } from "../contracts/integrations-heartbeat";
 import { runnerRealtimeTokenContract } from "../contracts/realtime";
+import { runnerBrowserContract } from "../contracts/runner-browser";
 import { runnerSshContract } from "../contracts/runner-ssh";
 import { runnerRemoteAuditContract } from "../contracts/runner-remote-audit";
 import { runnerVncContract } from "../contracts/runner-vnc";
@@ -39,6 +40,19 @@ export const rustRouteBindings = [
     rustModulePath: ["runners", "runs", "by_run_id", "startup"],
     rustConstName: "SET_STARTUP",
   },
+  ...(["use", "create", "restart"] as const).map((action) => {
+    return {
+      route: runnerBrowserContract[action],
+      rustModulePath: [
+        "runners",
+        "runs",
+        "by_run_id",
+        "browser",
+        action === "use" ? "use_browser" : action,
+      ],
+      rustConstName: action.toUpperCase(),
+    };
+  }),
   ...(["resolve", "check"] as const).map((action) => {
     return {
       route: runnerVncContract[action],

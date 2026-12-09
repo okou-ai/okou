@@ -26,7 +26,7 @@ import {
   threadMailRoute,
 } from "./thread-mail-location.ts";
 
-const MAIL_BATCH_SEND_CONCURRENCY = 3;
+const MAIL_BATCH_SEND_CONCURRENCY = 2;
 
 export type ThreadMailFilter = "all" | "draft" | "sent";
 type SelectableThreadMailSummary = ThreadMailSummary & {

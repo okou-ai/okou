@@ -54,7 +54,7 @@ const browserSessionBaseSchema = object({
   updatedAt: iso.datetime(),
 }).strict();
 
-const browserActiveSessionSchema = browserSessionBaseSchema.extend({
+export const browserActiveSessionSchema = browserSessionBaseSchema.extend({
   status: literal("active"),
   window: browserWindowContextSchema,
 });
