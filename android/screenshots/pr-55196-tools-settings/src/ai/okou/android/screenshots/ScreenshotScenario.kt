@@ -222,7 +222,7 @@ class ScreenshotScenario {
                             .text(app.getString(R.string.settings_tool_scope, "Workspace A")),
                     )
                     navigation.reveal(scroll, label(R.string.settings_tool_image_model))
-                    check(device.pressBack())
+                    check(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
                     navigation.await(label(R.string.settings))
                     check(before == navigation.await(focusedTools).visibleBounds) {
                         "Back did not restore Settings scroll"
