@@ -99,13 +99,15 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
     XCTAssertTrue(fixture.state.withLock { $0.requests.allSatisfy { $0.httpMethod == "GET" } })
   }
 
-  func testRateLimited429StopsFurtherDispatchesAndKeepsDraftsReadyForExplicitRetry() async throws {
+  func testRateLimitedSendStopsFurtherDispatchesAndKeepsDraftsReadyForExplicitRetry() async throws {
     typealias Fixture = MailDraftBatchHTTPFixture
     let firstPosted = expectation(description: "First send is in flight")
-    let secondFailed = expectation(description: "Second send hit 429")
+    let secondPosted = expectation(description: "Second POST reached the provider")
+    let rejected = expectation(description: "The rate limit reached the conversation")
     let thirdReading = expectation(description: "Third draft is still in readFresh")
     let firstGate = ModelResponseGate()
     let thirdReadGate = ModelResponseGate()
+    let rejectionGate = ModelResponseGate()
     let armed = Mutex(false)
     let fixture = Fixture { request, _ in
       guard armed.withLock({ $0 }) else { return }
@@ -115,7 +117,8 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
       } else if request.httpMethod == "POST",
         request.url?.path == Fixture.path(Fixture.ids[1]) + "/send"
       {
-        secondFailed.fulfill()
+        secondPosted.fulfill()
+        await rejectionGate.wait()
       } else if request.httpMethod == "GET", request.url?.path == Fixture.path(Fixture.ids[2]) {
         thirdReading.fulfill()
         await thirdReadGate.wait()
@@ -123,7 +126,7 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
     }
     fixture.state.withLock {
       $0.drafts[Fixture.ids[1]]?.sendErrorOnce = 400
-      $0.drafts[Fixture.ids[1]]?.sendErrorCodeOnce = MailDraftCardStore.rateLimitedCode
+      $0.drafts[Fixture.ids[1]]?.sendErrorCodeOnce = "MAIL_RATE_LIMITED"
     }
     let graph = makeTestWorkspaceGraph()
     let switches = CCState.State(
@@ -138,11 +141,16 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
         id: Fixture.threadID, title: "Batch mail review",
         createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil),
       commands: commands, sync: sync, graph: graph, featureSwitches: featureSwitches,
-      didFail: { _ in }, didContinue: {})
+      didFail: { error in
+        XCTAssertEqual((error as? APIClientError)?.statusCode, 400)
+        XCTAssertEqual((error as? APIClientError)?.serverCode, "MAIL_RATE_LIMITED")
+        rejected.fulfill()
+      }, didContinue: {})
     addTeardownBlock { @MainActor in
       registry.close()
       firstGate.open()
       thirdReadGate.open()
+      rejectionGate.open()
       fixture.http.session.invalidateAndCancel()
     }
     registry.activate()
@@ -156,14 +164,12 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
       operation.cancel()
       firstGate.open()
       thirdReadGate.open()
+      rejectionGate.open()
       await operation.value
     }
-    await fulfillment(of: [firstPosted, secondFailed, thirdReading], timeout: 3)
-    try await eventually {
-      batch.isStopped
-        && registry.mailDraft(Fixture.ids[1]).failureCode == MailDraftCardStore.rateLimitedCode
-        && !registry.mailDraft(Fixture.ids[1]).isWorking
-    }
+    await fulfillment(of: [firstPosted, secondPosted, thirdReading], timeout: 3)
+    rejectionGate.open()
+    await fulfillment(of: [rejected], timeout: 3)
     armed.withLock { $0 = false }
     thirdReadGate.open()
     firstGate.open()
@@ -174,9 +180,8 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
     XCTAssertEqual(
       fixture.readCount(Fixture.ids[1]), 2, "Rate-limited send must not trigger readback")
     XCTAssertEqual(fixture.readCount(Fixture.ids[3]), 1, "Unstarted draft must not be read")
-    let rateLimitedCard = registry.mailDraft(Fixture.ids[1])
-    XCTAssertFalse(rateLimitedCard.requiresReadback)
     let items = try graph.get(batch.items)
+    XCTAssertFalse(items[1].attempt.requiresReadback)
     XCTAssertEqual(items[0].draft?.status, .sent)
     XCTAssertTrue(items[1].isReady)
     XCTAssertTrue(items[2].isReady)
@@ -184,6 +189,8 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
 
     // Explicit re-confirmation sends the remaining 3 drafts cleanly.
     await batch.send(ids: [Fixture.ids[1], Fixture.ids[2], Fixture.ids[3]])
+    let retryPosts = Array(fixture.postedIDs.dropFirst(2))
+    XCTAssertEqual(retryPosts.sorted(), Array(Fixture.ids.dropFirst()).sorted())
     let retried = try graph.get(batch.items)
     XCTAssertTrue(retried.allSatisfy { $0.draft?.status == .sent })
   }

@@ -32,7 +32,6 @@ final class MailDraftBatchStore {
   private var closed = false
 
   var isWorking: Bool { snapshot(workingValue) }
-  var isStopped: Bool { stoppedOperationID != nil && stoppedOperationID == operationID }
   var readyIDs: [String] { snapshot(items).filter(\.isReady).map(\.id) }
 
   init(
@@ -108,10 +107,16 @@ final class MailDraftBatchStore {
       && snapshot(enabled) && !Task.isCancelled
   }
 
-  private func shouldStopBatch(status: Int?, code: String?, isRead: Bool) -> Bool {
-    if let status, [401, 403, 426].contains(status) { return true }
-    if code == MailDraftCardStore.rateLimitedCode { return true }
-    return isRead && status == 429
+  private func stopIfNeeded(after error: Error, operationID: UUID, isRead: Bool) {
+    guard active, !closed, self.operationID == operationID, !Task.isCancelled,
+      let failure = error as? APIClientError
+    else { return }
+    let status = failure.statusCode
+    if [401, 403, 426].contains(status ?? 0) || failure.serverCode == MailDraftCardStore.rateLimitedCode
+      || (isRead && status == 429)
+    {
+      stoppedOperationID = operationID
+    }
   }
 
   private func sendMember(_ card: MailDraftCardStore, operationID: UUID) async {
@@ -121,24 +126,13 @@ final class MailDraftBatchStore {
       _ = try await card.readFresh()
       guard canDispatch(operationID: operationID) else { return }
       guard try stateStore.get(card.review).isReady else { return }
-      await card.send { [weak self] in
-        guard let self else { return false }
-        return canDispatch(operationID: operationID)
-      }
-      guard active, !closed, self.operationID == operationID, !Task.isCancelled else { return }
-      if shouldStopBatch(status: card.failureStatus, code: card.failureCode, isRead: false) {
-        stoppedOperationID = operationID
-      }
-    } catch is CancellationError {
-      return
+      await card.send(
+        onFailure: { [weak self] error in
+          self?.stopIfNeeded(after: error, operationID: operationID, isRead: false)
+        },
+        admission: { [weak self] in self?.canDispatch(operationID: operationID) == true })
     } catch {
-      guard active, !closed, self.operationID == operationID, !Task.isCancelled else { return }
-      let failure = error as? APIClientError
-      if shouldStopBatch(
-        status: failure?.statusCode, code: failure?.serverCode, isRead: true)
-      {
-        stoppedOperationID = operationID
-      }
+      stopIfNeeded(after: error, operationID: operationID, isRead: true)
     }
   }
 

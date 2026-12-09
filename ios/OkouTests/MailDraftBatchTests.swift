@@ -367,7 +367,9 @@ final class MailDraftBatchTests: XCTestCase {
     for status in [401, 403, 426] {
       let siblingReadsBegan = expectation(description: "Sibling reads began before auth failure")
       siblingReadsBegan.expectedFulfillmentCount = 2
-      let firstFailed = expectation(description: "First POST returned \(status)")
+      let firstPosted = expectation(description: "First POST reached the provider")
+      let rejected = expectation(description: "HTTP \(status) reached the conversation")
+      let rejectionGate = ModelResponseGate()
       let gates = [
         Fixture.path(Fixture.ids[1]): ModelResponseGate(),
         Fixture.path(Fixture.ids[2]): ModelResponseGate()
@@ -381,21 +383,22 @@ final class MailDraftBatchTests: XCTestCase {
         } else if request.httpMethod == "POST",
           request.url?.path == Fixture.path(Fixture.ids[0]) + "/send"
         {
-          firstFailed.fulfill()
+          firstPosted.fulfill()
+          await rejectionGate.wait()
         }
       }
       fixture.state.withLock { $0.drafts[Fixture.ids[0]]?.sendErrorOnce = status }
-      let scope = try setup(fixture)
+      let scope = try setup(fixture) { error in
+        XCTAssertEqual((error as? APIClientError)?.statusCode, status)
+        rejected.fulfill()
+      }
       await scope.batch.load()
       armed.withLock { $0 = true }
       let operation = Task { await scope.batch.send(ids: Fixture.ids) }
-      cleanUp(operation, in: scope, gates: Array(gates.values))
-      await fulfillment(of: [siblingReadsBegan, firstFailed], timeout: 3)
-      // Wait for MainActor to record the stop condition from card 0 before releasing sibling reads.
-      try await eventually {
-        scope.batch.isStopped && scope.registry.mailDraft(Fixture.ids[0]).failureStatus == status
-          && !scope.registry.mailDraft(Fixture.ids[0]).isWorking
-      }
+      cleanUp(operation, in: scope, gates: Array(gates.values) + [rejectionGate])
+      await fulfillment(of: [siblingReadsBegan, firstPosted], timeout: 3)
+      rejectionGate.open()
+      await fulfillment(of: [rejected], timeout: 3)
       armed.withLock { $0 = false }
       for gate in gates.values { gate.open() }
       await operation.value
@@ -725,7 +728,9 @@ final class MailDraftBatchTests: XCTestCase {
     XCTAssertTrue(fixture.postedIDs.isEmpty)
   }
 
-  private func setup(_ fixture: Fixture) throws -> Scope {
+  private func setup(
+    _ fixture: Fixture, didFail: @escaping @MainActor (Error) -> Void = { _ in }
+  ) throws -> Scope {
     let graph = makeTestWorkspaceGraph()
     let sync = ChatSync(client: fixture.http.client)
     let commands = ChatCommands(client: fixture.http.client, sync: sync)
@@ -734,7 +739,7 @@ final class MailDraftBatchTests: XCTestCase {
     let featureSwitches = Computed { try $0(switches) }
     let registry = ApprovalCardRegistry(
       thread: thread(), commands: commands, sync: sync, graph: graph,
-      featureSwitches: featureSwitches, didFail: { _ in }, didContinue: {})
+      featureSwitches: featureSwitches, didFail: didFail, didContinue: {})
     addTeardownBlock { @MainActor in
       registry.close()
       fixture.http.session.invalidateAndCancel()
