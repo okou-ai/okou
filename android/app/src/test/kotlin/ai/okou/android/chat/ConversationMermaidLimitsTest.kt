@@ -87,6 +87,14 @@ class ConversationMermaidLimitsTest {
     }
 
     @Test
+    fun keepsOversizedTimelineAndGanttLabelsAsSource() {
+        val timeline = "timeline\n Release : ${"Detail ".repeat(150)}"
+        assertNull(parseConversationMermaid(timeline))
+        val gantt = "gantt\n ${"Release ".repeat(520)}: 2026-12-10, 2d"
+        assertRejectedAfterUpstreamAdmission(gantt, "Gantt task with an over-budget label")
+    }
+
+    @Test
     fun boundsTheSceneBeforeBitmapDrawing() {
         val point = ScenePoint(0.0, 0.0)
         val line = DrawLine(point, ScenePoint(5.0, 5.0))

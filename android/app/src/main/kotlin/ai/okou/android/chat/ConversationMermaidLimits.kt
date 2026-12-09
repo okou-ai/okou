@@ -22,6 +22,8 @@ import build.raft.mermaid.layout.LayoutScene
 import kotlin.math.abs
 
 private const val MaxDiagramItems = 200
+private const val MaxTimelineLineLength = 1_024
+private const val MaxGanttLabelCharacters = 4_000
 private const val MaxSceneCommands = 2_000
 private const val MaxSceneSegments = 20_000
 private val erGroup = Regex("subgraph", RegexOption.IGNORE_CASE)
@@ -40,12 +42,14 @@ internal fun parseConversationMermaid(source: String): MermaidDiagram? {
                 erGroup.findAll(source.forKeywordCheck()).take(MaxDiagramItems + 1).count() <=
                     MaxDiagramItems
             MermaidDiagramType.GANTT -> !source.hasGanttExclusion()
+            // The timeline event regex recurses for each character in a detail line.
+            MermaidDiagramType.TIMELINE ->
+                source.lineSequence().all { it.length <= MaxTimelineLineLength }
             MermaidDiagramType.SEQUENCE,
             MermaidDiagramType.CLASS,
             MermaidDiagramType.XY,
             MermaidDiagramType.PIE,
-            MermaidDiagramType.MINDMAP,
-            MermaidDiagramType.TIMELINE -> true
+            MermaidDiagramType.MINDMAP -> true
             else -> false
         }
     if (!allowed) return null
@@ -107,15 +111,26 @@ private fun MermaidDiagram.withinLayoutBudget(): Boolean =
                     .let {
                         it > 0 && it.isFinite()
                     }
-        is GanttDiagram ->
-            sections.size <= MaxDiagramItems &&
-                sections.sumOf { it.tasks.size } in 1..MaxDiagramItems
+        is GanttDiagram -> withinGanttLayoutBudget()
         is MindmapDiagram -> nodes.size in 1..MaxDiagramItems && nodes.all { it.depth < 32 }
         is TimelineDiagram ->
             events.isNotEmpty() &&
                 sections.size + events.sumOf { 1 + it.labels.size } <= MaxDiagramItems
         else -> false
     }
+
+private fun GanttDiagram.withinGanttLayoutBudget(): Boolean {
+    if (
+        sections.size > MaxDiagramItems || sections.sumOf { it.tasks.size } !in 1..MaxDiagramItems
+    ) {
+        return false
+    }
+    // Gantt wraps the title, section names and task labels by measuring each candidate prefix.
+    val labelCharacters =
+        title.orEmpty().length +
+            sections.sumOf { it.name.length + it.tasks.sumOf { task -> task.name.length } }
+    return labelCharacters <= MaxGanttLabelCharacters
+}
 
 private fun NumericAxis.hasBoundedTicks(): Boolean {
     val extent = maxOf(abs(minimum), abs(maximum))
