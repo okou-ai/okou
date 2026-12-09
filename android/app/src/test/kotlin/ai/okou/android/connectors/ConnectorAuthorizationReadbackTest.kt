@@ -187,40 +187,57 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
                 }
             }
             val key = ConnectorAccountKey(CONNECTOR_CALENDAR, id)
-            fixture.losePolicyReply = true
-            picker.savePolicy(
-                ComposerTarget(),
-                CONNECTOR_CALENDAR,
-                id,
-                ConnectorAccountPolicyRequestPolicy.DENY,
-            )
-            withTimeout(10.seconds) {
-                picker.state.first { key !in it.pendingPolicies && it.policyFailures.isNotEmpty() }
-            }
-            // Picker rolls back locally on the active visit, while directory overview fallback
-            // drops the unconfirmed account policy so reentry never exposes stale pre-write access.
-            assertEquals(
-                true,
-                picker.state.value.details[CONNECTOR_CALENDAR]?.policies?.data?.get(id)?.enabled,
-            )
-            assertNull(
-                model.uiState.value.connected.data
-                    ?.get(CONNECTOR_CALENDAR)
-                    ?.accounts
-                    ?.single { it.id == id }
-                    ?.policy,
-            )
-            fixture.losePolicyReply = false
-            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
-            withTimeout(10.seconds) {
-                picker.state.first {
-                    it.details[CONNECTOR_CALENDAR]?.policies?.data?.get(id)?.enabled == false
+            val releaseReplacement = CountDownLatch(1)
+            // Authorization completion invalidates the picker. Hold the replacement account
+            // response so the picker can reread policy while the original receipt is reconciling.
+            fixture.accountsReplyGate = releaseReplacement
+            try {
+                fixture.losePolicyReply = true
+                picker.savePolicy(
+                    ComposerTarget(),
+                    CONNECTOR_CALENDAR,
+                    id,
+                    ConnectorAccountPolicyRequestPolicy.DENY,
+                )
+                withTimeout(10.seconds) {
+                    picker.state.first {
+                        key !in it.pendingPolicies && it.policyFailures.isNotEmpty()
+                    }
                 }
+                // Picker rolls back locally on the active visit, while directory overview fallback
+                // drops the unconfirmed account policy so reentry never exposes stale pre-write
+                // access.
+                assertEquals(
+                    true,
+                    picker.state.value.details[CONNECTOR_CALENDAR]
+                        ?.policies
+                        ?.data
+                        ?.get(id)
+                        ?.enabled,
+                )
+                assertNull(
+                    model.uiState.value.connected.data
+                        ?.get(CONNECTOR_CALENDAR)
+                        ?.accounts
+                        ?.single { it.id == id }
+                        ?.policy,
+                )
+                fixture.losePolicyReply = false
+                picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
+                withTimeout(10.seconds) {
+                    picker.state.first {
+                        it.details[CONNECTOR_CALENDAR]?.policies?.data?.get(id)?.enabled == false
+                    }
+                }
+                assertTrue(model.uiState.value.action?.busy == true)
+            } finally {
+                release()
+                releaseReplacement.countDown()
             }
-            release()
 
             val settled = model.await { it.action?.busy == false }
             assertEquals(ConnectorResult.Authorized, settled.action?.result)
+            assertEquals(CONNECTOR_CALENDAR_SECONDARY, settled.action?.target?.connectionId)
             assertEquals(
                 false,
                 settled.selectedAccountContent?.single { it.id == id }?.policy?.enabled,
