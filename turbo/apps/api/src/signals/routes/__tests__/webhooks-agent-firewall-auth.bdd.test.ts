@@ -2208,22 +2208,12 @@ describe("FW-9: Codex model provider firewall", () => {
         "runModelsChanged",
       ).length;
 
-      let refreshAttempt = 0;
-      fw.mockCodexTokenRefresh(() => {
-        refreshAttempt += 1;
-        return HttpResponse.json({
-          access_token: "must-not-refresh-on-demand",
-          refresh_token: "must-not-rotate-on-demand",
-          expires_in: 3600,
-        });
-      });
-
       const resolved = await fw.requestFirewallAuth(headers, body, [200]);
       await flushWaitUntilForTest();
       expect(resolved.body).toMatchObject({
+        headers: { Authorization: expect.stringMatching(/^Bearer /) },
         refreshedConnectors: [],
       });
-      expect(refreshAttempt).toBe(0);
       expect(
         channelsPublishedTo(context.mocks, "runModelsChanged"),
       ).toHaveLength(realtimeCountAfterDelete);

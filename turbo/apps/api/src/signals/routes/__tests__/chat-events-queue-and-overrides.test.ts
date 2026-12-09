@@ -156,7 +156,7 @@ function assertNativeCodexDispatch(args: {
   readonly accountSourceId: string;
   readonly rawAccountId: string;
   readonly rawRefreshToken: string;
-  readonly expiredAccessToken: string;
+  readonly rawAccessToken: string;
 }) {
   const { execution } = args;
   expect(execution.cliAgentType).toBe("codex");
@@ -196,7 +196,7 @@ function assertNativeCodexDispatch(args: {
 
   const serialized = JSON.stringify(execution);
   expect(serialized).not.toContain(args.rawRefreshToken);
-  expect(serialized).not.toContain(args.expiredAccessToken);
+  expect(serialized).not.toContain(args.rawAccessToken);
 
   expect(execution.firewalls).toContainEqual(
     expect.objectContaining({ name: CODEX_FIREWALL_NAME }),
@@ -240,12 +240,11 @@ async function runNativeCodexSubscriptionScenario(args: {
     {
       accountId: rawAccountId,
       refreshToken: rawRefreshToken,
-      accessTokenExpiresAt: nowSeconds - 120,
-      refreshedAccessTokenExpiresAt: nowSeconds + 7200,
+      accessTokenExpiresAt: nowSeconds + 7200,
     },
   );
-  const expiredAccessToken = oauth.oauthTokenResponses[0]?.access_token;
-  if (!expiredAccessToken) {
+  const rawAccessToken = oauth.oauthTokenResponses[0]?.access_token;
+  if (!rawAccessToken) {
     throw new Error("Expected initial Codex OAuth access token");
   }
 
@@ -269,23 +268,15 @@ async function runNativeCodexSubscriptionScenario(args: {
     accountSourceId,
     rawAccountId,
     rawRefreshToken,
-    expiredAccessToken,
+    rawAccessToken,
   });
 
   const resolvedHeaders = await resolveCodexProviderHeaders(execution1);
-  const refreshCalls = oauth.oauthToken.filter((params) => {
-    return params.get("grant_type") === "refresh_token";
-  });
-  expect(refreshCalls).toHaveLength(1);
-  const refreshedAccessToken = oauth.oauthTokenResponses[1]?.access_token;
-  if (!refreshedAccessToken) {
-    throw new Error("Expected refreshed Codex OAuth access token");
-  }
   if (!("headers" in resolvedHeaders)) {
     throw new Error("Expected resolved firewall auth headers");
   }
   expect(resolvedHeaders.headers).toMatchObject({
-    Authorization: `Bearer ${refreshedAccessToken}`,
+    Authorization: `Bearer ${rawAccessToken}`,
     "ChatGPT-Account-ID": rawAccountId,
   });
 

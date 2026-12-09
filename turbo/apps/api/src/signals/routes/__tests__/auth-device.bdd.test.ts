@@ -452,25 +452,21 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
     );
     expect(reset.body).toStrictEqual({ outcome: "reset" });
     const expectedRefreshToken = `rt_${requestedAccountId}_synthetic_high_entropy`;
-    const refreshes = requested.openai.oauthToken
-      .slice(refreshesBefore)
-      .filter((body) => {
-        return body.get("refresh_token") === expectedRefreshToken;
-      });
-    expect(
-      refreshes.map((body) => {
-        return [body.get("grant_type"), body.get("refresh_token")];
-      }),
-    ).toStrictEqual([["refresh_token", expectedRefreshToken]]);
-    const refreshed = requested.openai.oauthTokenResponses.find((response) => {
-      return response.refresh_token?.includes(requestedAccountId) || true;
-    });
-    expect(consumed).toHaveLength(1);
-    expect(consumed[0]?.headers.get("authorization")).toMatch(/^Bearer /);
-    expect(consumed[0]?.headers.get("authorization")).not.toBe(
-      `Bearer ${requested.openai.oauthTokenResponses[0]?.access_token}`,
+    const refreshIndex = requested.openai.oauthToken.findIndex(
+      (body, index) => {
+        return (
+          index >= refreshesBefore &&
+          body.get("grant_type") === "refresh_token" &&
+          body.get("refresh_token") === expectedRefreshToken
+        );
+      },
     );
-    expect(refreshed).toBeDefined();
+    expect(refreshIndex).toBeGreaterThanOrEqual(refreshesBefore);
+    const refreshed = requested.openai.oauthTokenResponses[refreshIndex];
+    expect(consumed).toHaveLength(1);
+    expect(consumed[0]?.headers.get("authorization")).toBe(
+      `Bearer ${refreshed?.access_token}`,
+    );
     expect(consumed[0]?.headers.get("chatgpt-account-id")).toBe(
       requestedAccountId,
     );
