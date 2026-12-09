@@ -680,6 +680,7 @@ export const clientContractImportManifest = [
       "cronPruneStoragePresignedUrlsContract",
       "cronReconcileBillingEntitlementsContract",
       "cronReconcileImageGenerationsContract",
+      "cronRefreshCodexTokensContract",
       "cronRenewGmailWatchesContract",
       "cronRenewGoogleCalendarWatchesContract",
       "cronRenewGoogleFormsWatchesContract",

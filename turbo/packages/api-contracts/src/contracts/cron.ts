@@ -744,3 +744,24 @@ export const cronCleanupBackgroundJobsContract = c.router({
       "Clean up expired onboarding recommendation records and retired workflow attachments",
   },
 });
+
+export const cronRefreshCodexTokensContract = c.router({
+  refresh: {
+    method: "GET",
+    path: "/api/cron/refresh-codex-tokens",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        checked: number().int().nonnegative(),
+        groups: number().int().nonnegative(),
+        refreshed: number().int().nonnegative(),
+        updatedAccounts: number().int().nonnegative(),
+        reconnectMarked: number().int().nonnegative(),
+        failedGroups: number().int().nonnegative(),
+      }),
+      401: apiErrorSchema,
+    },
+    summary:
+      "Refresh expiring Codex personal subscription OAuth tokens grouped by shared refresh token",
+  },
+});

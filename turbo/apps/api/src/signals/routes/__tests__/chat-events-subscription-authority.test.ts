@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { cronRefreshCodexTokensContract } from "@okouai/api-contracts/contracts/cron";
 import { HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { testContext } from "../../../__tests__/test-context";
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -11,6 +13,7 @@ import {
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
+import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
   makeCodexAuthJson,
@@ -477,15 +480,23 @@ describe("chat-events-subscription-authority", () => {
   });
 
   it(
-    "chat-events-subscription-authority-004 rejects a prepared fast Luna subscription when forced refresh returns 401 refresh_token_invalidated",
+    "chat-events-subscription-authority-004 rejects a prepared fast Luna subscription after scheduled refresh returns 401 refresh_token_invalidated",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
+      mockEnv("CRON_SECRET", "subscription-authority-cron-secret");
+      const cron = (
+        await setupApp({
+          context,
+          routes: cronRefreshCodexTokensRoutes,
+          isolatePg: true,
+        })
+      )(cronRefreshCodexTokensContract);
       const { actor, tracker } = await prepareSubscriptionMember({});
 
       const run = await fixture.sendChatRun(actor, {
         model: LUNA_MODEL,
         runOptions: { codexServiceTier: "fast" },
-        prompt: "Run fast Luna before forced refresh fails",
+        prompt: "Run fast Luna before scheduled refresh fails",
       });
       const execution = await fixture.api.executionInput(run.runId);
       tracker.track(run.runId, execution.sandboxToken);
@@ -509,6 +520,15 @@ describe("chat-events-subscription-authority", () => {
         );
       });
 
+      await accept(
+        cron.refresh({
+          headers: {
+            authorization: "Bearer subscription-authority-cron-secret",
+          },
+        }),
+        [200],
+      );
+
       const resolved = await firewall.requestFirewallAuth(
         { authorization: `Bearer ${execution.firewallToken}` },
         {
@@ -519,7 +539,6 @@ describe("chat-events-subscription-authority", () => {
           secretConnectorMap: execution.secretConnectorMap ?? undefined,
           secretConnectorMetadataMap:
             execution.secretConnectorMetadataMap ?? undefined,
-          forceRefresh: true,
         },
         [502],
       );

@@ -15,12 +15,10 @@ import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import { Buffer } from "node:buffer";
 import { performance } from "node:perf_hooks";
 import { isDeepStrictEqual } from "node:util";
-import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import {
   SubscriptionCredentialDecryptionError,
   isPersonalSubscriptionProviderType,
   matchingPersonalSubscriptionAccountCiphertexts,
-  personalSubscriptionAccountAccessCondition,
   personalSubscriptionAccountCiphertextsReadPlan,
   personalSubscriptionAccountCiphertextsFromRows,
   personalSubscriptionCredentialValues,
@@ -32,12 +30,7 @@ import {
   isFetchNetworkError,
   isRetryableOAuthRefreshResponse,
   isTransientOAuthRefreshFailure,
-  OAUTH_REFRESH_TIMEOUT_MS,
 } from "./oauth-refresh-failure.service";
-import {
-  markPersonalSubscriptionGrantRejected$,
-  persistPersonalSubscriptionRefresh$,
-} from "./personal-subscription-refresh-persistence.service";
 
 import { delay } from "signal-timers";
 
@@ -56,18 +49,7 @@ import {
   type ModelProviderType,
 } from "@okouai/api-contracts/contracts/model-providers";
 import type { SecretConnectorMetadata } from "@okouai/api-contracts/contracts/runners";
-import {
-  refreshConnectorAuthProviderAccessTokenWithMethod,
-  type ProviderEnv,
-} from "@okouai/connectors/auth-providers";
-import {
-  getModelProviderRefreshMetadata,
-  isModelProviderRefreshConfigured,
-  isModelProviderRefreshProviderKey,
-  refreshPreparedModelProviderAccess,
-  type ModelProviderRefreshProviderKey,
-} from "@okouai/connectors/auth-providers/model-provider-auth";
-import { isChatgptRefreshError } from "@okouai/connectors/auth-providers/model-providers/codex-oauth/oauth";
+import { refreshConnectorAuthProviderAccessTokenWithMethod } from "@okouai/connectors/auth-providers";
 import { isOAuthProviderHttpError } from "@okouai/connectors/auth-providers/oauth/error";
 import { isGoogleOAuthConnectorSlug } from "@okouai/connectors/auth-providers/oauth/google";
 import {
@@ -110,7 +92,6 @@ import {
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import { connectors } from "@okouai/db/runtime/connector";
-import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { secrets as secretsTable } from "@okouai/db/schema/secret";
 import { variables as variablesTable } from "@okouai/db/schema/variable";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
@@ -645,18 +626,6 @@ interface RefreshAccessTokenArgs extends SecretTokenLookupArgs {
   readonly forceRefresh: boolean;
 }
 
-function requiredModelProviderMetadataKey(args: {
-  readonly providerKey: string;
-  readonly metadataKey: string | undefined;
-}): string {
-  if (!args.metadataKey) {
-    throw new Error(
-      `metadataKey required for model-provider source on ${args.providerKey}`,
-    );
-  }
-  return args.metadataKey;
-}
-
 type RefreshInputSource =
   | {
       readonly kind: "secret";
@@ -706,9 +675,7 @@ type RefreshOutputTarget =
       readonly name: string;
     };
 
-type PreparedRefreshTokenContext =
-  | BuiltinConnectorPreparedRefreshTokenContext
-  | ModelProviderPreparedRefreshTokenContext;
+type PreparedRefreshTokenContext = BuiltinConnectorPreparedRefreshTokenContext;
 
 type BuiltinConnectorPreparedRefreshTokenContext = {
   readonly sourceType: "connector";
@@ -717,13 +684,6 @@ type BuiltinConnectorPreparedRefreshTokenContext = {
   readonly authMethodId: ConnectorAuthMethodId;
   readonly runtimeMethod: ConnectorRuntimeMethod;
   readonly authClient?: ConnectorAuthClient;
-  readonly context: RefreshTokenContext;
-};
-
-type ModelProviderPreparedRefreshTokenContext = {
-  readonly sourceType: "model-provider";
-  readonly providerKey: ModelProviderRefreshProviderKey;
-  readonly currentEnv: ProviderEnv;
   readonly context: RefreshTokenContext;
 };
 
@@ -953,26 +913,12 @@ function modelProviderTypeForMetadata(
   return parsedProviderType?.success ? parsedProviderType.data : undefined;
 }
 
-function currentProviderEnv(): ProviderEnv {
-  const env: ProviderEnv = {};
-  return new Proxy(env, {
-    get: (_target, property) => {
-      return typeof property === "string" ? optionalEnv(property) : undefined;
-    },
-  });
-}
-
 function refreshFailureReasonFromError(
   error: unknown,
   refreshTimedOut: boolean,
 ): FirewallAuthFailureReason | undefined {
   if (refreshTimedOut) {
     return "upstream_provider";
-  }
-  if (isChatgptRefreshError(error)) {
-    return isReconnectRequiredRefreshErrorCode(error.code)
-      ? "reconnect_required"
-      : undefined;
   }
   if (isOAuthProviderHttpError(error) && error.oauthError === "invalid_grant") {
     return "reconnect_required";
@@ -989,9 +935,6 @@ function refreshErrorCodeFromError(
 ): string | null {
   if (refreshTimedOut) {
     return REFRESH_TIMEOUT_ERROR_CODE;
-  }
-  if (isChatgptRefreshError(error)) {
-    return error.code;
   }
   if (
     isOAuthProviderHttpError(error) &&
@@ -1068,32 +1011,7 @@ function isProviderTimeoutError(error: unknown): boolean {
 function isReconnectRequiredRefreshErrorCode(
   errorCode: string | null | undefined,
 ): boolean {
-  return (
-    isTerminalChatgptRefreshErrorCode(errorCode) ||
-    errorCode === "invalid_grant"
-  );
-}
-
-export function isTerminalChatgptRefreshErrorCode(
-  errorCode: string | null | undefined,
-): boolean {
-  return (
-    errorCode === "refresh_token_expired" ||
-    errorCode === "refresh_token_reused" ||
-    errorCode === "refresh_token_invalidated"
-  );
-}
-
-function isTerminalCodexRefreshState(
-  prepared: PreparedRefreshTokenContext,
-  state: RefreshState,
-): boolean {
-  return (
-    prepared.sourceType === "model-provider" &&
-    prepared.providerKey === "codex-oauth-token" &&
-    state.needsReconnect &&
-    isTerminalChatgptRefreshErrorCode(state.lastRefreshErrorCode)
-  );
+  return errorCode === "invalid_grant";
 }
 
 function isExpiredAwsSigninRefreshState(
@@ -1146,16 +1064,7 @@ function refreshableRuntimeSecretNameForSource(args: {
   >;
 }): string | undefined {
   if (args.metadata.sourceType === "model-provider") {
-    const providerKey = args.accessSourceKey;
-    const secretName = modelProviderRuntimeSecretName({
-      key: args.key,
-      providerKey,
-      metadata: args.metadata,
-    });
-    const secretMetadata = getModelProviderRefreshMetadata(providerKey);
-    return secretName && secretMetadata?.refreshableSecrets.includes(secretName)
-      ? secretName
-      : undefined;
+    return undefined;
   }
   if (args.metadata.sourceType === "platform-secret") {
     return undefined;
@@ -1393,46 +1302,12 @@ const loadBuiltinConnectorAccessStates$ = command(
   },
 );
 
-interface ModelProviderSourceLookup {
-  readonly providerKey: string;
-  readonly providerType: string;
-  readonly userId: string;
-  readonly sourceId: string;
-}
-
 interface SourceStateSnapshot {
   readonly sourceStateMap: Map<string, RefreshSourceState>;
   readonly connectorAccessBySlug: ReadonlyMap<
     string,
     BuiltinConnectorAccessState
   >;
-}
-
-function modelProviderSourceLookup(args: {
-  readonly providerKey: string;
-  readonly userId: string;
-  readonly metadataByAccessSource: Map<string, SecretConnectorMetadata>;
-}): ModelProviderSourceLookup | null {
-  const metadata = resolveRefreshMetadata(
-    args.providerKey,
-    args.metadataByAccessSource.get(args.providerKey),
-  );
-  if (!metadata.sourceId) {
-    return null;
-  }
-  return {
-    providerKey: args.providerKey,
-    providerType:
-      metadata.metadataKey ??
-      modelProviderTypeForProviderKey(args.providerKey) ??
-      args.providerKey,
-    userId: resolveSecretUserId(
-      "model-provider",
-      args.userId,
-      metadata.sourceUserId,
-    ),
-    sourceId: metadata.sourceId,
-  };
 }
 
 function refreshInputSourceFromConnectorMetadata(
@@ -1485,16 +1360,6 @@ function refreshOutputTargetFromConnectorTarget(
     : target;
 }
 
-function modelProviderRefreshOutputTargets(
-  outputs: Readonly<Record<string, string>>,
-): Record<string, RefreshOutputTarget> {
-  return Object.fromEntries(
-    Object.entries(outputs).map(([outputName, secretName]) => {
-      return [outputName, { kind: "secret" as const, name: secretName }];
-    }),
-  );
-}
-
 function connectorSlugsForAccessSources(args: {
   readonly accessSourceKeys: readonly string[];
   readonly metadataByAccessSource: ReadonlyMap<string, SecretConnectorMetadata>;
@@ -1509,8 +1374,8 @@ function connectorSlugsForAccessSources(args: {
   });
 }
 
-const loadAccessSourceStates$ = command(async function loadAccessSourceStates(
-  { get },
+const loadAccessSourceStates$ = command(function loadAccessSourceStates(
+  _ctx,
   args: {
     readonly featureSwitchContext: FeatureSwitchContext;
     readonly orgId: string;
@@ -1523,18 +1388,9 @@ const loadAccessSourceStates$ = command(async function loadAccessSourceStates(
     >;
   },
 ): Promise<Map<string, RefreshSourceState>> {
-  const db = get(db$);
   const connectorSlugs = connectorSlugsForAccessSources({
     accessSourceKeys: args.accessSourceKeys,
     metadataByAccessSource: args.metadataByAccessSource,
-  });
-  const providerKeys = args.accessSourceKeys.filter((accessSourceKey) => {
-    return (
-      resolveRefreshMetadata(
-        accessSourceKey,
-        args.metadataByAccessSource.get(accessSourceKey),
-      ).sourceType === "model-provider"
-    );
   });
 
   const merged = new Map<string, RefreshSourceState>();
@@ -1544,64 +1400,7 @@ const loadAccessSourceStates$ = command(async function loadAccessSourceStates(
       merged.set(connectorSlug, state);
     }
   }
-
-  const modelStateArgs = {
-    featureSwitchContext: args.featureSwitchContext,
-    orgId: args.orgId,
-    userId: args.userId,
-    providerKeys,
-    metadataByAccessSource: args.metadataByAccessSource,
-  };
-  const modelProviderStates = await (async (): Promise<
-    Map<string, RefreshSourceState>
-  > => {
-    const result = new Map<string, RefreshSourceState>();
-    if (modelStateArgs.providerKeys.length === 0) {
-      return result;
-    }
-
-    const sourceLookups = modelStateArgs.providerKeys.flatMap((providerKey) => {
-      const lookup = modelProviderSourceLookup({
-        providerKey,
-        userId: modelStateArgs.userId,
-        metadataByAccessSource: modelStateArgs.metadataByAccessSource,
-      });
-      return lookup ? [lookup] : [];
-    });
-    const exactEntries = await Promise.all(
-      sourceLookups.map(async (lookup) => {
-        const [row] = await db
-          .select({
-            tokenExpiresAt: modelProviderAccounts.tokenExpiresAt,
-            needsReconnect: modelProviderAccounts.needsReconnect,
-          })
-          .from(modelProviderAccounts)
-          .where(
-            and(
-              eq(modelProviderAccounts.id, lookup.sourceId),
-              eq(modelProviderAccounts.orgId, modelStateArgs.orgId),
-              eq(modelProviderAccounts.userId, lookup.userId),
-              eq(modelProviderAccounts.type, lookup.providerType),
-            ),
-          )
-          .limit(1);
-        return row
-          ? ([lookup.providerKey, refreshSourceStateFromRow(row)] as const)
-          : null;
-      }),
-    );
-    for (const entry of exactEntries) {
-      if (entry) {
-        result.set(...entry);
-      }
-    }
-
-    return result;
-  })();
-  for (const [providerKey, state] of modelProviderStates) {
-    merged.set(providerKey, state);
-  }
-  return merged;
+  return Promise.resolve(merged);
 });
 
 const loadCurrentSourceStateSnapshot$ = command(
@@ -1664,57 +1463,7 @@ function prepareRefreshTokenContext(
   }
 
   if (args.sourceType === "model-provider") {
-    const providerKey = args.accessSourceKey;
-    if (!isModelProviderRefreshProviderKey(providerKey)) {
-      return { ok: false, reason: "not-refreshable" };
-    }
-    const secretMetadata = getModelProviderRefreshMetadata(providerKey);
-    if (!secretMetadata.isRefreshable) {
-      return { ok: false, reason: "not-refreshable" };
-    }
-    if (!args.metadataKey) {
-      throw new Error(
-        `metadataKey required for model-provider source on ${providerKey}`,
-      );
-    }
-
-    const env = currentProviderEnv();
-    if (
-      !isModelProviderRefreshConfigured({
-        providerKey,
-        currentEnv: env,
-      })
-    ) {
-      L.debug(
-        `${providerKey} auth client not configured, skipping token refresh`,
-      );
-      return { ok: false, reason: "client-unconfigured" };
-    }
-
-    const context: RefreshTokenContext = {
-      inputSources: Object.fromEntries(
-        Object.entries(secretMetadata.inputs).map(([inputName, secretName]) => {
-          return [inputName, { kind: "secret" as const, name: secretName }];
-        }),
-      ),
-      outputTargets: modelProviderRefreshOutputTargets(secretMetadata.outputs),
-      runtimeOutputSecrets,
-      secretUserId: resolveSecretUserId(
-        args.sourceType,
-        args.userId,
-        args.sourceUserId,
-      ),
-    };
-
-    return {
-      ok: true,
-      prepared: {
-        sourceType: args.sourceType,
-        providerKey,
-        currentEnv: env,
-        context,
-      },
-    };
+    return { ok: false, reason: "not-refreshable" };
   }
 
   const connectorSlug = args.accessSourceKey;
@@ -2000,98 +1749,15 @@ const loadBuiltinFirewallRefreshState$ = command(
   },
 );
 
-const loadRefreshState$ = command(async function loadRefreshState(
-  { get, set },
+const loadRefreshState$ = command(function loadRefreshState(
+  { set },
   args: RefreshAccessTokenArgs,
   context: RefreshTokenContext,
 ): Promise<RefreshState | null> {
-  const db = get(db$);
-  const outputs = requiredRuntimeOutputSecretNames(context);
-  const inputs = Object.entries(context.inputSources);
-  if (args.sourceType === "connector") {
-    return set(loadBuiltinFirewallRefreshState$, args, context);
+  if (args.sourceType !== "connector") {
+    return Promise.resolve(null);
   }
-
-  if (!args.sourceId) {
-    return null;
-  }
-  const providerType = requiredModelProviderMetadataKey({
-    providerKey: args.accessSourceKey,
-    metadataKey: args.metadataKey,
-  });
-  if (!isPersonalSubscriptionProviderType(providerType)) {
-    return null;
-  }
-  const ciphertextPlan = personalSubscriptionAccountCiphertextsReadPlan({
-    orgId: args.orgId,
-    userId: context.secretUserId,
-    type: providerType,
-    sourceId: args.sourceId,
-    ...(args.runId === undefined ? {} : { runId: args.runId }),
-  });
-  const ciphertextRows = await db
-    .select(ciphertextPlan.columns)
-    .from(ciphertextPlan.from)
-    .leftJoin(ciphertextPlan.join.table, ciphertextPlan.join.on)
-    .where(ciphertextPlan.where);
-  const ciphertexts =
-    personalSubscriptionAccountCiphertextsFromRows(ciphertextRows);
-  if (!ciphertexts) {
-    return null;
-  }
-  const encryptedByName = new Map(
-    ciphertexts.secrets.map((secret) => {
-      return [secret.name, secret.encryptedValue] as const;
-    }),
-  );
-  const neededSecretNames = new Set<string>(outputs);
-  for (const [, source] of inputs) {
-    if (source.kind === "secret") {
-      neededSecretNames.add(source.name);
-    }
-  }
-  const decryptedValues = await decryptSubscriptionCredentialValues(
-    ciphertexts.secrets.filter((secret) => {
-      return neededSecretNames.has(secret.name);
-    }),
-    {
-      orgId: args.orgId,
-      userId: context.secretUserId,
-      type: providerType,
-      sourceId: args.sourceId,
-      ...(args.runId === undefined ? {} : { runId: args.runId }),
-      featureSwitchContext: args.featureSwitchContext,
-    },
-  );
-  const outputValues: Record<string, string | null> = {};
-  for (const name of outputs) {
-    outputValues[name] = decryptedValues.get(name) ?? null;
-  }
-  const inputValues: Record<string, string | null> = {};
-  const inputCiphertexts: Record<string, string | null> = {};
-  for (const [name, source] of inputs) {
-    if (source.kind === "secret") {
-      inputValues[name] = decryptedValues.get(source.name) ?? null;
-      inputCiphertexts[name] = encryptedByName.get(source.name) ?? null;
-    } else {
-      inputValues[name] = null;
-      inputCiphertexts[name] = null;
-    }
-  }
-
-  return {
-    stateRevision: null,
-    authMethod: null,
-    connectorId: null,
-    storageVersion: null,
-    tokenExpiresAt: ciphertexts.account.tokenExpiresAt,
-    needsReconnect: ciphertexts.account.needsReconnect,
-    lastRefreshErrorCode: ciphertexts.account.lastRefreshErrorCode,
-    reconnectReason: null,
-    outputValues,
-    inputValues,
-    inputCiphertexts,
-  };
+  return set(loadBuiltinFirewallRefreshState$, args, context);
 });
 
 function connectorRefreshPublication(
@@ -2133,96 +1799,30 @@ const markRefreshSuccess$ = command(async function markRefreshSuccess(
     readonly scopes?: readonly string[];
   },
 ): Promise<RefreshSuccessPublication | null> {
-  if (prepared.sourceType === "connector") {
-    const persisted = await set(
-      persistConnectorRefresh$,
-      {
-        connection: connectorRefreshPublication(prepared, state),
-        orgId: args.orgId,
-        userId: args.userId,
-        outputs: refresh.outputs,
-        expiresIn: refresh.expiresIn,
-        featureSwitchContext: args.featureSwitchContext,
-        defaultExpiresInMs: DEFAULT_ACCESS_TOKEN_EXPIRES_IN_SECS * 1000,
-        ...(refresh.scopes === undefined ? {} : { scopes: refresh.scopes }),
-      },
-      get(rootSignal$),
-    );
-    if (persisted.kind === "connection-changed") {
-      return null;
-    }
-    return {
-      secrets: Object.fromEntries(
-        refresh.validatedOutputs.flatMap(({ target, value }) => {
-          return target.kind === "secret" ? [[target.name, value]] : [];
-        }),
-      ),
-      publishRealtime: false,
-    };
-  }
-  if (!args.sourceId) {
-    throw new Error(
-      "Personal subscription refresh requires an account identity",
-    );
-  }
-  const { context } = prepared;
-  const refreshInputSource = context.inputSources.refreshToken;
-  const expectedRefreshCiphertext = state.inputCiphertexts?.refreshToken;
-  if (
-    !refreshInputSource ||
-    refreshInputSource.kind !== "secret" ||
-    !expectedRefreshCiphertext
-  ) {
-    throw new Error(
-      `${prepared.providerKey} refresh requires a stored refresh grant`,
-    );
-  }
-  const secretWrites = refresh.validatedOutputs.map(({ target, value }) => {
-    if (target.kind !== "secret") {
-      throw new Error(
-        "Model provider refresh cannot write connector variables",
-      );
-    }
-    return {
-      name: target.name,
-      value,
-      description: `Personal ${prepared.providerKey} account secret: ${target.name}`,
-    };
-  });
-  const expiresAt = new Date(
-    refresh.startedAt +
-      (refresh.expiresIn ?? DEFAULT_ACCESS_TOKEN_EXPIRES_IN_SECS) * 1000,
-  );
   const persisted = await set(
-    persistPersonalSubscriptionRefresh$,
+    persistConnectorRefresh$,
     {
+      connection: connectorRefreshPublication(prepared, state),
       orgId: args.orgId,
-      userId: context.secretUserId,
-      accountId: args.sourceId,
-      type: prepared.providerKey,
-      ...(args.runId === undefined ? {} : { runId: args.runId }),
-      expectedRefreshSecret: {
-        name: refreshInputSource.name,
-        encryptedValue: expectedRefreshCiphertext,
-      },
-      requireNotNeedsReconnect: false,
-      clearReconnectState: true,
-      tokenExpiresAt: expiresAt,
-      secretWrites,
+      userId: args.userId,
+      outputs: refresh.outputs,
+      expiresIn: refresh.expiresIn,
       featureSwitchContext: args.featureSwitchContext,
+      defaultExpiresInMs: DEFAULT_ACCESS_TOKEN_EXPIRES_IN_SECS * 1000,
+      ...(refresh.scopes === undefined ? {} : { scopes: refresh.scopes }),
     },
     get(rootSignal$),
   );
-  if (!persisted) {
+  if (persisted.kind === "connection-changed") {
     return null;
   }
   return {
     secrets: Object.fromEntries(
-      secretWrites.map((write) => {
-        return [write.name, write.value];
+      refresh.validatedOutputs.flatMap(({ target, value }) => {
+        return target.kind === "secret" ? [[target.name, value]] : [];
       }),
     ),
-    publishRealtime: persisted.disconnectedAt === null,
+    publishRealtime: false,
   };
 });
 
@@ -2237,49 +1837,10 @@ const markRefreshFailure$ = command(async function markRefreshFailure(
     readonly connectorReconnectReason: ConnectorCredentialReconnectReason | null;
   },
 ): Promise<RefreshFailurePublication> {
-  const { errorCode, failureReason, connectorReconnectReason } = failure;
+  const { failureReason, connectorReconnectReason } = failure;
   // A transient outage changed no credential or authority.
   if (failureReason === "upstream_provider") {
     return { marked: true, publishRealtime: false };
-  }
-  if (prepared.sourceType === "model-provider") {
-    if (!args.sourceId) {
-      throw new Error(
-        "Personal subscription failure requires an account identity",
-      );
-    }
-    const refreshInputSource = prepared.context.inputSources.refreshToken;
-    const accessTokenSecretName = requiredRuntimeOutputSecretNames(
-      prepared.context,
-    )[0];
-    if (
-      !refreshInputSource ||
-      refreshInputSource.kind !== "secret" ||
-      !accessTokenSecretName
-    ) {
-      throw new Error(
-        `${prepared.providerKey} refresh failure requires refresh and access secret names`,
-      );
-    }
-    const marked = await set(
-      markPersonalSubscriptionGrantRejected$,
-      {
-        orgId: args.orgId,
-        userId: prepared.context.secretUserId,
-        accountId: args.sourceId,
-        type: prepared.providerKey,
-        ...(args.runId === undefined ? {} : { runId: args.runId }),
-        refreshSecretName: refreshInputSource.name,
-        expectedRefreshSecretEncryptedValue:
-          state.inputCiphertexts?.refreshToken ?? null,
-        accessTokenSecretName,
-        errorCode,
-      },
-      get(rootSignal$),
-    );
-    return marked
-      ? { marked: true, publishRealtime: marked.disconnectedAt === null }
-      : { marked: false, publishRealtime: false };
   }
 
   const marked = await set(
@@ -2390,43 +1951,12 @@ function refreshPreparedAccessToken(
   },
   signal: AbortSignal,
 ) {
-  if (args.prepared.sourceType === "connector") {
-    return refreshPreparedConnectorAccessToken(
-      {
-        prepared: args.prepared,
-        inputs: args.inputs,
-      },
-      signal,
-    );
-  }
-
-  return refreshPreparedModelProviderAccessToken(
+  return refreshPreparedConnectorAccessToken(
     {
       prepared: args.prepared,
       inputs: args.inputs,
     },
     signal,
-  );
-}
-
-function refreshPreparedModelProviderAccessToken(
-  args: {
-    readonly prepared: ModelProviderPreparedRefreshTokenContext;
-    readonly inputs: Readonly<Record<string, string>>;
-  },
-  signal: AbortSignal,
-) {
-  const attemptSignal = AbortSignal.any([
-    signal,
-    AbortSignal.timeout(OAUTH_REFRESH_TIMEOUT_MS),
-  ]);
-  return refreshPreparedModelProviderAccess(
-    {
-      providerKey: args.prepared.providerKey,
-      currentEnv: args.prepared.currentEnv,
-      inputs: args.inputs,
-    },
-    attemptSignal,
   );
 }
 
@@ -2456,9 +1986,6 @@ function preparedRefreshSourceMatchesState(
   prepared: PreparedRefreshTokenContext,
   state: RefreshState,
 ): boolean {
-  if (prepared.sourceType === "model-provider") {
-    return true;
-  }
   return (
     args.accessSourceKey === prepared.connectorSlug &&
     state.connectorId === prepared.connectorId &&
@@ -2605,10 +2132,7 @@ const refreshStoredAccessToken$ = command(
       return sourceMissingResult();
     }
 
-    if (
-      isTerminalCodexRefreshState(args.prepared, state) ||
-      isExpiredAwsSigninRefreshState(args.prepared, state)
-    ) {
+    if (isExpiredAwsSigninRefreshState(args.prepared, state)) {
       return refreshFailedResult("reconnect_required");
     }
 
@@ -2839,18 +2363,10 @@ const refreshAccessTokenForSource$ = command(
         : { ok: false, reason: preparation.reason };
     }
     const { prepared } = preparation;
-    const result = await set(refreshStoredAccessToken$, {
+    return await set(refreshStoredAccessToken$, {
       refreshArgs: args,
       prepared,
     });
-    // Only broadcast Settings updates for connected accounts whose refresh or
-    // rejection actually persisted; disconnected retained accounts stay hidden.
-    if (prepared.sourceType === "model-provider" && result.publishRealtime) {
-      await publishPersonalModelProvidersChangedSafely(
-        prepared.context.secretUserId,
-      );
-    }
-    return result;
   },
 );
 
@@ -3025,60 +2541,6 @@ function connectorRuntimePlatformSecretName(
   }
 }
 
-function modelProviderAccessSecretName(args: {
-  readonly key: string;
-  readonly providerKey: string;
-  readonly metadata: SecretConnectorMetadata;
-}): string | undefined {
-  const secretMetadata = getModelProviderRefreshMetadata(args.providerKey);
-  if (!secretMetadata?.isRefreshable) {
-    return undefined;
-  }
-
-  const secretName = modelProviderRuntimeSecretName(args);
-  return secretName && secretMetadata.refreshableSecrets.includes(secretName)
-    ? secretName
-    : undefined;
-}
-
-function referencedModelProviderAccessMap(args: {
-  readonly secretConnectorMap: Record<string, string> | undefined;
-  readonly secretConnectorMetadataMap:
-    Record<string, SecretConnectorMetadata> | undefined;
-  readonly referencedKeys: Set<string>;
-}): Map<string, string> {
-  const refreshable = new Map<string, string>();
-  if (!args.secretConnectorMap) {
-    return refreshable;
-  }
-
-  for (const key of args.referencedKeys) {
-    const accessSourceKey = args.secretConnectorMap[key];
-    if (!accessSourceKey) {
-      continue;
-    }
-    const metadata = resolveRefreshMetadata(
-      accessSourceKey,
-      args.secretConnectorMetadataMap?.[key],
-    );
-    if (metadata.sourceType !== "model-provider") {
-      continue;
-    }
-    const providerKey = accessSourceKey;
-    if (
-      modelProviderAccessSecretName({
-        key,
-        providerKey,
-        metadata,
-      }) === undefined
-    ) {
-      continue;
-    }
-    refreshable.set(key, providerKey);
-  }
-  return refreshable;
-}
-
 function storedConnectorRuntimeSecretLookups(args: {
   readonly secretConnectorMap: Record<string, string>;
   readonly secretConnectorMetadataMap:
@@ -3123,60 +2585,6 @@ function storedConnectorRuntimeSecretLookups(args: {
   });
 }
 
-const getModelProviderRuntimeSecretValue$ = command(
-  async function getModelProviderRuntimeSecretValue(
-    { get },
-    args: {
-      readonly runId?: string;
-      readonly orgId: string;
-      readonly userId: string;
-      readonly providerType: ModelProviderType;
-      readonly secretName: string;
-      readonly sourceId: string;
-      readonly featureSwitchContext: FeatureSwitchContext;
-    },
-  ): Promise<string | null> {
-    const db = get(db$);
-    if (!isPersonalSubscriptionProviderType(args.providerType)) {
-      return null;
-    }
-    const runtimeCredentialReadArgs = {
-      ...args,
-      type: args.providerType,
-    };
-    const bundle = await (async () => {
-      if (!runtimeCredentialReadArgs.sourceId) {
-        return null;
-      }
-      const runtimeCiphertextReadArgs = {
-        ...runtimeCredentialReadArgs,
-        sourceId: runtimeCredentialReadArgs.sourceId,
-      };
-      const credentialCiphertexts = await (async () => {
-        const ciphertextPlan = personalSubscriptionAccountCiphertextsReadPlan(
-          runtimeCiphertextReadArgs,
-        );
-        const ciphertextRows = await db
-          .select(ciphertextPlan.columns)
-          .from(ciphertextPlan.from)
-          .leftJoin(ciphertextPlan.join.table, ciphertextPlan.join.on)
-          .where(ciphertextPlan.where);
-        return personalSubscriptionAccountCiphertextsFromRows(ciphertextRows);
-      })();
-      return credentialCiphertexts
-        ? {
-            account: credentialCiphertexts.account,
-            values: await decryptSubscriptionCredentialValues(
-              credentialCiphertexts.secrets,
-              runtimeCredentialReadArgs,
-            ),
-          }
-        : null;
-    })();
-    return bundle?.values.get(args.secretName) ?? null;
-  },
-);
-
 interface ModelProviderRuntimeSecretForApiArgs {
   readonly runId?: string;
   readonly orgId: string;
@@ -3185,8 +2593,6 @@ interface ModelProviderRuntimeSecretForApiArgs {
   readonly providerKey: string;
   readonly metadata: SecretConnectorMetadata;
   readonly featureSwitchContext: FeatureSwitchContext;
-  readonly forceRefresh?: boolean;
-  readonly rejectedAccessToken?: string;
 }
 
 interface ResolvedModelProviderRuntimeSecretLookup {
@@ -3195,39 +2601,6 @@ interface ResolvedModelProviderRuntimeSecretLookup {
   readonly providerType: ModelProviderType;
   readonly secretName: string;
   readonly userId: string;
-}
-
-interface ModelProviderRuntimeRefreshState {
-  readonly tokenExpiresAt: Date | null;
-  readonly needsReconnect: boolean;
-  readonly lastRefreshErrorCode: string | null;
-}
-
-interface ModelProviderRuntimeReconnectState {
-  readonly needsReconnect: boolean;
-  readonly lastRefreshErrorCode: string | null;
-}
-
-type CurrentModelProviderRuntimeSecretForApiResult =
-  | {
-      readonly status: "available";
-      readonly value: string;
-      readonly refreshed: boolean;
-    }
-  | {
-      readonly status: "unavailable";
-      readonly reconnectState: ModelProviderRuntimeReconnectState | null;
-    };
-
-function modelProviderRuntimeReconnectState(
-  state: ModelProviderRuntimeRefreshState | null,
-): ModelProviderRuntimeReconnectState | null {
-  return state
-    ? {
-        needsReconnect: state.needsReconnect,
-        lastRefreshErrorCode: state.lastRefreshErrorCode,
-      }
-    : null;
 }
 
 function resolveModelProviderRuntimeSecretLookup(
@@ -3259,195 +2632,6 @@ function resolveModelProviderRuntimeSecretLookup(
     ),
   };
 }
-
-const readModelProviderRuntimeSecretForApi$ = command(
-  async function readModelProviderRuntimeSecretForApi(
-    { set },
-    args: ModelProviderRuntimeSecretForApiArgs,
-    lookup: ResolvedModelProviderRuntimeSecretLookup,
-  ): Promise<string | null> {
-    return await set(getModelProviderRuntimeSecretValue$, {
-      orgId: args.orgId,
-      userId: lookup.userId,
-      providerType: lookup.providerType,
-      secretName: lookup.secretName,
-      sourceId: lookup.sourceId,
-      runId: args.runId,
-      featureSwitchContext: args.featureSwitchContext,
-    });
-  },
-);
-
-const unavailableModelProviderRuntimeSecretForApi$ = command(
-  async function unavailableModelProviderRuntimeSecretForApi(
-    { get },
-    args: {
-      readonly orgId: string;
-      readonly runId?: string;
-      readonly lookup: ResolvedModelProviderRuntimeSecretLookup;
-    },
-    signal: AbortSignal,
-  ): Promise<CurrentModelProviderRuntimeSecretForApiResult> {
-    const db = get(db$);
-    const state =
-      await (async (): Promise<ModelProviderRuntimeRefreshState | null> => {
-        const [row] = await db
-          .select({
-            tokenExpiresAt: modelProviderAccounts.tokenExpiresAt,
-            needsReconnect: modelProviderAccounts.needsReconnect,
-            lastRefreshErrorCode: modelProviderAccounts.lastRefreshErrorCode,
-          })
-          .from(modelProviderAccounts)
-          .where(
-            and(
-              eq(modelProviderAccounts.id, args.lookup.sourceId),
-              personalSubscriptionAccountAccessCondition(args.runId),
-              eq(modelProviderAccounts.orgId, args.orgId),
-              eq(modelProviderAccounts.userId, args.lookup.userId),
-              eq(modelProviderAccounts.type, args.lookup.providerType),
-            ),
-          )
-          .limit(1);
-        return row ?? null;
-      })();
-    signal.throwIfAborted();
-    return {
-      status: "unavailable",
-      reconnectState: modelProviderRuntimeReconnectState(state),
-    };
-  },
-);
-
-const resolveCurrentModelProviderRuntimeSecretForApi$ = command(
-  async function resolveCurrentModelProviderRuntimeSecretForApi(
-    { get, set },
-    args: ModelProviderRuntimeSecretForApiArgs,
-    signal: AbortSignal,
-  ): Promise<CurrentModelProviderRuntimeSecretForApiResult> {
-    const db = get(db$);
-    const lookup = resolveModelProviderRuntimeSecretLookup(args);
-    if (!lookup) {
-      return { status: "unavailable", reconnectState: null };
-    }
-
-    const refreshMetadata = getModelProviderRefreshMetadata(args.providerKey);
-    if (!refreshMetadata?.refreshableSecrets.includes(lookup.secretName)) {
-      const value = await set(
-        readModelProviderRuntimeSecretForApi$,
-        args,
-        lookup,
-      );
-      signal.throwIfAborted();
-      return value === null
-        ? await set(
-            unavailableModelProviderRuntimeSecretForApi$,
-            { orgId: args.orgId, runId: args.runId, lookup },
-            signal,
-          )
-        : { status: "available", value, refreshed: false };
-    }
-
-    const refreshStateArgs = {
-      orgId: args.orgId,
-      runId: args.runId,
-      lookup,
-    };
-    const initialState =
-      await (async (): Promise<ModelProviderRuntimeRefreshState | null> => {
-        const [row] = await db
-          .select({
-            tokenExpiresAt: modelProviderAccounts.tokenExpiresAt,
-            needsReconnect: modelProviderAccounts.needsReconnect,
-            lastRefreshErrorCode: modelProviderAccounts.lastRefreshErrorCode,
-          })
-          .from(modelProviderAccounts)
-          .where(
-            and(
-              eq(modelProviderAccounts.id, refreshStateArgs.lookup.sourceId),
-              personalSubscriptionAccountAccessCondition(
-                refreshStateArgs.runId,
-              ),
-              eq(modelProviderAccounts.orgId, refreshStateArgs.orgId),
-              eq(modelProviderAccounts.userId, refreshStateArgs.lookup.userId),
-              eq(
-                modelProviderAccounts.type,
-                refreshStateArgs.lookup.providerType,
-              ),
-            ),
-          )
-          .limit(1);
-        return row ?? null;
-      })();
-    signal.throwIfAborted();
-    if (!initialState) {
-      return { status: "unavailable", reconnectState: null };
-    }
-    if (
-      args.providerKey === "codex-oauth-token" &&
-      initialState.needsReconnect &&
-      isTerminalChatgptRefreshErrorCode(initialState.lastRefreshErrorCode)
-    ) {
-      return {
-        status: "unavailable",
-        reconnectState: modelProviderRuntimeReconnectState(initialState),
-      };
-    }
-    if (
-      !args.forceRefresh &&
-      !initialState.needsReconnect &&
-      !tokenExpiresAtNeedsRefresh(initialState.tokenExpiresAt)
-    ) {
-      const value = await set(
-        readModelProviderRuntimeSecretForApi$,
-        args,
-        lookup,
-      );
-      signal.throwIfAborted();
-      if (value !== null) {
-        return { status: "available", value, refreshed: false };
-      }
-    }
-
-    const refreshResult = await set(refreshAccessTokenForSource$, {
-      accessSourceKey: args.providerKey,
-      orgId: args.orgId,
-      userId: args.userId,
-      sourceType: "model-provider",
-      sourceUserId: lookup.metadata.sourceUserId,
-      sourceId: lookup.sourceId,
-      runId: args.runId,
-      metadataKey: lookup.metadata.metadataKey,
-      connectorSecrets:
-        args.rejectedAccessToken === undefined
-          ? {}
-          : { [args.key]: args.rejectedAccessToken },
-      accessEnvVars: [args.key],
-      forceRefresh: args.forceRefresh === true,
-      connectorAccessBySlug: new Map<string, BuiltinConnectorAccessState>(),
-      featureSwitchContext: args.featureSwitchContext,
-    });
-    signal.throwIfAborted();
-    if (refreshResult.ok) {
-      const value = refreshResult.secrets[args.key];
-      if (value === undefined) {
-        throw new Error(
-          `${args.providerKey} refresh did not resolve API runtime secret ${args.key}`,
-        );
-      }
-      return {
-        status: "available",
-        value,
-        refreshed: refreshResult.status === "refreshed",
-      };
-    }
-
-    return await set(
-      unavailableModelProviderRuntimeSecretForApi$,
-      { orgId: args.orgId, runId: args.runId, lookup },
-      signal,
-    );
-  },
-);
 
 function syncPlatformRuntimeSecrets(args: {
   readonly secrets: Record<string, string>;
@@ -3508,7 +2692,7 @@ const syncFirewallRuntimeSecrets$ = command(
       readonly featureSwitchContext: FeatureSwitchContext;
       readonly subscriptionBundles: SubscriptionBundleReads;
     },
-  ): Promise<void> {
+  ): Promise<readonly string[]> {
     const db = get(db$);
     const storedRuntimeSyncArgs = {
       orgId: args.orgId,
@@ -3600,17 +2784,17 @@ const syncFirewallRuntimeSecrets$ = command(
       referencedKeys: args.referencedKeys,
       featureSwitchContext: args.featureSwitchContext,
     };
-    await (async (): Promise<void> => {
+    const reconnectRequiredProviderKeys = await (async (): Promise<
+      readonly string[]
+    > => {
       if (!runtimeSyncArgs.secretConnectorMap) {
-        return;
+        return [];
       }
-
-      // Resolve ancillary subscription keys together; refresh owns reconnect errors.
-      await set(
+      const synced = await set(
         syncPersonalSubscriptionRuntimeBundles$,
         runtimeSyncArgs,
-        false,
       );
+      return synced.reconnectRequiredProviderKeys;
     })();
     syncPlatformRuntimeSecrets({
       secrets: args.secrets,
@@ -3619,6 +2803,7 @@ const syncFirewallRuntimeSecrets$ = command(
       referencedKeys: args.referencedKeys,
       connectorAccessBySlug: args.connectorAccessBySlug,
     });
+    return reconnectRequiredProviderKeys;
   },
 );
 
@@ -3641,17 +2826,10 @@ function canResolveMissingAccessSecret(args: {
     return false;
   }
   const refreshMetadata = resolveRefreshMetadata(accessSourceKey, metadata);
-  if (refreshMetadata.sourceType === "model-provider") {
-    const providerKey = accessSourceKey;
-    return (
-      modelProviderAccessSecretName({
-        key: args.key,
-        providerKey,
-        metadata: refreshMetadata,
-      }) !== undefined
-    );
-  }
-  if (refreshMetadata.sourceType === "platform-secret") {
+  if (
+    refreshMetadata.sourceType === "model-provider" ||
+    refreshMetadata.sourceType === "platform-secret"
+  ) {
     return false;
   }
 
@@ -3699,10 +2877,6 @@ function hasUnavailableAccessSource(args: {
     string,
     BuiltinConnectorAccessState
   >;
-  readonly modelProviderSourceStateByProviderKey: ReadonlyMap<
-    string,
-    RefreshSourceState
-  >;
 }): boolean {
   if (!args.secretConnectorMap) {
     return false;
@@ -3718,14 +2892,6 @@ function hasUnavailableAccessSource(args: {
     );
     if (metadata.sourceType === "model-provider") {
       const providerKey = accessSourceKey;
-      const accessSecretName = modelProviderAccessSecretName({
-        key,
-        providerKey,
-        metadata,
-      });
-      if (accessSecretName !== undefined) {
-        return !args.modelProviderSourceStateByProviderKey.has(providerKey);
-      }
       return (
         modelProviderRuntimeSecretName({
           key,
@@ -4140,32 +3306,12 @@ const prepareFirewallAuthResolutionContext$ = command(
     }
     const { body, connectorAccessBySlug } = bindings;
     const subscriptionBundles: SubscriptionBundleReads = new Map();
-    const modelProviderRefreshable = referencedModelProviderAccessMap({
-      secretConnectorMap: body.secretConnectorMap,
-      secretConnectorMetadataMap: body.secretConnectorMetadataMap,
-      referencedKeys: referenced.secrets,
-    });
-    const modelProviderSourceStateByProviderKey =
-      modelProviderRefreshable.size === 0
-        ? new Map<string, RefreshSourceState>()
-        : await set(loadAccessSourceStates$, {
-            featureSwitchContext: args.featureSwitchContext,
-            orgId: args.orgId,
-            userId: args.auth.userId,
-            accessSourceKeys: [...new Set(modelProviderRefreshable.values())],
-            metadataByAccessSource: buildMetadataByAccessSource(
-              modelProviderRefreshable,
-              body.secretConnectorMetadataMap,
-            ),
-            connectorAccessBySlug,
-          });
     if (
       hasUnavailableAccessSource({
         secretConnectorMap: body.secretConnectorMap,
         secretConnectorMetadataMap: body.secretConnectorMetadataMap,
         referencedKeys: referenced.secrets,
         connectorAccessBySlug,
-        modelProviderSourceStateByProviderKey,
       })
     ) {
       return { ok: false, response: connectorNotConfigured() };
@@ -4183,16 +3329,27 @@ const prepareFirewallAuthResolutionContext$ = command(
         response: connectorReconnectRequired(reconnectRequiredConnectorSlugs),
       };
     }
-    await set(syncFirewallRuntimeSecrets$, {
-      auth: args.auth,
-      body,
-      orgId: args.orgId,
-      secrets: args.secrets,
-      referencedKeys: referenced.secrets,
-      connectorAccessBySlug,
-      featureSwitchContext: args.featureSwitchContext,
-      subscriptionBundles,
-    });
+    const reconnectRequiredSubscriptionProviders = await set(
+      syncFirewallRuntimeSecrets$,
+      {
+        auth: args.auth,
+        body,
+        orgId: args.orgId,
+        secrets: args.secrets,
+        referencedKeys: referenced.secrets,
+        connectorAccessBySlug,
+        featureSwitchContext: args.featureSwitchContext,
+        subscriptionBundles,
+      },
+    );
+    if (reconnectRequiredSubscriptionProviders.length > 0) {
+      return {
+        ok: false,
+        response: connectorReconnectRequired(
+          reconnectRequiredSubscriptionProviders,
+        ),
+      };
+    }
     const hasMissingSecrets = hasMissingUnresolvableSecrets({
       secrets: args.secrets,
       referencedKeys: referenced.secrets,
@@ -5681,7 +4838,7 @@ const resolveNonCustomFirewallAuthMaterial$ = command(
         response: tokenRefreshFailed(failedConnectors, failureReason),
       };
     }
-    const currentSubscriptionExpiry = await set(
+    const currentSubscription = await set(
       syncPersonalSubscriptionRuntimeBundles$,
       {
         subscriptionBundles: args.prepared.context.subscriptionBundles,
@@ -5695,9 +4852,17 @@ const resolveNonCustomFirewallAuthMaterial$ = command(
         featureSwitchContext: args.prepared.featureSwitchContext,
       },
     );
+    if (currentSubscription.reconnectRequiredProviderKeys.length > 0) {
+      return {
+        ok: false,
+        response: connectorReconnectRequired(
+          currentSubscription.reconnectRequiredProviderKeys,
+        ),
+      };
+    }
     expiresAt = mergeExpiresAt(
       expiresAt,
-      currentSubscriptionExpiry ?? undefined,
+      currentSubscription.expiresAt ?? undefined,
     );
     const missingSecretsResponse = missingResolvedSecretsResponse({
       secrets: args.prepared.secrets,
@@ -6236,6 +5401,7 @@ function personalSubscriptionRuntimeGroups(args: {
   const groups = new Map<
     string,
     {
+      readonly providerKey: string;
       readonly type: "claude-code-oauth-token" | "codex-oauth-token";
       readonly userId: string;
       readonly sourceId: string;
@@ -6273,6 +5439,7 @@ function personalSubscriptionRuntimeGroups(args: {
     );
     const groupKey = JSON.stringify([type, userId, metadata.sourceId]);
     const group = groups.get(groupKey) ?? {
+      providerKey,
       type,
       userId,
       sourceId: metadata.sourceId,
@@ -6300,8 +5467,12 @@ const syncPersonalSubscriptionRuntimeBundles$ = command(
       readonly featureSwitchContext: FeatureSwitchContext;
     },
     rejectReconnect = true,
-  ): Promise<number | null> {
+  ): Promise<{
+    readonly expiresAt: number | null;
+    readonly reconnectRequiredProviderKeys: readonly string[];
+  }> {
     let expiresAt: number | null = null;
+    const reconnectRequiredProviderKeys = new Set<string>();
     for (const group of personalSubscriptionRuntimeGroups(args)) {
       const bundle = await set(
         readSubscriptionBundle$,
@@ -6315,6 +5486,9 @@ const syncPersonalSubscriptionRuntimeBundles$ = command(
           featureSwitchContext: args.featureSwitchContext,
         },
       );
+      if (bundle?.account.needsReconnect) {
+        reconnectRequiredProviderKeys.add(group.providerKey);
+      }
       expiresAt = mergeExpiresAt(
         expiresAt,
         bundle?.account.tokenExpiresAt
@@ -6333,7 +5507,10 @@ const syncPersonalSubscriptionRuntimeBundles$ = command(
         }
       }
     }
-    return expiresAt;
+    return {
+      expiresAt,
+      reconnectRequiredProviderKeys: [...reconnectRequiredProviderKeys].sort(),
+    };
   },
 );
 
@@ -6341,8 +5518,8 @@ interface ResolveCurrentPersonalSubscriptionBundleForApiArgs extends ModelProvid
   readonly prefetchedCiphertexts?: PersonalSubscriptionAccountCiphertexts | null;
 }
 
-/** Refresh once, then read token, account ID and ancillary credentials together.
- * Management and Pi callers must not pair separate secret reads across writes. */
+/** Read stored token, account ID and ancillary credentials together.
+ * Scheduled cron owns Codex token refresh; callers assume stored tokens are fresh. */
 export const resolveCurrentPersonalSubscriptionBundleForApi$ = command(
   async function resolveCurrentPersonalSubscriptionBundleForApi(
     { set },
@@ -6364,67 +5541,45 @@ export const resolveCurrentPersonalSubscriptionBundleForApi$ = command(
       runId: args.runId,
       featureSwitchContext: args.featureSwitchContext,
     };
-    if (args.forceRefresh !== true) {
-      let initial: PersonalSubscriptionCredentialBundle = null;
-      if (args.prefetchedCiphertexts !== undefined && !args.runId) {
-        const credentialCiphertexts = bundleArgs.sourceId
-          ? matchingPersonalSubscriptionAccountCiphertexts(
-              args.prefetchedCiphertexts,
-              { ...bundleArgs, sourceId: bundleArgs.sourceId },
-            )
-          : null;
-        initial = credentialCiphertexts
-          ? {
-              account: credentialCiphertexts.account,
-              values: await decryptSubscriptionCredentialValues(
-                credentialCiphertexts.secrets,
-                bundleArgs,
-              ),
-            }
-          : null;
-      } else {
-        initial = await set(readSubscriptionBundle$, undefined, bundleArgs);
-      }
-      signal.throwIfAborted();
-      const refreshMetadata = getModelProviderRefreshMetadata(args.providerKey);
-      if (
-        initial &&
-        !initial.account.needsReconnect &&
-        initial.values.get(lookup.secretName)?.trim() &&
-        (!refreshMetadata?.refreshableSecrets.includes(lookup.secretName) ||
-          !tokenExpiresAtNeedsRefresh(initial.account.tokenExpiresAt))
-      ) {
-        return {
-          status: "available" as const,
-          values: initial.values,
-          refreshed: false,
-        };
-      }
+    let bundle: PersonalSubscriptionCredentialBundle = null;
+    if (args.prefetchedCiphertexts !== undefined && !args.runId) {
+      const credentialCiphertexts = bundleArgs.sourceId
+        ? matchingPersonalSubscriptionAccountCiphertexts(
+            args.prefetchedCiphertexts,
+            { ...bundleArgs, sourceId: bundleArgs.sourceId },
+          )
+        : null;
+      bundle = credentialCiphertexts
+        ? {
+            account: credentialCiphertexts.account,
+            values: await decryptSubscriptionCredentialValues(
+              credentialCiphertexts.secrets,
+              bundleArgs,
+            ),
+          }
+        : null;
+    } else {
+      bundle = await set(readSubscriptionBundle$, undefined, bundleArgs);
     }
-    const current = await set(
-      resolveCurrentModelProviderRuntimeSecretForApi$,
-      args,
-      signal,
-    );
-    if (current.status === "unavailable") {
-      return current;
-    }
-    const bundle = await set(readSubscriptionBundle$, undefined, bundleArgs);
     signal.throwIfAborted();
-    return bundle && !bundle.account.needsReconnect
-      ? {
-          status: "available" as const,
-          values: bundle.values,
-          refreshed: current.refreshed,
-        }
-      : {
-          status: "unavailable" as const,
-          reconnectState: bundle
-            ? {
-                needsReconnect: bundle.account.needsReconnect,
-                lastRefreshErrorCode: bundle.account.lastRefreshErrorCode,
-              }
-            : null,
-        };
+    if (
+      bundle &&
+      !bundle.account.needsReconnect &&
+      bundle.values.get(lookup.secretName)?.trim()
+    ) {
+      return {
+        status: "available" as const,
+        values: bundle.values,
+      };
+    }
+    return {
+      status: "unavailable" as const,
+      reconnectState: bundle
+        ? {
+            needsReconnect: bundle.account.needsReconnect,
+            lastRefreshErrorCode: bundle.account.lastRefreshErrorCode,
+          }
+        : null,
+    };
   },
 );

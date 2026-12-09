@@ -391,82 +391,17 @@ const refreshCodexProvider$ = command(
       return { provider: args.provider, cacheSnapshot: null };
     }
 
-    const firstMetadata = await settle(
-      fetchCodexUsageMetadata(
-        {
-          accessToken,
-          accountId,
-          idToken,
-          readResetCreditExpiry,
-        },
-        signal,
-      ),
-      signal,
-    );
-    signal.throwIfAborted();
-    if (firstMetadata.ok) {
-      return codexRefreshedProviderResult(args.provider, firstMetadata.value);
-    }
-    if (
-      accessTokenResult.refreshed ||
-      !isCodexUsageRequestError(firstMetadata.error) ||
-      firstMetadata.error.status !== 401
-    ) {
-      throw firstMetadata.error;
-    }
-
-    // Cached access token was rejected upstream: force one refresh against the
-    // current stored grant (reusing a concurrently refreshed stored token if
-    // already rotated) so an early revocation recovers or surfaces
-    // needsReconnect immediately instead of waiting out tokenExpiresAt.
-    const retriedResetCreditExpiry = prepareCodexResetCreditExpiryRead(
-      { orgId: args.orgId, userId: args.userId },
-      expiryBinding,
-    );
-    const retriedAccessTokenResult = await set(
-      resolveCurrentPersonalSubscriptionBundleForApi$,
+    const metadata = await fetchCodexUsageMetadata(
       {
-        orgId: args.orgId,
-        userId: args.userId,
-        key: "CHATGPT_ACCESS_TOKEN",
-        providerKey: args.provider.type,
-        metadata: accountMetadata,
-        featureSwitchContext: args.featureSwitchContext,
-        forceRefresh: true,
-        rejectedAccessToken: accessToken,
+        accessToken,
+        accountId,
+        idToken,
+        readResetCreditExpiry,
       },
       signal,
     );
     signal.throwIfAborted();
-    if (retriedAccessTokenResult.status === "unavailable") {
-      return unavailableCodexProviderResult(
-        args.provider,
-        retriedAccessTokenResult.reconnectState,
-      );
-    }
-
-    const retriedAccountId =
-      retriedAccessTokenResult.values.get("CHATGPT_ACCOUNT_ID");
-    const retriedIdToken =
-      retriedAccessTokenResult.values.get("CHATGPT_ID_TOKEN");
-    const retriedAccessToken = retriedAccessTokenResult.values.get(
-      "CHATGPT_ACCESS_TOKEN",
-    );
-    if (!retriedAccountId || !retriedAccessToken) {
-      return { provider: args.provider, cacheSnapshot: null };
-    }
-
-    const retriedMetadata = await fetchCodexUsageMetadata(
-      {
-        accessToken: retriedAccessToken,
-        accountId: retriedAccountId,
-        idToken: retriedIdToken,
-        readResetCreditExpiry: retriedResetCreditExpiry,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    return codexRefreshedProviderResult(args.provider, retriedMetadata);
+    return codexRefreshedProviderResult(args.provider, metadata);
   },
 );
 
