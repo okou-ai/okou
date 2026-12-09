@@ -120,8 +120,10 @@ class ScreenshotScenario {
         val chatRow = By.pkg(app.packageName).clickable(true).hasDescendant(chatTitle)
         navigation.reveal(chatListRegion(app), chatRow, requireFullAction = true).click()
         val diagram = By.pkg(app.packageName).desc("Mermaid 图表")
-        navigation.await(By.pkg(app.packageName).text("查看源码"))
-        val chart = navigation.await(By.copy(diagram).clickable(true)) { it.isEnabled }
+        val chartButton = By.pkg(app.packageName).clickable(true).hasDescendant(By.copy(diagram))
+        val sourceToggle = By.pkg(app.packageName).text("查看源码")
+        navigation.await(sourceToggle)
+        val chart = navigation.await(chartButton) { it.isEnabled }
         check(!device.hasObject(By.pkg(app.packageName).text("暂时无法渲染此图表")))
         check(chart.visibleBounds.height() in 48..240) {
             "Unexpected preview height ${chart.visibleBounds}"
@@ -135,10 +137,12 @@ class ScreenshotScenario {
         ScreenshotCapture.capture("$image.png")
         if (image == "dark-pie") {
             chart.click()
-            navigation.await(By.copy(diagram).focusable(true).clickable(false))
+            navigation.await(diagram) {
+                !device.hasObject(chartButton) && !device.hasObject(sourceToggle)
+            }
             ScreenshotCapture.capture("dark-pie-viewer.png")
             device.pressBack()
-            navigation.await(By.copy(diagram).clickable(true).focused(true))
+            navigation.await(By.copy(chartButton).focused(true))
         }
     }
 
