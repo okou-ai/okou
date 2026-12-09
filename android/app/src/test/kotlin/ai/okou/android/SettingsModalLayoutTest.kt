@@ -525,10 +525,10 @@ class SettingsModalLayoutTest {
                 assertEquals(previousOffset, overviewScroll.value)
             }
             open.assertIsDisplayed()
-            manage.performScrollTo().assertIsDisplayed()
         } finally {
             compose.mainClock.autoAdvance = true
         }
+        manage.performScrollTo().assertIsDisplayed()
     }
 
     @Test

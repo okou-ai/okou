@@ -356,11 +356,15 @@ internal fun SettingsSheet(
                     if (scrollHeader && scroll != SettingsSheetScroll.None) {
                         retainedScroll ?: key(contentKey) { rememberScrollState() }
                     } else null
-                val headerScroll =
-                    settingsSheetBodyScroll(headerScrollState, keyboardReadingBody, centered)
                 Column(
                     when {
-                        scrollHeader -> Modifier.fillMaxWidth().then(headerScroll)
+                        scrollHeader ->
+                            Modifier.fillMaxWidth()
+                                .settingsSheetBodyScroll(
+                                    headerScrollState,
+                                    keyboardReadingBody,
+                                    centered,
+                                )
                         fullScreen -> Modifier.fillMaxSize()
                         else -> Modifier.fillMaxWidth()
                     },
@@ -525,18 +529,18 @@ private fun Modifier.trackSettingsSheetBodyBottom(outsideAnchor: MutableState<In
     else onGloballyPositioned { outsideAnchor.value = it.boundsInWindow().bottom.toInt() }
 
 @Composable
-private fun settingsSheetBodyScroll(
+private fun Modifier.settingsSheetBodyScroll(
     scroll: ScrollState?,
     keyboardReadingBody: Boolean,
     centered: Boolean,
 ): Modifier =
     when {
-        scroll == null -> Modifier
+        scroll == null -> this
         keyboardReadingBody -> {
-            val pageKeys = if (centered) Modifier else Modifier.settingsSheetPageKeys(scroll)
+            val pageKeys = if (centered) this else settingsSheetPageKeys(scroll)
             pageKeys.keyboardReadingScroll(scroll)
         }
-        else -> Modifier.verticalScroll(scroll)
+        else -> verticalScroll(scroll)
     }
 
 @Composable
@@ -568,7 +572,8 @@ private fun SettingsSheetBodyViewport(
                     else if (pageFrame == null)
                         retainedScroll ?: key(contentKey) { rememberScrollState() }
                     else retainedScroll ?: rememberScrollState()
-                val bodyScroll = settingsSheetBodyScroll(pageScroll, keyboardReadingBody, centered)
+                val bodyScroll =
+                    Modifier.settingsSheetBodyScroll(pageScroll, keyboardReadingBody, centered)
                 if (scrolledActions != null) {
                     Column(
                         viewport
