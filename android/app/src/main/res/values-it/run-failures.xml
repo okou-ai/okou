@@ -9,9 +9,9 @@
     <string name="run_failure_provider_insufficient_credits_title">Il tuo account di abbonamento ha bisogno di più credito</string>
     <string name="run_failure_provider_insufficient_credits_description">Controlla l\'utilizzo o il saldo del credito del tuo account di abbonamento, poi riprova.</string>
     <string name="run_failure_invalid_api_key_title">L\'accesso al tuo abbonamento deve essere aggiornato</string>
-    <string name="run_failure_invalid_api_key_description">Apri Impostazioni &gt; Modelli per ricollegare o aggiornare il tuo account, poi riprova.</string>
+    <string name="run_failure_invalid_api_key_description">Ricollega o aggiorna il tuo account in Account dei modelli, poi riprova.</string>
     <string name="run_failure_invalid_credentials_title">La connessione al modello va verificata</string>
-    <string name="run_failure_invalid_credentials_description">Apri Impostazioni &gt; Modelli per ricollegare o aggiornare il tuo account, poi riprova.</string>
+    <string name="run_failure_invalid_credentials_description">Ricollega o aggiorna il tuo account in Account dei modelli, poi riprova.</string>
     <string name="run_failure_terms_acceptance_required_title">È necessario accettare i termini di Claude</string>
     <string name="run_failure_terms_acceptance_required_description">Accetta le condizioni più recenti su Claude, poi torna qui e riprova.</string>
     <string name="run_failure_context_window_exceeded_title">Questa chat è troppo lunga</string>
@@ -37,7 +37,7 @@
     <string name="run_failure_safety_policy_refusal_title">Il modello non può aiutarti con questa richiesta</string>
     <string name="run_failure_safety_policy_refusal_description">Modifica la richiesta prima di inviarla di nuovo.</string>
     <string name="run_failure_reconnect_required_title">Ricollega il tuo account modello</string>
-    <string name="run_failure_reconnect_required_description">Apri Impostazioni &gt; Modelli per ricollegare o aggiornare il tuo account, poi riprova.</string>
+    <string name="run_failure_reconnect_required_description">Ricollega o aggiorna il tuo account in Account dei modelli, poi riprova.</string>
     <string name="run_failure_unsupported_model_title">Il modello selezionato non è disponibile</string>
     <string name="run_failure_unsupported_model_description">Scegli un altro modello compatibile con il tuo account provider.</string>
     <string name="run_failure_usage_limit_title">Limite del provider di modelli raggiunto</string>

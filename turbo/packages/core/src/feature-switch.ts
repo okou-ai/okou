@@ -49,6 +49,11 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.WorkflowSharingRoles]: {
+    maintainer: "yuma@okou.ai",
+    description: "Let workflow owners share with workspace viewers or editors.",
+    enabled: false,
+  },
   [FeatureSwitchKey.AuditEvents]: {
     maintainer: "yuma@okou.ai",
     description:

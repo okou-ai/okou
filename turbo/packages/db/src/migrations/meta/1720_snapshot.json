@@ -1,5 +1,5 @@
 {
-  "id": "d68d61c9-98aa-4c9d-b4fb-60e840f6278f",
+  "id": "d9d2c176-9867-459e-8829-e1704526ff89",
   "prevId": "4ace71f0-5d66-42d6-b993-ac39a4351693",
   "version": "7",
   "dialect": "postgresql",
@@ -8616,68 +8616,6 @@
           "value": "NOT (\"chat_thread_events\".\"cloud_browser_enabled\" AND \"chat_thread_events\".\"computer_use_host_id\" IS NOT NULL)"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.chat_thread_followup_omissions": {
-      "name": "chat_thread_followup_omissions",
-      "schema": "",
-      "columns": {
-        "user_event_id": {
-          "name": "user_event_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "thread_id": {
-          "name": "thread_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "chat_thread_followup_omissions_thread_idx": {
-          "name": "chat_thread_followup_omissions_thread_idx",
-          "columns": [
-            {
-              "expression": "thread_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "chat_thread_followup_omissions_thread_id_chat_threads_id_fk": {
-          "name": "chat_thread_followup_omissions_thread_id_chat_threads_id_fk",
-          "tableFrom": "chat_thread_followup_omissions",
-          "tableTo": "chat_threads",
-          "columnsFrom": [
-            "thread_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.chat_thread_followups": {
@@ -37357,6 +37295,13 @@
           "notNull": true,
           "default": "'private'"
         },
+        "organization_role": {
+          "name": "organization_role",
+          "type": "varchar(8)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'viewer'"
+        },
         "instruction": {
           "name": "instruction",
           "type": "text",
@@ -38402,6 +38347,13 @@
           "notNull": true,
           "default": "'private'"
         },
+        "organization_role": {
+          "name": "organization_role",
+          "type": "varchar(8)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'viewer'"
+        },
         "instruction": {
           "name": "instruction",
           "type": "text",
@@ -38647,6 +38599,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "workflows_organization_role_check": {
+          "name": "workflows_organization_role_check",
+          "value": "\"workflows\".\"organization_role\" IN ('viewer', 'editor')"
+        },
         "workflows_official_installation_check": {
           "name": "workflows_official_installation_check",
           "value": "\"workflows\".\"official_definition_name\" IS NULL OR (\n          \"workflows\".\"official_definition_name\" = \"workflows\".\"name\"\n          AND \"workflows\".\"visibility\" = 'private'\n          AND \"workflows\".\"instruction\" IS NULL\n          AND \"workflows\".\"display_name\" IS NULL\n          AND \"workflows\".\"description\" IS NULL\n        )"

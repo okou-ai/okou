@@ -9,9 +9,9 @@
     <string name="run_failure_provider_insufficient_credits_title">Dein Abonnementkonto benötigt mehr Guthaben</string>
     <string name="run_failure_provider_insufficient_credits_description">Prüfe die Nutzung oder das Guthaben deines Abonnementkontos und versuche es dann erneut.</string>
     <string name="run_failure_invalid_api_key_title">Die Anmeldung deines Abonnements muss aktualisiert werden</string>
-    <string name="run_failure_invalid_api_key_description">Verbinden oder aktualisieren Sie Ihr Konto unter „Einstellungen &gt; Modelle“ und versuchen Sie es erneut.</string>
+    <string name="run_failure_invalid_api_key_description">Verbinden oder aktualisieren Sie Ihr Konto unter „Modellkonten“ und versuchen Sie es erneut.</string>
     <string name="run_failure_invalid_credentials_title">Die Modellverbindung muss überprüft werden</string>
-    <string name="run_failure_invalid_credentials_description">Verbinden oder aktualisieren Sie Ihr Konto unter „Einstellungen &gt; Modelle“ und versuchen Sie es erneut.</string>
+    <string name="run_failure_invalid_credentials_description">Verbinden oder aktualisieren Sie Ihr Konto unter „Modellkonten“ und versuchen Sie es erneut.</string>
     <string name="run_failure_terms_acceptance_required_title">Die Claude-Bedingungen müssen akzeptiert werden</string>
     <string name="run_failure_terms_acceptance_required_description">Akzeptieren Sie die aktuellen Nutzungsbedingungen bei Claude und versuchen Sie es dann erneut.</string>
     <string name="run_failure_context_window_exceeded_title">Dieser Chat ist zu lang</string>
@@ -37,7 +37,7 @@
     <string name="run_failure_safety_policy_refusal_title">Das Modell konnte bei dieser Anfrage nicht helfen</string>
     <string name="run_failure_safety_policy_refusal_description">Überarbeiten Sie Ihre Anfrage, bevor Sie sie erneut senden.</string>
     <string name="run_failure_reconnect_required_title">Modellkonto erneut verbinden</string>
-    <string name="run_failure_reconnect_required_description">Verbinden oder aktualisieren Sie Ihr Konto unter „Einstellungen &gt; Modelle“ und versuchen Sie es erneut.</string>
+    <string name="run_failure_reconnect_required_description">Verbinden oder aktualisieren Sie Ihr Konto unter „Modellkonten“ und versuchen Sie es erneut.</string>
     <string name="run_failure_unsupported_model_title">Ausgewähltes Modell ist nicht verfügbar</string>
     <string name="run_failure_unsupported_model_description">Wählen Sie ein anderes Modell, das mit Ihrem Anbieterkonto funktioniert.</string>
     <string name="run_failure_usage_limit_title">Limit des Modellanbieters erreicht</string>

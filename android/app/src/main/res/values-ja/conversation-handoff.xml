@@ -7,11 +7,12 @@
     <string name="handoff_wallet_connect_title">Link ウォレットを認証</string>
     <string name="handoff_wallet_spend_title">購入内容を確認</string>
     <string name="handoff_wallet_hosted_title">Link で続ける</string>
+    <string name="handoff_wallet_open_link">Link を開く</string>
     <string name="handoff_wallet_check_failed">認証状態を確認できません。</string>
     <string name="handoff_wallet_spend_pending">購入の承認を待っています</string>
     <string name="handoff_wallet_connect_pending">認証を待機中</string>
     <string name="handoff_wallet_authorized">認証済み</string>
-    <string name="handoff_wallet_approved">承認済み、続行を待っています</string>
+    <string name="handoff_wallet_approved">承認されました。続行を待っています。</string>
     <string name="handoff_wallet_spend_continued">購入リクエストを再開しました</string>
     <string name="handoff_wallet_expired">認証の有効期限切れ</string>
     <string name="handoff_wallet_failed">認証が未完了</string>

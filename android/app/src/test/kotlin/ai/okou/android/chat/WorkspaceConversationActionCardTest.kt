@@ -19,19 +19,26 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -63,11 +70,18 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 class WorkspaceConversationActionCardTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val animationScale = mutableFloatStateOf(1f)
+    private val motion =
+        object : MotionDurationScale {
+            override val scaleFactor: Float
+                get() = animationScale.floatValue
+        }
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
 
     private val threadId = "10000000-0000-7000-8000-000000000001"
     private val otherThreadId = "10000000-0000-7000-8000-000000000002"
@@ -251,11 +265,55 @@ class WorkspaceConversationActionCardTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun firstSpendReadShowsADelayedStaticSkeletonUntilApprovalArrives() {
+        ChatListApiFixture().use { fixture ->
+            val url = "https://app.link.com/activity/approve/example?signature=a%2Bb_%2f"
+            val approve = CountDownLatch(1)
+            fixture.commandResponse = { request ->
+                if (request.path == "/api/wallet/spend/status") {
+                    check(approve.await(10, TimeUnit.SECONDS))
+                    jsonResponse("""{"status":"approved"}""")
+                } else null
+            }
+            val skeleton = compose.onNodeWithTag("conversation_handoff_skeleton")
+            val fill =
+                resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = true).surfaceContainerHigh
+            fun skeletonFill() =
+                skeleton.captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2] }
+
+            compose.mainClock.autoAdvance = false
+            try {
+                render(fixture, "[Review purchase]($url)", fontScale = 2f, dark = true)
+                compose.mainClock.advanceTimeBy(224)
+                compose.onNodeWithText("Review purchase").assertIsDisplayed()
+                compose.onNodeWithText("Checking request…").assertDoesNotExist()
+                skeleton.assertDoesNotExist()
+
+                compose.mainClock.advanceTimeBy(64)
+                skeleton.assertContentDescriptionEquals("Checking request…").assertIsDisplayed()
+                assertEquals(fill, skeletonFill())
+                compose.mainClock.advanceTimeBy(800)
+                assertEquals(fill, skeletonFill())
+
+                compose.runOnIdle { animationScale.floatValue = 0f }
+                compose.mainClock.advanceTimeBy(800)
+                assertEquals(fill, skeletonFill())
+            } finally {
+                approve.countDown()
+                compose.mainClock.autoAdvance = true
+            }
+            waitFor("Approved. Waiting to continue.")
+            skeleton.assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun hostedVerificationOpensTheOriginalSignedUrlInACustomTab() {
         ChatListApiFixture().use { fixture ->
             val url = "https://HOOKS.stripe.com/3d_secure_2/hosted/example?signature=a%2Bb_%2f"
             render(fixture, "[Verify purchase]($url)")
-            tap("Open in browser")
+            tap("Open Link")
             val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
             assertEquals(Intent.ACTION_VIEW, intent.action)
             assertEquals(url, intent.dataString)
@@ -275,13 +333,14 @@ class WorkspaceConversationActionCardTest {
                 } else null
             }
             render(fixture, "[Authorize Link Wallet]($url)")
-            waitFor("Unable to check authorization.")
+            waitFor("Couldn’t check authorization.")
             assertEquals(3, reads.get())
             compose.onNodeWithText("Continue").assertDoesNotExist()
-            tap("Open in browser")
+            tap("Open Link")
             val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
             assertEquals(Intent.ACTION_VIEW, intent.action)
             assertEquals(url, intent.dataString)
+            assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
         }
     }
 
@@ -290,6 +349,7 @@ class WorkspaceConversationActionCardTest {
         ChatListApiFixture().use { fixture ->
             val url = "https://login.link.com/auth?scope=userinfo%3Aread&state=${"a".repeat(43)}"
             val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val releaseVerification = CountDownLatch(1)
             val releaseSend = CompletableDeferred<Unit>()
             val reads = AtomicInteger()
             val composer =
@@ -307,20 +367,30 @@ class WorkspaceConversationActionCardTest {
                 }
             fixture.commandResponse = { request ->
                 if (request.path == "/api/wallet/connect/status") {
-                    reads.incrementAndGet()
+                    if (reads.incrementAndGet() == 2)
+                        check(releaseVerification.await(10, TimeUnit.SECONDS))
                     jsonResponse("""{"status":"authorized","authorizationId":"$authorizationId"}""")
                 } else null
             }
-            render(fixture, "[Authorize Link Wallet]($url)", composer)
-            waitFor("Authorized")
+            fun assertChecking() {
+                assertStatusColor("Checking request…", colors.onSurfaceVariant)
+                compose.onNodeWithText("Continue").assertIsNotEnabled()
+                compose.onNodeWithTag("conversation_handoff_skeleton").assertDoesNotExist()
+            }
             try {
+                render(fixture, "[Authorize Link Wallet]($url)", composer)
+                waitFor("Authorized")
                 tap("Continue")
+                compose.waitUntil(10_000) { reads.get() == 2 }
+                assertChecking()
+
+                releaseVerification.countDown()
                 compose.waitUntil(timeoutMillis = 10_000) {
                     compose.runOnIdle { composer.sent.isNotEmpty() }
                 }
-                assertStatusColor("Checking request…", colors.onSurfaceVariant)
-                compose.onNodeWithText("Continue").assertIsNotEnabled()
+                assertChecking()
             } finally {
+                releaseVerification.countDown()
                 releaseSend.complete(Unit)
             }
             val unconfirmed = "Access allowed. Couldn’t confirm the follow-up."
@@ -348,11 +418,12 @@ class WorkspaceConversationActionCardTest {
                 else null
             }
             render(fixture, "[Review purchase]($url)")
-            waitFor("Unable to check authorization.")
-            tap("Open in browser")
+            waitFor("Couldn’t check authorization.")
+            tap("Open Link")
             val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
             assertEquals(Intent.ACTION_VIEW, intent.action)
             assertEquals(url, intent.dataString)
+            assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
         }
     }
 
@@ -522,6 +593,7 @@ class WorkspaceConversationActionCardTest {
         composer: ChatComposerService = TestChatComposerService(),
         fontScale: Float = 1f,
         resetInvalidations: Flow<Unit> = emptyFlow(),
+        dark: Boolean = false,
     ) {
         compose.setContent {
             val model = viewModel {
@@ -537,7 +609,7 @@ class WorkspaceConversationActionCardTest {
                 LocalWorkspaceConversationActions provides model,
                 LocalDensity provides Density(1f, fontScale),
             ) {
-                OkouTheme(dark = false) {
+                OkouTheme(dark = dark) {
                     Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
                         HistoryMarkdown(
                             source = markdown,
