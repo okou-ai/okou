@@ -37,7 +37,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 internal const val RecentSearchChatLimit = 8
-internal const val GroupedSearchResultLimit = 3
+internal const val GroupedSearchResultLimit = 2
 private const val SearchDebounceMillis = 300L
 
 internal enum class WorkspaceSearchType {
@@ -68,6 +68,7 @@ data class SearchWorkflowHit(
     val displayName: String?,
     val description: String?,
     val canUse: Boolean,
+    internal val personal: Boolean = false,
 ) {
     internal val title
         get() = workflowDisplayTitle(name, displayName)
@@ -79,7 +80,14 @@ data class SearchWorkflowHit(
 }
 
 private fun WorkflowSummary.toSearchHit() =
-    SearchWorkflowHit(id, name, displayName, description, shadowedBy == null)
+    SearchWorkflowHit(
+        id,
+        name,
+        displayName,
+        description,
+        shadowedBy == null,
+        personal = visibility == WorkflowSummaryVisibility.PRIVATE,
+    )
 
 internal fun WorkflowState.searchCatalog(keyword: String): SearchRead<SearchWorkflowHit> {
     val rows =

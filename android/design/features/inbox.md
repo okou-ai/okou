@@ -396,7 +396,17 @@ returns to blank `All` from a directory entered through a card, return focus
 to that available entry. Hide the entries as soon as a non-blank query
 commits or another category is selected.
 
-After a query, `All` aggregates up to three hits per non-empty group
+After a query, show available domain counts on the same six chips. Keep the
+All chip as the aggregate scope label. Show a count for each resolved domain
+and omit it while that domain is pending, failed, or unavailable. A paged
+Artifacts result with a continuation shows `N+`. Expose its lower-bound
+meaning to TalkBack.
+
+In `All`, lead with up to two `Top match` entries for exact or prefix
+workflow names, commands, or connector service names. Rank exact matches
+first and favor personal workflows on ties. Show each promoted row once,
+with its domain label. Use leading domain glyphs throughout the aggregate
+results. Below Top match, show up to two hits per non-empty group
 across `Chats`, `Messages`, `Workflows`, `Artifacts`, and `Connectors` with
 `View all` switching to that category. Dedicated `Artifacts`, `Workflows`, and
 `Connectors` categories host their full browsable catalogs in place (see
