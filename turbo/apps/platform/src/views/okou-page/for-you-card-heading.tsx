@@ -47,8 +47,11 @@ export function ForYouCardHeading({
             draggable={false}
             width={120}
             height={120}
+            onLoad={(event) => {
+              event.currentTarget.dataset.loaded = "";
+            }}
             className={cn(
-              "size-full select-none object-contain",
+              "size-full select-none object-contain opacity-0 transition-opacity duration-200 ease-out data-loaded:opacity-100 motion-reduce:transition-none",
               illustration.insetClassName,
             )}
           />

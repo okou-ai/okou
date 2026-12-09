@@ -30,8 +30,9 @@ import {
   type ForYouDeck,
   forYouDeck$,
   forYouPagination$,
-  guardForYouCardClicksOnRef$,
+  markForYouCardHandledOnRef$,
   pageForYouWithKeysOnRef$,
+  settleForYouCardOnRef$,
 } from "../../signals/okou-page/for-you.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -87,7 +88,8 @@ function SuggestionSendStatus({
 
 function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
   const pagination = useGet(forYouPagination$);
-  const guardClicks = useSet(guardForYouCardClicksOnRef$);
+  const settleCard = useSet(settleForYouCardOnRef$);
+  const markHandled = useSet(markForYouCardHandledOnRef$);
   const finishPagination = useSet(finishForYouPaginationOnRef$);
   const { cards, settled } = deck;
   const count = deck.remainingIds?.length;
@@ -121,7 +123,15 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
           <Card
             key={entry.item.id}
             data-slot="suggestion-stack-card"
-            ref={outgoing ? finishPagination : active ? guardClicks : undefined}
+            ref={
+              outgoing
+                ? finishPagination
+                : active
+                  ? settleCard
+                  : outcome
+                    ? markHandled
+                    : undefined
+            }
             inert={!active}
             aria-hidden={!active || undefined}
             className={cn(
@@ -138,13 +148,15 @@ function ForYouStack({ deck }: { readonly deck: ForYouDeck }) {
                   )
                 : outgoing && departure
                   ? cn(
-                      "relative z-5 pointer-events-none",
+                      // Out of flow, so the card arriving under it keeps its
+                      // own height instead of stretching to this one's.
+                      "absolute inset-x-0 top-0 z-5 pointer-events-none",
                       departure.direction === "next"
                         ? "motion-safe:animate-card-page-next-out"
                         : "motion-safe:animate-card-page-previous-out",
                     )
                   : cn(
-                      "pointer-events-auto relative z-4",
+                      "pointer-events-auto relative z-4 motion-safe:data-[for-you-settle=rise]:animate-card-rise motion-safe:data-[for-you-settle=return]:animate-card-return",
                       departure &&
                         (departure.direction === "next"
                           ? "motion-safe:animate-card-page-next-in"
@@ -204,10 +216,16 @@ function ForYouCover() {
         src={cover.src}
         alt=""
         draggable={false}
-        onLoad={() => {
+        onLoad={(event) => {
+          event.currentTarget.dataset.loaded = "";
           markPainted(cover.id);
         }}
-        className="pointer-events-none size-full select-none object-cover object-[50%_65%]"
+        className="pointer-events-none size-full select-none object-cover object-[50%_65%] opacity-0 transition-opacity duration-300 ease-out data-loaded:opacity-100 motion-reduce:transition-none"
+      />
+      {/* The artwork settles into the page instead of ending on a hard edge. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-linear-to-b from-transparent to-workspace-canvas-recessed"
       />
       <Popover>
         {/* The control sits in the banner's lower corner only when the page is
@@ -376,7 +394,7 @@ function ForYouHeader({
       style={headerProgressVars(cover)}
       className={cn(
         cover.header.inkClassName,
-        "absolute inset-x-0 top-0 z-10 grid h-14 grid-flow-col grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 px-4 sm:h-15 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-8 sm:px-8 [--for-you-bar:var(--for-you-bar-compact)] [--for-you-track:var(--for-you-track-compact)] @min-[56rem]/for-you:[--for-you-bar:var(--for-you-bar-wide)] @min-[56rem]/for-you:[--for-you-track:var(--for-you-track-wide)]",
+        "absolute inset-x-0 top-0 z-10 grid h-14 grid-flow-col grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3 px-4 sm:h-15 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-8 sm:px-8 sm:pr-[max(2rem,calc((100%-44rem)/2))] [--for-you-bar:var(--for-you-bar-compact)] [--for-you-track:var(--for-you-track-compact)] @min-[56rem]/for-you:[--for-you-bar:var(--for-you-bar-wide)] @min-[56rem]/for-you:[--for-you-track:var(--for-you-track-wide)]",
       )}
     >
       <div className="min-w-0">
@@ -399,6 +417,16 @@ function ForYouHeader({
             position={position}
             total={total}
           />
+        )}
+        {position >= 0 && (total ?? 0) > 1 && (
+          // Browsing is by the arrow keys alone, so the count says how.
+          <span
+            aria-hidden
+            className="-mr-0.5 hidden shrink-0 items-center gap-0.5 text-[11px] leading-none text-[rgb(var(--for-you-ink)/0.6)] pointer-fine:flex"
+          >
+            <kbd className="font-sans">←</kbd>
+            <kbd className="font-sans">→</kbd>
+          </span>
         )}
         {position >= 0 && (
           <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-[rgb(var(--for-you-ink))]">

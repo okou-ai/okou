@@ -38,27 +38,31 @@ import { ForYouCardBody } from "./for-you-card-body.tsx";
 import { ForYouCardHeading } from "./for-you-card-heading.tsx";
 import { ChatComposer } from "./composer.tsx";
 
-// Option rows and the direction trigger share one shape. The rows and the
-// feedback group hang out of the card's content box by this 16px inset, so
-// their text lines up with the heading. Hover lays the state overlay over the
-// row's own fill, so the row darkens instead of losing it.
+// Option rows and the direction trigger share one shape. Their outer edges sit
+// on the card's content column, the heading's left edge, and their text is
+// inset inside them.
 const SUGGESTION_ROW =
-  "h-auto min-h-14 w-full justify-between gap-3 whitespace-normal px-4 py-3 text-left text-sm font-normal [&:hover]:bg-state-hover-overlay";
+  "h-auto min-h-14 w-full justify-between gap-3 whitespace-normal px-4 py-3 text-left text-sm font-normal";
 
-// Option rows and the direction panel match the composer's 24px corners.
-const SUGGESTION_ROW_RADIUS = "rounded-3xl";
+// Surfaces inside the card take the in-card radius, below the card's own 20px.
+const SUGGESTION_ROW_RADIUS = "rounded-surface-compact";
 
 // An option is a raised button on the card whose text can still be selected;
 // the direction trigger stays a quiet input-like row in the muted fill, the
 // gray ramp's Linen stop that the brand's Off White sits on. The option's
 // outline is a real hairline border on a pointer-transparent layer, so it
 // rounds to device pixels exactly like the feedback buttons' border beside it,
-// yet takes no width: the label keeps the 16px inset the heading aligns to.
+// yet takes no width. Hover lifts the option and firms its outline while it
+// stays white, so it never reads as the filled direction row below it; the
+// pressed overlay is the only fill change. Fill, lift and outline share one
+// timing.
 const SUGGESTION_OPTION =
-  "relative bg-card text-foreground shadow-[0_1px_2px_rgb(37_33_33/0.04)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-border hover:bg-card hover:shadow-surface hover:after:border-control-border";
+  "relative bg-card text-foreground shadow-[0_1px_2px_rgb(37_33_33/0.04)] transition-[background-color,box-shadow] duration-150 ease-surface after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:border after:border-border after:transition-[border-color] after:duration-150 after:ease-surface hover:bg-card hover:shadow-surface hover:after:border-control-border active:bg-state-pressed-overlay";
 
+// Hover lays the state overlay over the row's own fill, so the row darkens
+// instead of losing it.
 const SUGGESTION_DIRECTION_TRIGGER =
-  "bg-muted text-muted-foreground hover:bg-muted";
+  "bg-muted text-muted-foreground hover:bg-muted [&:hover]:bg-state-hover-overlay";
 
 /**
  * A pointer click that leaves text selected inside the option ends a drag to
@@ -87,7 +91,7 @@ function SuggestionOptionContent({
 }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-break-word">
-      <span className="leading-6">{option.label}</span>
+      <span className="font-medium leading-6">{option.label}</span>
       {option.description && (
         <span className="text-[13px] leading-5 text-muted-foreground">
           {option.description}
@@ -308,18 +312,33 @@ function SuggestionDirectionComposer({
       aria-busy={!ready}
       className="min-w-0"
     >
+      {/* The trigger's row stays in place, label and all, while the composer
+          is prepared; a spinner takes the pen's place only if that takes a
+          noticeable moment. */}
       {!ready && (
         <div
           className={cn(
-            "flex min-h-14 items-center justify-center bg-muted",
+            "flex items-center text-sm text-muted-foreground",
+            SUGGESTION_ROW,
             SUGGESTION_ROW_RADIUS,
+            SUGGESTION_DIRECTION_TRIGGER,
           )}
         >
-          <Loader2
-            size={16}
-            className="animate-spin text-muted-foreground"
-            aria-hidden
-          />
+          <span className="min-w-0 flex-1 leading-6">
+            {t(($) => {
+              return $.chat.agentSuggestions.customPlaceholder;
+            })}
+          </span>
+          <span className="relative size-4 shrink-0">
+            <SquarePen
+              aria-hidden
+              className="absolute inset-0 size-4 animate-suggestion-direction-pen-out"
+            />
+            <Loader2
+              aria-hidden
+              className="absolute inset-0 size-4 opacity-0 animate-suggestion-direction-spinner-in"
+            />
+          </span>
         </div>
       )}
       <div
@@ -458,9 +477,12 @@ export function AgentSuggestionCard({
       aria-labelledby={`suggestion-title-${item.id}`}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <ForYouCardBody>
+      <ForYouCardBody className="flex flex-col">
         <SuggestionHeading entry={entry} active={active} />
-        <div className="-mx-4 mt-5 mb-2 flex flex-col gap-3">
+        {/* Spare card height splits between the two section gaps, so the
+            feedback row stays with the card instead of sitting under a gap. */}
+        <div aria-hidden className="shrink-0 grow basis-5" />
+        <div className="flex shrink-0 flex-col gap-3">
           {item.content.options.map((option, index) => {
             return (
               <Button
@@ -513,6 +535,7 @@ export function AgentSuggestionCard({
           })}
           {active && <SuggestionDirection entry={entry} />}
         </div>
+        <div aria-hidden className="shrink-0 grow basis-2" />
       </ForYouCardBody>
       <SuggestionFeedback entry={entry} />
     </article>
@@ -564,7 +587,7 @@ function SuggestionFeedback({
       aria-label={t(($) => {
         return $.chat.agentSuggestions.feedbackPrompt;
       })}
-      className="-mx-4 grid shrink-0 grid-cols-2 gap-2 pt-2 @min-[42rem]/for-you:grid-cols-4"
+      className="grid shrink-0 grid-cols-2 gap-2 pt-2 @min-[42rem]/for-you:grid-cols-4"
     >
       {feedbackActions.map(({ kind, label, Icon }) => {
         return (

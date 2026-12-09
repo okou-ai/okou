@@ -105,8 +105,8 @@ interface CardClick {
 const lastCardClick$ = state<CardClick | null>(null);
 
 /** Only a repeated pointer click at the departed card's action is unsafe. */
-export const guardForYouCardClicksOnRef$ = onRef<HTMLElement>(
-  command(({ get, set }, card: HTMLElement, signal: AbortSignal) => {
+const guardForYouCardClicks$ = command(
+  ({ get, set }, card: HTMLElement, signal: AbortSignal) => {
     const { cards, settled } = get(forYouDeck$);
     const id = cards[0]?.entry.item.id;
     if (!id) {
@@ -150,6 +150,74 @@ export const guardForYouCardClicksOnRef$ = onRef<HTMLElement>(
       },
       { capture: true, signal },
     );
+  },
+);
+
+/**
+ * A handled card stays mounted after it is thrown off the deck, so Undo brings
+ * the same element back. It carries the mark that it left on itself.
+ */
+export const markForYouCardHandledOnRef$ = onRef<HTMLElement>(
+  command((_, card: HTMLElement) => {
+    card.dataset.forYouHandled = "";
+  }),
+);
+
+function isLeaving(card: Element) {
+  return card.getAnimations().some((animation) => {
+    return (
+      "animationName" in animation &&
+      animation.animationName === "card-fly-out" &&
+      animation.playState === "running"
+    );
+  });
+}
+
+/**
+ * A card that becomes the one in hand without browsing either rises from the
+ * stack, as the handled card above it flies off, or returns to the top after
+ * Undo. Browsing has its own slide and is left alone. The motion itself is the
+ * card's CSS, keyed off the `data-for-you-settle` mark until it ends.
+ */
+const settleForYouCard$ = command(
+  (_, card: HTMLElement, signal: AbortSignal) => {
+    const returning = "forYouHandled" in card.dataset;
+    delete card.dataset.forYouHandled;
+    if (card.getAnimations().length > 0) {
+      return;
+    }
+    const leaving = [
+      ...(card.parentElement?.querySelectorAll(
+        ':scope > [data-slot="suggestion-stack-card"]',
+      ) ?? []),
+    ].some((other) => {
+      return other !== card && isLeaving(other);
+    });
+    if (!returning && !leaving) {
+      return;
+    }
+    card.dataset.forYouSettle = returning ? "return" : "rise";
+    const clear = () => {
+      delete card.dataset.forYouSettle;
+    };
+    card.addEventListener(
+      "animationend",
+      (event) => {
+        if (event.target === card) {
+          clear();
+        }
+      },
+      { signal },
+    );
+    signal.addEventListener("abort", clear, { once: true });
+  },
+);
+
+/** The card in hand guards repeated clicks and settles into place. */
+export const settleForYouCardOnRef$ = onRef<HTMLElement>(
+  command(({ set }, card: HTMLElement, signal: AbortSignal) => {
+    set(guardForYouCardClicks$, card, signal);
+    set(settleForYouCard$, card, signal);
   }),
 );
 
