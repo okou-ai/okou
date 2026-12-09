@@ -1,3 +1,8 @@
+import {
+  auditEventSql,
+  auditDetailsSql,
+  remoteConnectionAuditSql,
+} from "../services/audit-event-sql";
 import { command, computed } from "ccstate";
 import {
   remoteDevicesContract,
@@ -52,6 +57,28 @@ import { publishRemoteRunnerInvalidation$ } from "../services/remote-runtime-wak
 import { publishSshRuntimeInvalidation$ } from "../services/ssh-runtime-wakeup.service";
 import { publishVncNetworkReferenceChange } from "../services/vnc-connection.service";
 
+function deviceAudit(
+  action:
+    | "device.created"
+    | "device.renamed"
+    | "device.access_changed"
+    | "device.deleted",
+  threadId?: string,
+) {
+  return auditEventSql({
+    orgId: remoteDevices.orgId,
+    userId: remoteDevices.userId,
+    type: "remote_device",
+    action,
+    deviceId: remoteDevices.id,
+    threadId,
+    details: auditDetailsSql({
+      displayName: remoteDevices.displayName,
+      allowed: remoteDevices.accessAllowed,
+      expiresAt: remoteDevices.accessExpiresAt,
+    }),
+  });
+}
 const missing = notFound("Remote device not found");
 const remoteDeviceFields = Object.freeze({
   id: remoteDevices.id,
@@ -171,7 +198,10 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
     .insert(remoteDevices)
     .values({ id, displayName, orgId: owner.orgId, userId: owner.userId })
     .onConflictDoNothing({ target: remoteDevices.id })
-    .returning(remoteDeviceFields);
+    .returning({
+      ...remoteDeviceFields,
+      auditEventId: deviceAudit("device.created").as("audit_event_id"),
+    });
   signal.throwIfAborted();
   if (created) {
     await publishRemoteDevicesChangedSafely(owner);
@@ -200,7 +230,10 @@ const renameDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
     .update(remoteDevices)
     .set({ displayName: body.data.displayName })
     .where(ownedRemoteDevice(owner, deviceId))
-    .returning(remoteDeviceFields);
+    .returning({
+      ...remoteDeviceFields,
+      auditEventId: deviceAudit("device.renamed").as("audit_event_id"),
+    });
   signal.throwIfAborted();
   if (!row) {
     return missing;
@@ -236,7 +269,14 @@ function moveConnection(params$: typeof moveParams$) {
             kind === "desktop" ? isNull(computerUseHosts.revokedAt) : undefined,
           ),
         )
-        .returning({ id: table.id }),
+        .returning({
+          id: table.id,
+          auditEventId: remoteConnectionAuditSql(
+            table,
+            kind,
+            "connection.moved",
+          ).as("audit_event_id"),
+        }),
     );
     signal.throwIfAborted();
     if (!result.ok) {
@@ -285,7 +325,10 @@ const setAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
       accessExpiresAt: expiresAt,
     })
     .where(ownedRemoteDevice(owner, deviceId))
-    .returning(remoteDeviceFields);
+    .returning({
+      ...remoteDeviceFields,
+      auditEventId: deviceAudit("device.access_changed").as("audit_event_id"),
+    });
   signal.throwIfAborted();
   if (!row) {
     return missing;
@@ -341,11 +384,11 @@ async function deleteRemoteDeviceRows(
     WITH target AS (
       DELETE FROM ${remoteDevices}
       WHERE ${ownedRemoteDevice(owner, deviceId)}
-      RETURNING id
+      RETURNING id, ${deviceAudit("device.deleted")} AS audit_event_id
     ), desktop AS (
       DELETE FROM ${connectionTables.desktop}
       WHERE remote_device_id = (SELECT id FROM target)
-      RETURNING id, connection_generation
+      RETURNING id, connection_generation, ${remoteConnectionAuditSql(connectionTables.desktop, "desktop", "connection.deleted")} AS audit_event_id
     ), desktop_commands AS (
       DELETE FROM ${computerUseCommands}
       WHERE host_id IN (SELECT id FROM desktop)
@@ -361,15 +404,15 @@ async function deleteRemoteDeviceRows(
     ), ios AS (
       DELETE FROM ${connectionTables.ios}
       WHERE remote_device_id = (SELECT id FROM target)
-      RETURNING id
+      RETURNING id, ${remoteConnectionAuditSql(connectionTables.ios, "ios", "connection.deleted")} AS audit_event_id
     ), vnc AS (
       DELETE FROM ${connectionTables.vnc}
       WHERE remote_device_id = (SELECT id FROM target)
-      RETURNING id
+      RETURNING id, ${remoteConnectionAuditSql(connectionTables.vnc, "vnc", "connection.deleted")} AS audit_event_id
     ), ssh AS (
       DELETE FROM ${connectionTables.ssh}
       WHERE remote_device_id = (SELECT id FROM target)
-      RETURNING id
+      RETURNING id, ${remoteConnectionAuditSql(connectionTables.ssh, "ssh", "connection.deleted")} AS audit_event_id
     )
     SELECT EXISTS (SELECT FROM desktop) AS desktop_changed,
            ARRAY(SELECT id FROM desktop ORDER BY id) AS desktop_host_ids,
@@ -475,7 +518,12 @@ const approve$ = command(async ({ get, set }, signal: AbortSignal) => {
       END`,
     })
     .where(and(ownedRemoteDevice(owner, body.data.deviceId), ownedThread))
-    .returning(remoteDeviceFields);
+    .returning({
+      ...remoteDeviceFields,
+      auditEventId: deviceAudit("device.access_changed", threadId).as(
+        "audit_event_id",
+      ),
+    });
   signal.throwIfAborted();
   if (row) {
     await Promise.all([

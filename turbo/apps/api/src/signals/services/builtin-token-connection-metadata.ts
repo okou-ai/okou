@@ -1,3 +1,4 @@
+import { connectorAccountAuditSql } from "./audit-event-sql";
 import { connectorConnectionExternalPrincipal } from "./connector-account-mutation.service";
 import { connectors } from "@okouai/db/runtime/connector";
 import {
@@ -99,7 +100,7 @@ function tokenMetadataInsert(
       }),
       sql`, `,
     )} WHERE ${eligible}
-    ${conflict} RETURNING ${connectors.id}, ${contextJsonProjection(connectorConnectionSelection())} AS payload`;
+    ${conflict} RETURNING ${connectors.id}, ${contextJsonProjection(connectorConnectionSelection())} AS payload, ${connectorAccountAuditSql(sql`CASE WHEN xmax = 0 THEN 'account.connected' ELSE 'account.reconnected' END`)} AS audit_event_id`;
 }
 
 /** Finite default/identity/sibling arbitration, with no executor or retry. */
@@ -169,6 +170,12 @@ export function tokenConnectionMetadataClauses(
                 : undefined,
             ),
             returning: [
+              {
+                path: ["auditEventId"],
+                field: connectorAccountAuditSql("account.reconnected").as(
+                  "audit_event_id",
+                ),
+              },
               { path: ["id"], field: connectors.id },
               {
                 path: ["payload"],

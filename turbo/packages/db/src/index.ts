@@ -1,3 +1,4 @@
+import * as auditEventSchema from "./schema/audit-event";
 import * as fileSchema from "./schema/file";
 import * as voiceTranscriptionSchema from "./schema/voice-transcription";
 import * as hostedSiteShareRateLimitSchema from "./schema/hosted-site-share-rate-limit";
@@ -183,6 +184,7 @@ import * as cloudflareAccessConfigSchema from "./schema/cloudflare-access-config
 import * as tailscaleConfigSchema from "./schema/tailscale-config";
 
 export const schema = {
+  ...auditEventSchema,
   ...larkOfficialAppTicketSchema,
   ...phoneUseSchema,
   ...remoteDeviceSchema,

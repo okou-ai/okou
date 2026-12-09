@@ -1,3 +1,4 @@
+import { connectorAccountAuditSql } from "./audit-event-sql";
 import { Buffer } from "node:buffer";
 import { command, computed, type Computed } from "ccstate";
 
@@ -1275,7 +1276,11 @@ export const renameConnectorAccount$ = command(
           eligibleDefinition,
         ),
       )
-      .returning({ updatedAt: connectors.updatedAt });
+      .returning({
+        updatedAt: connectors.updatedAt,
+        auditEventId:
+          connectorAccountAuditSql("account.renamed").as("audit_event_id"),
+      });
     return updated?.updatedAt ?? null;
   },
 );
@@ -1350,7 +1355,11 @@ export const setDefaultGoogleFormsAccount$ = command(
             gte(db.select({ value: count() }).from(cleared), 0),
           ),
         )
-        .returning({ id: connectors.id, updatedAt: connectors.updatedAt }),
+        .returning({
+          id: connectors.id,
+          updatedAt: connectors.updatedAt,
+          auditEventId: defaultAccountAudit(),
+        }),
     );
     const projected = db
       .$with("projected_forms_accounts", { id: workflowAutomations.id })
@@ -1511,6 +1520,12 @@ const prepareConnectorDefaultProjections$ = command(
   },
 );
 
+function defaultAccountAudit() {
+  return connectorAccountAuditSql("account.default_changed").as(
+    "audit_event_id",
+  );
+}
+
 /** All default/projection mutations commit in this one owning statement. */
 const publishConnectorDefault$ = command(
   async (
@@ -1539,7 +1554,11 @@ const publishConnectorDefault$ = command(
             gte(db.select({ value: count() }).from(cleared), 0),
           ),
         )
-        .returning({ id: connectors.id, updatedAt: connectors.updatedAt }),
+        .returning({
+          id: connectors.id,
+          updatedAt: connectors.updatedAt,
+          auditEventId: defaultAccountAudit(),
+        }),
     );
     const projectionCtes: WithSubquery[] = [];
     let projectionCompleted = gte(

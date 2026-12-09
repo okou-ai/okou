@@ -1,3 +1,4 @@
+import { recordRunnerRemoteAccessAudit$ } from "../services/runner-remote-access-audit.service";
 import { runnerVncContract } from "@okouai/api-contracts/contracts/runner-vnc";
 import { command } from "ccstate";
 import { runnerAuth$ } from "../auth/runner-auth";
@@ -64,6 +65,19 @@ const resolve$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
+  const accessEventId = await set(
+    recordRunnerRemoteAccessAudit$,
+    { runId, ...body.data },
+    "vnc",
+    result.createdAt !== null,
+  );
+  signal.throwIfAborted();
+  if (result.createdAt !== null && accessEventId === null) {
+    return { status: 200 as const, body: { outcome: "unavailable" as const } };
+  }
+  if (accessEventId) {
+    set(setResHeader$, "X-Okou-Access-Audit-Id", accessEventId);
+  }
   if (result.createdAt !== null) {
     set(setResHeader$, "X-VNC-Connection-Created-At", result.createdAt);
     if (result.remoteDeviceMode) {

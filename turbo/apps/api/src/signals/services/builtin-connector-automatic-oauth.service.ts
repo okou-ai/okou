@@ -1,3 +1,4 @@
+import { connectorAccountAuditSql } from "./audit-event-sql";
 import {
   connectorHttpsReturnState,
   connectorHttpsReturn,
@@ -926,7 +927,12 @@ const markReconnect$ = command(
         reconnectReason: "authorization_expired_or_revoked",
         updatedAt: sql`clock_timestamp()`,
       })
-      .where(eq(connectors.id, connectorId));
+      .where(eq(connectors.id, connectorId))
+      .returning({
+        auditEventId: connectorAccountAuditSql("account.reconnect_required").as(
+          "audit_event_id",
+        ),
+      });
     signal.throwIfAborted();
     return { kind: "unavailable", reason: "reconnect" };
   },
@@ -984,6 +990,9 @@ const publishRefreshedAutomaticCredential$ = command(
         id: connectors.id,
         orgId: connectors.orgId,
         userId: connectors.userId,
+        auditEventId: connectorAccountAuditSql(
+          "account.credentials_refreshed",
+        ).as("audit_event_id"),
       });
     // Output bindings may share a storage name: preserve the ordered loop's last write.
     const publishedTokens = [

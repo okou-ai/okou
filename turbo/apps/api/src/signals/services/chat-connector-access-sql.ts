@@ -1,3 +1,4 @@
+import { auditEventSql, connectorAccountAuditSql } from "./audit-event-sql";
 import type { ConnectorAccountTarget } from "@okouai/api-contracts/contracts/connector-accounts";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { connectors } from "@okouai/db/runtime/connector";
@@ -47,7 +48,17 @@ export function saveChatConnectorCurrentSql(
     WHERE ${connectorAccessThreadOwner(owner)} AND ${eq(connectors.id, connectionId)}
       AND ${memberConnectorAccountAllowedSql()}
     ON CONFLICT ${selectionConflictTarget(owner.target)} DO UPDATE SET connector_id = excluded.connector_id
-    RETURNING connector_id`;
+    RETURNING connector_id, ${auditEventSql({
+      ...owner,
+      type: "connector",
+      action: "account.selected",
+      accountId: sql`connector_id`,
+      connectorSlug:
+        owner.target.kind === "builtin" ? owner.target.connectorSlug : null,
+      customConnectorId:
+        owner.target.kind === "custom" ? owner.target.customConnectorId : null,
+      threadId: owner.chatThreadId,
+    })} AS audit_event_id`;
 }
 
 export function approvalExpirySql(expiresAt: Date) {
@@ -76,9 +87,19 @@ export function approveMemberConnectorAccountSql(
       AND ${connectorAccessAccountOwner(owner)}
       AND ${eq(connectors.id, connectionId)}
     RETURNING ${chatThreads.id} AS thread_id, ${connectors.id} AS account_id,
-      ${connectors.connectorSlug}, ${connectors.customConnectorId}
+      ${connectors.connectorSlug}, ${connectors.customConnectorId}, ${connectorAccountAuditSql("account.access_changed", { threadId: owner.chatThreadId })} AS audit_event_id
   ) INSERT INTO ${chatThreadConnectorSelections} (chat_thread_id, connector_id, connector_slug, custom_connector_id)
     SELECT thread_id, account_id, connector_slug, custom_connector_id FROM approved
     ON CONFLICT ${selectionConflictTarget(owner.target)} DO UPDATE SET connector_id = excluded.connector_id
-    RETURNING connector_id`;
+    RETURNING connector_id, ${auditEventSql({
+      ...owner,
+      type: "connector",
+      action: "account.selected",
+      accountId: sql`connector_id`,
+      connectorSlug:
+        owner.target.kind === "builtin" ? owner.target.connectorSlug : null,
+      customConnectorId:
+        owner.target.kind === "custom" ? owner.target.customConnectorId : null,
+      threadId: owner.chatThreadId,
+    })} AS audit_event_id`;
 }

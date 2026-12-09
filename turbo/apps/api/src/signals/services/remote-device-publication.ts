@@ -1,3 +1,4 @@
+import { auditEventSql, auditDetailsSql } from "./audit-event-sql";
 import { remoteDevices } from "@okouai/db/schema/remote-device";
 import { sql, type SQLWrapper, type Subquery } from "drizzle-orm";
 import type { Db } from "../external/db";
@@ -21,5 +22,13 @@ export function publishRemoteConnectionDevice(
     SELECT ${connection.remoteDeviceId}, ${connection.orgId}, ${connection.userId}, ${deviceName}
     FROM ${connection}
     ${candidateId === undefined ? sql.empty() : sql`WHERE ${connection.remoteDeviceId} = ${candidateId}::uuid`}
+    RETURNING ${auditEventSql({
+      orgId: remoteDevices.orgId,
+      userId: remoteDevices.userId,
+      type: "remote_device",
+      action: "device.created",
+      deviceId: remoteDevices.id,
+      details: auditDetailsSql({ displayName: remoteDevices.displayName }),
+    })} AS audit_event_id
   `);
 }
