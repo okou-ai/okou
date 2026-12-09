@@ -24,6 +24,7 @@ import ai.okou.android.api.generated.RelatedCreatedChatsItemsItemStatus
 import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.chat.chatTime
 import ai.okou.android.workflows.workflowDisplayTitle
@@ -319,6 +320,9 @@ internal constructor(
 
     internal fun parseArtifact(id: String): MessageArtifact? =
         parseMessageArtifact(id, BuildConfig.WEB_ORIGIN, apiOrigin)
+
+    internal fun parseArtifact(link: ConversationLink.Web): MessageArtifact? =
+        if (link.hasParentTraversal) null else parseArtifact(link.url.toString())
 
     internal suspend fun info(id: String): ArtifactInfo {
         if (id.startsWith(ExternalImagePreviewPrefix)) return externalImageInfo(id)

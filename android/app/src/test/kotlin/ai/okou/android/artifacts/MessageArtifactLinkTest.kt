@@ -88,6 +88,13 @@ class MessageArtifactLinkTest {
             listOf("https://www.okou.ai", "https://platform.okou.ai", "https://pr-42-app.vm7.ai")) {
             assertNull(origin, parseMessageArtifact(origin + upload, web, api))
         }
+        for (traversal in
+            listOf(
+                "https://static.vm0.io/vm0/parent/../artifact-templates/illustration/assets/bb2f13d1-f849-4a5c-a493-524bc0eda5c2/ref-bookshop-interior.jpg",
+                "https://launch.okou.app/parent/%2e%2E/page",
+            )) {
+            assertNull(traversal, parseMessageArtifact(traversal, web, api))
+        }
     }
 
     @Test

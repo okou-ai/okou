@@ -3,6 +3,8 @@ package ai.okou.android.artifacts
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.chat.ConversationLink
+import ai.okou.android.chat.conversationLink
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.lifecycle.ViewModelStore
@@ -133,6 +135,42 @@ class MessageArtifactResolutionTest {
                     "https://a.okou.io/cdn-cgi/image/width=120,height=108,fit=scale-down,format=auto,quality=85,metadata=none/$signedR2",
                     signedR2.inlineThumbnail(120, "image/png")?.toString(),
                 )
+            }
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                val model = ArtifactCatalogModel(service) { throw it }
+                owners.put("catalog", model)
+                assertEquals(
+                    "/artifacts/j0cekeay38.png#page=2",
+                    model.parseArtifactLink(
+                        conversationLink("https://pr-42-app.vm7.ai/artifacts/j0cekeay38.png#page=2")
+                            as ConversationLink.Web,
+                    ),
+                )
+                assertEquals(
+                    "/api/web/file-url?file_id=file-1",
+                    model.parseArtifactLink(
+                        conversationLink("/api/web/file-url?file_id=file-1")
+                            as ConversationLink.Web,
+                    ),
+                )
+                for (blocked in
+                    listOf(
+                        "https://app.okou.ai/parent/../artifacts/j0cekeay38.png",
+                        "https://pr-42-app.vm7.ai/parent/%2e%2E/artifacts/j0cekeay38.png",
+                        "https://app.okou.ai/parent/../api/web/file-url?file_id=file-1",
+                        "https://app.okou.ai/parent/%2e%2E/api/web/file-url?file_id=file-1",
+                        "https://www.okou.ai/api/web/file-url?file_id=file-1",
+                    )) {
+                    assertNull(
+                        blocked,
+                        model.parseArtifactLink(conversationLink(blocked) as ConversationLink.Web),
+                    )
+                }
+            } finally {
+                owners.clear()
+                Dispatchers.resetMain()
             }
         }
     }

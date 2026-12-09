@@ -49,7 +49,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 internal const val ConversationLinkAnnotation = "conversation-link"
 
 internal sealed interface ConversationLink {
-    data class Web(val url: HttpUrl) : ConversationLink
+    data class Web(val url: HttpUrl, val hasParentTraversal: Boolean = false) : ConversationLink
 
     data class Chat(val threadId: String, val anchor: MessageLinkAnchor?) : ConversationLink
 
@@ -97,7 +97,7 @@ internal fun conversationLink(
                 ?.let { MessageLinkAnchor(it, isRun) }
         return ConversationLink.Chat(threadId, anchor)
     }
-    return ConversationLink.Web(url)
+    return ConversationLink.Web(url, parsed.hasParentTraversal)
 }
 
 internal data class ConversationLinkActions(

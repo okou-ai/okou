@@ -134,10 +134,10 @@ internal fun parseMessageArtifact(
     val webBase = webOrigin.toHttpUrlOrNull()
     val apiBase = apiOrigin.toHttpUrlOrNull()
     val parsed = TrustedPlatformUrls.parseHttpUrl(value, webBase) ?: return null
+    if (parsed.hasParentTraversal) return null
     val url = parsed.url
     val explicitOrigin = !parsed.relative
     val path = url.encodedPath
-    val hasParentTraversal = parsed.hasParentTraversal
     val sameAppOrApi =
         !explicitOrigin ||
             (webBase != null &&
@@ -147,8 +147,7 @@ internal fun parseMessageArtifact(
 
     // 1. Canonical artifact reference: /artifacts/<32-hex|10-alnum>[.<ext>]
     if (
-        !hasParentTraversal &&
-            url.query == null &&
+        url.query == null &&
             (parsed.relative ||
                 TrustedPlatformUrls.isTrustedPlatformOrigin(url, webOrigin, apiOrigin))
     ) {
@@ -170,7 +169,7 @@ internal fun parseMessageArtifact(
     }
 
     // 2. Authenticated Web file upload: /api/web/file-url?file_id=<id>[&filename=<name>]
-    if (path == ApiHeaders.CHAT_UPLOADED_FILE_PATH && sameAppOrApi && !hasParentTraversal) {
+    if (path == ApiHeaders.CHAT_UPLOADED_FILE_PATH && sameAppOrApi) {
         val searchUrl = url.withFormQuerySpaces()
         val fileId = searchUrl.queryParameter("file_id")?.takeIf { it.isNotBlank() } ?: return null
         val filename = searchUrl.queryParameter("filename")?.takeIf { it.isNotBlank() }
@@ -198,14 +197,13 @@ internal fun parseMessageArtifact(
         TrustedPlatformUrls.isTrustedPlatformOrigin(url, webOrigin, apiOrigin) ||
             (url.isHttps && url.port == 443 && host in platformFileCdnHosts)
     if (
-        !hasParentTraversal &&
-            ((isLegacyPath && (!explicitOrigin || (url.isHttps && isTrustedFileHost))) ||
-                (isShortArtifactPath &&
-                    explicitOrigin &&
-                    url.isHttps &&
-                    url.query == null &&
-                    isTrustedFileHost) ||
-                (isShortOrigin && isShortPublication))
+        (isLegacyPath && (!explicitOrigin || (url.isHttps && isTrustedFileHost))) ||
+            (isShortArtifactPath &&
+                explicitOrigin &&
+                url.isHttps &&
+                url.query == null &&
+                isTrustedFileHost) ||
+            (isShortOrigin && isShortPublication)
     ) {
         val publishedUrl =
             if (isLegacyPath) normalizedLegacyArtifactUrl(url, webOrigin) ?: return null else url
