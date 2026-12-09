@@ -162,22 +162,7 @@ impl GuestStorageManifestRequest {
 enum ActiveState {
     Pending(GuestStorageManifestRequest),
     Running { seq: u32, allow_pipeline: bool },
-}
-
-impl ActiveState {
-    fn seq(&self) -> u32 {
-        match self {
-            Self::Pending(request) => request.seq,
-            Self::Running { seq, .. } => *seq,
-        }
-    }
-
-    fn allow_pipeline(&self) -> bool {
-        match self {
-            Self::Pending(request) => request.allow_pipeline(),
-            Self::Running { allow_pipeline, .. } => *allow_pipeline,
-        }
-    }
+    Aborting { seq: u32 },
 }
 
 #[derive(Clone, Copy)]
@@ -235,7 +220,7 @@ impl StoragePipelineShared {
             state.last_completed = None;
             let pending_active = match state.active.take() {
                 Some(ActiveState::Pending(request)) => Some(request),
-                Some(ActiveState::Running { .. }) | None => None,
+                Some(ActiveState::Running { .. } | ActiveState::Aborting { .. }) | None => None,
             };
             let pending_queued = state.queued.take();
             self.condvar.notify_all();
@@ -437,9 +422,26 @@ fn check_next_admission(
         return Err(GuestStorageManifestSubmitError::Busy);
     }
     match &state.active {
-        Some(active) => {
-            if active.allow_pipeline() && active.seq() == after_seq {
+        Some(ActiveState::Pending(request)) => {
+            if request.allow_pipeline() && request.seq == after_seq {
                 Ok(NextPlacement::QueueBehindActive)
+            } else {
+                Err(GuestStorageManifestSubmitError::InvalidPredecessor)
+            }
+        }
+        Some(ActiveState::Running {
+            seq,
+            allow_pipeline,
+        }) => {
+            if *allow_pipeline && *seq == after_seq {
+                Ok(NextPlacement::QueueBehindActive)
+            } else {
+                Err(GuestStorageManifestSubmitError::InvalidPredecessor)
+            }
+        }
+        Some(ActiveState::Aborting { seq }) => {
+            if *seq == after_seq {
+                Err(GuestStorageManifestSubmitError::PredecessorFailed)
             } else {
                 Err(GuestStorageManifestSubmitError::InvalidPredecessor)
             }
@@ -649,12 +651,9 @@ fn execute_and_handoff(
                     });
                     next_to_run = Some(queued);
                 } else {
-                    // Keep the aborted successor represented in `active` (non-pipelineable)
-                    // until its terminal MSG_ERROR is serialized under the writer lock.
-                    state.active = Some(ActiveState::Running {
-                        seq: queued.seq,
-                        allow_pipeline: false,
-                    });
+                    // Keep the aborted successor represented in `active` until its
+                    // terminal MSG_ERROR is serialized under the writer lock.
+                    state.active = Some(ActiveState::Aborting { seq: queued.seq });
                     aborted_next = Some(queued);
                 }
             } else {

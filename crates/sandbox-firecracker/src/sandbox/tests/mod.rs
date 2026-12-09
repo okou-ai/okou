@@ -2905,6 +2905,188 @@ async fn apply_storage_manifest_preserves_terminal_metadata() {
 }
 
 #[tokio::test]
+async fn apply_storage_manifest_pipeline_uses_single_admission_and_overlaps_next_batch() {
+    let captured = CapturedEvents::default();
+    let subscriber = tracing_subscriber::registry().with(captured.clone());
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let sandbox = test_sandbox_with_state(SandboxState::Running);
+    let mut guest = attach_mock_shutdown_guest(&sandbox).await;
+
+    let requests = [
+        StorageManifestRequest {
+            payload: sandbox::StorageManifestPayload::Json(b"{\"b\":0}"),
+            run_id: "run-pipe",
+            runtime_dir: "/run/vm0/runs/run-pipe",
+            timeout: Duration::from_secs(5),
+        },
+        StorageManifestRequest {
+            payload: sandbox::StorageManifestPayload::Json(b"{\"b\":1}"),
+            run_id: "run-pipe",
+            runtime_dir: "/run/vm0/runs/run-pipe",
+            timeout: Duration::from_secs(5),
+        },
+    ];
+    let mut timings = [sandbox::StorageManifestTiming::default(); 2];
+    let apply = sandbox.apply_storage_manifest_pipeline_with_timing(&requests, &mut timings);
+    let respond = async {
+        // Read both 0x18 and 0x2A before replying to batch 0 to prove overlap.
+        let req0 = read_vsock_message(&mut guest).await;
+        assert_eq!(
+            req0.msg_type,
+            guest_control_proto::MSG_GUEST_STORAGE_MANIFEST
+        );
+        let req1 = read_vsock_message(&mut guest).await;
+        assert_eq!(
+            req1.msg_type,
+            guest_control_proto::MSG_GUEST_STORAGE_MANIFEST_NEXT
+        );
+        let decoded1 =
+            guest_control_proto::decode_guest_storage_manifest_next_request(&req1.payload).unwrap();
+        assert_eq!(decoded1.after_seq, req0.seq);
+
+        for (seq, wait_us, out) in [(req0.seq, 10u64, b"ok-0"), (req1.seq, 950u64, b"ok-1")] {
+            let resources = serde_json::to_vec(&serde_json::json!({
+                "run_id": null,
+                "request_seq": seq,
+                "group": format!("exec-7-{seq}-1"),
+                "cleanup_mode": "Forced",
+                "containment_wall_us": 5000,
+                "collection_us": 100,
+                "cpu_usage_usec": 4000,
+                "memory_peak_bytes": 524288,
+                "memory_high_limit_bytes": "max",
+                "storage_resource_available": true,
+                "storage_control_timing": {
+                    "request_ownership_us": 12,
+                    "worker_wait_us": wait_us,
+                    "response_prepare_us": 20
+                }
+            }))
+            .unwrap();
+            let payload = guest_control_proto::encode_guest_storage_manifest_result(
+                guest_control_proto::DecodedExecResult {
+                    termination: guest_control_proto::ExecTermination::Exited { exit_code: 0 },
+                    duration_ms: 0,
+                    stdout: guest_control_proto::ExecCapturedOutput::Captured {
+                        bytes: out,
+                        truncated: false,
+                    },
+                    stderr: guest_control_proto::ExecCapturedOutput::Captured {
+                        bytes: b"",
+                        truncated: false,
+                    },
+                    diagnostic: "",
+                },
+                &resources,
+            )
+            .unwrap();
+            let response = guest_control_proto::encode(
+                guest_control_proto::MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                seq,
+                &payload,
+            )
+            .unwrap();
+            guest.write_all(&response).await.unwrap();
+        }
+    };
+    let (outcomes, ()) = tokio::join!(apply, respond);
+
+    assert_eq!(outcomes.len(), 2);
+    assert!(timings[0].admission.is_some());
+    assert!(timings[1].admission.is_none());
+    for (idx, (outcome, timing)) in outcomes.into_iter().zip(timings.iter()).enumerate() {
+        let exec = outcome.result.unwrap();
+        assert_eq!(exec.termination, ExecTermination::Exited { exit_code: 0 });
+        assert_eq!(exec.stdout, format!("ok-{idx}").into_bytes());
+        assert_eq!(exec.guest_duration_ms, Some(0));
+        assert!(timing.request.host.frame_write.is_some());
+        assert!(timing.request.host.response_wait.is_some());
+        assert!(timing.resource_log.is_some());
+    }
+    assert_eq!(timings[0].request.guest.worker_wait_us, Some(10));
+    assert_eq!(timings[1].request.guest.worker_wait_us, Some(950));
+    let events = captured.entries();
+    let summaries = events
+        .iter()
+        .filter(|event| {
+            event.fields.get("message").map(String::as_str) == Some("storage apply resources")
+        })
+        .count();
+    assert_eq!(summaries, 2);
+}
+
+#[tokio::test]
+async fn apply_storage_manifest_pipeline_validates_all_timeouts_and_classifies_backend_crash() {
+    // 1. Zero timeout on batch 1 fails validation before sending batch 0.
+    {
+        let sandbox = test_sandbox_with_state(SandboxState::Running);
+        let _guest = attach_mock_shutdown_guest(&sandbox).await;
+        let requests = [
+            StorageManifestRequest {
+                payload: sandbox::StorageManifestPayload::Json(b"{}"),
+                run_id: "run-val",
+                runtime_dir: "/run/vm0/runs/run-val",
+                timeout: Duration::from_secs(5),
+            },
+            StorageManifestRequest {
+                payload: sandbox::StorageManifestPayload::Json(b"{}"),
+                run_id: "run-val",
+                runtime_dir: "/run/vm0/runs/run-val",
+                timeout: Duration::ZERO,
+            },
+        ];
+        let mut timings = [sandbox::StorageManifestTiming::default(); 2];
+        let outcomes = sandbox
+            .apply_storage_manifest_pipeline_with_timing(&requests, &mut timings)
+            .await;
+        assert_eq!(outcomes.len(), 1);
+        assert!(outcomes[0].result.is_err());
+        assert!(timings[0].admission.is_some());
+        assert!(timings[0].request.host.frame_write.is_none());
+    }
+
+    // 2. Backend crash mid-pipeline surfaces SandboxOperationReason::BackendCrashed.
+    {
+        let sandbox = test_sandbox_with_state(SandboxState::Running);
+        let mut guest = attach_mock_shutdown_guest(&sandbox).await;
+        let requests = [
+            StorageManifestRequest {
+                payload: sandbox::StorageManifestPayload::Json(b"{}"),
+                run_id: "run-crash",
+                runtime_dir: "/run/vm0/runs/run-crash",
+                timeout: Duration::from_secs(5),
+            },
+            StorageManifestRequest {
+                payload: sandbox::StorageManifestPayload::Json(b"{}"),
+                run_id: "run-crash",
+                runtime_dir: "/run/vm0/runs/run-crash",
+                timeout: Duration::from_secs(5),
+            },
+        ];
+        let mut timings = [sandbox::StorageManifestTiming::default(); 2];
+        let apply = sandbox.apply_storage_manifest_pipeline_with_timing(&requests, &mut timings);
+        let crash = async {
+            let _req0 = read_vsock_message(&mut guest).await;
+            let _req1 = read_vsock_message(&mut guest).await;
+            sandbox
+                .state
+                .store(SandboxState::Crashed as u8, Ordering::Release);
+            sandbox.state_tx.send(SandboxState::Crashed).unwrap();
+        };
+        let (outcomes, ()) = tokio::join!(apply, crash);
+        assert_eq!(outcomes.len(), 1);
+        assert!(matches!(
+            outcomes[0].result,
+            Err(SandboxError::Operation {
+                operation: SandboxOperation::Exec,
+                reason: SandboxOperationReason::BackendCrashed,
+                ..
+            })
+        ));
+    }
+}
+
+#[tokio::test]
 async fn observed_file_batch_uses_the_existing_admission_and_request_owner() {
     let sandbox = test_sandbox_with_state(SandboxState::Running);
     let mut guest = attach_mock_shutdown_guest(&sandbox).await;

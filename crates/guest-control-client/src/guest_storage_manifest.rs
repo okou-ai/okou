@@ -33,6 +33,7 @@ use crate::{
 };
 
 const TERMINAL_MSG_TYPES: &[u8] = &[MSG_ERROR, MSG_GUEST_STORAGE_MANIFEST_RESULT];
+const PIPELINE_ABORT_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// One batch in a bounded 1-deep pipelined guest storage-manifest sequence.
 pub struct GuestStorageManifestPipelineRequest<'a> {
@@ -338,11 +339,13 @@ impl GuestControlClient {
             if !succeeded {
                 if received_wire_reply
                     && let Some(next) = prefetched.take()
-                    && let Ok(drain_budget) = RequestBudget::new(next.request_timeout)
+                    && let Ok(drain_budget) =
+                        RequestBudget::new(next.request_timeout.min(PIPELINE_ABORT_DRAIN_TIMEOUT))
                 {
-                    // Guest aborts the already-queued successor with MSG_ERROR;
-                    // draining that reply completes NormalOperationToken[i+1]
-                    // so the connection returns to Idle and remains parkable.
+                    // Guest aborts the already-queued successor without spawning
+                    // a helper; draining that MSG_ERROR completes
+                    // NormalOperationToken[i+1] so the connection returns to
+                    // Idle while bounding any stalled-peer wait to 5 seconds.
                     let _ = await_pending_response(next.rx, &drain_budget).await;
                 }
                 break;
