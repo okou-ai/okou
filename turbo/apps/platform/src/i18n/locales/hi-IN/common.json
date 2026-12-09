@@ -361,6 +361,7 @@
       },
       "navigation": {
         "artifacts": "आर्टिफ़ैक्ट्स",
+        "audit": "ऑडिट",
         "connectors": "कनेक्टर्स",
         "settings": "सेटिंग्स",
         "workflows": "वर्कफ़्लो",
@@ -812,6 +813,187 @@
       "continuePrompt": "इस आर्टिफ़ैक्ट पर काम करने में मेरी मदद करें: {{url}}",
       "continueWithBrand": "{{brandName}} के साथ जारी रखें"
     }
+  },
+  "auditHistory": {
+    "actions": {
+      "accountAccessChanged": "खाता पहुँच अपडेट की गई",
+      "accountConnected": "खाता जोड़ा गया",
+      "accountCredentialsRefreshed": "क्रेडेंशियल रीफ़्रेश हुए",
+      "accountDefaultChanged": "डिफ़ॉल्ट खाता बदला गया",
+      "accountDisconnected": "खाता डिस्कनेक्ट हुआ",
+      "accountReconnected": "खाता फिर से जोड़ा गया",
+      "accountReconnectRequired": "फिर से जोड़ना आवश्यक है",
+      "accountRenamed": "खाते का नाम बदला गया",
+      "accountSelected": "खाता चुना गया",
+      "connectionAccessChanged": "कनेक्शन पहुँच अपडेट की गई",
+      "connectionAccessed": "कनेक्शन एक्सेस किया गया",
+      "connectionCreated": "कनेक्शन जोड़ा गया",
+      "connectionDeleted": "कनेक्शन हटाया गया",
+      "connectionHostKeyReset": "होस्ट कुंजी रीसेट की गई",
+      "connectionMoved": "कनेक्शन स्थानांतरित किया गया",
+      "connectionUpdated": "कनेक्शन अपडेट किया गया",
+      "connectorCreated": "कस्टम कनेक्टर बनाया गया",
+      "connectorDeleted": "कस्टम कनेक्टर हटाया गया",
+      "connectorUpdated": "कस्टम कनेक्टर अपडेट किया गया",
+      "credentialCreated": "क्रेडेंशियल जोड़ा गया",
+      "credentialDeleted": "क्रेडेंशियल हटाया गया",
+      "credentialUpdated": "क्रेडेंशियल अपडेट किया गया",
+      "deviceAccessChanged": "डिवाइस पहुँच अपडेट की गई",
+      "deviceCreated": "डिवाइस जोड़ा गया",
+      "deviceDeleted": "डिवाइस हटाया गया",
+      "deviceRenamed": "डिवाइस का नाम बदला गया",
+      "operationCompleted": "रिमोट ऑपरेशन पूरा हुआ",
+      "permissionChanged": "अनुमति अपडेट की गई",
+      "requestCompleted": "कनेक्टर अनुरोध पूरा हुआ",
+      "sessionEnded": "रिमोट सत्र समाप्त हुआ",
+      "sessionStarted": "रिमोट सत्र शुरू हुआ"
+    },
+    "actors": {
+      "system": "सिस्टम",
+      "user": "आप"
+    },
+    "connectionKinds": {
+      "desktop": "Desktop",
+      "ios": "iOS",
+      "ssh": "SSH",
+      "vnc": "VNC"
+    },
+    "dates": {
+      "dayWithZone": "{{day}} · {{zone}}",
+      "today": "आज, {{date}}",
+      "yesterday": "कल, {{date}}"
+    },
+    "deletedMarker": "हटाया गया",
+    "description": "अपने कनेक्टर और रिमोट डिवाइस की गतिविधि देखें।",
+    "detail": {
+      "access": "पहुँच",
+      "accessAllowed": "अनुमत",
+      "accessBlocked": "अक्षम",
+      "actor": "कर्ता",
+      "ariaLabel": "ऑडिट ईवेंट विवरण",
+      "authMethod": "प्रमाणीकरण विधि",
+      "changedFields": "बदले गए फ़ील्ड",
+      "close": "ईवेंट विवरण बंद करें",
+      "connectionSubtitle": "{{kind}} कनेक्शन",
+      "conversation": "बातचीत",
+      "copyEventId": "ईवेंट ID कॉपी करें",
+      "copyRunId": "रन ID कॉपी करें",
+      "copySessionId": "सत्र ID कॉपी करें",
+      "eventId": "ईवेंट ID",
+      "exitCode": "एग्ज़िट कोड",
+      "expiresAt": "{{date}} तक",
+      "filterByRun": "इस रन से गतिविधि फ़िल्टर करें",
+      "occurredAt": "समय",
+      "operation": "ऑपरेशन",
+      "permission": "अनुमति",
+      "permissionGrantItem": "{{permission}} ({{action}})",
+      "permissions": "अनुमतियाँ",
+      "reason": "कारण",
+      "request": "अनुरोध",
+      "resource": "संसाधन",
+      "run": "रन",
+      "scopeNotice": "इस कार्यक्षेत्र में केवल आपकी गतिविधि दिखाई जाती है।",
+      "sessionId": "सत्र ID",
+      "status": "स्थिति"
+    },
+    "eventTitles": {
+      "accountAccessAllowed": "खाता पहुँच अनुमत",
+      "accountAccessRevoked": "खाता पहुँच रद्द",
+      "connectionAccessAllowed": "कनेक्शन पहुँच अनुमत",
+      "connectionAccessRevoked": "कनेक्शन पहुँच रद्द",
+      "deviceAccessApproved": "डिवाइस पहुँच स्वीकृत",
+      "deviceAccessRevoked": "डिवाइस पहुँच रद्द",
+      "operationBlocked": "रिमोट ऑपरेशन अवरुद्ध",
+      "operationFailed": "रिमोट ऑपरेशन विफल",
+      "requestBlocked": "कनेक्टर अनुरोध अवरुद्ध",
+      "requestFailed": "कनेक्टर अनुरोध विफल"
+    },
+    "fallbacks": {
+      "connector": "कनेक्टर",
+      "conversation": "बातचीत {{id}}",
+      "remoteDevice": "रिमोट डिवाइस"
+    },
+    "filters": {
+      "allActors": "सभी कर्ता",
+      "allEvents": "सभी ईवेंट",
+      "allResources": "सभी संसाधन",
+      "allResults": "सभी परिणाम",
+      "anyTime": "कभी भी",
+      "clearRunFilter": "रन फ़िल्टर हटाएँ",
+      "clearSearch": "खोज साफ़ करें",
+      "clearThreadFilter": "बातचीत फ़िल्टर हटाएँ",
+      "deletedResourceOption": "{{name}} (हटाया गया)",
+      "refresh": "इतिहास रीफ़्रेश करें",
+      "runChip": "रन {{id}}",
+      "searchAriaLabel": "ऑडिट इतिहास खोजें",
+      "searchPlaceholder": "संसाधन, ईवेंट या ID खोजें",
+      "threadChip": "बातचीत {{id}}",
+      "typeAriaLabel": "ऑडिट प्रकार"
+    },
+    "inspectEventAriaLabel": "{{resource}} पर {{event}}",
+    "journey": {
+      "backgroundRun": "रन {{id}}",
+      "changesYouMade": "आपके द्वारा किए गए बदलाव",
+      "multipleRunsMeta_one": "{{count}} रन",
+      "multipleRunsMeta_other": "{{count}} रन",
+      "singleRunMeta": "रन {{id}}",
+      "stepResourceWithRun": "{{resource}} · रन {{runId}}",
+      "systemActivity": "सिस्टम गतिविधि"
+    },
+    "outcomes": {
+      "denied": "अस्वीकृत",
+      "failure": "विफल",
+      "success": "सफल"
+    },
+    "pagination": {
+      "loading": "मिलती गतिविधि लोड हो रही है",
+      "next": "अगला",
+      "previous": "पिछला",
+      "rows": "पंक्तियाँ",
+      "rowsPerPage": "प्रति पृष्ठ पंक्तियाँ",
+      "showing": "{{start}}–{{end}} दिखाया जा रहा है"
+    },
+    "permissionActions": {
+      "allow": "अनुमति दें",
+      "default": "डिफ़ॉल्ट",
+      "deny": "अस्वीकार करें"
+    },
+    "scope": {
+      "currentWorkspace": "इस कार्यक्षेत्र में आपकी गतिविधि",
+      "inWorkspace": "{{workspace}} में आपकी गतिविधि"
+    },
+    "scopeBadges": {
+      "connector": "कनेक्टर",
+      "mixed": "कनेक्टर + रिमोट डिवाइस",
+      "remoteDevice": "रिमोट डिवाइस"
+    },
+    "states": {
+      "clearFilters": "फ़िल्टर साफ़ करें",
+      "emptyDescription": "आपके कनेक्टर और रिमोट डिवाइस की गतिविधि यहाँ दिखाई देगी।",
+      "emptyFooter": "कोई परिणाम नहीं",
+      "emptyTitle": "अभी कोई गतिविधि नहीं",
+      "errorDescription": "अपनी गतिविधि लोड करने के लिए फिर प्रयास करें। आपके फ़िल्टर सहेजे गए हैं।",
+      "errorFooter": "गतिविधि अनुपलब्ध",
+      "errorTitle": "गतिविधि लोड नहीं हो सकी",
+      "loadingFooter": "गतिविधि लोड हो रही है…",
+      "loadingHeader": "आपकी गतिविधि",
+      "noResultsDescription": "कोई अन्य खोज आज़माएँ या अपने फ़िल्टर साफ़ करें।",
+      "noResultsTitle": "कोई मिलती गतिविधि नहीं",
+      "tryAgain": "फिर प्रयास करें",
+      "viewConnectors": "कनेक्टर्स देखें"
+    },
+    "tabs": {
+      "all": "सभी गतिविधियाँ",
+      "connectors": "कनेक्टर्स",
+      "remoteDevices": "रिमोट डिवाइस"
+    },
+    "timeRanges": {
+      "any": "कभी भी",
+      "last24Hours": "पिछले 24 घंटे",
+      "last30Days": "पिछले 30 दिन",
+      "last7Days": "पिछले 7 दिन"
+    },
+    "title": "ऑडिट इतिहास"
   },
   "auth": {
     "documentTitles": {

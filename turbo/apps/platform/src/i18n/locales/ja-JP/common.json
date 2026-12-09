@@ -361,6 +361,7 @@
       },
       "navigation": {
         "artifacts": "アーティファクト",
+        "audit": "監査",
         "connectors": "コネクター",
         "settings": "設定",
         "workflows": "ワークフロー",
@@ -811,6 +812,186 @@
       "continuePrompt": "この成果物を使った作業を手伝ってください: {{url}}",
       "continueWithBrand": "{{brandName}} で続ける"
     }
+  },
+  "auditHistory": {
+    "actions": {
+      "accountAccessChanged": "アカウントアクセスを更新しました",
+      "accountConnected": "アカウントを接続しました",
+      "accountCredentialsRefreshed": "認証情報を更新しました",
+      "accountDefaultChanged": "デフォルトアカウントを変更しました",
+      "accountDisconnected": "アカウントの接続を解除しました",
+      "accountReconnected": "アカウントを再接続しました",
+      "accountReconnectRequired": "再接続が必要です",
+      "accountRenamed": "アカウント名を変更しました",
+      "accountSelected": "アカウントを選択しました",
+      "connectionAccessChanged": "接続アクセスを更新しました",
+      "connectionAccessed": "接続にアクセスしました",
+      "connectionCreated": "接続を追加しました",
+      "connectionDeleted": "接続を削除しました",
+      "connectionHostKeyReset": "ホストキーをリセットしました",
+      "connectionMoved": "接続を移動しました",
+      "connectionUpdated": "接続を更新しました",
+      "connectorCreated": "カスタムコネクターを作成しました",
+      "connectorDeleted": "カスタムコネクターを削除しました",
+      "connectorUpdated": "カスタムコネクターを更新しました",
+      "credentialCreated": "認証情報を追加しました",
+      "credentialDeleted": "認証情報を削除しました",
+      "credentialUpdated": "認証情報を更新しました",
+      "deviceAccessChanged": "デバイスアクセスを更新しました",
+      "deviceCreated": "デバイスを追加しました",
+      "deviceDeleted": "デバイスを削除しました",
+      "deviceRenamed": "デバイス名を変更しました",
+      "operationCompleted": "リモート操作が完了しました",
+      "permissionChanged": "権限を更新しました",
+      "requestCompleted": "コネクターリクエストが完了しました",
+      "sessionEnded": "リモートセッションを終了しました",
+      "sessionStarted": "リモートセッションを開始しました"
+    },
+    "actors": {
+      "system": "システム",
+      "user": "あなた"
+    },
+    "connectionKinds": {
+      "desktop": "Desktop",
+      "ios": "iOS",
+      "ssh": "SSH",
+      "vnc": "VNC"
+    },
+    "dates": {
+      "dayWithZone": "{{day}} · {{zone}}",
+      "today": "今日、{{date}}",
+      "yesterday": "昨日、{{date}}"
+    },
+    "deletedMarker": "削除済み",
+    "description": "コネクターとリモートデバイスのアクティビティを確認します。",
+    "detail": {
+      "access": "アクセス",
+      "accessAllowed": "許可",
+      "accessBlocked": "無効",
+      "actor": "実行者",
+      "ariaLabel": "監査イベントの詳細",
+      "authMethod": "認証方式",
+      "changedFields": "変更フィールド",
+      "close": "イベントの詳細を閉じる",
+      "connectionSubtitle": "{{kind}} 接続",
+      "conversation": "会話",
+      "copyEventId": "イベント ID をコピー",
+      "copyRunId": "実行 ID をコピー",
+      "copySessionId": "セッション ID をコピー",
+      "eventId": "イベント ID",
+      "exitCode": "終了コード",
+      "expiresAt": "期限: {{date}}",
+      "filterByRun": "この実行でアクティビティを絞り込む",
+      "occurredAt": "発生日時",
+      "operation": "操作",
+      "permission": "権限",
+      "permissionGrantItem": "{{permission}}（{{action}}）",
+      "permissions": "権限変更",
+      "reason": "理由",
+      "request": "リクエスト",
+      "resource": "リソース",
+      "run": "実行",
+      "scopeNotice": "このワークスペース内のあなたのアクティビティのみ表示されます。",
+      "sessionId": "セッション ID",
+      "status": "ステータス"
+    },
+    "eventTitles": {
+      "accountAccessAllowed": "アカウントアクセスを許可しました",
+      "accountAccessRevoked": "アカウントアクセスを取り消しました",
+      "connectionAccessAllowed": "接続アクセスを許可しました",
+      "connectionAccessRevoked": "接続アクセスを取り消しました",
+      "deviceAccessApproved": "デバイスアクセスを承認しました",
+      "deviceAccessRevoked": "デバイスアクセスを取り消しました",
+      "operationBlocked": "リモート操作がブロックされました",
+      "operationFailed": "リモート操作に失敗しました",
+      "requestBlocked": "コネクターリクエストがブロックされました",
+      "requestFailed": "コネクターリクエストに失敗しました"
+    },
+    "fallbacks": {
+      "connector": "コネクター",
+      "conversation": "会話 {{id}}",
+      "remoteDevice": "リモートデバイス"
+    },
+    "filters": {
+      "allActors": "すべての実行者",
+      "allEvents": "すべてのイベント",
+      "allResources": "すべてのリソース",
+      "allResults": "すべての結果",
+      "anyTime": "すべての期間",
+      "clearRunFilter": "実行フィルターをクリア",
+      "clearSearch": "検索をクリア",
+      "clearThreadFilter": "会話フィルターをクリア",
+      "deletedResourceOption": "{{name}}（削除済み）",
+      "refresh": "履歴を更新",
+      "runChip": "実行 {{id}}",
+      "searchAriaLabel": "監査履歴を検索",
+      "searchPlaceholder": "リソース、イベント、または ID を検索",
+      "threadChip": "会話 {{id}}",
+      "typeAriaLabel": "監査タイプ"
+    },
+    "inspectEventAriaLabel": "{{resource}} の {{event}}",
+    "journey": {
+      "backgroundRun": "実行 {{id}}",
+      "changesYouMade": "あなたの変更",
+      "multipleRunsMeta_other": "{{count}} 件の実行",
+      "singleRunMeta": "実行 {{id}}",
+      "stepResourceWithRun": "{{resource}} · 実行 {{runId}}",
+      "systemActivity": "システムアクティビティ"
+    },
+    "outcomes": {
+      "denied": "拒否",
+      "failure": "失敗",
+      "success": "成功"
+    },
+    "pagination": {
+      "loading": "該当するアクティビティを読み込み中",
+      "next": "次へ",
+      "previous": "前へ",
+      "rows": "表示件数",
+      "rowsPerPage": "1 ページあたりの件数",
+      "showing": "{{start}}–{{end}} 件を表示"
+    },
+    "permissionActions": {
+      "allow": "許可",
+      "default": "デフォルト",
+      "deny": "拒否"
+    },
+    "scope": {
+      "currentWorkspace": "このワークスペースでのあなたのアクティビティ",
+      "inWorkspace": "{{workspace}} でのあなたのアクティビティ"
+    },
+    "scopeBadges": {
+      "connector": "コネクター",
+      "mixed": "コネクター + リモートデバイス",
+      "remoteDevice": "リモートデバイス"
+    },
+    "states": {
+      "clearFilters": "フィルターをクリア",
+      "emptyDescription": "コネクターとリモートデバイスのアクティビティがここに表示されます。",
+      "emptyFooter": "結果なし",
+      "emptyTitle": "アクティビティはまだありません",
+      "errorDescription": "もう一度お試しください。現在のフィルターは保持されています。",
+      "errorFooter": "アクティビティを利用できません",
+      "errorTitle": "アクティビティを読み込めませんでした",
+      "loadingFooter": "アクティビティを読み込み中…",
+      "loadingHeader": "あなたのアクティビティ",
+      "noResultsDescription": "別のキーワードを試すか、フィルターをクリアしてください。",
+      "noResultsTitle": "一致するアクティビティがありません",
+      "tryAgain": "再試行",
+      "viewConnectors": "コネクターを表示"
+    },
+    "tabs": {
+      "all": "すべてのアクティビティ",
+      "connectors": "コネクター",
+      "remoteDevices": "リモートデバイス"
+    },
+    "timeRanges": {
+      "any": "すべての期間",
+      "last24Hours": "過去 24 時間",
+      "last30Days": "過去 30 日間",
+      "last7Days": "過去 7 日間"
+    },
+    "title": "監査履歴"
   },
   "auth": {
     "documentTitles": {

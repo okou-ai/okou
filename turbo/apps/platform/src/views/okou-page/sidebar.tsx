@@ -1,9 +1,10 @@
 import { ProjectCreateButton } from "../projects/project-row.tsx";
 import { Collapsible } from "@base-ui/react/collapsible";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
-import { useGet, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
+  ClipboardList,
   LayoutGrid,
   Package,
   Route,
@@ -19,6 +20,7 @@ import {
   handleAccountAction$,
 } from "../../signals/okou-page/nav.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
+import { auditEventsEnabled$ } from "../../signals/audit-page/audit-enabled.ts";
 import { ROUTES, type RouteKey } from "../../signals/route-paths.ts";
 import { assistantName$ } from "../../signals/branding.ts";
 import {
@@ -58,7 +60,7 @@ type NavIcon = (props: { size?: number; className?: string }) => ReactNode;
 
 const slackIcon = settingsIconAssetUrl("slack");
 
-type ManageNavId = "artifacts" | "connectors" | "workflows";
+type ManageNavId = "artifacts" | "audit" | "connectors" | "workflows";
 type SidebarNavId = ManageNavId | "chat" | "works";
 
 interface ManageNavItem {
@@ -86,6 +88,12 @@ const MANAGE_NAV: readonly ManageNavItem[] = [
     activeKeys: ["connectors"],
     pathname: "/connectors",
     icon: Plug as NavIcon,
+  },
+  {
+    id: "audit",
+    activeKeys: ["audit"],
+    pathname: "/audit",
+    icon: ClipboardList as NavIcon,
   },
   {
     id: "artifacts",
@@ -118,12 +126,18 @@ const FOOTER_NAV: readonly FooterNavItem[] = [
 
 function useManageNavItems() {
   const { t } = useTranslation();
+  const auditEnabled = useLastResolved(auditEventsEnabled$) === true;
 
   const manageLabel = (id: ManageNavId): string => {
     switch (id) {
       case "artifacts": {
         return t(($) => {
           return $.appShell.sidebar.navigation.artifacts;
+        });
+      }
+      case "audit": {
+        return t(($) => {
+          return $.appShell.sidebar.navigation.audit;
         });
       }
       case "connectors": {
@@ -138,7 +152,9 @@ function useManageNavItems() {
       }
     }
   };
-  return MANAGE_NAV.map((item) => {
+  return MANAGE_NAV.filter((item) => {
+    return item.id !== "audit" || auditEnabled;
+  }).map((item) => {
     return { ...item, label: manageLabel(item.id) };
   });
 }

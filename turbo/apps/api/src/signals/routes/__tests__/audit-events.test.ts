@@ -9,6 +9,7 @@ import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-de
 import { sshConnectionsContract } from "@okouai/api-contracts/contracts/ssh-connections";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { accept, testContext } from "../../../__tests__/test-context";
+import { now } from "../../../lib/time";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { auditEventsRoutes } from "../audit-events";
 import { builtinConnectorsRoutes } from "../connectors";
@@ -282,8 +283,118 @@ describe("member audit history", () => {
           details: expect.objectContaining({ allowed: false }),
         }),
         expect.objectContaining({ action: "connection.deleted", connectionId }),
-        expect.objectContaining({ action: "device.deleted", deviceId }),
+        expect.objectContaining({
+          action: "device.deleted",
+          deviceId,
+          deviceName: null,
+        }),
       ]),
     );
+  });
+
+  it("filters by actorType, time bounds, and escaped search terms while resolving live device names", async () => {
+    const owner = actor();
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.RemoteDevices]: true,
+    });
+    await signIn(owner);
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const deviceId = randomUUID();
+    await accept(
+      devices.create({
+        headers,
+        body: { id: deviceId, displayName: "Initial Mac" },
+      }),
+      [201],
+    );
+    await accept(
+      devices.rename({
+        headers,
+        params: { deviceId },
+        body: { displayName: "Live Studio Mac" },
+      }),
+      [200],
+    );
+    const manual = setupApp({ context, routes: builtinConnectorsRoutes })(
+      builtinConnectorManualGrantContract,
+    );
+    await accept(
+      manual.connect({
+        headers,
+        params: { connectorSlug: "openai" },
+        body: {
+          authMethod: "api-token",
+          values: { apiKey: "audit-search-key-1" },
+          account: { intent: "add", displayName: "Billing 100%_Key" },
+        },
+      }),
+      [200],
+    );
+    await accept(
+      manual.connect({
+        headers,
+        params: { connectorSlug: "openai" },
+        body: {
+          authMethod: "api-token",
+          values: { apiKey: "audit-search-key-2" },
+          account: { intent: "add", displayName: "Billing 1000XKey" },
+        },
+      }),
+      [200],
+    );
+
+    const byWildcardLiteral = await accept(
+      history().list({ headers, query: { q: "100%_key" } }),
+      [200],
+    );
+    expect(byWildcardLiteral.body.events).toHaveLength(1);
+    expect(byWildcardLiteral.body.events[0]?.details.displayName).toBe(
+      "Billing 100%_Key",
+    );
+
+    const byLiveDeviceName = await accept(
+      history().list({ headers, query: { q: "studio mac" } }),
+      [200],
+    );
+    expect(byLiveDeviceName.body.events).toHaveLength(2);
+    for (const event of byLiveDeviceName.body.events) {
+      expect(event.deviceName).toBe("Live Studio Mac");
+    }
+
+    const byPartialId = await accept(
+      history().list({ headers, query: { q: deviceId.slice(0, 8) } }),
+      [200],
+    );
+    expect(byPartialId.body.events).toHaveLength(2);
+
+    const asAgent = await accept(
+      history().list({ headers, query: { actorType: "agent" } }),
+      [200],
+    );
+    expect(asAgent.body.events).toStrictEqual([]);
+
+    const futureCutoff = new Date(now() + 60_000).toISOString();
+    const afterFuture = await accept(
+      history().list({ headers, query: { since: futureCutoff } }),
+      [200],
+    );
+    expect(afterFuture.body.events).toStrictEqual([]);
+
+    const beforeFuture = await accept(
+      history().list({ headers, query: { until: futureCutoff } }),
+      [200],
+    );
+    expect(beforeFuture.body.events).toHaveLength(4);
+
+    // Peer member in the same workspace cannot search or see the owner's rows.
+    const peer = actor(owner.orgId);
+    await signIn(peer);
+    const peerSearch = await accept(
+      history().list({ headers, query: { q: "studio mac" } }),
+      [200],
+    );
+    expect(peerSearch.body.events).toStrictEqual([]);
   });
 });

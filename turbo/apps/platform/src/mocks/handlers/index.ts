@@ -7,6 +7,7 @@
 
 import { resetAblySubscriptions } from "../ably.ts";
 import { chatThreadHandlers } from "./api-chat-threads.ts";
+import { apiAuditEventsHandlers } from "./api-audit-events.ts";
 import { apiBillingHandlers, resetMockBilling } from "./api-billing.ts";
 import { apiBuildInfoHandlers } from "./api-build-info.ts";
 import {
@@ -118,6 +119,7 @@ export const handlers = [
   ...localeResourceHandlers,
   ...chatThreadEmojiHandlers,
   ...apiBuildInfoHandlers,
+  ...apiAuditEventsHandlers,
   ...apiConnectorsHandlers,
   ...apiOrgHandlers,
   ...apiOrgMembersHandlers,

@@ -1,10 +1,13 @@
 import { command } from "ccstate";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, lt, or, sql } from "drizzle-orm";
 import {
   auditEventsContract,
   auditDetailsSchema,
 } from "@okouai/api-contracts/contracts/audit-events";
+import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { auditEvents } from "@okouai/db/schema/audit-event";
+import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
+import { remoteDevices } from "@okouai/db/schema/remote-device";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { resourceUnavailable } from "../../lib/error";
@@ -16,7 +19,81 @@ import { db$ } from "../external/db";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import type { RouteEntry } from "../route-entry";
 
+function escapeLikePattern(raw: string): string {
+  return `%${raw
+    .replaceAll("\\", String.raw`\\`)
+    .replaceAll("%", String.raw`\%`)
+    .replaceAll("_", String.raw`\_`)}%`;
+}
+
+function searchFilter(rawQuery: string | undefined) {
+  if (!rawQuery) {
+    return undefined;
+  }
+  const pattern = escapeLikePattern(rawQuery);
+  return or(
+    ilike(auditEvents.connectorSlug, pattern),
+    ilike(auditEvents.action, pattern),
+    ilike(auditEvents.source, pattern),
+    ilike(auditEvents.connectionKind, pattern),
+    ilike(auditEvents.sessionId, pattern),
+    ilike(sql`${auditEvents.details}->>'displayName'`, pattern),
+    ilike(sql`${auditEvents.details}->>'operation'`, pattern),
+    ilike(sql`${auditEvents.details}->>'permission'`, pattern),
+    ilike(sql`${auditEvents.details}->>'host'`, pattern),
+    ilike(sql`${auditEvents.details}->>'reason'`, pattern),
+    ilike(chatThreads.title, pattern),
+    ilike(remoteDevices.displayName, pattern),
+    ilike(orgCustomConnectors.displayName, pattern),
+    ilike(orgCustomConnectors.slug, pattern),
+    ilike(sql`${auditEvents.id}::text`, pattern),
+    ilike(sql`${auditEvents.accountId}::text`, pattern),
+    ilike(sql`${auditEvents.deviceId}::text`, pattern),
+    ilike(sql`${auditEvents.connectionId}::text`, pattern),
+    ilike(sql`${auditEvents.customConnectorId}::text`, pattern),
+    ilike(sql`${auditEvents.threadId}::text`, pattern),
+    ilike(sql`${auditEvents.runId}::text`, pattern),
+    ilike(sql`${auditEvents.requestId}::text`, pattern),
+  );
+}
+
 const query$ = queryOf(auditEventsContract.list);
+
+type AuditListQuery = ReturnType<typeof query$.read>;
+
+function buildAuditWhere(
+  ownerWhere: ReturnType<typeof and>,
+  query: AuditListQuery,
+  cursor: ReturnType<typeof sql>,
+) {
+  return and(
+    ownerWhere,
+    query.type ? eq(auditEvents.type, query.type) : undefined,
+    query.action ? eq(auditEvents.action, query.action) : undefined,
+    query.outcome ? eq(auditEvents.outcome, query.outcome) : undefined,
+    query.actorType ? eq(auditEvents.actorType, query.actorType) : undefined,
+    query.accountId ? eq(auditEvents.accountId, query.accountId) : undefined,
+    query.deviceId ? eq(auditEvents.deviceId, query.deviceId) : undefined,
+    query.connectionId
+      ? eq(auditEvents.connectionId, query.connectionId)
+      : undefined,
+    query.connectorSlug
+      ? eq(auditEvents.connectorSlug, query.connectorSlug)
+      : undefined,
+    query.customConnectorId
+      ? eq(auditEvents.customConnectorId, query.customConnectorId)
+      : undefined,
+    query.threadId ? eq(auditEvents.threadId, query.threadId) : undefined,
+    query.runId ? eq(auditEvents.runId, query.runId) : undefined,
+    query.since
+      ? gte(auditEvents.occurredAt, new Date(query.since))
+      : undefined,
+    query.until ? lt(auditEvents.occurredAt, new Date(query.until)) : undefined,
+    searchFilter(query.q),
+    cursor,
+  );
+}
+
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   set(setResHeader$, "Cache-Control", "no-store");
@@ -52,11 +129,14 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
       actorUserId: auditEvents.actorUserId,
       connectorSlug: auditEvents.connectorSlug,
       customConnectorId: auditEvents.customConnectorId,
+      customConnectorName: orgCustomConnectors.displayName,
       accountId: auditEvents.accountId,
       deviceId: auditEvents.deviceId,
+      deviceName: remoteDevices.displayName,
       connectionId: auditEvents.connectionId,
       connectionKind: auditEvents.connectionKind,
       threadId: auditEvents.threadId,
+      threadTitle: chatThreads.title,
       runId: auditEvents.runId,
       sessionId: auditEvents.sessionId,
       requestId: auditEvents.requestId,
@@ -65,27 +145,30 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
       occurredAt: auditEvents.occurredAt,
     })
     .from(auditEvents)
-    .where(
+    .leftJoin(
+      chatThreads,
       and(
-        ownerWhere,
-        query.type ? eq(auditEvents.type, query.type) : undefined,
-        query.action ? eq(auditEvents.action, query.action) : undefined,
-        query.outcome ? eq(auditEvents.outcome, query.outcome) : undefined,
-        query.accountId
-          ? eq(auditEvents.accountId, query.accountId)
-          : undefined,
-        query.deviceId ? eq(auditEvents.deviceId, query.deviceId) : undefined,
-        query.connectionId
-          ? eq(auditEvents.connectionId, query.connectionId)
-          : undefined,
-        query.connectorSlug
-          ? eq(auditEvents.connectorSlug, query.connectorSlug)
-          : undefined,
-        query.threadId ? eq(auditEvents.threadId, query.threadId) : undefined,
-        query.runId ? eq(auditEvents.runId, query.runId) : undefined,
-        cursor,
+        eq(chatThreads.id, auditEvents.threadId),
+        eq(chatThreads.orgId, owner.orgId),
+        eq(chatThreads.userId, owner.userId),
       ),
     )
+    .leftJoin(
+      remoteDevices,
+      and(
+        eq(remoteDevices.id, auditEvents.deviceId),
+        eq(remoteDevices.orgId, owner.orgId),
+        eq(remoteDevices.userId, owner.userId),
+      ),
+    )
+    .leftJoin(
+      orgCustomConnectors,
+      and(
+        eq(orgCustomConnectors.id, auditEvents.customConnectorId),
+        eq(orgCustomConnectors.orgId, owner.orgId),
+      ),
+    )
+    .where(buildAuditWhere(ownerWhere, query, cursor))
     .orderBy(desc(auditEvents.sequence))
     .limit(query.limit + 1);
   signal.throwIfAborted();

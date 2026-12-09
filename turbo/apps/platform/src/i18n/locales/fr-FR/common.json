@@ -375,6 +375,7 @@
       },
       "navigation": {
         "artifacts": "Artéfacts",
+        "audit": "Audit",
         "connectors": "Connecteurs",
         "settings": "Paramètres",
         "workflows": "Workflows",
@@ -829,6 +830,188 @@
       "continuePrompt": "Aide-moi à travailler avec cet artefact : {{url}}",
       "continueWithBrand": "Continuer avec {{brandName}}"
     }
+  },
+  "auditHistory": {
+    "actions": {
+      "accountAccessChanged": "Accès au compte mis à jour",
+      "accountConnected": "Compte connecté",
+      "accountCredentialsRefreshed": "Identifiants actualisés",
+      "accountDefaultChanged": "Compte par défaut modifié",
+      "accountDisconnected": "Compte déconnecté",
+      "accountReconnected": "Compte reconnecté",
+      "accountReconnectRequired": "Reconnexion requise",
+      "accountRenamed": "Compte renommé",
+      "accountSelected": "Compte sélectionné",
+      "connectionAccessChanged": "Accès à la connexion mis à jour",
+      "connectionAccessed": "Connexion utilisée",
+      "connectionCreated": "Connexion ajoutée",
+      "connectionDeleted": "Connexion supprimée",
+      "connectionHostKeyReset": "Clé d’hôte réinitialisée",
+      "connectionMoved": "Connexion déplacée",
+      "connectionUpdated": "Connexion mise à jour",
+      "connectorCreated": "Connecteur personnalisé créé",
+      "connectorDeleted": "Connecteur personnalisé supprimé",
+      "connectorUpdated": "Connecteur personnalisé mis à jour",
+      "credentialCreated": "Identifiant ajouté",
+      "credentialDeleted": "Identifiant supprimé",
+      "credentialUpdated": "Identifiant mis à jour",
+      "deviceAccessChanged": "Accès à l’appareil mis à jour",
+      "deviceCreated": "Appareil ajouté",
+      "deviceDeleted": "Appareil supprimé",
+      "deviceRenamed": "Appareil renommé",
+      "operationCompleted": "Opération distante terminée",
+      "permissionChanged": "Autorisation mise à jour",
+      "requestCompleted": "Requête de connecteur terminée",
+      "sessionEnded": "Session distante terminée",
+      "sessionStarted": "Session distante démarrée"
+    },
+    "actors": {
+      "system": "Système",
+      "user": "Vous"
+    },
+    "connectionKinds": {
+      "desktop": "Desktop",
+      "ios": "iOS",
+      "ssh": "SSH",
+      "vnc": "VNC"
+    },
+    "dates": {
+      "dayWithZone": "{{day}} · {{zone}}",
+      "today": "Aujourd’hui, {{date}}",
+      "yesterday": "Hier, {{date}}"
+    },
+    "deletedMarker": "Supprimé",
+    "description": "Consultez l’activité de vos connecteurs et appareils distants.",
+    "detail": {
+      "access": "Accès",
+      "accessAllowed": "Autorisé",
+      "accessBlocked": "Désactivé",
+      "actor": "Acteur",
+      "ariaLabel": "Détails de l’événement d’audit",
+      "authMethod": "Authentification",
+      "changedFields": "Champs modifiés",
+      "close": "Fermer les détails de l’événement",
+      "connectionSubtitle": "Connexion {{kind}}",
+      "conversation": "Conversation",
+      "copyEventId": "Copier l’ID d’événement",
+      "copyRunId": "Copier l’ID d’exécution",
+      "copySessionId": "Copier l’ID de session",
+      "eventId": "ID d’événement",
+      "exitCode": "Code de sortie",
+      "expiresAt": "Jusqu’au {{date}}",
+      "filterByRun": "Filtrer l’activité par cette exécution",
+      "occurredAt": "Date et heure",
+      "operation": "Opération",
+      "permission": "Autorisation",
+      "permissionGrantItem": "{{permission}} ({{action}})",
+      "permissions": "Autorisations",
+      "reason": "Motif",
+      "request": "Requête",
+      "resource": "Ressource",
+      "run": "Exécution",
+      "scopeNotice": "Seule votre activité dans cet espace de travail est affichée.",
+      "sessionId": "ID de session",
+      "status": "Statut"
+    },
+    "eventTitles": {
+      "accountAccessAllowed": "Accès au compte autorisé",
+      "accountAccessRevoked": "Accès au compte révoqué",
+      "connectionAccessAllowed": "Accès à la connexion autorisé",
+      "connectionAccessRevoked": "Accès à la connexion révoqué",
+      "deviceAccessApproved": "Accès à l’appareil approuvé",
+      "deviceAccessRevoked": "Accès à l’appareil révoqué",
+      "operationBlocked": "Opération distante bloquée",
+      "operationFailed": "Échec de l’opération distante",
+      "requestBlocked": "Requête de connecteur bloquée",
+      "requestFailed": "Échec de la requête de connecteur"
+    },
+    "fallbacks": {
+      "connector": "Connecteur",
+      "conversation": "Conversation {{id}}",
+      "remoteDevice": "Appareil distant"
+    },
+    "filters": {
+      "allActors": "Tous les acteurs",
+      "allEvents": "Tous les événements",
+      "allResources": "Toutes les ressources",
+      "allResults": "Tous les résultats",
+      "anyTime": "Toute période",
+      "clearRunFilter": "Effacer le filtre d’exécution",
+      "clearSearch": "Effacer la recherche",
+      "clearThreadFilter": "Effacer le filtre de conversation",
+      "deletedResourceOption": "{{name}} (Supprimé)",
+      "refresh": "Actualiser l’historique",
+      "runChip": "Exécution {{id}}",
+      "searchAriaLabel": "Rechercher dans l’historique d’audit",
+      "searchPlaceholder": "Rechercher des ressources, événements ou ID",
+      "threadChip": "Conversation {{id}}",
+      "typeAriaLabel": "Type d’audit"
+    },
+    "inspectEventAriaLabel": "{{event}} sur {{resource}}",
+    "journey": {
+      "backgroundRun": "Exécution {{id}}",
+      "changesYouMade": "Vos modifications",
+      "multipleRunsMeta_one": "{{count}} exécution",
+      "multipleRunsMeta_many": "{{count}} exécutions",
+      "multipleRunsMeta_other": "{{count}} exécutions",
+      "singleRunMeta": "Exécution {{id}}",
+      "stepResourceWithRun": "{{resource}} · Exécution {{runId}}",
+      "systemActivity": "Activité système"
+    },
+    "outcomes": {
+      "denied": "Refusé",
+      "failure": "Échec",
+      "success": "Réussi"
+    },
+    "pagination": {
+      "loading": "Chargement de l’activité correspondante",
+      "next": "Suivant",
+      "previous": "Précédent",
+      "rows": "Lignes",
+      "rowsPerPage": "Lignes par page",
+      "showing": "Affichage de {{start}}–{{end}}"
+    },
+    "permissionActions": {
+      "allow": "autoriser",
+      "default": "par défaut",
+      "deny": "refuser"
+    },
+    "scope": {
+      "currentWorkspace": "Votre activité dans cet espace de travail",
+      "inWorkspace": "Votre activité dans {{workspace}}"
+    },
+    "scopeBadges": {
+      "connector": "Connecteur",
+      "mixed": "Connecteur + appareil distant",
+      "remoteDevice": "Appareil distant"
+    },
+    "states": {
+      "clearFilters": "Effacer les filtres",
+      "emptyDescription": "L’activité de vos connecteurs et appareils distants apparaîtra ici.",
+      "emptyFooter": "Aucun résultat",
+      "emptyTitle": "Aucune activité pour le moment",
+      "errorDescription": "Réessayez de charger votre activité. Vos filtres sont conservés.",
+      "errorFooter": "Activité indisponible",
+      "errorTitle": "Impossible de charger l’activité",
+      "loadingFooter": "Chargement de l’activité…",
+      "loadingHeader": "Votre activité",
+      "noResultsDescription": "Essayez une autre recherche ou effacez vos filtres.",
+      "noResultsTitle": "Aucune activité correspondante",
+      "tryAgain": "Réessayer",
+      "viewConnectors": "Voir les connecteurs"
+    },
+    "tabs": {
+      "all": "Toute l’activité",
+      "connectors": "Connecteurs",
+      "remoteDevices": "Appareils distants"
+    },
+    "timeRanges": {
+      "any": "Toute période",
+      "last24Hours": "Dernières 24 heures",
+      "last30Days": "30 derniers jours",
+      "last7Days": "7 derniers jours"
+    },
+    "title": "Historique d’audit"
   },
   "auth": {
     "documentTitles": {

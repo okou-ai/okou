@@ -361,6 +361,7 @@
       },
       "navigation": {
         "artifacts": "Artifacts",
+        "audit": "Audit",
         "connectors": "Connectors",
         "settings": "Settings",
         "workflows": "Workflows",
@@ -812,6 +813,187 @@
       "continuePrompt": "Help me work with this artifact: {{url}}",
       "continueWithBrand": "Continue with {{brandName}}"
     }
+  },
+  "auditHistory": {
+    "actions": {
+      "accountAccessChanged": "Account access updated",
+      "accountConnected": "Account connected",
+      "accountCredentialsRefreshed": "Credentials refreshed",
+      "accountDefaultChanged": "Default account changed",
+      "accountDisconnected": "Account disconnected",
+      "accountReconnected": "Account reconnected",
+      "accountReconnectRequired": "Reconnect required",
+      "accountRenamed": "Account renamed",
+      "accountSelected": "Account selected",
+      "connectionAccessChanged": "Connection access updated",
+      "connectionAccessed": "Connection accessed",
+      "connectionCreated": "Connection added",
+      "connectionDeleted": "Connection deleted",
+      "connectionHostKeyReset": "Host key reset",
+      "connectionMoved": "Connection moved",
+      "connectionUpdated": "Connection updated",
+      "connectorCreated": "Custom connector created",
+      "connectorDeleted": "Custom connector deleted",
+      "connectorUpdated": "Custom connector updated",
+      "credentialCreated": "Credential added",
+      "credentialDeleted": "Credential deleted",
+      "credentialUpdated": "Credential updated",
+      "deviceAccessChanged": "Device access updated",
+      "deviceCreated": "Device added",
+      "deviceDeleted": "Device deleted",
+      "deviceRenamed": "Device renamed",
+      "operationCompleted": "Remote operation completed",
+      "permissionChanged": "Permission updated",
+      "requestCompleted": "Connector request completed",
+      "sessionEnded": "Remote session ended",
+      "sessionStarted": "Remote session started"
+    },
+    "actors": {
+      "system": "System",
+      "user": "You"
+    },
+    "connectionKinds": {
+      "desktop": "Desktop",
+      "ios": "iOS",
+      "ssh": "SSH",
+      "vnc": "VNC"
+    },
+    "dates": {
+      "dayWithZone": "{{day}} · {{zone}}",
+      "today": "Today, {{date}}",
+      "yesterday": "Yesterday, {{date}}"
+    },
+    "deletedMarker": "Deleted",
+    "description": "Review your connector and remote device activity.",
+    "detail": {
+      "access": "Access",
+      "accessAllowed": "Allowed",
+      "accessBlocked": "Disabled",
+      "actor": "Actor",
+      "ariaLabel": "Audit event details",
+      "authMethod": "Auth method",
+      "changedFields": "Changed fields",
+      "close": "Close event details",
+      "connectionSubtitle": "{{kind}} connection",
+      "conversation": "Conversation",
+      "copyEventId": "Copy event ID",
+      "copyRunId": "Copy run ID",
+      "copySessionId": "Copy session ID",
+      "eventId": "Event ID",
+      "exitCode": "Exit code",
+      "expiresAt": "Until {{date}}",
+      "filterByRun": "Filter activity by this run",
+      "occurredAt": "Occurred at",
+      "operation": "Operation",
+      "permission": "Permission",
+      "permissionGrantItem": "{{permission}} ({{action}})",
+      "permissions": "Permissions",
+      "reason": "Reason",
+      "request": "Request",
+      "resource": "Resource",
+      "run": "Run",
+      "scopeNotice": "Only your activity in this workspace is shown.",
+      "sessionId": "Session ID",
+      "status": "Status"
+    },
+    "eventTitles": {
+      "accountAccessAllowed": "Account access allowed",
+      "accountAccessRevoked": "Account access revoked",
+      "connectionAccessAllowed": "Connection access allowed",
+      "connectionAccessRevoked": "Connection access revoked",
+      "deviceAccessApproved": "Device access approved",
+      "deviceAccessRevoked": "Device access revoked",
+      "operationBlocked": "Remote operation blocked",
+      "operationFailed": "Remote operation failed",
+      "requestBlocked": "Connector request blocked",
+      "requestFailed": "Connector request failed"
+    },
+    "fallbacks": {
+      "connector": "Connector",
+      "conversation": "Conversation {{id}}",
+      "remoteDevice": "Remote device"
+    },
+    "filters": {
+      "allActors": "All actors",
+      "allEvents": "All events",
+      "allResources": "All resources",
+      "allResults": "All results",
+      "anyTime": "Any time",
+      "clearRunFilter": "Clear run filter",
+      "clearSearch": "Clear search",
+      "clearThreadFilter": "Clear conversation filter",
+      "deletedResourceOption": "{{name}} (Deleted)",
+      "refresh": "Refresh history",
+      "runChip": "Run {{id}}",
+      "searchAriaLabel": "Search audit history",
+      "searchPlaceholder": "Search resources, events, or IDs",
+      "threadChip": "Conversation {{id}}",
+      "typeAriaLabel": "Audit type"
+    },
+    "inspectEventAriaLabel": "{{event}} on {{resource}}",
+    "journey": {
+      "backgroundRun": "Run {{id}}",
+      "changesYouMade": "Changes you made",
+      "multipleRunsMeta_one": "{{count}} run",
+      "multipleRunsMeta_other": "{{count}} runs",
+      "singleRunMeta": "Run {{id}}",
+      "stepResourceWithRun": "{{resource}} · Run {{runId}}",
+      "systemActivity": "System activity"
+    },
+    "outcomes": {
+      "denied": "Denied",
+      "failure": "Failed",
+      "success": "Succeeded"
+    },
+    "pagination": {
+      "loading": "Loading matching activity",
+      "next": "Next",
+      "previous": "Previous",
+      "rows": "Rows",
+      "rowsPerPage": "Rows per page",
+      "showing": "Showing {{start}}–{{end}}"
+    },
+    "permissionActions": {
+      "allow": "allow",
+      "default": "default",
+      "deny": "deny"
+    },
+    "scope": {
+      "currentWorkspace": "Your activity in this workspace",
+      "inWorkspace": "Your activity in {{workspace}}"
+    },
+    "scopeBadges": {
+      "connector": "Connector",
+      "mixed": "Connector + remote device",
+      "remoteDevice": "Remote device"
+    },
+    "states": {
+      "clearFilters": "Clear filters",
+      "emptyDescription": "Your connector and remote device activity will appear here.",
+      "emptyFooter": "No results",
+      "emptyTitle": "No activity yet",
+      "errorDescription": "Try again to load your activity. Your filters are saved.",
+      "errorFooter": "Activity unavailable",
+      "errorTitle": "Couldn’t load activity",
+      "loadingFooter": "Loading activity…",
+      "loadingHeader": "Your activity",
+      "noResultsDescription": "Try a different search or clear your filters.",
+      "noResultsTitle": "No matching activity",
+      "tryAgain": "Try again",
+      "viewConnectors": "View connectors"
+    },
+    "tabs": {
+      "all": "All activity",
+      "connectors": "Connectors",
+      "remoteDevices": "Remote devices"
+    },
+    "timeRanges": {
+      "any": "Any time",
+      "last24Hours": "Last 24 hours",
+      "last30Days": "Last 30 days",
+      "last7Days": "Last 7 days"
+    },
+    "title": "Audit history"
   },
   "auth": {
     "documentTitles": {
