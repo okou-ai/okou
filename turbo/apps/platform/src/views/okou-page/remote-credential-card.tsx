@@ -240,6 +240,7 @@ function CredentialUsedBySection({
                 <li key={host.id} className="px-1.5 py-1">
                   <Link
                     pathname="/connectors"
+                    aria-label={host.displayName}
                     options={{
                       searchParams: remoteResourceSearchParams(
                         params,

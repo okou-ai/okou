@@ -101,9 +101,7 @@ test.each([
     click(await remoteMenuItem(account.name, "Edit credential"));
     const dialog = await screen.findByRole("dialog");
     const controls = within(dialog);
-    const toggle = await controls.findByRole("button", {
-      name: "Change login details",
-    });
+    const toggle = await action("Change login details", dialog);
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     expect(
       controls.queryByLabelText(/^Password$/, {
@@ -118,15 +116,11 @@ test.each([
     expect(password).toBeRequired();
     expect(password).toHaveValue("");
     await fill(password, "sample-password");
-    await userEvent
-      .setup({ delay: null })
-      .click(controls.getByRole("button", { name: "Cancel replacement" }));
+    await press("Cancel replacement", dialog);
     await waitFor(() => {
       return expect(password).not.toBeInTheDocument();
     });
-    await userEvent
-      .setup({ delay: null })
-      .click(controls.getByRole("button", { name: "Change login details" }));
+    await press("Change login details", dialog);
     const fresh = await controls.findByLabelText(/^Password$/, {
       selector: PASSWORD_FIELD_SELECTOR,
     });
@@ -184,9 +178,7 @@ test("Back keeps a credential name within its detail and clears replacement secr
   };
   const { name, editor } = await edit();
   await fill(name, "Draft login");
-  const change = within(editor).getByRole("button", {
-    name: "Change login details",
-  });
+  const change = await action("Change login details", editor);
   await userEvent.setup({ delay: null }).click(change);
   await fill(
     within(editor).getByLabelText(/^Password$/, {

@@ -471,9 +471,7 @@ function VncHostChoiceRow({
             role={needsSshAccess ? "status" : undefined}
             className={cn(
               "ml-9 flex flex-wrap items-center gap-2 px-3 pb-2 text-xs",
-              needsSshAccess
-                ? "text-brand-text"
-                : "text-muted-foreground",
+              needsSshAccess ? "text-brand-text" : "text-muted-foreground",
             )}
           >
             {needsSshAccess && (

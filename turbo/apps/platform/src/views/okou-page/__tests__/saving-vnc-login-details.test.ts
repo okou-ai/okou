@@ -160,15 +160,14 @@ async function edit(
   return screen.findByRole("dialog");
 }
 async function replaceLogin(dialog: HTMLElement) {
-  const toggle = await within(dialog).findByRole("button", {
-    name: "Change login details",
-  });
+  const toggle = await findFastControl(
+    "button",
+    "Change login details",
+    dialog,
+  );
   await userEvent.setup({ delay: null }).click(toggle);
-  await waitFor(() => {
-    return expect(
-      within(dialog).getByRole("button", { name: "Cancel replacement" }),
-    ).toHaveAttribute("aria-pressed", "true");
-  });
+  const cancel = await findFastControl("button", "Cancel replacement", dialog);
+  expect(cancel).toHaveAttribute("aria-pressed", "true");
 }
 async function closeAfterSave(dialog: HTMLElement) {
   click(await findFastControl("button", "Save", dialog));
