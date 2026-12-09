@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.0.1](https://github.com/okou-ai/okou/compare/api-v3.0.0...api-v3.0.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **api:** publish remote devices changed on ssh and vnc connection mutations ([#55161](https://github.com/okou-ai/okou/issues/55161)) ([0169c5d](https://github.com/okou-ai/okou/commit/0169c5d2da7966084d9dbb1bce4c20f8776a3007))
+
 ## [3.0.0](https://github.com/okou-ai/okou/compare/api-v2.190.3...api-v3.0.0) (2026-12-09)
 
 
