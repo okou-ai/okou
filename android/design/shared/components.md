@@ -410,6 +410,43 @@ for its two-line variant.
   scroll through all actions. System permission, settings, and installer
   UI retain their system presentation.
 
+### Visibility scope and confirmed link
+
+Use the adaptive `SettingsSheet` for link visibility selection and confirmed
+link display. Keep the sheet's own insets and align headings, notes, preview
+text, status text, and the outside edge of the URL frame with the 16dp
+`ListItemDefaults.ContentPadding` text column inside the body. The footer
+uses the sheet's standard inset.
+
+Under Who can view, use one selectable group of whole-row `SettingsRadioRow`
+controls in this order: Only me, Workspace members, and Anyone with the link.
+Each row has wrapping `bodyMedium` supporting text that explains who can open
+it, including the source workspace name for Workspace members. If that name
+is unavailable, identify the original workspace. The private explanation
+reflects whether the resource can also be opened by invited people. Use
+`SettingsChoiceFocus` to reveal the selected option on opening and focus it
+in keyboard mode. Arrow keys move focus, and confirmation selects the draft.
+The option group remains readable while submission is pending.
+
+Use a wrapping `bodyMedium` URL in a `Surface` with a 1dp `OutlineVariant`
+border, 12dp corners, and 12dp horizontal and 8dp vertical content padding.
+Show the confirmed scope separately from an editable draft. Scope changes
+take effect after the server confirms them. Use the confirmed address for
+the actions that are available for the resource.
+
+Use a filled `OkouActionButton` with an 88dp minimum width in the original
+action slot. Measure all
+localized labels for that step, including progress, at the current width and
+font scale. A pending submit retains keyboard focus with disabled styling and
+semantics, announces its label, and prevents repeated activation. Keep a
+polite `bodyMedium` status region 8dp above the primary action, measured for
+the applicable localized messages. Reserved text is invisible and excluded
+from accessibility. Use `OnSurfaceVariant` for guidance or an unconfirmed
+outcome and `Error` for failure. Let a long status scroll when window height
+is limited, leaving room to reach the body and action. A failed read or save
+keeps Back and the applicable status available. Follow the shared
+[editing and save rules](state-and-feedback.md#editing-and-saving).
+
 ## Outlined fields and form actions
 
 Use Material 3 `OutlinedTextField` for ordinary text. Use
