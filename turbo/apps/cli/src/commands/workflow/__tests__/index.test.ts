@@ -153,6 +153,31 @@ test("uses the existing public publication and demotion APIs for explicit IDs", 
   expect(text()).toContain("now public");
   expect(text()).toContain("now private");
 });
+test("lets an owner grant workspace editing through publish --role", async () => {
+  server.use(
+    http.patch(`*/api/workflows/${PRIVATE}/access`, async ({ request }) => {
+      expect(await request.json()).toStrictEqual({
+        visibility: "organization",
+        organizationRole: "editor",
+      });
+      return HttpResponse.json({
+        visibility: "organization",
+        organizationRole: "editor",
+        canManage: true,
+        canEdit: true,
+      });
+    }),
+  );
+  await workflowCommand.parseAsync([
+    "node",
+    "okou",
+    "publish",
+    PRIVATE,
+    "--role",
+    "editor",
+  ]);
+  expect(text()).toContain("workspace editors");
+});
 test("renders workspace examples and nested help", async () => {
   const help: string[] = [];
   workflowCommand.configureOutput({
@@ -163,6 +188,8 @@ test("renders workspace examples and nested help", async () => {
   workflowCommand.outputHelp();
   const rootHelp = help.join("\n");
   expect(rootHelp).toContain("publish");
+  expect(rootHelp).toContain("access");
+  expect(rootHelp).toContain("[private|viewer|editor]");
   expect(rootHelp).toContain("Make a private copy");
   expect(rootHelp).toContain("/home/user/.gemini/skills");
 

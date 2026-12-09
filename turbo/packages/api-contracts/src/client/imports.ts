@@ -106,6 +106,11 @@ export const clientContractImportManifest = [
     ],
   },
   {
+    module: "audit-events",
+    contracts: ["auditEventsContract"],
+    bindings: [],
+  },
+  {
     module: "auth",
     contracts: ["authContract"],
     bindings: [],
@@ -1655,6 +1660,11 @@ export const clientContractImportManifest = [
   {
     module: "runner-browser",
     contracts: ["runnerBrowserContract"],
+    bindings: [],
+  },
+  {
+    module: "runner-remote-audit",
+    contracts: ["runnerRemoteAuditContract"],
     bindings: [],
   },
   {

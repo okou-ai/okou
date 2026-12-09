@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { withAuditContext } from "../../lib/audit-context";
+import { route$ } from "../context/hono";
 import { command, type Command } from "ccstate";
 
 import type { SignalRouteHandler } from "../context/route";
@@ -49,9 +52,14 @@ export function authRoute<T>(
 
       set(setAuthContext$, result);
 
-      return isCommand(handler$)
-        ? await set(handler$, signal)
-        : await get(handler$);
+      return await withAuditContext(
+        { auth: result, requestId: randomUUID(), source: get(route$).path },
+        async () => {
+          return isCommand(handler$)
+            ? await set(handler$, signal)
+            : await get(handler$);
+        },
+      );
     },
   );
 }

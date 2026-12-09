@@ -274,10 +274,12 @@ open class TestOkouApplication : OkouApplication() {
 
             override val artifacts = (fixture ?: canonical.value).artifacts
             override val conversationSharing = fixture?.conversationSharing
+            override val conversationRunUsage = fixture?.conversationRunUsage
             override val forYou = forYouService
             override val workflowService = workflows
             override val connectors = connectorService
             override val conversationActions = fixture?.conversationActions
+            override val mailDrafts = fixture?.mailDrafts
             override val proactivePreferences = proactivePreferencesService
 
             override suspend fun usagePackCredits() =

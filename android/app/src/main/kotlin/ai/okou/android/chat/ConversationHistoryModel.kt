@@ -84,14 +84,26 @@ class ConversationHistoryModel(
     private val projectRead: (String, HistoryConfirmation) -> (() -> Unit)? = { _, _ -> null },
     private val canConfirmCachedRead: (String, HistoryConfirmation) -> Boolean = { _, _ -> false },
     private val recentTimelineBudget: Long = RecentTimelineBudget,
+    runUsageService: ConversationRunUsageService? = null,
+    usageAuthorized: () -> Boolean = { true },
 ) {
     private val mutable = MutableStateFlow(ConversationUiState())
     val uiState = mutable.asStateFlow()
     val output = RunOutputModel({ mutable.value }, authorized, ::invalidate)
+    internal val runUsage = runUsageService?.let {
+        ConversationRunUsageStore(
+            it,
+            scope,
+            { current(generation) && usageAuthorized() },
+            onFailure = ::reportAuthorization,
+            onDenied = { threadId, error -> missing(threadId, generation, error) },
+        )
+    }
 
     private fun publish(next: ConversationUiState) {
         mutable.value = next
         output.reconcile()
+        runUsage?.historyChanged(next.thread?.id, next.transcript?.usageHints)
     }
 
     private val sync = ConversationHistorySync(service, dispatcher)
@@ -165,9 +177,13 @@ class ConversationHistoryModel(
 
     private data class HistoryInvalidation(
         val generation: Long,
+        val epoch: Long,
         val liveVisit: ConversationReadSession?,
     )
 
+    private data class DetailInvalidation(val generation: Long, val epoch: Long)
+
+    private var invalidationEpoch = 0L
     private var pendingHistory: HistoryInvalidation? = null
     private var resyncRevision = 0L
     private val invalidations = Channel<Unit>(Channel.CONFLATED)
@@ -178,12 +194,12 @@ class ConversationHistoryModel(
             catchUp(request)
         }
     }
-    private val detailInvalidations = Channel<Long>(Channel.CONFLATED)
+    private val detailInvalidations = Channel<DetailInvalidation>(Channel.CONFLATED)
     private val detailInvalidationJob = scope.launch {
-        for (ticket in detailInvalidations) {
-            if (!current(ticket)) continue
+        for (request in detailInvalidations) {
+            if (!current(request.generation) || request.epoch != invalidationEpoch) continue
             detailJob?.join()
-            if (current(ticket)) {
+            if (current(request.generation) && request.epoch == invalidationEpoch) {
                 refreshDetail()
                 detailJob?.join()
             }
@@ -458,7 +474,6 @@ class ConversationHistoryModel(
             } catch (error: Exception) {
                 requireCurrent(ticket)
                 if (error is ApiFailure.Http && error.status in setOf(403, 404)) {
-                    detailJob?.cancel()
                     missing(thread.id, ticket, error)
                 } else {
                     reportAuthorization(error)
@@ -540,7 +555,6 @@ class ConversationHistoryModel(
             } catch (error: Exception) {
                 requireCurrent(ticket)
                 if (error is ApiFailure.Http && error.status in setOf(403, 404)) {
-                    job?.cancel()
                     missing(thread.id, ticket, error)
                 } else {
                     reportAuthorization(error)
@@ -557,9 +571,14 @@ class ConversationHistoryModel(
     }
 
     private fun missing(threadId: String, ticket: Long, error: Exception) {
+        invalidationEpoch++
+        pendingHistory = null
+        job?.cancel()
+        detailJob?.cancel()
         readQueues[threadId]?.stop()
         visit?.clearFollowup()
         followups.remove(threadId)
+        runUsage?.forget(threadId)
         confirmed = null
         recent.remove(threadId)
         dirty.remove(threadId)
@@ -601,6 +620,7 @@ class ConversationHistoryModel(
     internal fun forgetWarmedHistory(threadId: String) {
         if (retired || !authorized() || mutable.value.thread?.id == threadId) return
         followups.remove(threadId)
+        runUsage?.forget(threadId)
         recent.remove(threadId)
         dirty.remove(threadId)
     }
@@ -621,25 +641,32 @@ class ConversationHistoryModel(
         // A pending ordinary catch-up owns the next read even if a notification arrives behind it.
         val pendingOrdinary =
             pendingHistory?.let {
-                it.generation == generation && it.liveVisit == null
+                it.generation == generation && it.epoch == invalidationEpoch && it.liveVisit == null
             } == true
-        pendingHistory = HistoryInvalidation(generation, visit.takeIf { live && !pendingOrdinary })
+        pendingHistory =
+            HistoryInvalidation(
+                generation,
+                invalidationEpoch,
+                visit.takeIf { live && !pendingOrdinary },
+            )
         invalidations.trySend(Unit)
     }
 
     fun invalidateDetail(threadId: String? = null) {
         val selected = mutable.value.thread ?: return
         if (!retired && authorized() && (threadId == null || threadId == selected.id))
-            detailInvalidations.trySend(generation)
+            detailInvalidations.trySend(DetailInvalidation(generation, invalidationEpoch))
     }
 
     private suspend fun catchUp(request: HistoryInvalidation) {
-        if (!current(request.generation)) return
+        if (!current(request.generation) || request.epoch != invalidationEpoch) return
         job?.join()
-        if (current(request.generation)) {
+        if (current(request.generation) && request.epoch == invalidationEpoch) {
             val ordinaryQueued =
                 pendingHistory?.let {
-                    it.generation == request.generation && it.liveVisit == null
+                    it.generation == request.generation &&
+                        it.epoch == invalidationEpoch &&
+                        it.liveVisit == null
                 } == true
             refreshHistory(request.liveVisit.takeUnless { ordinaryQueued })
             job?.join()
@@ -680,6 +707,7 @@ class ConversationHistoryModel(
     fun close() {
         retired = true
         output.close()
+        runUsage?.close()
         invalidationJob.cancel()
         invalidations.close()
         pendingHistory = null

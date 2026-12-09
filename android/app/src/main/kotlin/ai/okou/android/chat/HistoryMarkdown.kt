@@ -46,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -84,6 +85,7 @@ import org.commonmark.ext.gfm.tables.TablesExtension
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.Code
+import org.commonmark.node.Document
 import org.commonmark.node.Emphasis
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.HardLineBreak
@@ -209,6 +211,17 @@ internal fun HistoryMarkdown(
     restoreLinkReply: (() -> Unit)? = null,
 ) =
     key(messageId, artifacts != null, artifacts?.images != null, links != null, code != null) {
+        val mailModel = LocalMailDrafts.current
+        if (
+            mailModel != null &&
+                actionContext?.mailBatchEnabled != null &&
+                source.contains(MailDraftBatchPath)
+        ) {
+            DisposableEffect(mailModel) {
+                mailModel.observeBatch()
+                onDispose { mailModel.stopObservingBatch() }
+            }
+        }
         val inlineImages = artifacts?.images != null
         val showCards = artifacts != null && !compactReply
         val (blocks, layoutCurrent) =
@@ -601,6 +614,21 @@ private fun HistoryMarkdownContent(
                                 insert.block.request,
                                 Modifier.conversationFrame(),
                             )
+                        is ConversationActionBlock.Mail ->
+                            MailReviewCard(
+                                insert.block,
+                                "$focusPrefix/${insert.start}",
+                                links,
+                                Modifier.conversationFrame(),
+                            ) {
+                                ConversationLinkText(
+                                    text.subSequence(insert.start, insert.end),
+                                    style,
+                                    "$focusPrefix/${insert.start}",
+                                    links,
+                                    alignment = alignment,
+                                )
+                            }
                     }
                 is MarkdownImage -> {
                     val imagePath = "${imageScope.path}/${insert.ordinal}"
@@ -1050,6 +1078,9 @@ private fun HistoryMarkdownContent.renderedLinkKeys(
     showImages: Boolean,
     showCards: Boolean,
 ): Sequence<String> = sequence {
+    for (action in actions) {
+        if (action.block is ConversationActionBlock.Mail) yield("$focusPrefix/${action.start}")
+    }
     val visibleImages = images.takeIf { showImages }.orEmpty()
     val visibleCards = cards.takeIf { showCards }.orEmpty()
     val inserts =
@@ -1429,9 +1460,25 @@ private fun Node.historyMarkdownBlock(
                     actionContext = actionContext,
                     actions = actions,
                 )
+            val text = rendered.subSequence(0, rendered.text.trimEnd('\n').length)
+            if (
+                this is Paragraph && parent is Document && actionContext?.mailBatchEnabled != null
+            ) {
+                standaloneMailDestination(requireUrlTerminator)?.let { destination ->
+                    mailReviewLink(destination, actionContext.mailBatchEnabled)?.let { review ->
+                        actions?.add(
+                            MarkdownAction(
+                                0,
+                                text.length,
+                                ConversationActionBlock.Mail(destination, review),
+                            ),
+                        )
+                    }
+                }
+            }
             HistoryMarkdownBlock.Paragraph(
                 HistoryMarkdownContent(
-                    rendered.subSequence(0, rendered.text.trimEnd('\n').length),
+                    text,
                     images.orEmpty(),
                     actions.orEmpty(),
                 ),
@@ -1440,6 +1487,14 @@ private fun Node.historyMarkdownBlock(
         }
     }
 }
+
+private fun Paragraph.standaloneMailDestination(requireUrlTerminator: Boolean): String? =
+    when (val link = children().singleOrNull()) {
+        is BareConversationLink ->
+            link.destination.takeIf { !requireUrlTerminator || link.terminated }
+        is Link -> link.destination.takeIf { link.markdownImages().none() }
+        else -> null
+    }
 
 private fun Node.children(): Sequence<Node> = generateSequence(firstChild) { it.next }
 

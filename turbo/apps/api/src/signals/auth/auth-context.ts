@@ -4,9 +4,12 @@ import { providerUnavailable } from "../../lib/error";
 import { logger } from "../../lib/log";
 import {
   clerkReadUnavailable,
+  clerk$,
+  isClerkResourceNotFound,
   ClerkOAuthVerificationUnavailableError,
   isClerkOAuthAccessToken,
   verifyClerkOAuthAccessToken,
+  type ClerkOAuthIdentity,
 } from "../external/clerk";
 import { settle } from "../utils";
 import { waitUntil } from "../context/wait-until";
@@ -36,6 +39,8 @@ import {
 const L = logger("AuthContext");
 
 export interface AuthOptions {
+  /** Explicitly admit the Admin MCP audience on member operations only. */
+  readonly orgAdminOAuth?: "read" | "write";
   /** Accept an organization OAuth grant only for this operation's scope. */
   readonly oauthScope?: string | readonly string[];
   readonly requiredCapability?: Capability;
@@ -52,6 +57,66 @@ export type AuthErrorResponse = {
 };
 
 type OrganizationAuthContext = AuthContext & { readonly orgId: string };
+
+/** Admin grants must not reuse a cached role after demotion or removal. */
+async function readOrgAdminOAuthContext(
+  client: ReturnType<typeof clerk$.read>,
+  principal: ClerkOAuthIdentity,
+  signal: AbortSignal,
+): Promise<AuthContext | null> {
+  const read = await settle(
+    client.organizations.getOrganizationMembershipList(
+      {
+        organizationId: principal.orgId,
+        userId: [principal.userId],
+        limit: 1,
+      },
+      undefined,
+      signal,
+    ),
+    signal,
+  );
+  if (!read.ok) {
+    if (isClerkResourceNotFound(read.error)) {
+      return null;
+    }
+    throw read.error;
+  }
+  const member = read.value.data.find((candidate) => {
+    return (
+      candidate.organization.id === principal.orgId &&
+      candidate.publicUserData?.userId === principal.userId
+    );
+  });
+  if (!member) {
+    return null;
+  }
+  return {
+    tokenType: "oauth",
+    ...principal,
+    orgRole: member.role === "org:admin" ? "admin" : "member",
+  };
+}
+
+function oauthAccessAllowed(
+  auth: Extract<AuthContext, { tokenType: "oauth" }>,
+  options: AuthOptions,
+): boolean {
+  if (options.orgAdminOAuth) {
+    return (
+      auth.orgRole === "admin" &&
+      auth.scopes.includes("okou:admin:read") &&
+      (options.orgAdminOAuth !== "write" ||
+        auth.scopes.includes("okou:admin:write"))
+    );
+  }
+  const requiredScope = options.oauthScope;
+  return typeof requiredScope === "string"
+    ? auth.scopes.includes(requiredScope)
+    : (requiredScope?.some((scope) => {
+        return auth.scopes.includes(scope);
+      }) ?? false);
+}
 
 const innerAuthContext$ = state<AuthContext | null>(null);
 
@@ -271,15 +336,20 @@ const resolvedAuthContext$ = command(
     }
 
     if (isClerkOAuthAccessToken(token)) {
-      if (!options.oauthScope) {
+      if (!options.oauthScope && !options.orgAdminOAuth) {
         return null;
       }
-      const config = mcpServerConfig();
+      const config = options.orgAdminOAuth
+        ? { resource: "https://admin.okou.ai/mcp" }
+        : mcpServerConfig();
       const principal = config
         ? await verifyClerkOAuthAccessToken(token, config)
         : null;
       signal.throwIfAborted();
       if (principal) {
+        if (options.orgAdminOAuth) {
+          return await readOrgAdminOAuthContext(get(clerk$), principal, signal);
+        }
         const membership = await set(
           getMemberRoleAndUpdateCache$,
           principal.orgId,
@@ -411,16 +481,18 @@ export const requiredAuthContext$ = command(
     if (authContext) {
       if (
         authContext.tokenType === "oauth" &&
-        (!options.oauthScope ||
-          !(typeof options.oauthScope === "string"
-            ? authContext.scopes.includes(options.oauthScope)
-            : options.oauthScope.some((scope) => {
-                return authContext.scopes.includes(scope);
-              })))
+        !oauthAccessAllowed(authContext, options)
       ) {
         return {
           status: 403,
-          body: { error: { message: "Insufficient scope", code: "FORBIDDEN" } },
+          body: {
+            error: {
+              message: options.orgAdminOAuth
+                ? "Admin access required"
+                : "Insufficient scope",
+              code: "FORBIDDEN",
+            },
+          },
         };
       }
       if (options.requireOrganization && !authContext.orgId) {

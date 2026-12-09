@@ -1245,6 +1245,14 @@ async function generateFreshMigrations(): Promise<void> {
     path.join(MIGRATIONS_DIR, finalSql),
     `\n--> statement-breakpoint\n${builtinConnectorDeletion}`,
   );
+  const auditFunction = await fs.readFile(
+    path.join(PACKAGE_DIR, "src/functions/append-audit-event.sql"),
+    "utf-8",
+  );
+  await fs.appendFile(
+    path.join(MIGRATIONS_DIR, finalSql),
+    `\n--> statement-breakpoint\n${auditFunction}`,
+  );
 }
 
 async function validateSnapshotFiles(): Promise<void> {
@@ -1533,13 +1541,23 @@ const EXPECTED_PERMANENT_TRIGGERS: readonly PermanentTrigger[] = [];
 const EXPECTED_PERMANENT_FUNCTIONS: readonly PermanentFunction[] = [
   {
     schemaName: "public",
+    functionName: "append_audit_event",
+    identityArguments: "event jsonb",
+    kind: "f",
+    volatility: "v",
+    securityDefiner: false,
+    parallel: "u",
+    bodyHash: "ac1fd71dd18634f5c27b719d2036fd3c",
+  },
+  {
+    schemaName: "public",
     functionName: "delete_builtin_connector_local_state",
     identityArguments: "p_input jsonb, p_clock timestamp without time zone",
     kind: "f",
     volatility: "v",
     securityDefiner: false,
     parallel: "u",
-    bodyHash: "38b5d7843837cc084daa8c68e8225377",
+    bodyHash: "85e7356461f1af56b57009e94ea82acd",
   },
   {
     schemaName: "public",

@@ -7,11 +7,12 @@
     <string name="handoff_wallet_connect_title">Link-Wallet autorisieren</string>
     <string name="handoff_wallet_spend_title">Kauf prüfen</string>
     <string name="handoff_wallet_hosted_title">Weiter in Link</string>
+    <string name="handoff_wallet_open_link">Link öffnen</string>
     <string name="handoff_wallet_check_failed">Die Autorisierung konnte nicht geprüft werden.</string>
     <string name="handoff_wallet_spend_pending">Warten auf die Kaufgenehmigung</string>
     <string name="handoff_wallet_connect_pending">Warten auf Autorisierung</string>
     <string name="handoff_wallet_authorized">Autorisiert</string>
-    <string name="handoff_wallet_approved">Genehmigt. wartet auf Fortsetzung</string>
+    <string name="handoff_wallet_approved">Genehmigt. Die Fortsetzung steht aus.</string>
     <string name="handoff_wallet_spend_continued">Kaufanfrage fortgesetzt</string>
     <string name="handoff_wallet_expired">Autorisierung abgelaufen</string>
     <string name="handoff_wallet_failed">Autorisierung nicht abgeschlossen</string>

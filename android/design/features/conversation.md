@@ -315,8 +315,9 @@ expression for stopped. At reduced motion use the matching static state.
 
 When a run fails or stops before the first reply, keep that same
 identity row and use the terminal avatar. Place the card or
-`Task stopped` 8dp below. Body, summary and reply menu appear only for
-usable replies. Historical terminal turns keep their matching expression.
+`Task stopped` 8dp below. Body, summary, Copy reply, and Share reply appear
+only for usable replies; Credit usage can still appear when that run has
+settled usage. Historical terminal turns keep their matching expression.
 
 ### Activity and Stop
 
@@ -412,7 +413,7 @@ while a second reply turns a static row into an expandable one.
 
 ### Completion and follow-ups
 
-Keep the reply header and its overflow menu.
+Keep the reply header.
 
 Center the finish row after the final reply and results. At default text
 size, target 24dp from the last line's visible text or the last frame's
@@ -523,8 +524,11 @@ below its label with 4dp between label and value and 8dp between pairs.
 Leave 8dp between content or state and actions, and 8dp
 between wrapping controls. The primary action is a filled `Button`,
 secondary an `OutlinedButton`, with defaults and at least 48 × 48dp touch
-area. Use supporting text for loading/verification and `Error` for
-confirmed recovery-operation failure.
+area. For the first read of recovery details, use the
+[conversation action card skeleton](#conversation-action-cards) with the
+`Loading recovery options…` accessibility label. Use supporting text for
+verification and continuation in progress, and `Error` for confirmed
+recovery-operation failure.
 
 | Confirmed failure                                       | Explanation and available action                                                                                                       |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -578,25 +582,76 @@ legacy output errors as subscription failures identically to ChatGPT and Claude.
 Use the existing Continue action and keep paid usage reset limited to eligible
 Codex accounts. For credential, reconnection, or provider-quota failures on the
 latest turn, show `Open Model accounts` to open Model accounts directly and
-return straight to the conversation card and preserved draft on Back. When
-returning to an active conversation whose latest failure card displays
-server-backed recovery details, refresh those details in place while keeping the
-displayed card and actions available during the read and on transient failure.
+return straight to the conversation card and preserved draft on Back. Refer
+to Model accounts by its Android page name in credential and reconnection
+descriptions. When returning to an active conversation whose latest failure
+card displays server-backed recovery details, refresh those details in place
+while keeping the displayed card and actions available during the read and on
+transient failure.
 
 ## Reply actions
 
-When usable reply content exists, show reply actions at the end of the
-identity row, including during streaming. Use default `IconButton`,
-24dp `more_vert`, 48 × 48dp target, and expanded semantics on its
-anchored menu. Long press on the identity or blank region also opens
-the menu. Android selection owns text long press. Give links, cards,
-tables and text selection separate interaction bounds.
+Keep the identity row for the avatar and Okou name. Place available actions
+in a transparent `FlowRow` at the end of the display turn, after the reply,
+artifact cards, and any failure or stopped status. Keep the finish mark and
+follow-up below the actions. Present Copy reply, Share reply, and Credit usage
+in that order. Hide the action row during Share conversation selection.
 
-The menu offers `Copy reply`. Copy reply reads paragraphs, lists and
-table rows and columns in order. Insert an image description and stable
-permitted link where the image occurred. A linked image copies the outer
-destination. Android 13 and later supply the system clipboard feedback.
-Earlier releases use `Reply copied` once in a Snackbar.
+Use Material 3 icon buttons for `content_copy` and `share`, and a text action
+with `paid` and the total for Credit usage. Use 16dp glyphs, `OnSurfaceVariant`
+at rest, native ripple and focus indication, and targets of at least 48 × 48dp.
+Align the first visible glyph with the start of the reply text. Wrap the actions
+at constrained widths and font sizes. Android selection owns text long press.
+Links, cards, tables and text selection have independent interaction bounds.
+
+Show Copy reply when there is copyable text, including during streaming. Copy
+reads paragraphs, lists and table rows and columns in order. Insert an image
+description and stable permitted link where the image occurred. A linked image
+copies the outer destination. Android 13 and later supply system clipboard
+feedback. Earlier releases use `Reply copied` once in a Snackbar.
+
+Show Share reply for a persisted, shareable assistant reply. Open the shared
+Preview with the reply and its preceding shareable prompt, when one exists
+for that turn. The preview uses a fixed selection. Closing it returns to the
+same draft and reading position, and restores keyboard focus to Share reply.
+Creation, uncertain write recovery, access and confirmed link actions follow
+[Share conversation](#share-conversation).
+
+### Credit usage
+
+Show settled usage once per run, at its last visible assistant turn, including
+failed and stopped turns. A steer can split a run into several display turns.
+Use the latest non-revoked usage event as a refresh hint and the settled usage
+read as the source of the total and breakdown. Read hinted runs in batches of
+at most 100 from the visible timeline. A run without a hint takes no space.
+Show a confirmed zero.
+
+Reserve the action slot on a cold eligible read and show a
+`SurfaceContainerHigh` skeleton after 250ms. Keep settled usage in the
+account and workspace's process memory while refreshing a newer hint.
+Clear it when access is lost. Use the shared bounded automatic retries. On
+exhaustion without settled usage, remove the placeholder silently.
+
+Open the shared [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+with the title Credit usage and a Total credits row. Use locale-formatted
+tabular numbers. Combine Auto and presets under Okou, use the server name for
+recorded run models when available, identify generation models by product name,
+and merge managed capabilities such as Data Search. Stack label and value on
+narrow windows or with large fonts. Return keyboard focus to the usage action
+when the panel closes.
+
+### Reply action acceptance
+
+- Copy a reply with a table and an authorized inline image. Share a persisted
+  reply after a steer and verify Preview contains the corresponding prompt
+  and reply. Dismiss Preview to the same draft and reading position.
+- For a run with multiple display turns, check that only the last has usage.
+  Verify a textless failed run, a stopped run, zero credits, and a run without
+  a usage hint. Hold a cold read through 250ms and verify the action slot keeps
+  its height when the amount arrives.
+- View the details in phone, wide, and short layouts, in light and dark themes,
+  and at 320dp and 200% font scale. Verify focus return and that Share conversation
+  selection hides the reply actions.
 
 ## Share conversation
 
@@ -763,12 +818,66 @@ and vertical gaps even when the controls wrap onto separate rows.
 For a first read without usable data, reserve the content slot and apply the
 [shared skeleton geometry](../shared/state-and-feedback.md#skeleton-and-progress-geometry)
 and [250ms delay](../shared/state-and-feedback.md#content-reads). Use a static
-`ChatSkeletonBlock` with its checking accessibility label. The block stays
-static at every animation scale. Keep usable details visible while refreshing.
+`ChatSkeletonBlock` with a localized accessibility label for the pending read.
+The slot stays blank until the delay elapses. The block stays static at every
+animation scale. Keep usable details visible while refreshing.
 
 When Android cannot open an external action URL, use the originating
 conversation's [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo)
 with `Couldn’t open a browser.`. Keep the card's status visible.
+
+### Mail draft review
+
+Promote a trusted single-draft or enabled mail-batch link in its own top-level
+paragraph to a full-width resource card. Keep links in prose, lists, quotes and
+tables in place and open the same native review on activation. Load a stored
+batch's title, ordered membership, providers, and statuses together. Use an
+ordinary link when batch review is disabled or the batch cannot be found or
+accessed.
+
+Use the resource-card surface with a 1dp OutlineVariant border, 16dp corners,
+60dp minimum height, and 12dp horizontal and 8dp vertical padding. Use a mail
+symbol or provider mark, a wrapping subject or batch title, and a separate
+status row. Use the shared static skeleton for unknown details after the
+first-read delay. Keep known information during a refresh. A deleted single
+card stays visible and has no open action.
+
+Open native review in the shared adaptive panel. A batch lists the unique
+drafts in stored order, with a sent count and individual statuses. Load draft
+details when the review opens. Keep the position of unavailable members and
+show them without actions. Back from a draft returns to the same batch row
+and reading position. Dismiss exits to
+the source in the conversation. Use the shared compact top app bar in a short
+window. Allow addresses, subjects, actions and errors to wrap at 320dp and
+200% font scale in light and dark modes.
+
+Show the provider, From, recipients, subject, body and available attachments.
+Render safe text formatting natively and load CID images only from the
+authenticated draft part route. Keep remote images inert. Open attachments
+with the native preview and an explicit viewer handoff when applicable.
+When Gmail replaces the draft's message, reload inline images and open
+attachment previews even if the displayed file names and sizes still match.
+Closing an attachment preview stops its download. Closing review stops its
+pending inline image loads.
+Reconnect the affected account when the server reports that access is
+missing. Refresh mounted drafts on foreground and matching realtime changes.
+
+Send starts only on explicit user action. Delete requires confirmation.
+Re-read the draft before a write and show any changed details for review
+before another action. Treat a replacement Gmail message as a changed draft.
+Keep both write controls unavailable while a write is in progress or its
+outcome is unknown. For an unconfirmed send or delete, or a draft reported as
+sending, keep the panel open and offer `Check status` for the original draft.
+Show sent or deleted state when the canonical result establishes it.
+After Outlook acknowledges a delete, check the original draft before showing
+it as deleted. If Outlook requires reconnection, retain the draft and offer
+to reconnect its account.
+
+When the mail provider limits requests, retain the reviewed draft and tell
+the user to try again later. Wait for an eligible action or a fresh
+invalidation before requesting the draft again. Show one failure message
+when a read fails. Resume reads on review entry, foreground return, or a
+matching realtime change, following the [shared read rules](../shared/state-and-feedback.md#automatic-retries).
 
 ### Remote device access
 
@@ -888,19 +997,23 @@ when upgrades are available.
 
 Use native status cards for Link consent, Link spend approval and hosted
 verification links. Link consent requires a state that supports status readback.
+Before the first status arrives, use the conversation action card skeleton
+with the `Checking request…` accessibility label.
 Open the original provider link using the
 [external link rule](../shared/layout-and-navigation.md#external-links).
 Recheck typed status on return
 and on a wallet change for this workspace. Use the shared bounded retry policy
 for transient status read failures. If a status read ends in an error and the
-card has never received a status, keep the original Link consent or spend link
-available. Also keep the original spend link available when the chat reports
-that spend status is unavailable. Pending approval and approved spend have
-distinct statuses. Completion comes from the verified status. After verified
-consent, offer Continue for an explicit follow-up in the source chat using the
-returned authorization ID as its stable input ID. Show checking and disable
-Continue while verifying or sending. A failed or unconfirmed send keeps
-Continue available if the same consent is still authorized.
+card has never received a status, show `Couldn’t check authorization.` and
+keep the original Link consent or spend link available. Also keep the original
+spend link available when the chat reports that spend status is unavailable.
+Label these fallback actions and hosted handoffs `Open Link`. Pending approval
+and `Approved. Waiting to continue.` are distinct statuses. Completion comes
+from the verified status. After verified consent, offer Continue for an explicit
+follow-up in the source chat using the returned authorization ID as its stable
+input ID. Keep Continue visible and disabled with `Checking request…` while
+verifying or sending. A failed or unconfirmed send keeps Continue available if
+the same consent is still authorized.
 On Continue, reopening, foreground return, and a wallet change, check the
 known input receipt before refreshing provider consent. The original receipt
 settles delivery even after consent expires. Retain that input identity and
@@ -925,6 +1038,14 @@ again. Keep the original follow-up text when retrying the same input.
 - Hold a first read. The placeholder stays hidden for the first 250ms and
   then shows one static, accessibly labeled bar in the reserved slot. Repeat
   with reduced motion enabled. A refresh with usable data retains the data.
+- Lose the response to a mail draft deletion. Verify that `Check status`
+  can still read the draft and both writes stay unavailable after reopening
+  the panel until the server confirms the outcome.
+- Acknowledge an Outlook deletion and return a draft that requires
+  reconnection on the next read. Verify the review offers `Reconnect`.
+- Replace a Gmail draft attachment with the same name and size. Verify that
+  an open preview reloads. Repeat the replacement just before tapping Send
+  and verify the panel shows the changed draft for review before sending.
 
 ## Inline images and video
 
@@ -1191,6 +1312,12 @@ are reached through Find.
   Stop glyphs, activity text, and Okou completion mark all use the active
   palette's `OnSurfaceVariant`, and that the app bar Stop uses the
   default Material 3 `IconButton` foreground during handoff.
+- Hold the first handoff status and recovery details reads. Check that their
+  content slots stay blank before 250ms, then show a static skeleton with
+  the appropriate accessibility label at normal and reduced motion. Verify
+  both cards in light and dark appearance and at 320dp with 200% font scaling.
+  Check that hosted and fallback `Open Link` actions retain the original URL
+  in a Custom Tab.
 - Verify categorized recovery and same-account reset recovery.
   Retry an unconfirmed reset and verify it consumes at most one allowance.
   Verify a later server failure merges with the original turn card.
@@ -1201,7 +1328,9 @@ are reached through Find.
   checks the original input during backoff and on foreground return. If the
   prerequisite is lost, verify the card stops resending. If another client
   records the input, verify the card settles without a second authorization.
-  Verify that Link Wallet continues only after tapping Continue.
+  Verify that Link Wallet continues only after tapping Continue, and that
+  Continue stays visible and disabled with checking status during verification
+  and submission.
 - Verify a Google AI usage-limit failure shows the active account's known
   exhausted-window renewal times without pilot gating, and that Continue
   remains available with no paid reset offered. Verify `Open Model accounts`

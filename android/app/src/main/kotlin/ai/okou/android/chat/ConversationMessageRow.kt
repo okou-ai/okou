@@ -2,20 +2,15 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
-import ai.okou.android.WorkspaceMenu
-import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.inlineImageSource
-import ai.okou.android.copyPlainText
-import ai.okou.android.hasSystemClipboardFeedback
 import ai.okou.android.state.rememberEarlierRepliesExpanded
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -40,7 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,8 +47,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -69,13 +61,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -99,7 +89,6 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal sealed interface ConversationTimelineRow {
@@ -113,6 +102,8 @@ internal data class ConversationMessage(
     val summary: ReplySummary? = null,
     val feedbackHeaderPhase: ReplyPhase? = null,
     val failureEventIds: List<String> = emptyList(),
+    val turnEnd: Boolean = false,
+    val replyTarget: ConversationReplyTarget? = null,
 ) : ConversationTimelineRow {
     override val key: String
         get() =
@@ -174,11 +165,8 @@ internal fun ConversationMessageRow(
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
                 val belowHeader = motion.entrance(entry, ConversationEntrance.ReplyBelowHeader)
                 ConversationReplyHeader(
-                    message,
-                    artifactActions,
                     animateAvatarIn,
                     phase = entry.summary?.phase,
-                    onCopyFeedback = code?.feedback,
                 )
                 if (entry.summary != null) {
                     var expanded by rememberEarlierRepliesExpanded()
@@ -434,119 +422,25 @@ internal val ReplyHeaderBodyGap = 4.dp
 
 @Composable
 internal fun ConversationReplyHeader(
-    message: HistoryMessage? = null,
-    artifacts: ChatArtifactActions? = null,
     animateAvatarIn: LayoutBoundsHolder? = null,
     phase: ReplyPhase? = null,
-    onCopyFeedback: ((Int) -> Unit)? = null,
 ) {
-    var menuMessage by remember { mutableStateOf<HistoryMessage?>(null) }
-    val focus = remember { FocusRequester() }
-    var keyboardFocused by remember { mutableStateOf(false) }
-    var restoreFocus by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboard.current
-    val label = stringResource(R.string.conversation_reply_actions)
-    val imageLabel = stringResource(R.string.artifact_image)
-    val copyableReply = message?.takeIf {
-        it.blocks.any { block -> block.kind == HistoryBlockKind.Text && block.text.isNotBlank() }
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(bottom = ReplyHeaderBodyGap)
+            .heightIn(min = ReplyHeaderMinimumHeight)
+            .testTag("conversation_reply_header"),
+        horizontalArrangement = Arrangement.spacedBy(ReplyHeaderItemSpacing),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ConversationReplyAvatar(phase, animateAvatarIn)
+        Text(
+            stringResource(R.string.app_name),
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
-    val openMenu by rememberUpdatedState {
-        restoreFocus = keyboardFocused
-        menuMessage = copyableReply
-    }
-    Box(Modifier.fillMaxWidth().padding(bottom = ReplyHeaderBodyGap)) {
-        Row(
-            Modifier.fillMaxWidth()
-                .heightIn(min = ReplyHeaderMinimumHeight)
-                .testTag("conversation_reply_header")
-                .then(
-                    if (copyableReply == null) Modifier
-                    else
-                        Modifier.pointerInput(copyableReply.id) {
-                            detectTapGestures(onLongPress = { openMenu() })
-                        },
-                ),
-            horizontalArrangement = Arrangement.spacedBy(ReplyHeaderItemSpacing),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ConversationReplyAvatar(phase, animateAvatarIn)
-            Text(
-                stringResource(R.string.app_name),
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            // Keep an opened menu anchored while the next reply's first chunks arrive.
-            if (copyableReply != null || menuMessage != null) {
-                Box {
-                    IconButton(
-                        onClick = openMenu,
-                        modifier =
-                            Modifier.focusRequester(focus).onFocusChanged {
-                                keyboardFocused = it.isFocused
-                            },
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_more_vert),
-                            label,
-                            Modifier.size(24.dp),
-                        )
-                    }
-                    menuMessage?.let { selected ->
-                        WorkspaceMenu(
-                            items =
-                                listOf(
-                                    WorkspaceMenuItem(
-                                        stringResource(R.string.conversation_copy_reply),
-                                        R.drawable.ic_content_copy,
-                                    ) {
-                                        menuMessage = null
-                                        scope.launch {
-                                            val copy = selected.copyText(imageLabel, artifacts)
-                                            clipboard.copyPlainText(copy)
-                                            if (!hasSystemClipboardFeedback)
-                                                onCopyFeedback?.invoke(
-                                                    R.string.conversation_reply_copied,
-                                                )
-                                        }
-                                    },
-                                ),
-                            close = { menuMessage = null },
-                        )
-                    }
-                }
-            }
-        }
-    }
-    LaunchedEffect(menuMessage) {
-        if (menuMessage == null && restoreFocus) {
-            restoreFocus = false
-            if (copyableReply != null) focus.requestFocus()
-        }
-    }
-}
-
-private suspend fun HistoryMessage.copyText(
-    imageLabel: String,
-    artifacts: ChatArtifactActions?,
-): String {
-    fun authorizedImages() = artifacts?.images?.authorizedNames(artifacts.threadId).orEmpty()
-
-    val text = blocks.filter { it.kind == HistoryBlockKind.Text }
-    var authorized: Map<String, String>
-    var copy: String
-    do {
-        authorized = authorizedImages()
-        copy =
-            withContext(Dispatchers.Default) {
-                text.joinToString("\n\n") {
-                    conversationMarkdownForCopy(it.text, imageLabel, authorized)
-                }
-            }
-        // An image can lose access while the reply is formatted off the main thread.
-    } while (authorized != authorizedImages())
-    return copy
 }
 
 private val ActivityIndicatorSize = 16.dp

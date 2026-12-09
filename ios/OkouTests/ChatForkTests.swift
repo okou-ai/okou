@@ -158,12 +158,7 @@ final class ChatForkTests: XCTestCase {
     XCTAssertEqual(voice.phase, .idle)
     XCTAssertTrue(fork.composer.document.parts.contains { $0["type"]?.string == "voice" })
     XCTAssertTrue(fork.hasEdits)
-    // The draft's voice chip reads the uploaded clip's length. Finish that read in this case
-    // instead of leaving its request to arrive during the next one.
-    try await eventually {
-      let chip = nativeViews(in: window).compactMap { $0 as? VoiceClipControl }.first
-      return chip?.duration != nil
-    }
+    try await waitForComposerVoiceClip(in: window)
   }
 
   private struct ForkCreate: Decodable {

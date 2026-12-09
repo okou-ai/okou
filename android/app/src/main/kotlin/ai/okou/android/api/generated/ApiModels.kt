@@ -26,6 +26,94 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 
 @Serializable
+enum class MailDraftBatchDraftsItemProvider {
+    @SerialName("gmail") GMAIL,
+    @SerialName("outlook") OUTLOOK,
+}
+
+@Serializable
+enum class MailDraftBatchDraftsItemStatus {
+    @SerialName("draft") DRAFT,
+    @SerialName("sending") SENDING,
+    @SerialName("sent") SENT,
+    @SerialName("deleted") DELETED,
+}
+
+@Serializable
+data class MailDraftBatchDraftsItem(
+    val `mailDraftId`: String,
+    val `provider`: MailDraftBatchDraftsItemProvider?,
+    val `status`: MailDraftBatchDraftsItemStatus?,
+)
+
+@Serializable
+data class MailDraftBatch(
+    val `title`: String,
+    val `drafts`: List<MailDraftBatchDraftsItem>,
+)
+
+@Serializable
+data class MailDraftResponseMailDraftInlineImagesItem(
+    val `contentId`: String,
+    val `partId`: String,
+    val `alt`: String,
+)
+
+@Serializable
+enum class MailDraftResponseMailDraftAccessStatus {
+    @SerialName("ready") READY,
+    @SerialName("reconnect") RECONNECT,
+}
+
+@Serializable
+enum class MailDraftResponseMailDraftStatus {
+    @SerialName("draft") DRAFT,
+    @SerialName("sending") SENDING,
+    @SerialName("sent") SENT,
+    @SerialName("deleted") DELETED,
+}
+
+@Serializable
+data class MailDraftResponseMailDraftAttachmentsItem(
+    val `filename`: String,
+    val `contentType`: String,
+    val `size`: Long,
+    val `partId`: String? = null,
+)
+
+@Serializable
+enum class MailDraftResponseMailDraftProvider {
+    @SerialName("gmail") GMAIL,
+    @SerialName("outlook") OUTLOOK,
+}
+
+@Serializable
+data class MailDraftResponseMailDraft(
+    val `from`: String,
+    val `fromName`: String? = null,
+    val `to`: List<String>,
+    val `cc`: List<String>,
+    val `bcc`: List<String>,
+    val `subject`: String,
+    val `body`: String,
+    val `bodyHtml`: String? = null,
+    val `inlineImages`: List<MailDraftResponseMailDraftInlineImagesItem>? = null,
+    val `accessStatus`: MailDraftResponseMailDraftAccessStatus? = null,
+    val `reconnectConnectionId`: String? = null,
+    val `status`: MailDraftResponseMailDraftStatus,
+    val `detailAvailable`: Boolean,
+    val `attachments`: List<MailDraftResponseMailDraftAttachmentsItem>,
+    val `gmailMessageId`: String? = null,
+    val `provider`: MailDraftResponseMailDraftProvider,
+)
+
+@Serializable
+data class MailDraftResponse(
+    val `mailDraftId`: String,
+    val `mailDraft`: MailDraftResponseMailDraft,
+)
+
+@Serializable
 data class BrowserAuthorizationRequest(
     val `id`: String,
     val `chatThreadId`: String,
@@ -14424,6 +14512,33 @@ object HistoryCatchUpRequestItemSerializer : KSerializer<HistoryCatchUpRequestIt
 
 typealias HistoryCatchUpRequest = List<HistoryCatchUpRequestItem>
 
+@Serializable
+data class ChatThreadUsageRequest(
+    val `runIds`: List<String>,
+)
+
+@Serializable
+data class SettledRunUsageBreakdownItemProvidersItem(
+    val `provider`: String,
+    val `displayName`: String? = null,
+    val `credits`: Long,
+)
+
+@Serializable
+data class SettledRunUsageBreakdownItem(
+    val `kind`: String,
+    val `credits`: Long,
+    val `providers`: List<SettledRunUsageBreakdownItemProvidersItem>,
+)
+
+@Serializable
+data class SettledRunUsage(
+    val `version`: CanonicalInteger1,
+    val `totalCredits`: Long,
+    val `settledAt`: String,
+    val `breakdown`: List<SettledRunUsageBreakdownItem>,
+)
+
 @Serializable data object MarkAllReadRequest
 
 @Serializable
@@ -17692,6 +17807,17 @@ data class HistoryRows(
     val `rows`: List<Map<String, JsonElement>>,
     val `cursor`: HistoryRowsCursor,
     val `hasMore`: Boolean,
+)
+
+@Serializable
+data class ChatThreadUsageRunsItem(
+    val `runId`: String,
+    val `usage`: SettledRunUsage,
+)
+
+@Serializable
+data class ChatThreadUsage(
+    val `runs`: List<ChatThreadUsageRunsItem>,
 )
 
 @Serializable

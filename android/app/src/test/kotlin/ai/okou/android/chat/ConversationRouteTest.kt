@@ -10,9 +10,11 @@ import ai.okou.android.R
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.ReadState
+import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.historyEventWire
@@ -23,12 +25,15 @@ import android.graphics.drawable.AnimatedVectorDrawable
 import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
@@ -48,7 +53,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -266,7 +270,7 @@ class ConversationRouteTest {
     }
 
     @Test
-    fun longPressCopiesTheReplyShownAfterAStreamUpdate() {
+    fun bottomCopyActionCopiesTheCurrentReplyAfterAStreamUpdate() {
         fun reply(text: String, id: String = "output") =
             HistoryMessage(
                 id,
@@ -280,26 +284,37 @@ class ConversationRouteTest {
             OkouTheme {
                 val rows =
                     conversationTurns(listOfNotNull(displayed.value, nextReply.value), emptySet())
-                ConversationMessageRow(rows.messages.single())
+                val message = rows.messages.single()
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    ConversationMessageRow(message)
+                    ConversationReplyActions(
+                        message.replyTarget?.message,
+                        artifacts = null,
+                        onCopyFeedback = {},
+                        onShare = null,
+                        shareOpened = false,
+                        usageHint = null,
+                        usageResult = null,
+                        onUsage = {},
+                        usageOpened = false,
+                    )
+                }
             }
         }
         val header = compose.onNodeWithText(compose.activity.getString(R.string.app_name))
         val row = compose.onNodeWithTag("conversation_reply_header").getUnclippedBoundsInRoot()
         val avatar = compose.onNodeWithTag("conversation_reply_avatar").getUnclippedBoundsInRoot()
-        compose
-            .onNode(
+        val copy =
+            compose.onNode(
                 hasContentDescription(
-                    compose.activity.getString(R.string.conversation_reply_actions),
+                    compose.activity.getString(R.string.conversation_copy_reply),
                 ) and hasClickAction(),
             )
-            .assertTouchWidthIsEqualTo(48.dp)
-            .assertTouchHeightIsEqualTo(48.dp)
+        copy.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         assertEquals(48.dp, row.bottom - row.top)
         assertEquals(32.dp, avatar.right - avatar.left)
         assertEquals(32.dp, avatar.bottom - avatar.top)
         assertEquals(8.dp, header.getUnclippedBoundsInRoot().left - avatar.right)
-        // Start the same pointer handler before this reply receives more content.
-        header.performTouchInput { click() }
         val complete = "First chunk and the [release notes](https://example.org/releases)."
         val rendered = "First chunk and the release notes (https://example.org/releases)."
         compose.runOnIdle { displayed.value = reply(complete) }
@@ -309,13 +324,9 @@ class ConversationRouteTest {
             avatar,
             compose.onNodeWithTag("conversation_reply_avatar").getUnclippedBoundsInRoot(),
         )
-        header.performTouchInput { longClick() }
-        val copy =
-            compose.onNodeWithText(compose.activity.getString(R.string.conversation_copy_reply))
-        copy.assertIsDisplayed()
         // A following reply can receive whitespace before its usable body arrives.
         compose.runOnIdle { nextReply.value = reply(" ", id = "next-output") }
-        copy.assertIsDisplayed().performClick()
+        copy.assertIsDisplayed().performTouchInput { click() }
         val clipboard =
             checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
         compose.waitUntil(5_000) { clipboard.primaryClip != null }
@@ -1451,6 +1462,130 @@ class ConversationRouteTest {
             compose.runOnIdle { assertEquals(listOf(37L, 73L), markedSequences) }
         } finally {
             compose.mainClock.autoAdvance = true
+            compose.runOnIdle {
+                model.close()
+                scope.cancel()
+                lease.close()
+            }
+        }
+    }
+
+    @Test
+    fun switchingThreadRebindsUsageViewportAndHidingDismissesTheUsagePanel() {
+        val runByThread = mapOf(CHAT_PERSONAL to "run-personal", CHAT_IN_PROJECT to "run-project")
+        val creditsByThread = mapOf(CHAT_PERSONAL to 11L, CHAT_IN_PROJECT to 29L)
+        val usageReads = CopyOnWriteArrayList<Pair<String, List<String>>>()
+        val service =
+            object : ConversationHistoryService {
+                override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+
+                override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                    throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+
+                override suspend fun historyArchive(url: String): List<HistoryEvent> =
+                    error("No archive for this fixture")
+
+                override suspend fun historyRows(
+                    threadId: String,
+                    cursor: HistoryCursor,
+                ): HistoryPage {
+                    if (cursor.seqId >= 2L) return HistoryPage(emptyList(), cursor, false)
+                    val run = runByThread.getValue(threadId)
+                    val prefix = if (threadId == CHAT_PERSONAL) "1" else "2"
+                    val replyId = "bbbbbbbb-bbbb-4bbb-8bbb-0000000000${prefix}1"
+                    val usageId = "bbbbbbbb-bbbb-4bbb-8bbb-0000000000${prefix}2"
+                    return HistoryPage(
+                        listOf(
+                            HistoryEvent.decode(
+                                historyEventWire(
+                                    replyId,
+                                    1,
+                                    threadId,
+                                    payload = """{"content":"Reply for $threadId"}""",
+                                    run = run,
+                                ),
+                            ),
+                            HistoryEvent.decode(
+                                historyEventWire(
+                                    usageId,
+                                    2,
+                                    threadId,
+                                    type = "usage.recorded",
+                                    payload =
+                                        """{"usage":{"version":1,"totalCredits":1,"settledAt":"$CHAT_DATE","breakdown":[]}}""",
+                                    run = run,
+                                ),
+                            ),
+                        ),
+                        HistoryCursor(usageId, 2),
+                        false,
+                    )
+                }
+
+                override suspend fun markRead(threadId: String, throughEventId: String?) =
+                    ReadState(CHAT_DATE)
+            }
+        val storage =
+            ChatCacheStore(compose.activity.application, temporary.newFile(), Dispatchers.IO).also {
+                cache = it
+            }
+        val lease = storage.open(fixture.identity) { true }
+        val scope = CoroutineScope(Job() + Dispatchers.Main.immediate)
+        val model =
+            ConversationHistoryModel(
+                service,
+                lease,
+                scope,
+                { true },
+                {},
+                {},
+                Dispatchers.IO,
+                runUsageService = { threadId, runIds ->
+                    usageReads += threadId to runIds
+                    val total = creditsByThread.getValue(threadId)
+                    runIds.associateWith {
+                        SettledRunUsage(CanonicalInteger1, total, CHAT_DATE, emptyList())
+                    }
+                },
+            )
+        val threads =
+            Json.decodeFromString<ChatArchive>(
+                    """{"chatThreads":[
+                    {"id":"$CHAT_PERSONAL","projectId":null,"title":"First","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null},
+                    {"id":"$CHAT_IN_PROJECT","projectId":null,"title":"Second","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null}
+                    ]}""",
+                )
+                .chatThreads
+        val activeThreadId = mutableStateOf(CHAT_PERSONAL)
+        val visible = mutableStateOf(true)
+        try {
+            compose.runOnIdle { model.open(threads[0]) }
+            compose.setContent {
+                OkouTheme {
+                    ConversationRoute(
+                        model,
+                        activeThreadId.value,
+                        ChatListUiState(),
+                        visible = visible.value,
+                    )
+                }
+            }
+            compose.waitUntilExactlyOneExists(hasText("11"), 10_000)
+            compose.onNode(hasContentDescription("Credit usage")).performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("conversation_credit_usage_panel"), 10_000)
+
+            compose.runOnIdle { visible.value = false }
+            compose.onNodeWithTag("conversation_credit_usage_panel").assertDoesNotExist()
+            compose.runOnIdle { visible.value = true }
+            compose.onNodeWithTag("conversation_credit_usage_panel").assertDoesNotExist()
+
+            compose.runOnIdle {
+                activeThreadId.value = CHAT_IN_PROJECT
+                model.open(threads[1])
+            }
+            compose.waitUntilExactlyOneExists(hasText("29"), 10_000)
+            assertTrue(usageReads.any { it == (CHAT_IN_PROJECT to listOf("run-project")) })
+        } finally {
             compose.runOnIdle {
                 model.close()
                 scope.cancel()

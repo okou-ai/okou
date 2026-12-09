@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mail_review_draft">Rascunho de e-mail</string>
+    <string name="mail_review_batch">Lote de e-mails</string>
+    <string name="mail_review_no_subject">(Sem assunto)</string>
+    <string name="mail_review_loading">Carregando rascunho…</string>
+    <string name="mail_review_draft_status">Rascunho</string>
+    <string name="mail_review_sending">Enviando…</string>
+    <string name="mail_review_sent">Enviado</string>
+    <string name="mail_review_deleted">Excluído</string>
+    <string name="mail_review_unavailable">Rascunho indisponível</string>
+    <string name="mail_review_read_failed">Não foi possível carregar este rascunho.</string>
+    <string name="mail_review_rate_limited">Seu provedor de e-mail está limitando as solicitações. Tente novamente mais tarde.</string>
+    <string name="mail_review_write_rejected">Não foi possível concluir a ação. Confira o rascunho e tente novamente.</string>
+    <string name="mail_review_changed">O rascunho mudou. Confira a versão mais recente antes de continuar.</string>
+    <string name="mail_review_send_unconfirmed">Não foi possível confirmar o envio. Verifique o status antes de continuar.</string>
+    <string name="mail_review_delete_unconfirmed">Não foi possível confirmar a exclusão. Verifique o status do rascunho.</string>
+    <string name="mail_review_reconnect_required">É preciso reconectar</string>
+    <string name="mail_review_reconnect">Reconectar</string>
+    <string name="mail_review_no_recipients">Sem destinatários</string>
+    <string name="mail_review_to_summary">Para %1$s</string>
+    <string name="mail_review_to_more">Para %1$s e mais %2$d</string>
+    <string name="mail_review_from">De</string>
+    <string name="mail_review_to">Para</string>
+    <string name="mail_review_cc">Cc</string>
+    <string name="mail_review_bcc">Cco</string>
+    <string name="mail_review_subject">Assunto</string>
+    <plurals name="mail_review_progress">
+        <item quantity="one">%1$d de %2$d enviado</item>
+        <item quantity="many">%1$d de %2$d enviados</item>
+        <item quantity="other">%1$d de %2$d enviados</item>
+    </plurals>
+    <string name="mail_review_check_status">Verificar status</string>
+    <string name="mail_review_delete">Excluir</string>
+    <string name="mail_review_delete_title">Excluir o rascunho de e-mail?</string>
+    <string name="mail_review_delete_description">O rascunho será removido da sua conta de e-mail.</string>
+    <string name="mail_review_detail_unavailable">Os detalhes do rascunho não estão disponíveis.</string>
+    <string name="mail_review_inline_image">Imagem do e-mail</string>
+    <plurals name="mail_review_email_count">
+        <item quantity="one">%d e-mail</item>
+        <item quantity="many">%d e-mails</item>
+        <item quantity="other">%d e-mails</item>
+    </plurals>
+</resources>

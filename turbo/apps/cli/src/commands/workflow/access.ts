@@ -1,0 +1,72 @@
+import { Argument, Command } from "commander";
+import {
+  getWorkflowAccess,
+  setWorkflowAccess,
+} from "../../lib/api/domains/workflows";
+import { withErrorHandler } from "../../lib/command/with-error-handler";
+import { resolveWorkflowRef } from "./resolve-workflow-ref";
+
+export const accessCommand = new Command("access")
+  .description("Read or change a workflow's workspace access")
+  .argument("<workflow>", "Workflow ID or name")
+  .addArgument(
+    new Argument("[access]", "Omit to read the current access").choices([
+      "private",
+      "viewer",
+      "editor",
+    ]),
+  )
+  .option("--json", "Output the saved access and your permissions as JSON")
+  .addHelpText(
+    "after",
+    `
+Examples:
+  Read access:              okou workflow access weekly-review --json
+  Workspace members view:   okou workflow access weekly-review viewer
+  Workspace members edit:   okou workflow access weekly-review editor
+  Only you:                 okou workflow access weekly-review private
+
+Notes:
+  - Only the owner can change access; no workspace admin role is needed
+  - Viewers can use and copy the workflow; editors can update its content and files
+  - Shared editors cannot delete the workflow or change its access
+  - Making it private stops other members' automations that use the workflow
+  - Access management is available when Workflow sharing roles is enabled`,
+  )
+  .action(
+    withErrorHandler(
+      async (
+        ref: string,
+        requested: "private" | "viewer" | "editor" | undefined,
+        options: { readonly json?: boolean },
+      ) => {
+        const workflowId = await resolveWorkflowRef(ref);
+        const access =
+          requested === undefined
+            ? await getWorkflowAccess(workflowId)
+            : await setWorkflowAccess(workflowId, {
+                visibility:
+                  requested === "private" ? "private" : "organization",
+                organizationRole: requested === "editor" ? "editor" : "viewer",
+              });
+        if (options.json) {
+          console.log(JSON.stringify({ workflowId, ...access }));
+          return;
+        }
+        const label =
+          access.visibility === "private"
+            ? "Only me"
+            : `Workspace · ${access.organizationRole === "editor" ? "Can edit" : "Can view"}`;
+        console.log(`Workflow access: ${label}`);
+        if (access.canManage) {
+          console.log(
+            `Change access: okou workflow access ${workflowId} <private|viewer|editor>`,
+          );
+        } else {
+          console.log(
+            "Only the owner can change access or delete this workflow.",
+          );
+        }
+      },
+    ),
+  );

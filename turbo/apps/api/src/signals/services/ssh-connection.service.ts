@@ -1,3 +1,4 @@
+import { sshConnectionAuditSql } from "./audit-event-sql";
 import { publishRemoteConnectionDevice } from "./remote-device-publication";
 import { command } from "ccstate";
 import { readNetworkConfig } from "./network-config-binding";
@@ -25,7 +26,17 @@ import {
   sshCredentialFailure,
 } from "./ssh-credential.service";
 import { sshConnections } from "@okouai/db/runtime/ssh-connection";
-import { and, asc, count, eq, exists, getTableColumns, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  exists,
+  getTableColumns,
+  sql,
+  type WithSubquery,
+  type SQLWrapper,
+} from "drizzle-orm";
 import {
   pgBooleanDecoder,
   pgIntegerDecoder,
@@ -482,6 +493,16 @@ function sshConnectionCreationAdmission(args: PreparedSshConnectionCreation) {
     ready,
   };
 }
+function publishedSshConfigId(
+  id: string | null,
+  publication: (WithSubquery & { readonly id: SQLWrapper }) | undefined,
+) {
+  if (publication) {
+    return sql`(SELECT ${publication.id} FROM ${publication})`;
+  }
+  return sql`${id}::uuid`;
+}
+
 const commitSshConnectionCreationAttempt$ = command(
   async (
     { set },
@@ -533,14 +554,8 @@ const commitSshConnectionCreationAttempt$ = command(
               )
               .returning({ id: tailscaleConfigs.id }),
           );
-    const accessId =
-      access === undefined
-        ? sql`${args.accessId}::uuid`
-        : sql`(${reads.qb.select({ id: access.id }).from(access)})`;
-    const tailscaleId =
-      tailscale === undefined
-        ? sql`${args.tailscaleId}::uuid`
-        : sql`(${reads.qb.select({ id: tailscale.id }).from(tailscale)})`;
+    const accessId = publishedSshConfigId(args.accessId, access);
+    const tailscaleId = publishedSshConfigId(args.tailscaleId, tailscale);
     const written = db.$with("created_ssh_binding_host").as(
       db
         .insert(sshConnections)
@@ -555,7 +570,10 @@ const commitSshConnectionCreationAttempt$ = command(
             tailscaleId,
           ),
         )
-        .returning({ ...connectionSelection }),
+        .returning({
+          ...connectionSelection,
+          auditEventId: sshConnectionAuditSql("connection.created"),
+        }),
     );
     const devices =
       args.body.remoteDeviceId === undefined
@@ -893,14 +911,8 @@ const commitSshConnectionUpdateAttempt$ = command(
               )
               .returning({ id: tailscaleConfigs.id }),
           );
-    const accessId =
-      access === undefined
-        ? sql`${args.accessId}::uuid`
-        : sql`(${reads.qb.select({ id: access.id }).from(access)})`;
-    const tailscaleId =
-      tailscale === undefined
-        ? sql`${args.tailscaleId}::uuid`
-        : sql`(${reads.qb.select({ id: tailscale.id }).from(tailscale)})`;
+    const accessId = publishedSshConfigId(args.accessId, access);
+    const tailscaleId = publishedSshConfigId(args.tailscaleId, tailscale);
     const written = db.$with("updated_ssh_binding_host").as(
       db
         .update(sshConnections)
@@ -928,7 +940,10 @@ const commitSshConnectionUpdateAttempt$ = command(
             ),
           ),
         )
-        .returning({ ...connectionSelection }),
+        .returning({
+          ...connectionSelection,
+          auditEventId: sshConnectionAuditSql("connection.updated"),
+        }),
     );
     const complete =
       sql`1 / CASE WHEN (${db.select({ count: count() }).from(written)}) = (${db.select({ count: count() }).from(ready)}) THEN 1 ELSE 0 END`.mapWith(
@@ -1168,7 +1183,10 @@ export const deleteSshConnection$ = command(
             eq(sshConnections.generation, args.expectedGeneration),
           ),
         )
-        .returning({ id: sshConnections.id }),
+        .returning({
+          id: sshConnections.id,
+          auditEventId: sshConnectionAuditSql("connection.deleted"),
+        }),
     );
     if (!deletion.ok) {
       if (isVncReferenceRestriction(deletion.error)) {
@@ -1247,7 +1265,10 @@ export const resetSshConnectionHostKey$ = command(
           eq(sshConnections.generation, args.expectedGeneration),
         ),
       )
-      .returning({ ...connectionSelection });
+      .returning({
+        ...connectionSelection,
+        auditEventId: sshConnectionAuditSql("connection.host_key_reset"),
+      });
     if (!updated) {
       // The conditional write lost without changing trust. Distinguish deletion
       // from a stale generation; never replay the reset against a newer Host.

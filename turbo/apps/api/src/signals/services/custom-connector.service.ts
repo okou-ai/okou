@@ -1,3 +1,5 @@
+import { currentAuditContext } from "../../lib/audit-context";
+import { auditEventSql, auditDetailsSql } from "./audit-event-sql";
 import type { ConnectorConnectionMetadataArgs } from "./connector-account-mutation.service";
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
 import { contentBundleSchema } from "@okouai/api-contracts/contracts/content-bundle";
@@ -174,6 +176,26 @@ const MCP_PROTECTED_HEADER_NAMES = Object.freeze([
   "x-forwarded-proto",
   "x-okou-connector-intent",
 ]);
+function customDefinitionAudit(
+  action: "connector.created" | "connector.updated" | "connector.deleted",
+  userId?: string,
+) {
+  return auditEventSql({
+    orgId: orgCustomConnectors.orgId,
+    userId:
+      userId ??
+      currentAuditContext()?.auth.userId ??
+      orgCustomConnectors.createdBy,
+    type: "connector",
+    action,
+    customConnectorId: orgCustomConnectors.id,
+    details: auditDetailsSql({
+      displayName: orgCustomConnectors.displayName,
+      allowed: orgCustomConnectors.enabled,
+      authMethod: orgCustomConnectors.authMode,
+    }),
+  });
+}
 export const CUSTOM_CONNECTOR_OAUTH_ACCESS_TOKEN_SECRET_NAME = "access_token";
 export const CUSTOM_CONNECTOR_OAUTH_REFRESH_TOKEN_SECRET_NAME = "refresh_token";
 export const CUSTOM_CONNECTOR_OAUTH_ID_TOKEN_SECRET_NAME = "id_token";
@@ -2037,14 +2059,18 @@ const persistCustomConnectorCreate$ = command(
     const values = db.select(customConnectorCreateSource(args)).from(source);
     const { networkBinding: _networkBinding, ...definitionColumns } =
       customConnectorDefinitionSelection();
-    const created = db
-      .$with("created_connector")
-      .as(
-        db
-          .insert(orgCustomConnectors)
-          .select(values)
-          .returning(definitionColumns),
-      );
+    const created = db.$with("created_connector").as(
+      db
+        .insert(orgCustomConnectors)
+        .select(values)
+        .returning({
+          ...definitionColumns,
+          auditEventId: customDefinitionAudit(
+            "connector.created",
+            args.userId,
+          ).as("audit_event_id"),
+        }),
+    );
     const createdCtes: WithSubquery[] = [created];
     if (args.networkBindingChange.kind === "bind") {
       const change = args.networkBindingChange;
@@ -2611,15 +2637,17 @@ const persistCustomConnectorUpdate$ = command(
         0,
       );
     }
-    const updated = db
-      .$with("updated_custom_connector")
-      .as(
-        db
-          .update(orgCustomConnectors)
-          .set(customConnectorDefinitionUpdateValues(args, nowDate()))
-          .where(and(plan.definition, cleanupCompleted))
-          .returning(customConnectorDefinitionSelection()),
-      );
+    const updated = db.$with("updated_custom_connector").as(
+      db
+        .update(orgCustomConnectors)
+        .set(customConnectorDefinitionUpdateValues(args, nowDate()))
+        .where(and(plan.definition, cleanupCompleted))
+        .returning({
+          ...customConnectorDefinitionSelection(),
+          auditEventId:
+            customDefinitionAudit("connector.updated").as("audit_event_id"),
+        }),
+    );
     ctes.push(updated);
     const networkBinding = customConnectorNetworkBindingUpdateCte({
       orgId: args.orgId,
@@ -3039,7 +3067,13 @@ export const deleteCustomConnector$ = command(
             eq(orgCustomConnectors.orgId, args.orgId),
             gte(writeDb.select({ count: count() }).from(removedSelections), 0),
           ),
-        );
+        )
+        .returning({
+          auditEventId: customDefinitionAudit(
+            "connector.deleted",
+            undefined,
+          ).as("audit_event_id"),
+        });
       return true;
     })();
     let postCommitAbort: CapturedConnectorClientInvalidationAbort | undefined;

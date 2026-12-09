@@ -1,5 +1,6 @@
 package ai.okou.android.state
 
+import ai.okou.android.CommittedSearchInput
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
@@ -14,6 +15,7 @@ import ai.okou.android.chat.SearchMessageAnchor
 import android.os.Bundle
 import android.os.Parcel
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.text.input.setTextAndSelectAll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
@@ -246,6 +248,36 @@ class SavedUiPayloadTest {
             InstrumentationRegistry.getInstrumentation()
                 .callActivityOnSaveInstanceState(compose.activity, saved)
             SavedStatePolicy.verify(saved)
+        }
+    }
+
+    @Test
+    fun licenseSearchInputRoundTripsWithinLimitAndDropsOversizedQuery() {
+        val restoration = StateRestorationTester(compose)
+        lateinit var search: CommittedSearchInput
+        restoration.setContent {
+            ThroughParcel {
+                val input = rememberLicenseSearchInput()
+                SideEffect { search = input }
+            }
+        }
+        compose.runOnIdle {
+            search.state.edit {
+                replace(0, length, "commonmark")
+                selection = TextRange(2, 6)
+            }
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals("commonmark", search.state.text.toString())
+            assertEquals("commonmark", search.committedText)
+            assertEquals(TextRange(2, 6), search.state.selection)
+            search.state.setTextAndSelectAll("x".repeat(300))
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals("", search.state.text.toString())
+            assertEquals("", search.committedText)
         }
     }
 

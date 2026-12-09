@@ -9,9 +9,9 @@
     <string name="run_failure_provider_insufficient_credits_title">你的订阅账号需要更多额度</string>
     <string name="run_failure_provider_insufficient_credits_description">请检查订阅账号的用量或额度余额，然后重试。</string>
     <string name="run_failure_invalid_api_key_title">你的订阅登录需要更新</string>
-    <string name="run_failure_invalid_api_key_description">到「设置 &gt; 模型」中重新连接或更新账户，然后再试。</string>
+    <string name="run_failure_invalid_api_key_description">在「模型账号」中重新连接或更新账号，然后重试。</string>
     <string name="run_failure_invalid_credentials_title">模型连接需要更新</string>
-    <string name="run_failure_invalid_credentials_description">到「设置 &gt; 模型」中重新连接或更新账户，然后再试。</string>
+    <string name="run_failure_invalid_credentials_description">在「模型账号」中重新连接或更新账号，然后重试。</string>
     <string name="run_failure_terms_acceptance_required_title">需要接受 Claude 新条款</string>
     <string name="run_failure_terms_acceptance_required_description">先在 Claude 接受最新条款，再回来重试。</string>
     <string name="run_failure_context_window_exceeded_title">这个聊天太长了</string>
@@ -37,7 +37,7 @@
     <string name="run_failure_safety_policy_refusal_title">模型无法处理这个请求</string>
     <string name="run_failure_safety_policy_refusal_description">请修改请求后再发送。</string>
     <string name="run_failure_reconnect_required_title">重新连接模型账户</string>
-    <string name="run_failure_reconnect_required_description">到「设置 &gt; 模型」中重新连接或更新账户，然后再试。</string>
+    <string name="run_failure_reconnect_required_description">在「模型账号」中重新连接或更新账号，然后重试。</string>
     <string name="run_failure_unsupported_model_title">所选模型不可用</string>
     <string name="run_failure_unsupported_model_description">请选择当前服务商账户支持的其他模型。</string>
     <string name="run_failure_usage_limit_title">模型服务商用量已达上限</string>

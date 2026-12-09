@@ -8,6 +8,7 @@ import {
   enum as zEnum,
 } from "zod";
 import { renderKotlinFiles, renderKotlinTypes } from "../generate";
+import { mailContract } from "../../contracts/mail";
 
 describe("selected Kotlin wire generation", () => {
   it("retains explicitly raw envelopes as JSON values inside typed responses", () => {
@@ -123,5 +124,29 @@ describe("selected Kotlin wire generation", () => {
     );
     expect(api).toContain("@Body body: DeleteProjectRequest");
     expect(api).toContain('@DELETE("/api/chat-threads/{id}")');
+  });
+
+  it("emits streaming Call<ResponseBody> bindings for binary GET routes and rejects mismatches", () => {
+    const files = renderKotlinFiles();
+    const api = files.get("CanonicalApi.kt");
+    expect(api).toContain("import okhttp3.ResponseBody");
+    expect(api).toContain("import retrofit2.Call");
+    expect(api).toContain("import retrofit2.http.Streaming");
+    expect(api).toContain(
+      '@Streaming\n    @GET("/api/mail/drafts/{mailDraftId}/attachments/{partId}")\n    fun `mailDraftPart`(',
+    );
+    expect(api).toContain("): Call<ResponseBody>");
+    expect(() => {
+      return renderKotlinFiles({
+        types: [],
+        routes: [
+          {
+            name: "badBinary",
+            response: "Unit",
+            route: mailContract.getAttachment,
+          },
+        ],
+      });
+    }).toThrow(/DTO binding does not match/u);
   });
 });

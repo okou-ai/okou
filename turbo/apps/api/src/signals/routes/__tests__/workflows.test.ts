@@ -11,6 +11,9 @@ import {
   workflowVisibilityContract,
 } from "@okouai/api-contracts/contracts/workflows";
 import { readContentBundle } from "@okouai/core/content-bundle";
+import { FeatureSwitchKey } from "@okouai/core";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
+import { featureSwitchesRoutes } from "../feature-switches";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -43,6 +46,7 @@ const app = setupApp({
     ...workflowsRoutes,
     ...workflowAutomationsRoutes,
     ...chatThreadCreateRoutes,
+    ...featureSwitchesRoutes,
   ],
 });
 const headers = { authorization: "Bearer clerk-session" } as const;
@@ -310,7 +314,7 @@ describe("workflows", () => {
     expect(gone.status).toBe(404);
   });
 
-  it("workflows-006 allows the org admin to maintain a public workspace workflow", async () => {
+  it("workflows-006 gives administrators viewer access without owner privileges", async () => {
     const orgId = workspace();
     const author = member(orgId);
     const admin = member(orgId);
@@ -319,58 +323,37 @@ describe("workflows", () => {
       visibility: "public",
       instruction: "# original content",
     });
-
-    const listed = await accept(
-      collection().list({ headers: as(admin), query: {} }),
-      [200],
-    );
     const before = await accept(
       detail().get({ headers: as(admin), params: { workflowId: created.id } }),
       [200],
     );
+    expect(before.body).toMatchObject({
+      ownerUserId: author.userId,
+      canManage: false,
+    });
     await accept(
       detail().update({
         headers: as(admin),
         params: { workflowId: created.id },
-        body: { instruction: "# maintained content" },
+        body: { instruction: "# unauthorized content" },
       }),
+      [403],
+    );
+    await accept(
+      detail().delete({
+        headers: as(admin),
+        params: { workflowId: created.id },
+      }),
+      [403],
+    );
+    const preserved = await accept(
+      detail().get({ headers: as(author), params: { workflowId: created.id } }),
       [200],
     );
-    const after = await accept(
-      detail().get({ headers: as(admin), params: { workflowId: created.id } }),
-      [200],
-    );
-    const deleted = await detail().delete({
-      headers: as(admin),
-      params: { workflowId: created.id },
-      body: undefined,
-    });
-    const gone = await detail().get({
-      headers: as(admin),
-      params: { workflowId: created.id },
-    });
-
-    expect(
-      listed.body.find((workflow) => {
-        return workflow.id === created.id;
-      }),
-    ).toMatchObject({ canManage: true });
-    expect(before.body).toMatchObject({
-      ownerUserId: author.userId,
-      visibility: "public",
-      canManage: true,
-      canPublish: false,
-    });
-    expect(after.body).toMatchObject({
-      instruction: "# maintained content",
-      ownerUserId: author.userId,
-      visibility: "public",
-    });
-    expect(deleted.status).toBe(204);
-    expect(gone.status).toBe(404);
+    expect(preserved.body.instruction).toBe("# original content");
   });
 
-  it("workflows-007 allows a public workflow owner to withdraw sharing without gaining publication rights", async () => {
+  it("workflows-007 lets a member owner withdraw and restore workspace sharing", async () => {
     const orgId = workspace();
     const author = member(orgId);
     const admin = member(orgId);
@@ -401,10 +384,10 @@ describe("workflows", () => {
       visibility: "private",
       ownerUserId: author.userId,
       canManage: true,
-      canPublish: false,
+      canPublish: true,
     });
-    expect(republished.status).toBe(403);
-    expect(adminRead.status).toBe(404);
+    expect(republished.status).toBe(200);
+    expect(adminRead.status).toBe(200);
   });
 
   it("workflows-010 protects public workflow slugs while allowing private overrides", async () => {
@@ -676,6 +659,21 @@ describe("workflows", () => {
       instruction: "Audit the notes",
       files: [{ path: "notes.md", content: "first notes" }],
     });
+    await accept(
+      app(featureSwitchesContract).update({
+        headers: as(creator),
+        body: { switches: { [FeatureSwitchKey.WorkflowSharingRoles]: true } },
+      }),
+      [200],
+    );
+    await accept(
+      visibility().updateAccess({
+        headers: as(creator),
+        params: { workflowId: created.id },
+        body: { visibility: "organization", organizationRole: "editor" },
+      }),
+      [200],
+    );
 
     const initial = await accept(
       detail().get({
@@ -697,7 +695,7 @@ describe("workflows", () => {
       [200],
     );
     const deleted = await detail().delete({
-      headers: as(updater),
+      headers: as(creator),
       params: { workflowId: created.id },
       body: undefined,
     });

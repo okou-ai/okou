@@ -115,6 +115,7 @@ internal data class ConversationLinkActions(
     val restoreKey: String?,
     val restored: () -> Unit,
     val canOpenTrigger: (ConversationLink) -> Boolean = { true },
+    val isNativeMail: (ConversationLink) -> Boolean = { false },
 )
 
 private val whatsappMessage = Regex("https://wa\\.me/[0-9]+")
@@ -197,7 +198,9 @@ internal fun ConversationLinkText(
                                 focusedStyle = SpanStyle(background = focusFill),
                             ),
                         ) {
-                            if (opensInApp) focus.saveFocusedChild()
+                            if (opensInApp || latestActions.value.isNativeMail(link)) {
+                                focus.saveFocusedChild()
+                            }
                             latestActions.value.open(link, key)
                         },
                     ) {

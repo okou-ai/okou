@@ -1,3 +1,8 @@
+import {
+  auditEventSql,
+  auditDetailsSql,
+  vncConnectionAuditSql,
+} from "./audit-event-sql";
 import type {
   CreateVncCredentialRequest,
   UpdateVncCredentialRequest,
@@ -163,6 +168,28 @@ function response(
   return { ...common, authMethod: row.authMethod };
 }
 
+function credentialHostLabels(
+  hosts: readonly { readonly id: string; readonly displayName: string }[],
+) {
+  return hosts.map(({ id, displayName }) => {
+    return { id, displayName };
+  });
+}
+function credentialAudit(
+  action: "credential.created" | "credential.updated" | "credential.deleted",
+) {
+  return auditEventSql({
+    orgId: vncCredentials.orgId,
+    userId: vncCredentials.userId,
+    type: "remote_device",
+    action,
+    connectionKind: "vnc",
+    details: auditDetailsSql({
+      credentialId: vncCredentials.id,
+      displayName: vncCredentials.name,
+    }),
+  }).as("audit_event_id");
+}
 export const listVncCredentials$ = command(
   async (
     { set },
@@ -382,7 +409,10 @@ export const createVncCredential$ = command(
       db
         .insert(vncCredentials)
         .values({ ...args.owner, ...prepared, id: args.id })
-        .returning(vncCredentialMetadata),
+        .returning({
+          ...vncCredentialMetadata,
+          auditEventId: credentialAudit("credential.created"),
+        }),
       signal,
     );
     if (!inserted.ok) {
@@ -545,7 +575,10 @@ export const updateVncCredential$ = command(
           ),
         )
         // Drizzle's CTE column proxy requires configurable selection fields.
-        .returning({ ...vncCredentialMetadata }),
+        .returning({
+          ...vncCredentialMetadata,
+          auditEventId: credentialAudit("credential.updated"),
+        }),
     );
     const rotatedHosts = db.$with("rotated_hosts").as(
       db
@@ -561,7 +594,10 @@ export const updateVncCredential$ = command(
             exists(db.select().from(updatedCredential)),
           ),
         )
-        .returning({ id: vncConnections.id }),
+        .returning({
+          id: vncConnections.id,
+          auditEventId: vncConnectionAuditSql("connection.updated"),
+        }),
     );
     const written = await settle(
       db
@@ -591,12 +627,7 @@ export const updateVncCredential$ = command(
     await set(notifyVncCredentialChange$, owner, args.credentialId, signal);
     return {
       ok: true,
-      value: response(
-        updated,
-        hosts.map(({ id, displayName }) => {
-          return { id, displayName };
-        }),
-      ),
+      value: response(updated, credentialHostLabels(hosts)),
     };
   },
 );
@@ -622,7 +653,10 @@ export const deleteVncCredential$ = command(
             eq(vncCredentials.revision, args.expectedRevision),
           ),
         )
-        .returning({ id: vncCredentials.id }),
+        .returning({
+          id: vncCredentials.id,
+          auditEventId: credentialAudit("credential.deleted"),
+        }),
       signal,
     );
     if (!deleted.ok) {

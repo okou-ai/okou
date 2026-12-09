@@ -62,6 +62,7 @@ interface BatchProps {
 }
 
 interface PanelMember {
+  readonly mailDraftId: string;
   readonly status: MailDraftBatchMember["status"];
   readonly element: ReactElement;
 }
@@ -81,6 +82,7 @@ export function MailDraftBatchPanel({
   const members = (rows.state === "hasData" ? rows.data : knownMembers).map(
     (member): PanelMember => {
       return {
+        mailDraftId: member.mailDraftId,
         status: member.status,
         element: (
           <MailDraftBatchListRow
@@ -125,7 +127,6 @@ export function MailDraftBatchPanel({
         ) : null}
       </header>
       <MailDraftBatchFilters signals={signals} members={members} />
-      <MailDraftBatchSelection signals={signals} />
       <MailDraftBatchRows
         signals={signals}
         members={members}
@@ -191,12 +192,12 @@ function MailDraftBatchFilters({
           <Toggle
             key={value}
             value={value}
-            variant="quiet"
-            size="sm"
+            variant="filter"
+            className="h-8"
             aria-label={label}
           >
             {label}
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs tabular-nums">
               {value === "all"
                 ? signals.mailDraftIds.length
                 : members.filter((row) => {
@@ -210,18 +211,18 @@ function MailDraftBatchFilters({
   );
 }
 
-function MailDraftBatchSelection({ signals }: BatchProps) {
+function MailDraftBatchSelection({
+  signals,
+  members,
+}: BatchProps & { readonly members: readonly PanelMember[] }) {
   const { t } = useTranslation();
-  const rows = useLastLoadable(signals.filtered$);
-  const ready = useLastLoadable(signals.filteredDrafts$);
+  const eligible = useGet(signals.filteredDrafts$);
   const selected = useGet(signals.selected$);
   const expanded = useGet(signals.expanded$);
   const pending = useGet(signals.pending$);
   const selectAll = useSet(signals.selectAll$);
-  const expandAll = useSet(signals.expandAll$);
+  const expand = useSet(signals.expand$);
   const signal = useGet(pageSignal$);
-  const values = rows.state === "hasData" ? rows.data : [];
-  const eligible = ready.state === "hasData" ? ready.data : [];
   const allSelected =
     eligible.length > 0 &&
     eligible.every((row) => {
@@ -230,44 +231,29 @@ function MailDraftBatchSelection({ signals }: BatchProps) {
   const someSelected = eligible.some((row) => {
     return selected.has(row.mailDraftId);
   });
-  const allExpanded =
-    values.length > 0 &&
-    values.every((row) => {
-      return expanded.has(row.mailDraftId);
-    });
-  if (rows.state === "loading") {
-    // Hold the bar's height while the first rows load so nothing below shifts.
-    return (
-      <div
-        aria-hidden="true"
-        className="flex h-[42px] shrink-0 items-center gap-2 border-y border-border/60 px-4"
-      >
-        <Skeleton className="size-4 rounded-md" />
-        <Skeleton className="h-3 w-32 rounded" />
-      </div>
-    );
-  }
-  if (values.length === 0) {
-    return null;
-  }
+  const allExpanded = members.every((member) => {
+    return expanded.has(member.mailDraftId);
+  });
   const selectAllLabel = t(($) => {
     return $.chat.mail.batch.selectReady;
   });
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 border-y border-border/60 px-4 py-1">
-      {eligible.length > 0 ? (
+    <>
+      {members.some((member) => {
+        return member.status === "draft";
+      }) ? (
         <>
           <Checkbox
             checked={allSelected}
             indeterminate={someSelected && !allSelected}
-            disabled={pending !== null}
+            disabled={eligible.length === 0 || pending !== null}
             className={BATCH_CHECKBOX_CLASS_NAME}
             aria-label={selectAllLabel}
             onCheckedChange={(checked) => {
               detach(selectAll(checked, signal), Reason.DomCallback);
             }}
           />
-          <span className="text-xs text-muted-foreground">
+          <span className="truncate text-xs text-muted-foreground">
             {selectAllLabel}
           </span>
         </>
@@ -276,9 +262,14 @@ function MailDraftBatchSelection({ signals }: BatchProps) {
         type="button"
         variant="quiet"
         size="sm"
-        className="ml-auto"
+        className="ml-auto shrink-0"
         onClick={() => {
-          detach(expandAll(!allExpanded, signal), Reason.DomCallback);
+          expand(
+            members.map((member) => {
+              return member.mailDraftId;
+            }),
+            !allExpanded,
+          );
         }}
       >
         {allExpanded
@@ -289,7 +280,7 @@ function MailDraftBatchSelection({ signals }: BatchProps) {
               return $.chat.mail.batch.expandAll;
             })}
       </Button>
-    </div>
+    </>
   );
 }
 
@@ -306,8 +297,9 @@ function MailDraftBatchRows({
   const limit = useGet(signals.visibleLimit$);
   const scrollEndRef = useSet(signals.scrollEndRef$);
   const rowsRef = useSet(signals.rowsRefs[filter]);
-  const matching =
-    filter === "all"
+  const matching = failed
+    ? []
+    : filter === "all"
       ? members
       : members.filter((member) => {
           return member.status === filter;
@@ -319,40 +311,40 @@ function MailDraftBatchRows({
       return member.status === "sent" || member.status === "deleted";
     });
   return (
-    <div
-      ref={rowsRef}
-      data-testid="mail-draft-batch-scroll"
-      className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4"
-    >
-      {failed ? (
-        <p className="py-4 text-sm text-muted-foreground">
-          {t(($) => {
-            return $.chat.mail.manager.loadError;
-          })}
-        </p>
-      ) : visible.length === 0 ? (
-        <p className="py-4 text-sm text-muted-foreground">
-          {t(($) => {
-            return noDraftsLeft
-              ? $.chat.mail.batch.noDrafts
-              : $.chat.mail.manager.noMatches;
-          })}
-        </p>
-      ) : (
-        <div className="motion-safe:animate-mail-batch-content-in">
-          {visible.map((member) => {
-            return member.element;
-          })}
-        </div>
-      )}
-      {visible.length < matching.length ? (
-        <div
-          key={`${filter}-${String(limit)}`}
-          ref={scrollEndRef}
-          aria-hidden="true"
-        />
-      ) : null}
-    </div>
+    <>
+      <div className="flex shrink-0 items-center gap-2 border-y border-border/60 px-4 py-1">
+        {matching.length > 0 ? (
+          <MailDraftBatchSelection signals={signals} members={matching} />
+        ) : (
+          <p className="flex min-h-8 items-center text-sm text-muted-foreground">
+            {t(($) => {
+              if (failed) {
+                return $.chat.mail.manager.loadError;
+              }
+              return noDraftsLeft
+                ? $.chat.mail.batch.noDrafts
+                : $.chat.mail.manager.noMatches;
+            })}
+          </p>
+        )}
+      </div>
+      <div
+        ref={rowsRef}
+        data-testid="mail-draft-batch-scroll"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 [scrollbar-gutter:stable]"
+      >
+        {visible.map((member) => {
+          return member.element;
+        })}
+        {visible.length < matching.length ? (
+          <div
+            key={`${filter}-${String(limit)}`}
+            ref={scrollEndRef}
+            aria-hidden="true"
+          />
+        ) : null}
+      </div>
+    </>
   );
 }
 
@@ -590,20 +582,23 @@ function MailDraftBatchEmailHeader({
   const pending = useGet(signals.pending$);
   const select = useSet(signals.select$);
   const { ready, sent, discarded } = state;
+  const checked = ready && selected.has(row.mailDraftId);
   const { summary, subject, recipients, showSubject, accessibleTitle } =
     useBatchRowIdentity(row, state, signals.title);
   return (
     <div
       className={cn(
         "-mx-2 flex items-center gap-2 rounded-lg px-2 transition-colors",
-        !discarded && "hover:bg-state-hover",
+        checked
+          ? "bg-state-selected hover:bg-state-selected-hover"
+          : !discarded && "hover:bg-state-hover",
       )}
     >
       {sent || discarded ? (
         <span className="size-4 shrink-0" aria-hidden="true" />
       ) : (
         <Checkbox
-          checked={ready && selected.has(row.mailDraftId)}
+          checked={checked}
           disabled={!ready || pending !== null}
           className={BATCH_CHECKBOX_CLASS_NAME}
           aria-description={recipients || summary.text}
@@ -839,7 +834,7 @@ function MailDraftBatchEmail({ row, signals }: BatchEmailProps) {
     <Collapsible.Root
       open={open}
       onOpenChange={(open) => {
-        expand(row.mailDraftId, open);
+        expand([row.mailDraftId], open);
       }}
       data-testid="mail-draft-batch-row"
       data-mail-draft-id={row.mailDraftId}

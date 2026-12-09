@@ -27,7 +27,14 @@
     <plurals name="conversation_reply_steps">
         <item quantity="other">%d 个步骤</item>
     </plurals>
-    <string name="conversation_reply_actions">回复操作</string>
+    <string name="conversation_share_reply">分享回复</string>
+    <string name="conversation_credit_usage">积分用量</string>
+    <string name="conversation_total_credits">总积分</string>
+    <string name="conversation_usage_avatar">数字人</string>
+    <string name="conversation_usage_data_search">数据搜索</string>
+    <string name="conversation_usage_image_recognition">图像识别</string>
+    <string name="conversation_usage_translation">翻译</string>
+    <string name="conversation_usage_unspecified">用量</string>
     <string name="conversation_copy_reply">复制回复</string>
     <string name="conversation_reply_copied">已复制回复</string>
     <string name="conversation_queue">队列</string>

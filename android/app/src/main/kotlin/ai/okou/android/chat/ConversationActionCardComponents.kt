@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.rememberPreparationSkeleton
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
@@ -17,7 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
@@ -43,7 +46,11 @@ internal fun ConversationActionButtons(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun ConversationActionSkeleton(readScope: Any, testTag: String) {
+internal fun ConversationActionSkeleton(
+    readScope: Any?,
+    testTag: String,
+    @StringRes loadingLabel: Int = R.string.chat_remote_checking,
+) {
     val lineHeight =
         with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
     val visible = rememberPreparationSkeleton(preparing = true, preparationScope = readScope)
@@ -52,11 +59,14 @@ internal fun ConversationActionSkeleton(readScope: Any, testTag: String) {
         contentAlignment = Alignment.CenterStart,
     ) {
         if (visible) {
-            val label = stringResource(R.string.chat_remote_checking)
+            val label = stringResource(loadingLabel)
             ChatSkeletonBlock(
                 Modifier.fillMaxWidth(0.48f)
                     .height(14.dp)
-                    .semantics { contentDescription = label }
+                    .semantics {
+                        contentDescription = label
+                        liveRegion = LiveRegionMode.Polite
+                    }
                     .testTag(testTag),
             )
         }

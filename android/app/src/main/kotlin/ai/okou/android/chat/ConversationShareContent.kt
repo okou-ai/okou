@@ -161,7 +161,6 @@ internal fun ConversationShareActions(
     val state = visit.state.collectAsStateWithLifecycle().value
     val inputMode = LocalInputModeManager.current
     val previewFocus = remember { FocusRequester() }
-    val panelFocus = remember { FocusRequester() }
     var previewFocused by remember { mutableStateOf(false) }
     var restorePreviewFocus by remember { mutableStateOf(false) }
     LaunchedEffect(state.panel) {
@@ -221,10 +220,27 @@ internal fun ConversationShareActions(
             }
         }
     }
+    ConversationShareSheet(visit, workspaceName, onDone)
+}
+
+@Composable
+internal fun ConversationShareSheet(
+    visit: ConversationShareVisit,
+    workspaceName: String?,
+    onDone: () -> Unit,
+) {
+    val state = visit.state.collectAsStateWithLifecycle().value
     val panel = state.panel ?: return
+    val inputMode = LocalInputModeManager.current
+    val panelFocus = remember { FocusRequester() }
     val busy = state.progress != null
     val close =
-        if (panel == ConversationSharePanel.Link || state.outcomeUnconfirmed) onDone
+        if (
+            panel == ConversationSharePanel.Link ||
+                state.outcomeUnconfirmed ||
+                panel == ConversationSharePanel.Review && visit.replyId != null
+        )
+            onDone
         else visit::backFromPanel
     var linkNotice by remember(panel, state.link?.id) { mutableStateOf<Int?>(null) }
     val actionLabels =
@@ -242,11 +258,15 @@ internal fun ConversationShareActions(
     val statusLabels =
         when (panel) {
             ConversationSharePanel.Review ->
-                listOf(
-                    R.string.conversation_share_too_large,
-                    R.string.conversation_share_failed,
-                    R.string.conversation_share_unconfirmed,
-                )
+                buildList {
+                    add(R.string.conversation_share_too_large)
+                    add(R.string.conversation_share_failed)
+                    add(R.string.conversation_share_unconfirmed)
+                    if (visit.replyId != null) {
+                        add(R.string.conversation_share_selection_changed)
+                        add(R.string.artifact_link_unavailable)
+                    }
+                }
             ConversationSharePanel.Link ->
                 listOf(
                     R.string.artifact_link_copied,

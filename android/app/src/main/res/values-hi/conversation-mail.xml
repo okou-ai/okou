@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mail_review_draft">ईमेल का ड्राफ़्ट</string>
+    <string name="mail_review_batch">ईमेल का बैच</string>
+    <string name="mail_review_no_subject">(कोई विषय नहीं)</string>
+    <string name="mail_review_loading">ईमेल का ड्राफ़्ट लोड हो रहा है…</string>
+    <string name="mail_review_draft_status">ड्राफ़्ट</string>
+    <string name="mail_review_sending">भेजा जा रहा है…</string>
+    <string name="mail_review_sent">भेजा गया</string>
+    <string name="mail_review_deleted">मिटाया गया</string>
+    <string name="mail_review_unavailable">ईमेल का ड्राफ़्ट उपलब्ध नहीं है</string>
+    <string name="mail_review_read_failed">यह ड्राफ़्ट लोड नहीं हो सका।</string>
+    <string name="mail_review_rate_limited">आपका ईमेल सेवा प्रदाता अनुरोधों की संख्या सीमित कर रहा है। बाद में फिर से कोशिश करें।</string>
+    <string name="mail_review_write_rejected">कार्रवाई पूरी नहीं हो सकी। ड्राफ़्ट देखें और फिर कोशिश करें।</string>
+    <string name="mail_review_changed">यह ड्राफ़्ट बदल गया है। आगे बढ़ने से पहले नया वर्शन देखें।</string>
+    <string name="mail_review_send_unconfirmed">ईमेल भेजे जाने की पुष्टि नहीं हो सकी। आगे बढ़ने से पहले स्थिति जाँचें।</string>
+    <string name="mail_review_delete_unconfirmed">ड्राफ़्ट मिटाने की पुष्टि नहीं हो सकी। उसकी स्थिति जाँचें।</string>
+    <string name="mail_review_reconnect_required">फिर से कनेक्ट करना ज़रूरी है</string>
+    <string name="mail_review_reconnect">फिर से कनेक्ट करें</string>
+    <string name="mail_review_no_recipients">कोई पाने वाला नहीं</string>
+    <string name="mail_review_to_summary">%1$s को</string>
+    <string name="mail_review_to_more">%1$s और %2$d अन्य को</string>
+    <string name="mail_review_from">भेजने वाला</string>
+    <string name="mail_review_to">पाने वाला</string>
+    <string name="mail_review_cc">Cc</string>
+    <string name="mail_review_bcc">Bcc</string>
+    <string name="mail_review_subject">विषय</string>
+    <plurals name="mail_review_progress">
+        <item quantity="one">%2$d में से %1$d भेजा गया</item>
+        <item quantity="other">%2$d में से %1$d भेजे गए</item>
+    </plurals>
+    <string name="mail_review_check_status">स्थिति जाँचें</string>
+    <string name="mail_review_delete">मिटाएँ</string>
+    <string name="mail_review_delete_title">ईमेल का ड्राफ़्ट मिटाएँ?</string>
+    <string name="mail_review_delete_description">इससे आपके ईमेल खाते से ड्राफ़्ट हट जाएगा।</string>
+    <string name="mail_review_detail_unavailable">ड्राफ़्ट की जानकारी उपलब्ध नहीं है।</string>
+    <string name="mail_review_inline_image">ईमेल की इमेज</string>
+    <plurals name="mail_review_email_count">
+        <item quantity="one">%d ईमेल</item>
+        <item quantity="other">%d ईमेल</item>
+    </plurals>
+</resources>

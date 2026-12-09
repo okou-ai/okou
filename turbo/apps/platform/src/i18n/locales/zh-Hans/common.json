@@ -7875,6 +7875,16 @@
       "noWorkflows": "还没有工作流。在对话中创建一个即可继续。"
     },
     "detail": {
+      "access": {
+        "editorHelp": "成员可以修改内容和文件",
+        "help": "选择谁可以使用和编辑此工作流。",
+        "label": "访问权限",
+        "onlyMeHelp": "仅你可以访问",
+        "ownerHelp": "只有你可以更改访问权限或删除此工作流。",
+        "sharedHelp": "只有所有者可以更改访问权限或删除此工作流。",
+        "viewerHelp": "成员可以使用和复制",
+        "workspaceRole": "工作区 · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}}及其绑定的所有自动化都会被删除。",
         "dangerDescription": "删除这个工作流及其自动化。此操作无法撤销。",

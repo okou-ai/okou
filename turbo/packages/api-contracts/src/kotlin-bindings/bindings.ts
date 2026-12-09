@@ -1,5 +1,8 @@
 import { string, type ZodType } from "zod";
-import type { NoBodyMarker } from "../contracts/trpc-contract";
+import type {
+  NoBodyMarker,
+  ResponseWithBody,
+} from "../contracts/trpc-contract";
 import { orgContract } from "../contracts/org-routes";
 import { userPreferencesContract } from "../contracts/user-preferences";
 import { emailSubscriptionContract } from "../contracts/email-subscription";
@@ -15,6 +18,8 @@ import {
   chatSearchContract,
   chatThreadSnapshotArchiveSchema,
   chatThreadEventsContract,
+  chatThreadUsageContract,
+  chatEventUsagePayloadSchema,
   chatThreadByIdContract,
   chatThreadMetadataContract,
   chatThreadMarkAllReadContract,
@@ -90,6 +95,11 @@ import { connectorPermissionsContract } from "../contracts/connector-permissions
 import { browserAuthorizationRequestsContract } from "../contracts/browser";
 import { walletUserContract } from "../contracts/wallet";
 import {
+  mailContract,
+  mailDraftSchema,
+  mailProviderSchema,
+} from "../contracts/mail";
+import {
   builtinConnectorAutomaticContract,
   builtinConnectorExternalCodeSessionContract,
   builtinConnectorManualGrantContract,
@@ -110,7 +120,9 @@ export interface KotlinRouteBinding {
     readonly body?: ZodType | NoBodyMarker;
     readonly query?: ZodType;
     readonly pathParams?: ZodType;
-    readonly responses: Readonly<Record<number, ZodType | NoBodyMarker>>;
+    readonly responses: Readonly<
+      Record<number, ZodType | NoBodyMarker | ResponseWithBody>
+    >;
   };
 }
 
@@ -173,6 +185,12 @@ const historyReadBindings = [
     name: "historyRows",
     response: "HistoryRows",
     route: chatThreadEventsContract.rows,
+  },
+  {
+    name: "chatThreadUsage",
+    request: "ChatThreadUsageRequest",
+    response: "ChatThreadUsage",
+    route: chatThreadUsageContract.read,
   },
   {
     name: "threadDetail",
@@ -331,6 +349,31 @@ const connectorBindings = [
 
 /** Only routes used by the installed native client, not every Web contract. */
 export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
+  {
+    name: "mailDraft",
+    response: "MailDraftResponse",
+    route: mailContract.getDraft,
+  },
+  {
+    name: "mailDraftBatch",
+    response: "MailDraftBatch",
+    route: mailContract.getBatch,
+  },
+  {
+    name: "sendMailDraft",
+    response: "MailDraftResponse",
+    route: mailContract.sendDraft,
+  },
+  {
+    name: "deleteMailDraft",
+    response: "Unit",
+    route: mailContract.deleteDraft,
+  },
+  {
+    name: "mailDraftPart",
+    response: "ResponseBody",
+    route: mailContract.getAttachment,
+  },
   {
     name: "browserAuthorizationRequest",
     response: "BrowserAuthorizationRequest",
@@ -969,6 +1012,40 @@ const connectorTypeBindings: KotlinTypeBinding[] = connectorBindings.flatMap(
 
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
+    name: "MailDraftBatch",
+    schema: mailContract.getBatch.responses[200],
+    direction: "output",
+  },
+  {
+    name: "MailDraftResponse",
+    schema: mailContract.getDraft.responses[200],
+    readSchema: mailContract.getDraft.responses[200]
+      .omit({ mailDraftUrl: true })
+      .extend({
+        mailDraft: mailDraftSchema.options[0]
+          .pick({
+            from: true,
+            fromName: true,
+            to: true,
+            cc: true,
+            bcc: true,
+            subject: true,
+            body: true,
+            bodyHtml: true,
+            inlineImages: true,
+            accessStatus: true,
+            reconnectConnectionId: true,
+            status: true,
+            detailAvailable: true,
+            attachments: true,
+            gmailMessageId: true,
+          })
+          .partial({ gmailMessageId: true })
+          .extend({ provider: mailProviderSchema }),
+      }),
+    direction: "output",
+  },
+  {
     name: "BrowserAuthorizationRequest",
     schema: browserAuthorizationRequestsContract.get.responses[200],
     direction: "output",
@@ -1537,6 +1614,17 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "HistoryCatchUpRequest",
     schema: chatThreadEventsContract.catchUp.body,
     direction: "input",
+  },
+  {
+    name: "ChatThreadUsageRequest",
+    schema: chatThreadUsageContract.read.body,
+    direction: "input",
+  },
+  {
+    name: "SettledRunUsage",
+    schema: chatEventUsagePayloadSchema,
+    direction: "output",
+    reusableOutput: true,
   },
   {
     name: "MarkAllReadRequest",

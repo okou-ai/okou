@@ -414,6 +414,7 @@ class ChatListModel(
     initiallyInForeground: Boolean = true,
     private val onNotificationsMayBeRead: ((Long) -> Unit)? = null,
     private val shareService: ConversationShareService? = null,
+    runUsageService: ConversationRunUsageService? = null,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ChatListUiState(filter = initialFilter))
     val uiState = mutable.asStateFlow()
@@ -429,6 +430,8 @@ class ChatListModel(
     internal val walletInvalidations = walletChanges.asSharedFlow()
     private val connectorAccessChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val connectorAccessInvalidations = connectorAccessChanges.asSharedFlow()
+    private val mailChanges = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+    internal val mailDraftInvalidations = mailChanges.asSharedFlow()
     private val modelChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     internal val modelInvalidations = modelChanges.asSharedFlow()
     private val readMutations =
@@ -465,9 +468,13 @@ class ChatListModel(
             canConfirmCachedRead = { id, confirmation ->
                 mutable.value.canConfirmCachedRead(id, confirmation.readBoundary)
             },
+            runUsageService = runUsageService,
+            usageAuthorized = remoteAccessVerified,
         )
     private val mutableShareVisit = MutableStateFlow<ConversationShareVisit?>(null)
     internal val shareVisit = mutableShareVisit.asStateFlow()
+    internal val conversationSharingAvailable: Boolean
+        get() = shareService != null && current() && remoteAccessVerified()
 
     private fun shareHistory(threadId: String): HistoryTranscript? =
         history.uiState.value
@@ -477,15 +484,14 @@ class ChatListModel(
             ?.transcript
 
     internal fun canShareConversation(threadId: String): Boolean {
-        if (shareService == null || !current() || !remoteAccessVerified()) return false
+        if (!conversationSharingAvailable) return false
         val transcript = shareHistory(threadId) ?: return false
         return transcript.messages.asReversed().any { it.eligibleForConversationShare(transcript) }
     }
 
-    internal fun shareConversation(threadId: String) {
-        val service = shareService ?: return
-        if (!canShareConversation(threadId)) return
-        mutableShareVisit.value?.close()
+    internal fun shareConversation(threadId: String, replyId: String? = null): Boolean {
+        val service = shareService ?: return false
+        if (mutableShareVisit.value != null || !canShareConversation(threadId)) return false
         val visit =
             ConversationShareVisit(
                 threadId,
@@ -499,9 +505,11 @@ class ChatListModel(
                         artifactChanges.emit(ChatChanges(artifactThreads = setOf(threadId)))
                     }
                 },
+                replyId = replyId,
             )
         mutableShareVisit.value = visit
         visit.prepare()
+        return true
     }
 
     internal fun closeConversationShare(visit: ConversationShareVisit) {
@@ -682,6 +690,15 @@ class ChatListModel(
                 if (changes.resync || changes.connectorAccountAccess)
                     connectorAccessChanges.tryEmit(Unit)
                 if (changes.resync || changes.runModels) modelChanges.tryEmit(Unit)
+                if (
+                    changes.resync ||
+                        changes.mailDraftIds.isNotEmpty() ||
+                        changes.mailConnectorSlugs.isNotEmpty()
+                ) {
+                    if (!mailChanges.tryEmit(changes)) {
+                        viewModelScope.launch { mailChanges.emit(changes) }
+                    }
+                }
                 if (changes.resync || changes.list) {
                     refreshList()
                     projectOwner.invalidate()

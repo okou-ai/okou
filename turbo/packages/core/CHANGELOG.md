@@ -1,5 +1,39 @@
 # Changelog
 
+## [8.931.0](https://github.com/okou-ai/okou/compare/core-v8.930.0...core-v8.931.0) (2026-12-09)
+
+
+### Features
+
+* authorize organization-admin mcp member operations ([#55319](https://github.com/okou-ai/okou/issues/55319)) ([f9c955c](https://github.com/okou-ai/okou/commit/f9c955cb7ae813a84c9666afff3f724225383d07))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.6.0
+
+## [8.930.0](https://github.com/okou-ai/okou/compare/core-v8.929.2...core-v8.930.0) (2026-12-09)
+
+
+### Features
+
+* add owner-managed workflow access ([#55283](https://github.com/okou-ai/okou/issues/55283)) ([2560d54](https://github.com/okou-ai/okou/commit/2560d54fd4cb9a13aa134bdcedca6c4dd781fd35))
+* **api:** add unified connector and remote device audit history ([#55299](https://github.com/okou-ai/okou/issues/55299)) ([2768b2d](https://github.com/okou-ai/okou/commit/2768b2dd6d154f94d29e76af6a95d9d2fa81e149))
+
+
+### Bug Fixes
+
+* **app:** remove the built-in report slash shortcut ([#55303](https://github.com/okou-ai/okou/issues/55303)) ([215e24d](https://github.com/okou-ai/okou/commit/215e24d814b79b4b775551101550e5a5237ba4d1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.5.0
+
 ## [8.929.2](https://github.com/okou-ai/okou/compare/core-v8.929.1...core-v8.929.2) (2026-12-09)
 
 

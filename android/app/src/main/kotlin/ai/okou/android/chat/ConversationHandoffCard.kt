@@ -75,9 +75,11 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
                 stringResource(R.string.handoff_plan_current, it.replaceFirstChar(Char::titlecase)),
             )
         }
-        notice?.let {
+        if (entry.busy && entry.result == null) {
+            ConversationActionSkeleton(request, "conversation_handoff_skeleton")
+        } else if (notice != null) {
             RecoveryNote(
-                stringResource(it),
+                stringResource(notice),
                 error =
                     entry.failed ||
                         canOpenProviderWithoutStatus ||
@@ -89,12 +91,12 @@ internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Mod
         val buttonLabel =
             when {
                 status == HandoffStatus.Authorized -> R.string.recovery_continue
-                canOpenProviderWithoutStatus -> R.string.artifact_open_website
+                canOpenProviderWithoutStatus -> R.string.handoff_wallet_open_link
                 status != HandoffStatus.Open && status != HandoffStatus.Pending -> null
                 request is ConversationHandoff.Plan -> R.string.handoff_plan_compare
                 request is ConversationHandoff.Consent -> R.string.handoff_wallet_authorize
                 request is ConversationHandoff.Spend -> R.string.handoff_wallet_review
-                else -> R.string.artifact_open_website
+                else -> R.string.handoff_wallet_open_link
             }
         if (buttonLabel != null) {
             ConversationActionButtons {

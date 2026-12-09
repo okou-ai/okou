@@ -7906,6 +7906,16 @@
       "noWorkflows": "No workflows yet. Create one in chat to continue."
     },
     "detail": {
+      "access": {
+        "editorHelp": "Members can update content and files",
+        "help": "Choose who can use and edit this workflow.",
+        "label": "Access",
+        "onlyMeHelp": "Only you can access",
+        "ownerHelp": "Only you can change access or delete this workflow.",
+        "sharedHelp": "Only the owner can change access or delete this workflow.",
+        "viewerHelp": "Members can use and copy",
+        "workspaceRole": "Workspace · {{role}}"
+      },
       "delete": {
         "confirm": "{{title}} and all bound automations will be deleted.",
         "dangerDescription": "Delete this workflow and its automations. This action cannot be undone.",

@@ -7,11 +7,12 @@
     <string name="handoff_wallet_connect_title">Link वॉलेट अधिकृत करें</string>
     <string name="handoff_wallet_spend_title">खरीद की समीक्षा करें</string>
     <string name="handoff_wallet_hosted_title">Link में जारी रखें</string>
+    <string name="handoff_wallet_open_link">Link खोलें</string>
     <string name="handoff_wallet_check_failed">प्राधिकरण की जाँच नहीं हो सकी।</string>
     <string name="handoff_wallet_spend_pending">खरीदारी की मंज़ूरी की प्रतीक्षा है</string>
     <string name="handoff_wallet_connect_pending">प्राधिकरण की प्रतीक्षा है</string>
     <string name="handoff_wallet_authorized">अधिकृत</string>
-    <string name="handoff_wallet_approved">मंज़ूर. आगे बढ़ने की प्रतीक्षा है</string>
+    <string name="handoff_wallet_approved">मंज़ूरी मिल गई है। आगे बढ़ने की प्रतीक्षा है।</string>
     <string name="handoff_wallet_spend_continued">खरीद अनुरोध आगे बढ़ाया गया</string>
     <string name="handoff_wallet_expired">प्राधिकरण की समय-सीमा समाप्त</string>
     <string name="handoff_wallet_failed">प्राधिकरण अधूरा है</string>

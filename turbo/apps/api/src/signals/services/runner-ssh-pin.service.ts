@@ -1,3 +1,4 @@
+import { remoteConnectionAuditSql } from "./audit-event-sql";
 import type {
   RunnerSshPinRequest,
   RunnerSshPinResponse,
@@ -49,6 +50,11 @@ export const commitRunnerSshPinAttempt$ = command(
           ),
         )
         .returning({
+          auditEventId: remoteConnectionAuditSql(
+            sshConnections,
+            "ssh",
+            "connection.updated",
+          ).as("audit_event_id"),
           id: sshConnections.id,
           generation: sshConnections.generation,
         }),

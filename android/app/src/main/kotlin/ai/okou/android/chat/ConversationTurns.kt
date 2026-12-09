@@ -48,6 +48,12 @@ internal data class ConversationTurns(
     val completion: ConversationCompletion?,
 )
 
+internal data class ConversationReplyTarget(
+    val message: HistoryMessage,
+    val promptId: String?,
+    val phase: ReplyPhase,
+)
+
 internal data class ConversationContent(
     val messages: List<ConversationMessage>,
     val queue: List<ConversationMessage>,
@@ -241,6 +247,17 @@ internal fun conversationTurns(
                         ),
                     )
                 }
+            }
+            val last = getOrNull(firstRowOfTurn)
+            if (last != null && (last.message.hasReplyBody() || last.message.isTurnFeedback())) {
+                this[firstRowOfTurn] =
+                    last.copy(
+                        turnEnd = true,
+                        replyTarget =
+                            latestReply?.let {
+                                ConversationReplyTarget(it, input?.id, phase)
+                            },
+                    )
             }
             if (latestTurn && (input != null || terminal != null || latestReply != null)) {
                 if (terminal?.status == "run.completed") {

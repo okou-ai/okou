@@ -12,6 +12,7 @@
     "tsBuildInfoFile": "./.typecheck/foundation.tsbuildinfo"
   },
   "include": [
+    "src/signals/services/audit-event-sql.ts",
     "src/lib/browser-constants.ts",
     "src/lib/desktop-compatibility.json",
     "src/lib/desktop-compatibility.ts",

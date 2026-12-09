@@ -13,5 +13,5 @@ python3 scripts/check-saved-state.test.py
 python3 scripts/check-jvm-test-counts.test.py
 python3 scripts/check-saved-state.py
 python3 ../.github/scripts/checks/android_launcher.py ..
-./gradlew spotlessCheck :app:testDebugUnitTest \
+./gradlew spotlessCheck :buildSrc:test :app:testDebugUnitTest \
   :app:lintDebug :app:assembleDebug --no-daemon "$@"
