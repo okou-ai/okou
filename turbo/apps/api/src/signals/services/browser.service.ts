@@ -6,7 +6,10 @@ import type {
   BrowserViewerConnection,
   BrowserViewerAcquisition,
 } from "@okouai/api-contracts/contracts/browser";
-import type { RunnerBrowserIdentity } from "@okouai/api-contracts/contracts/runner-browser";
+import {
+  RUNNER_BROWSER_CDP_URL_MAX_LENGTH,
+  type RunnerBrowserIdentity,
+} from "@okouai/api-contracts/contracts/runner-browser";
 import {
   BROWSER_MAX_SCREEN_HEIGHT,
   BROWSER_MIN_SCREEN_HEIGHT,
@@ -815,6 +818,17 @@ const connectBrowser$ = command(
     }
     if (!session.cdpUrl) {
       return unavailable();
+    }
+    if (
+      Buffer.byteLength(session.cdpUrl, "utf8") >
+      RUNNER_BROWSER_CDP_URL_MAX_LENGTH
+    ) {
+      return {
+        kind: "error",
+        status: 502,
+        code: "BROWSER_USE_INVALID_RESPONSE",
+        message: "Managed browser provider returned an oversized CDP URL",
+      };
     }
     const connection = browserUseNativeConnection(session);
     const resolved = await set(

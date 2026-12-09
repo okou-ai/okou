@@ -1,20 +1,23 @@
 import { randomUUID } from "node:crypto";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import {
+  RUNNER_BROWSER_CDP_URL_MAX_LENGTH,
   runnerBrowserContract,
   type RunnerBrowserIdentity,
 } from "@okouai/api-contracts/contracts/runner-browser";
 import type { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import { OFFICIAL_RUNNER_TOKEN_PREFIX } from "@okouai/api-contracts/contracts/runner-primitives";
-import { HttpResponse } from "msw";
+import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import type { infer as zInfer } from "zod";
 
+import { TEST_BROWSER_EXTENSION } from "../../../__tests__/browser-extension";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { env } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
+import { server } from "../../../mocks/server";
 import { createDeferredPromise } from "../../utils";
 import { browserRoutes } from "../browser";
 import { runnerBrowserRoutes } from "../runner-browser";
@@ -23,6 +26,7 @@ import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import {
   createBrowserFixtures,
   MINUTE,
+  PROVIDER_URL,
   START,
 } from "./helpers/browser-fixture";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
@@ -300,6 +304,58 @@ describe("Official Runner Browser connections", () => {
         idleExpiresAt: opened.idleExpiresAt,
         updatedAt: opened.updatedAt,
       });
+    },
+  );
+
+  it(
+    "rejects an oversized provider CDP URL before admitting a Browser window",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      mockNow(START);
+      const { start, provider } = await fixtures.fixture();
+      const chat = await start();
+      const prefix = `${provider.cdpUrl}?token=`;
+      const oversizedCdpUrl = `${prefix}${"x".repeat(RUNNER_BROWSER_CDP_URL_MAX_LENGTH + 1 - prefix.length)}`;
+      server.use(
+        http.get(`${PROVIDER_URL}/browsers/:id`, ({ params }) => {
+          const id = String(params.id);
+          return HttpResponse.json({
+            id,
+            status: "active",
+            startedAt: new Date(START).toISOString(),
+            timeoutAt: new Date(START + 240 * MINUTE).toISOString(),
+            finishedAt: null,
+            liveUrl: "https://live.browser-use.com/owned-fixture",
+            cdpUrl: oversizedCdpUrl,
+            extensions: [
+              {
+                ...TEST_BROWSER_EXTENSION,
+                id: provider.sessionExtensionIds.get(id),
+              },
+            ],
+          });
+        }),
+      );
+
+      const response = await accept(
+        runner.use({
+          headers: runnerHeaders(),
+          params: { runId: chat.runId },
+          body: { runnerIdentity: chat.runnerIdentity },
+        }),
+        [502],
+      );
+      expect(response.body.error.code).toBe("BROWSER_USE_INVALID_RESPONSE");
+      expect(provider.native.connections).toBe(0);
+
+      const current = await accept(
+        browser.get({
+          headers: sessionHeaders,
+          params: { threadId: chat.threadId },
+        }),
+        [404],
+      );
+      expect(current.body.error.code).toBe("BROWSER_NOT_FOUND");
     },
   );
 });
