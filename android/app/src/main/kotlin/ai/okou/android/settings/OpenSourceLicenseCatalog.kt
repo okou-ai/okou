@@ -44,12 +44,31 @@ internal data class OpenSourceLicenseCatalog(
     val texts: Map<String, String>,
 )
 
+internal fun parseOpenSourceLicenseCatalog(raw: String): OpenSourceLicenseCatalog {
+    val catalog = Json.decodeFromString<OpenSourceLicenseCatalog>(raw)
+    require(
+        catalog.entries.isNotEmpty() &&
+            catalog.entries.distinctBy { it.id }.size == catalog.entries.size &&
+            catalog.entries.all { entry ->
+                entry.licenses.isNotEmpty() &&
+                    (entry.licenses + entry.notices).all(catalog.texts::containsKey)
+            },
+    ) {
+        "Invalid packaged license catalog"
+    }
+    return catalog
+}
+
 internal object PackagedOpenSourceLicenses {
     private val firstRead = Mutex()
 
     @Volatile
     var cached: OpenSourceLicenseCatalog? = null
         private set
+
+    internal fun setCachedForTest(catalog: OpenSourceLicenseCatalog?) {
+        cached = catalog
+    }
 
     suspend fun read(assets: AssetManager): Result<OpenSourceLicenseCatalog> =
         withContext(Dispatchers.IO) {
@@ -60,18 +79,8 @@ internal object PackagedOpenSourceLicenses {
                 try {
                     val catalog =
                         assets.open("open_source_licenses.json").bufferedReader().use {
-                            Json.decodeFromString<OpenSourceLicenseCatalog>(it.readText())
+                            parseOpenSourceLicenseCatalog(it.readText())
                         }
-                    require(
-                        catalog.entries.isNotEmpty() &&
-                            catalog.entries.distinctBy { it.id }.size == catalog.entries.size &&
-                            catalog.entries.all { entry ->
-                                entry.licenses.isNotEmpty() &&
-                                    (entry.licenses + entry.notices).all(catalog.texts::containsKey)
-                            },
-                    ) {
-                        "Invalid packaged license catalog"
-                    }
                     cached = catalog
                     Result.success(catalog)
                 } catch (error: IOException) {

@@ -43,6 +43,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,12 +63,18 @@ import org.robolectric.annotation.GraphicsMode
 class OpenSourceLicensesRootTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @Before
+    fun resetLicenseCache() {
+        PackagedOpenSourceLicenses.setCachedForTest(null)
+    }
+
     @After
     fun close() {
         val app = compose.activity.application as PendingWorkspaceApplication
         try {
             compose.activityRule.scenario.close()
         } finally {
+            PackagedOpenSourceLicenses.setCachedForTest(null)
             runBlocking { app.chatCache.close() }
         }
     }
@@ -102,6 +109,12 @@ class OpenSourceLicensesRootTest {
             val search = awaitSearch()
             search.performTextReplacement("no installed library matches this")
             compose.onNodeWithText("No matching licenses").assertIsDisplayed()
+            compose
+                .onNodeWithContentDescription(
+                    compose.activity.getString(R.string.chat_search_clear),
+                )
+                .performClick()
+            compose.onNodeWithText("No matching licenses").assertDoesNotExist()
             search.performTextReplacement("org.commonmark:commonmark")
             val library = compose.onNodeWithText("CommonMark")
             library.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
@@ -114,6 +127,21 @@ class OpenSourceLicensesRootTest {
                     .fetchSemanticsNodes()
                     .isNotEmpty(),
             )
+            val app = compose.activity.application as PendingWorkspaceApplication
+            val android = shadowOf(app)
+            android.checkActivities(true)
+            try {
+                compose
+                    .onNodeWithText(compose.activity.getString(R.string.settings_license_website))
+                    .performScrollTo()
+                    .performClick()
+                compose.waitUntilExactlyOneExists(
+                    hasText(compose.activity.getString(R.string.browser_unavailable)),
+                    10_000,
+                )
+            } finally {
+                android.checkActivities(false)
+            }
 
             compose.onNodeWithContentDescription("Back").performClick()
             search.assertTextContains("org.commonmark:commonmark")
@@ -170,6 +198,41 @@ class OpenSourceLicensesRootTest {
         compose.onNodeWithContentDescription("Back").performClick()
         awaitSearch().assertTextContains(coordinate)
         compose.onNodeWithText(library).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(application = FreshWorkspaceAccessApplication::class)
+    fun returnsToListWhenRecreatedDetailIdIsAbsentFromInstalledCatalog() {
+        val session = compose.runOnIdle {
+            val app = compose.activity.application as PendingWorkspaceApplication
+            app.authorizationResponse.complete(Unit)
+            app.organizationResponse.complete(Unit)
+            app.preferencesResponse.complete(Unit)
+            ViewModelProvider(compose.activity)[SessionModel::class.java]
+        }
+        compose.waitUntil(10_000) { session.uiState.value.stage == SessionStage.Ready }
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose
+            .onNodeWithText(compose.activity.getString(R.string.settings_open_source_licenses))
+            .performScrollTo()
+            .performClick()
+        val search = awaitSearch()
+        search.performTextReplacement("Unicode-3.0")
+        compose.onNodeWithText("Mermaid Native").performClick()
+        compose.onNodeWithText("Notices").performScrollTo().assertIsDisplayed()
+        assertTrue(
+            compose
+                .onAllNodesWithText("Copyright © 1991-2026 Unicode, Inc.", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
+        val installed = checkNotNull(PackagedOpenSourceLicenses.cached)
+        PackagedOpenSourceLicenses.setCachedForTest(
+            installed.copy(entries = installed.entries.filterNot { it.name == "Mermaid Native" }),
+        )
+        compose.activityRule.scenario.recreate()
+        awaitSearch().assertTextContains("Unicode-3.0")
+        compose.onNodeWithText("No matching licenses").assertIsDisplayed()
     }
 
     private fun assertTitleWraps(title: String) {
