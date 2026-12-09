@@ -84,7 +84,15 @@ class ScreenshotScenario {
         val scroll = By.pkg(app.packageName).scrollable(true)
         val workspaceHint = text("Members of Workspace A can open this link.")
         val publicHint = text("Anyone with this link can open it.")
-        fun chooseScope(hint: BySelector) = click(nav.reveal(scroll, hint), requireFullRow = true)
+        fun revealInPanel(selector: BySelector): UiObject2 {
+            val visible = nav.reveal(scroll, selector)
+            if (!largeText) return visible
+            val viewport = nav.await(scroll)
+            if (visible.visibleBounds.bottom < viewport.visibleBounds.bottom) return visible
+            viewport.scroll(Direction.DOWN, 0.35f)
+            return nav.await(selector)
+        }
+        fun chooseScope(hint: BySelector) = click(revealInPanel(hint), requireFullRow = true)
 
         ChatListApiFixture().use { fixture ->
             val artifacts = ArtifactApiFixture(fixture).apply { install() }
@@ -155,7 +163,7 @@ class ScreenshotScenario {
                         capture("conversation-preview")
 
                         chooseScope(workspaceHint)
-                        nav.reveal(scroll, publicHint)
+                        revealInPanel(publicHint)
                         if (largeText) {
                             capture("conversation-options")
                             nav.scrollToEnd(scroll)
@@ -171,6 +179,11 @@ class ScreenshotScenario {
                         check(sharing.visibilityReads.isEmpty())
                         capture("conversation-link")
 
+                        if (largeText) {
+                            nav.scrollToEnd(scroll)
+                            nav.await(text("Manage access"))
+                            capture("conversation-link-actions")
+                        }
                         tap(text("Manage access"))
                         nav.reveal(scroll, workspaceHint)
                         capture("conversation-access")
@@ -202,7 +215,7 @@ class ScreenshotScenario {
                         tap(desc("More actions"))
                         tap(text("Share link"))
                         nav.await(text("Current access · Workspace members · Workspace A"))
-                        nav.await(text(sharedAddress))
+                        revealInPanel(text(sharedAddress))
                         capture("artifact-link")
                         tap(desc("Back"))
 
