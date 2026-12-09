@@ -70,7 +70,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.ComposerReport]: {
     maintainer: "bingjie@okou.ai",
-    description: "Show the Report tab and slash command in the web composer.",
+    description: "Show the Report tab in the web composer.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
