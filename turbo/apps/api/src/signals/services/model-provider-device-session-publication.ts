@@ -1,15 +1,12 @@
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { sql, type SQL } from "drizzle-orm";
 
-/** Consent or grant identity supplied by its credential-owning command. */
+/** Consent identity supplied by its credential-owning command. */
 export interface DeviceAuthSessionPublication {
   readonly id: string;
   readonly userId: string;
   readonly source:
-    | "claude-code-device-auth"
-    | "codex-device-auth"
-    | "antigravity-device-auth"
-    | "atom-subscription-grant";
+    "claude-code-device-auth" | "codex-device-auth" | "antigravity-device-auth";
 }
 
 /** Pure SQL; the credential-owning command executes this before committing. */
