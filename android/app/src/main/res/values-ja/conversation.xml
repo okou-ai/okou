@@ -27,7 +27,14 @@
     <plurals name="conversation_reply_steps">
         <item quantity="other">%dステップ</item>
     </plurals>
-    <string name="conversation_reply_actions">返信の操作</string>
+    <string name="conversation_share_reply">返信を共有</string>
+    <string name="conversation_credit_usage">クレジット使用量</string>
+    <string name="conversation_total_credits">合計クレジット</string>
+    <string name="conversation_usage_avatar">アバター</string>
+    <string name="conversation_usage_data_search">データ検索</string>
+    <string name="conversation_usage_image_recognition">画像認識</string>
+    <string name="conversation_usage_translation">翻訳</string>
+    <string name="conversation_usage_unspecified">使用量</string>
     <string name="conversation_copy_reply">返信をコピー</string>
     <string name="conversation_reply_copied">返信をコピーしました</string>
     <string name="conversation_queue">キュー</string>

@@ -14424,6 +14424,33 @@ object HistoryCatchUpRequestItemSerializer : KSerializer<HistoryCatchUpRequestIt
 
 typealias HistoryCatchUpRequest = List<HistoryCatchUpRequestItem>
 
+@Serializable
+data class ChatThreadUsageRequest(
+    val `runIds`: List<String>,
+)
+
+@Serializable
+data class SettledRunUsageBreakdownItemProvidersItem(
+    val `provider`: String,
+    val `displayName`: String? = null,
+    val `credits`: Long,
+)
+
+@Serializable
+data class SettledRunUsageBreakdownItem(
+    val `kind`: String,
+    val `credits`: Long,
+    val `providers`: List<SettledRunUsageBreakdownItemProvidersItem>,
+)
+
+@Serializable
+data class SettledRunUsage(
+    val `version`: CanonicalInteger1,
+    val `totalCredits`: Long,
+    val `settledAt`: String,
+    val `breakdown`: List<SettledRunUsageBreakdownItem>,
+)
+
 @Serializable data object MarkAllReadRequest
 
 @Serializable
@@ -17692,6 +17719,17 @@ data class HistoryRows(
     val `rows`: List<Map<String, JsonElement>>,
     val `cursor`: HistoryRowsCursor,
     val `hasMore`: Boolean,
+)
+
+@Serializable
+data class ChatThreadUsageRunsItem(
+    val `runId`: String,
+    val `usage`: SettledRunUsage,
+)
+
+@Serializable
+data class ChatThreadUsage(
+    val `runs`: List<ChatThreadUsageRunsItem>,
 )
 
 @Serializable

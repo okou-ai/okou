@@ -28,7 +28,14 @@
         <item quantity="one">%d Schritt</item>
         <item quantity="other">%d Schritte</item>
     </plurals>
-    <string name="conversation_reply_actions">Antwortaktionen</string>
+    <string name="conversation_share_reply">Antwort teilen</string>
+    <string name="conversation_credit_usage">Credit-Nutzung</string>
+    <string name="conversation_total_credits">Credits insgesamt</string>
+    <string name="conversation_usage_avatar">Avatar</string>
+    <string name="conversation_usage_data_search">Datensuche</string>
+    <string name="conversation_usage_image_recognition">Bilderkennung</string>
+    <string name="conversation_usage_translation">Übersetzung</string>
+    <string name="conversation_usage_unspecified">Nutzung</string>
     <string name="conversation_copy_reply">Antwort kopieren</string>
     <string name="conversation_reply_copied">Antwort kopiert</string>
     <string name="conversation_queue">Warteschlange</string>
