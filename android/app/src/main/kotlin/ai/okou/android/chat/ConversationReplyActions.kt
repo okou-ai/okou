@@ -71,6 +71,9 @@ private val UsageSlotWidth = 72.dp
 private val ReplyActionTopGap = 4.dp
 private val ReplyActionWrappedRowGap = 4.dp
 
+// 6dp lower inset inside the 32dp Extra Small container plus ~2dp optical glyph margin.
+internal val ReplyActionEndInset = 8.dp
+
 private enum class ReplyPanel {
     Share,
     Usage,

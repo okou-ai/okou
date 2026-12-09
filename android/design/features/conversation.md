@@ -349,9 +349,9 @@ for queue and the [running pulse](inbox.md#running-pulse) at base phase
 for active work. Pause animation outside the foreground and viewport.
 
 At the end of a full transcript, keep 24dp from the last visible activity,
-stopped status, failure card border, or completion footer
-to the input frame. Measure from the bottom of the visible artwork, text,
-or outer border. The row can include some of that space below its visible
+stopped status, failure card border, reply action glyphs, or completion
+footer to the input frame. Measure from the bottom of the visible artwork,
+text, or outer border. The row can include some of that space below its visible
 content. Keep the whole inline Stop target in the row and continue to move
 the action to the toolbar when the inline target is clipped or covered.
 Reserve the final clearance with the transcript's stable end item and keep
@@ -611,8 +611,11 @@ container and Compose's `48dp` vertical touch-target expansion. Align the
 first visible glyph with the start of the reply text or card via a `6dp`
 start outset. Leave a `4dp` layout gap above the action row after text or
 stopped status (`8dp` after an outlined code, table, image, artifact, or
-failure frame) so icons stay clear of descenders, links, and borders. Wrap
-the actions with a `4dp` vertical row gap at constrained widths and font
+failure frame) so icons stay clear of descenders, links, and borders. Keep
+`24dp` visible clearance from the action glyphs to the completion mark or,
+when no completion footer follows, to the composer frame (`12dp` end spacer
+plus the composer's `4dp` top inset and the button's `8dp` lower glyph inset).
+Wrap the actions with a `4dp` vertical row gap at constrained widths and font
 sizes. Android
 selection owns text long press. Links, cards, tables and text selection have
 independent interaction bounds.

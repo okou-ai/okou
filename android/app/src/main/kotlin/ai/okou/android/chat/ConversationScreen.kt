@@ -620,6 +620,7 @@ internal fun ConversationRoute(
                 tail is ConversationMessage &&
                     tail.message.isTurnFeedback() &&
                     !tailHasReplyActions -> ConversationTaskEndSpace
+                tailHasReplyActions -> ConversationTaskEndSpace - ReplyActionEndInset
                 else -> DefaultTimelineEndClearance
             }
         val waitingForTimeline = waitingForHistory || !showTimeline
@@ -1012,7 +1013,8 @@ internal fun ConversationRoute(
                                     (visibleTimeline.getOrNull(index + 1) as? ConversationMessage)
                                         ?.takeIf { it.key == entry.anchorKey }
                                 val completionTop =
-                                    if (anchored != null && entryHasReplyActions(anchored)) 12.dp
+                                    if (anchored != null && entryHasReplyActions(anchored))
+                                        20.dp - ReplyActionEndInset
                                     else 16.dp
                                 ConversationCompletionRow(
                                     followupResult
@@ -1106,6 +1108,9 @@ internal fun ConversationRoute(
                                 val followedByFinish =
                                     (timeline.getOrNull(index - 1) as? ConversationCompletion)
                                         ?.anchorKey == entry.key
+                                val spaceFinalFrame =
+                                    followedByFinish ||
+                                        (index == 0 && !entry.message.isTurnFeedback())
                                 // Keep a message's lower edge independent of a new reply below it.
                                 Column(
                                     trackSize
@@ -1118,7 +1123,7 @@ internal fun ConversationRoute(
                                                 },
                                         )
                                         .then(
-                                            if (followedByFinish) Modifier.spaceAfterFinalFrame()
+                                            if (spaceFinalFrame) Modifier.spaceAfterFinalFrame()
                                             else Modifier,
                                         )
                                         .conversationEntrance(entrance),

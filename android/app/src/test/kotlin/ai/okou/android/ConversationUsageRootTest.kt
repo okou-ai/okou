@@ -225,6 +225,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(32f, (usageBounds.bottom - usageBounds.top).value, 1f)
         assertEquals(8f, (actions.top - card.bottom).value, 1f)
         assertEquals(32.dp, actions.bottom - actions.top)
-        assertEquals(16f, (viewport.bottom - actions.bottom).value, 1f)
+        // 12dp end spacer + 4dp composer top inset + 8dp lower glyph inset = 24dp visible
+        // clearance, matching the 24dp finish-row and footer clearance.
+        assertEquals(12f, (viewport.bottom - actions.bottom).value, 1f)
     }
 }
