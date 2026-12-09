@@ -55,10 +55,6 @@ export const clientDescriptorManifest = [
     contracts: ["artifactReferencesContract"],
   },
   {
-    module: "atom-subscription-grants",
-    contracts: ["atomSubscriptionGrantsContract"],
-  },
-  {
     module: "audit-events",
     contracts: ["auditEventsContract"],
   },

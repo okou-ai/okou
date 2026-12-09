@@ -54,7 +54,6 @@ describe("isFeatureEnabled", () => {
     ).toBe(false);
   });
   it.each([
-    FeatureSwitchKey.ComposerQuickActions,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.ProjectArtifactMentions,
   ])("enables %s for staff and the pilot account", (key) => {
@@ -74,6 +73,23 @@ describe("isFeatureEnabled", () => {
       const optedOut = { ...identity, overrides: { [key]: false } };
       expect(isFeatureEnabled(key, optedOut)).toBe(false);
       expect(getAllFeatureStates(optedOut)[key]).toBe(false);
+    }
+  });
+  it("defaults composer quick actions to the pilot account and honors Lab overrides", () => {
+    const key = FeatureSwitchKey.ComposerQuickActions;
+    const pilot = { userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV" };
+    const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
+    const colleague = { userId: "staff-member", orgId };
+    for (const [context, enabled] of [
+      [pilot, true],
+      [{ ...pilot, orgId }, true],
+      [{ ...pilot, overrides: { [key]: false } }, false],
+      [colleague, false],
+      [{ ...colleague, overrides: { [key]: true } }, true],
+      [{ userId: "other-user", orgId: "external-org" }, false],
+    ] as const) {
+      expect(isFeatureEnabled(key, context)).toBe(enabled);
+      expect(getAllFeatureStates(context)[key]).toBe(enabled);
     }
   });
   it("rejects ProjectArtifactMentions overrides outside the rollout audience", () => {
@@ -103,7 +119,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ComposerImageModelPicker,
     FeatureSwitchKey.ComposerReport,
     FeatureSwitchKey.ExpandedImageModels,
-    FeatureSwitchKey.ComposerQuickActions,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.PresentationDeliveryActions,
     FeatureSwitchKey.ToolsSettingsCards,

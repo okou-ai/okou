@@ -106,11 +106,6 @@ export const clientContractImportManifest = [
     ],
   },
   {
-    module: "atom-subscription-grants",
-    contracts: ["atomSubscriptionGrantsContract"],
-    bindings: [],
-  },
-  {
     module: "audit-events",
     contracts: ["auditEventsContract"],
     bindings: [],

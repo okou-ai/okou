@@ -14,7 +14,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -114,7 +116,10 @@ class ConversationSharingTest {
         visit.toggle(prompt.id)
         visit.review()
         visit.create()
-        assertEquals(ConversationShareProblem.Unconfirmed, visit.settled().problem)
+        val unconfirmed = visit.settled()
+        assertEquals(ConversationShareProblem.Unconfirmed, unconfirmed.problem)
+        assertFalse(unconfirmed.canSelectAudience)
+        assertTrue(unconfirmed.canCreate)
         visit.selectAudience(ConversationShareVisibilityAudience.PUBLIC)
         visit.backFromPanel()
         assertEquals(ConversationShareVisibilityAudience.PRIVATE, visit.state.value.audience)

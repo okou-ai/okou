@@ -306,6 +306,7 @@ internal data class ComposerOptionsPresentation(
     val restoreKeyboard: Boolean = false,
     val returnAccount: String? = null,
     val connectorSlug: String? = null,
+    val fromRecovery: Boolean = false,
 )
 
 @Composable
@@ -321,6 +322,7 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                         value.restoreKeyboard,
                         value.returnAccount ?: "-",
                         value.connectorSlug.orEmpty(),
+                        value.fromRecovery,
                     )
                 },
                 restore = { values ->
@@ -330,6 +332,7 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                         values[2] as Boolean,
                         (values[3] as String).takeIf { it != "-" },
                         (values.getOrNull(4) as? String)?.takeIf { it.isNotEmpty() },
+                        values.getOrNull(5) == true,
                     )
                 },
             ),
@@ -737,6 +740,18 @@ internal fun rememberWorkspaceNavigation(
             ),
     ) {
         mutableStateOf(WorkspaceNavigation(target = initialTarget))
+    }
+
+@Composable
+internal fun rememberRecoveryNewChatOrigin(): MutableState<WorkspaceNavigation?> =
+    rememberSaveable(
+        stateSaver =
+            Saver<WorkspaceNavigation?, Map<*, *>>(
+                save = { it?.savedFields() },
+                restore = ::restoreWorkspaceNavigation,
+            ),
+    ) {
+        mutableStateOf(null)
     }
 
 private fun WorkspaceNavigation.savedFields(): HashMap<String, Any> {

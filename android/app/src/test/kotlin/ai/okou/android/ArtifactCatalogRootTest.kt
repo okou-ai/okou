@@ -2990,13 +2990,13 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun imagePreviewReservesItsFrameBeforeShowingLoadingAndAccessLoss() {
         val fixture =
-            ArtifactApiFixture(
-                app.fixture,
-                imageBody = "Invalid thumbnail".encodeToByteArray(),
-                imageDownloadAllowed = true,
-            )
+            ArtifactApiFixture(app.fixture, imageDownloadAllowed = true).apply {
+                imageThumbnailUrl = null
+            }
+        val originalRequested = CountDownLatch(1)
         val releaseImage = CountDownLatch(1)
         fixture.imageResponse = {
+            originalRequested.countDown()
             check(releaseImage.await(10, TimeUnit.SECONDS))
             MockResponse().setResponseCode(403)
         }
@@ -3018,7 +3018,13 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 loading.assertDoesNotExist()
                 assertEquals(64.dp, toolbar.getUnclippedBoundsInRoot().height)
                 assertEquals(toolbar.getUnclippedBoundsInRoot().bottom, pending.top)
-                compose.mainClock.advanceTimeBy(160)
+
+                // The read mark precedes the bytes request. Let Compose observe it before
+                // advancing the loading delay, then render the frame after the delay.
+                waitUntilMainIdle("original image request", 5_000) { originalRequested.count == 0L }
+                compose.mainClock.advanceTimeByFrame()
+                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis)
+                compose.mainClock.advanceTimeByFrame()
                 loading.assertIsDisplayed()
                 compose.onNodeWithText("Loading image…").assertDoesNotExist()
                 val loadingFrame = surface.getUnclippedBoundsInRoot()

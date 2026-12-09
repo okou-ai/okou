@@ -139,6 +139,7 @@ scopes, borders, and backgrounds when changing these surfaces.
 | [For You read-only Send to](../features/for-you.md#directions-and-send-outcomes)                              | The read-only `InputChip` retains the enabled selected colors, including its `SecondaryContainer` background, throughout editing and submission.                                                                                                                  |
 | [App update preparing and downloading action](../features/app-updates.md#action-and-progress-appearance)      | Keep the primary button frame with a `SurfaceContainerHigh` container and `OnSurface` label. Once byte progress is known, show a 2dp line along the bottom with `Primary` fill on a `SecondaryContainer` track.                                                   |
 | [Workflow command label](../features/workflows.md#catalog-and-detail)                                         | Detail command badge uses `TertiaryContainer` container and `OnTertiaryContainer` text.                                                                                                                                                                           |
+| [Video play badge](../features/artifacts-and-sharing.md#video-and-audio-playback)                             | Over video posters and their placeholders in the viewer, on inline video tiles, and on sent video attachment tiles, the circular badge uses `SecondaryContainer` at 92% opacity with an `OnSecondaryContainer` play glyph.                                        |
 
 Clerk's native fields obtain their surface and focus styling through its SDK
 theme integration. See [Clerk sign-in](../features/workspace.md#clerk-sign-in).
@@ -418,6 +419,44 @@ for its two-line variant.
   scroll through all actions. System permission, settings, and installer
   UI retain their system presentation.
 
+### Visibility scope and confirmed link
+
+Use the adaptive `SettingsSheet` for link visibility selection and confirmed
+link display. Keep the sheet's own insets and align headings, notes, preview
+text, status text, and the outside edge of the URL frame with the 16dp
+`ListItemDefaults.ContentPadding` text column inside the body. The footer
+uses the sheet's standard inset.
+
+Under Who can view, use one selectable group of whole-row `SettingsRadioRow`
+controls in this order: Only me, Workspace members, and Anyone with the link.
+Each row has wrapping `bodyMedium` supporting text that explains who can open
+it, including the source workspace name for Workspace members. If that name
+is unavailable, identify the original workspace. The private explanation
+reflects whether the resource can also be opened by invited people. When the
+panel opens, use `SettingsChoiceFocus` once to reveal the selected option and
+focus it in keyboard mode. Arrow keys move focus, and confirmation selects
+the draft. The option group remains readable while submission is pending.
+
+Use a wrapping `bodyMedium` URL in a `Surface` with a 1dp `OutlineVariant`
+border, 12dp corners, and 12dp horizontal and 8dp vertical content padding.
+Show the confirmed scope separately from an editable draft. Scope changes
+take effect after the server confirms them. Use the confirmed address for
+the actions that are available for the resource.
+
+Use a filled `OkouActionButton` with an 88dp minimum width in the original
+action slot. Measure all localized labels for that step, including progress,
+at the current width and font scale. A pending submit retains keyboard focus
+with disabled styling and semantics, announces its label, and prevents repeated
+activation. Keep a polite `bodyMedium` status region 8dp above the primary
+action. Measure the applicable localized messages and reserve up to two lines
+in the fixed footer so scope choices stay visible with large text. Let longer
+statuses scroll. If the footer scrolls together with the body, let the whole
+status flow with it. Reserved text is invisible and excluded from accessibility.
+Use `OnSurfaceVariant` for guidance or an unconfirmed outcome and `Error`
+for failure. A failed read or save keeps Back and the applicable status
+available. Follow the shared
+[editing and save rules](state-and-feedback.md#editing-and-saving).
+
 ## Outlined fields and form actions
 
 Use Material 3 `OutlinedTextField` for ordinary text. Use
@@ -516,7 +555,7 @@ visible label or parent semantics.
 | Enter or exit fullscreen in a viewer or full-code panel                        | `fullscreen`, `fullscreen_exit`                                                              |
 | Open externally, Play, Pause, Chat link                                        | `open_in_new`, `play_arrow`, `pause`, `chat`                                                 |
 | Document, Website, Presentation, Video, Audio artifacts                        | `description`, `language`, `slideshow`, `videocam`, `audio_file`                             |
-| Workflow, Connector, Artifact                                                  | `account_tree`, `extension`, `inventory_2`                                                   |
+| Workflow, Connector, Artifact                                                  | `account_tree`, `extension`, `description`                                                   |
 | Workflow catalog triggers (schedule/calendar, chat, Gmail, other events)       | `event`, `chat_bubble`, `mail`, `bolt`                                                       |
 | For You, Send to existing chat, Acknowledge expiring credits                   | `volunteer_activism`, `chat_bubble`, `check_circle`                                          |
 | Already done, Unplanned, Later, Fewer similar, Dismiss (For You feedback)      | `check_circle`, `block`, `schedule`, `thumb_down`, `close`                                   |

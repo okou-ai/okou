@@ -1413,7 +1413,7 @@ internal class ChatComposerOwner(
                 try {
                     val data = recovery.validate(selected, generation)
                     requireCurrent(op)
-                    if (!data.classification.canContinue) throw RecoveryUnavailable()
+                    if (!data.canSend) throw RecoveryUnavailable()
                     if (reset && data.account?.id != expectedAccount) throw RecoveryUnavailable()
                     var attempt =
                         mutable.value.entry(target).recovery?.takeIf { it.selection == selected }
@@ -1483,7 +1483,7 @@ internal class ChatComposerOwner(
                     val current = recovery.validate(selected, generation)
                     requireCurrent(op)
                     if (
-                        !current.classification.canContinue ||
+                        !current.canSend ||
                             mutable.value.entry(target).pending != null ||
                             attempt.reset != null && current.account?.id != attempt.reset.accountId
                     )

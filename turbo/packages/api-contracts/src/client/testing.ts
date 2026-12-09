@@ -31,8 +31,6 @@ import { artifactOgContract as OriginalArtifactOgContract } from "../contracts/a
 import { artifactOgContract } from "./artifact-og";
 import { artifactReferencesContract as OriginalArtifactReferencesContract } from "../contracts/artifact-references";
 import { artifactReferencesContract } from "./artifact-references";
-import { atomSubscriptionGrantsContract as OriginalAtomSubscriptionGrantsContract } from "../contracts/atom-subscription-grants";
-import { atomSubscriptionGrantsContract } from "./atom-subscription-grants";
 import { auditEventsContract as OriginalAuditEventsContract } from "../contracts/audit-events";
 import { auditEventsContract } from "./audit-events";
 import { authContract as OriginalAuthContract } from "../contracts/auth";
@@ -826,7 +824,6 @@ export const clientDescriptorContracts: readonly (readonly [
   ],
   [artifactOgContract, OriginalArtifactOgContract],
   [artifactReferencesContract, OriginalArtifactReferencesContract],
-  [atomSubscriptionGrantsContract, OriginalAtomSubscriptionGrantsContract],
   [auditEventsContract, OriginalAuditEventsContract],
   [authContract, OriginalAuthContract],
   [bankingContract, OriginalBankingContract],

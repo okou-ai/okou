@@ -1,33 +1,25 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.OkouActionButton
+import ai.okou.android.ConfirmedShareLink
 import ai.okou.android.R
-import ai.okou.android.SettingsChoiceFocus
-import ai.okou.android.SettingsRadioRow
 import ai.okou.android.SettingsSheet
+import ai.okou.android.ShareLinkCurrentAccess
+import ai.okou.android.ShareLinkNote
+import ai.okou.android.ShareLinkPanelActions
+import ai.okou.android.ShareLinkScopeChoices
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.copyPlainText
 import ai.okou.android.hasSystemClipboardFeedback
-import ai.okou.android.state.rememberSettingsChoiceFocus
+import ai.okou.android.shareLinkScopeLabel
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,9 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -47,10 +37,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -312,31 +298,26 @@ private fun ArtifactLinkPanel(
         fullScreenInShortWindow = true,
         showBack = true,
         dismissible = !state.busy,
+        pinActions = true,
         actions = {
-            if (action != null) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                    OkouActionButton(
-                        stringResource(action),
-                        onClick = ::submit,
-                        enabled = if (manage) state.canSave else usable != null,
-                        modifier = Modifier.widthIn(min = 88.dp),
-                        layoutLabels =
-                            listOf(stringResource(R.string.artifact_link_loading)) +
-                                if (manage) {
-                                    listOf(
-                                        stringResource(R.string.instructions_save),
-                                        stringResource(R.string.settings_saving),
-                                    )
-                                } else {
-                                    listOf(
-                                        stringResource(R.string.artifact_copy_link),
-                                        stringResource(R.string.artifact_share_link),
-                                    )
-                                },
-                        retainDisabledFocus = state.busy,
-                    )
-                }
-            }
+            ShareLinkPanelActions(
+                action = action,
+                actionLabels =
+                    listOf(R.string.artifact_link_loading) +
+                        if (manage) listOf(R.string.instructions_save, R.string.settings_saving)
+                        else listOf(R.string.artifact_copy_link, R.string.artifact_share_link),
+                enabled = if (manage) state.canSave else usable != null,
+                pending = state.busy || state.phase == ArtifactLinkPhase.Loading,
+                status = message,
+                statusLabels =
+                    listOf(
+                        R.string.artifact_link_unavailable,
+                        R.string.artifact_link_load_failed,
+                        R.string.artifact_link_save_failed,
+                        R.string.artifact_link_handoff_failed,
+                    ),
+                onClick = ::submit,
+            )
         },
     ) {
         val version =
@@ -348,111 +329,38 @@ private fun ArtifactLinkPanel(
                         ?: stringResource(R.string.artifact_link_selected_version)
                 null -> null
             }
-        ArtifactLinkNote(
+        ShareLinkNote(
             if (version == null) artifactTitle
             else stringResource(R.string.artifact_metadata, artifactTitle, version),
         )
         if (confirmed != null) {
-            ArtifactLinkNote(
-                stringResource(
-                    R.string.artifact_link_current_access,
-                    audienceLabel(confirmed.audience, confirmed.organization),
-                ),
-            )
+            ShareLinkCurrentAccess(audienceLabel(confirmed.audience, confirmed.organization))
             if (manage && confirmed.canManage) {
-                ArtifactLinkNote(stringResource(R.string.artifact_link_who_can_view))
-                SettingsChoiceFocus(
-                    rememberSettingsChoiceFocus(),
-                    initialKey = state.draft?.name,
-                    isAvailable = { key -> ArtifactAudience.entries.any { it.name == key } },
-                    revealOnOpen = true,
-                ) { position ->
-                    Column(Modifier.fillMaxWidth().selectableGroup()) {
-                        ArtifactAudience.entries.forEach { audience ->
-                            SettingsRadioRow(
-                                stringResource(audience.label()),
-                                selected = state.draft == audience,
-                                enabled = state.canEdit,
-                                supportingText =
-                                    when (audience) {
-                                        ArtifactAudience.PRIVATE ->
-                                            stringResource(R.string.artifact_private_link_hint)
-                                        ArtifactAudience.ORGANIZATION ->
-                                            confirmed.organization?.let {
-                                                stringResource(
-                                                    R.string.artifact_workspace_link_hint,
-                                                    it,
-                                                )
-                                            }
-                                        ArtifactAudience.PUBLIC ->
-                                            stringResource(R.string.artifact_public_link_hint)
-                                    },
-                                modifier = position(audience.name),
-                                onClick = { select(audience) },
-                            )
-                        }
-                    }
-                }
+                ShareLinkScopeChoices(
+                    onlyMe = ArtifactAudience.PRIVATE,
+                    workspaceMembers = ArtifactAudience.ORGANIZATION,
+                    anyoneWithLink = ArtifactAudience.PUBLIC,
+                    selected = state.draft,
+                    enabled = state.canEdit,
+                    workspaceName = confirmed.organization,
+                    privateHint = R.string.artifact_private_link_hint,
+                    onSelect = select,
+                )
             }
             if (!manage && usable != null) {
-                Surface(
-                    Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Text(
-                        usable.address.toString(),
-                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-                if (privateLink)
-                    ArtifactLinkNote(stringResource(R.string.artifact_private_link_hint))
-            }
-        }
-        Box(Modifier.fillMaxWidth()) {
-            if (manage && confirmed != null) {
-                for (label in
-                    listOf(
-                        R.string.artifact_link_load_failed,
-                        R.string.artifact_link_save_failed,
-                    )) {
-                    Text(
-                        stringResource(label),
-                        Modifier.padding(horizontal = 8.dp).alpha(0f).clearAndSetSemantics {},
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            }
-            if (message != null) {
-                ArtifactLinkNote(
-                    stringResource(message),
-                    error = true,
-                )
+                ConfirmedShareLink(usable.address.toString())
+                if (privateLink) ShareLinkNote(stringResource(R.string.artifact_private_link_hint))
             }
         }
     }
 }
 
 @Composable
-private fun ArtifactLinkNote(text: String, error: Boolean = false) {
-    Text(
-        text,
-        Modifier.padding(horizontal = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
-        style = MaterialTheme.typography.bodyMedium,
-        color =
-            if (error) MaterialTheme.colorScheme.error
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+private fun audienceLabel(audience: ArtifactAudience, organization: String?): String =
+    shareLinkScopeLabel(
+        audience.label(),
+        organization.takeIf { audience == ArtifactAudience.ORGANIZATION },
     )
-}
-
-@Composable
-private fun audienceLabel(audience: ArtifactAudience, organization: String?): String {
-    val label = stringResource(audience.label())
-    return if (audience == ArtifactAudience.ORGANIZATION && !organization.isNullOrBlank())
-        stringResource(R.string.artifact_metadata, label, organization)
-    else label
-}
 
 @StringRes
 private fun ArtifactAudience.label() =

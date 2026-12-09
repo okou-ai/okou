@@ -704,6 +704,7 @@ export const iosClientContracts: readonly {
     id: "ios.desktopShellAuthorizationContract.revoke",
     route: desktopShellAuthorizationContract.revoke,
   },
+  { id: "ios.mailContract.getBatch", route: mailContract.getBatch },
   { id: "ios.mailContract.getDraft", route: mailContract.getDraft },
   { id: "ios.mailContract.sendDraft", route: mailContract.sendDraft },
   { id: "ios.mailContract.deleteDraft", route: mailContract.deleteDraft },

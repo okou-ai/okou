@@ -105,11 +105,22 @@ Snackbar in the originating pane.
 
 | State                                     | Presentation                                                                                                                                                                                                                                                                              |
 | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| First read, no usable data                | Start reading on entry. At 250ms of the same logical read, show a static skeleton in the content region. Count retry gaps and attempts in that interval. Keep app bar, Back and fixed action slots and gate data-dependent operations. The image viewer owns its loading state.           |
+| First read, no usable data                | Start reading on entry. At 250ms of the same logical read, show a static skeleton in the content region. Count retry gaps and attempts in that interval. Keep app bar, Back and fixed action slots and gate data-dependent operations.                                                    |
 | Refresh with usable data                  | Display that data immediately. Show the bar on a read when the last confirmation of persisted data is over ten minutes old unless a feature rule applies. Fresh memory-cache reads are silent. A shown bar stays through attempts and retry waits, ending on success or terminal failure. |
 | Success                                   | Replace the result in place, record confirmation time, clear failure count and previous feedback. Keep filter, expansion and the visible item with its viewport offset. Confirm the entire current scope before showing an empty result.                                                  |
 | Terminal failure, no usable data          | Replace the skeleton in the same content region with the shared load failure. Keep title, Back and search or filter. Retain the state until a new read of that scope or departure.                                                                                                        |
 | Terminal refresh failure with usable data | End refresh, keep content, confirmed emptiness, usable partial results and edits. Show one Snackbar in the originating pane or panel. Clear it on scope change or subsequent success.                                                                                                     |
+
+### Full-screen media skeletons
+
+The [image viewer](../features/artifacts-and-sharing.md#image-viewer) and
+[video viewer](../features/artifacts-and-sharing.md#video-and-audio-playback)
+share the app's only pulsing skeleton exception. At normal motion, the active
+page's placeholder loops opacity from 100% to 60% and back to 100% over 1.6s,
+with standard easing on each half. Adjacent pages and reduced motion use the
+same placeholder at steady 100% opacity, and at normal motion a neighboring
+static placeholder begins pulsing after settling. All other content-read
+skeletons stay static.
 
 ### Refresh priority
 

@@ -2520,7 +2520,7 @@
         "slideCountAuto": "Auto",
         "slideCountRange": "{{range}} slides"
       },
-      "emptyPrompt": "Give Okou a task. Use / for actions and @ for context.",
+      "emptyPrompt": "Ask anything. Use / for actions and @ for context.",
       "emptyPromptCompact": "What can I help with?",
       "followupAcceptLabel": "Accept",
       "followupTabLabel": "Tab",

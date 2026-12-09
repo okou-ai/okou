@@ -6,8 +6,10 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.UserModelsModelsItem
+import ai.okou.android.api.generated.UserModelsModelsItemAvailability
 import ai.okou.android.api.generated.UserModelsModelsItemProvider
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.settings.isAutoDefaultModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -33,7 +35,13 @@ data class FailureRecoveryData(
     val account: RecoverySubscriptionsSubscriptionsItem? = null,
     val billing: RecoveryBilling? = null,
     val resetTimes: List<String> = emptyList(),
+    val hasEligibleReplacement: Boolean = false,
 ) {
+    val canSend: Boolean
+        get() =
+            classification.canContinue &&
+                (classification.kind != FailureKind.Unavailable || hasEligibleReplacement)
+
     val resetAccount: RecoverySubscriptionsSubscriptionsItem?
         get() = account?.takeIf {
             classification.kind == FailureKind.Usage &&
@@ -60,6 +68,7 @@ class AssistantRecoveryModel(
     private val onFailure: (Exception) -> Unit,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     retryWhenActive: Flow<Boolean> = flowOf(true),
+    private val modelSaving: (String) -> Boolean = { false },
 ) : ViewModel() {
     private val mutable = MutableStateFlow(FailureRecoveryState())
     val uiState = mutable.asStateFlow()
@@ -69,6 +78,7 @@ class AssistantRecoveryModel(
     private var revision = 0L
     private var readTicket = 0L
     private var closed = false
+    private val observedFailures = mutableMapOf<String, RecoverySelection>()
 
     internal val generation: Long
         get() = revision
@@ -126,6 +136,12 @@ class AssistantRecoveryModel(
         val generation = ++revision
         val ticket = ++readTicket
         job?.cancel()
+        // Older turns lack a captured model. Record the first observation before
+        // any reads so a concurrent confirmed model change cannot replace it.
+        if (
+            selected != null && observedFailures[selected.threadId]?.failureId != selected.failureId
+        )
+            observedFailures[selected.threadId] = selected
         mutable.value =
             FailureRecoveryState(
                 selected,
@@ -200,7 +216,10 @@ class AssistantRecoveryModel(
 
     internal suspend fun requireWritable(selected: RecoverySelection, generation: Long) {
         requireCurrent(selected, generation)
-        if (controls.uiState.value.pending.any { it.threadId == selected.threadId })
+        if (
+            modelSaving(selected.threadId) ||
+                controls.uiState.value.pending.any { it.threadId == selected.threadId }
+        )
             throw RecoveryUnavailable()
     }
 
@@ -216,9 +235,6 @@ class AssistantRecoveryModel(
             requireCurrent(selected, generation)
             val checkpoint =
                 sync.synchronize(selected.threadId, history.checkpoint(selected.threadId))
-            requireCurrent(selected, generation)
-            val failure = withContext(dispatcher) { latestAssistantFailure(checkpoint) }
-            if (failure?.id != selected.failureId) throw RecoveryUnavailable()
             requireWritable(selected, generation)
             resources(selected, checkpoint, generation).also {
                 requireWritable(selected, generation)
@@ -230,10 +246,27 @@ class AssistantRecoveryModel(
         checkpoint: HistoryCheckpoint,
         generation: Long,
     ): FailureRecoveryData {
-        val failure =
-            withContext(dispatcher) { latestAssistantFailure(checkpoint) }
-                ?.takeIf { it.id == selected.failureId } ?: throw RecoveryUnavailable()
-        val initial = classifyFailure(failure, null)
+        val (failure, initial, capturedModel) =
+            withContext(dispatcher) {
+                val transcript = projectHistory(checkpoint)
+                val failure =
+                    latestAssistantFailure(checkpoint, transcript)?.takeIf {
+                        it.id == selected.failureId
+                    } ?: throw RecoveryUnavailable()
+                val classification = classifyFailure(failure, null)
+                val captured =
+                    if (classification.kind == FailureKind.Unavailable) {
+                        val failureRun =
+                            transcript.messages.firstOrNull { it.id == failure.id }?.runId
+                        failureRun?.let { runId ->
+                            transcript.messages
+                                .firstOrNull { it.runId == runId && it.isDeliveredInput() }
+                                ?.runModel
+                        }
+                    } else null
+                Triple(failure, classification, captured)
+            }
+        requireCurrent(selected, generation)
         if (initial.kind == FailureKind.Billing)
             return FailureRecoveryData(
                 selected,
@@ -262,6 +295,21 @@ class AssistantRecoveryModel(
                 else -> null
             }
         val classification = classifyFailure(failure, personal)
+        val originalModel =
+            if (capturedModel != null) capturedModel.selectedModel
+            else
+                (observedFailures[selected.threadId]?.takeIf { it.failureId == selected.failureId }
+                        ?: selected)
+                    .model
+        val hasEligibleReplacement =
+            classification.kind == FailureKind.Unavailable &&
+                !sameConversationModel(originalModel, selected.model) &&
+                (isAutoDefaultModel(selected.model) ||
+                    userModels.models.any {
+                        it.id == selected.model &&
+                            (it.availability == null ||
+                                it.availability == UserModelsModelsItemAvailability.AVAILABLE)
+                    })
         val account =
             if (
                 classification.kind == FailureKind.Usage &&
@@ -319,6 +367,7 @@ class AssistantRecoveryModel(
             userModels.models,
             account,
             resetTimes = times,
+            hasEligibleReplacement = hasEligibleReplacement,
         )
     }
 
@@ -336,6 +385,7 @@ class AssistantRecoveryModel(
 
 private fun FailureRecoveryData.hasRefreshableDetails(): Boolean =
     classification.kind == FailureKind.Billing ||
+        classification.kind == FailureKind.Unavailable ||
         classification.kind == FailureKind.Usage && selection.model != null ||
         failure is AssistantFailure.Output &&
             selection.model != null &&

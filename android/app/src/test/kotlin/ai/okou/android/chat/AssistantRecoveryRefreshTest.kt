@@ -6,6 +6,7 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.ChatArchive
+import ai.okou.android.jsonResponse
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -13,6 +14,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -291,6 +293,53 @@ class AssistantRecoveryRefreshTest {
                 assertFalse(f.auth.get())
             }
         }
+
+    @Test
+    fun returningToConversationRechecksReplacementModelEligibilityInPlace() = runTest {
+        withRecovery(
+            before = { _, remote ->
+                remote.set(
+                    RecoveryApiFixture.input(selectedModel = "previous-model"),
+                    RecoveryApiFixture.failure("provider_model_restricted"),
+                )
+            },
+        ) { f ->
+            val displayed = f.recovery.uiState.value
+            assertTrue(checkNotNull(displayed.data).canSend)
+            f.recovery.showConversation(false)
+            runCurrent()
+
+            val catalogRequested = CountDownLatch(1)
+            val releaseCatalog = CountDownLatch(1)
+            val previous = f.api.commandResponse
+            f.api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/api/v2/models") {
+                    catalogRequested.countDown()
+                    check(releaseCatalog.await(10, TimeUnit.SECONDS))
+                    jsonResponse(
+                        """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{}},"models":[{"id":"gpt-recovery","name":"Recovery model","provider":"codex","availability":"reconnect_required"}]}""",
+                    )
+                } else previous(request)
+            }
+            try {
+                f.recovery.showConversation(true)
+                runCurrent()
+                assertTrue(
+                    "Returning to the card refreshes its catalog",
+                    catalogRequested.await(5, TimeUnit.SECONDS),
+                )
+                assertEquals(displayed, f.recovery.uiState.value)
+
+                releaseCatalog.countDown()
+                val refreshed = f.recovery.uiState.first { it.data?.canSend == false }
+                assertEquals(ChatReadPhase.Ready, refreshed.phase)
+                assertEquals(displayed.selection, refreshed.selection)
+                assertTrue(checkNotNull(refreshed.data).classification.canChangeModel)
+            } finally {
+                releaseCatalog.countDown()
+            }
+        }
+    }
 
     @Test
     fun inPlaceRefreshDoesNotAbortInFlightRecoverOperation() = runTest {

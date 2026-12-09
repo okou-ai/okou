@@ -20,4 +20,6 @@
     <string name="recovery_reset_title">उपयोग रीसेट करें</string>
     <string name="recovery_open_model_accounts">मॉडल खाते खोलें</string>
     <string name="recovery_open_claude">Claude खोलें</string>
+    <string name="recovery_open_credits">क्रेडिट बैलेंस देखें</string>
+    <string name="recovery_change_model">मॉडल बदलें</string>
 </resources>

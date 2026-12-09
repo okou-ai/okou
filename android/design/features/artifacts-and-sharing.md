@@ -214,7 +214,7 @@ radius and elevation, and clip zoomed media at viewport edges.
 
 | State                         | With accessible thumbnail                                                                                                                                               | Without thumbnail                                                                                                                                                                      |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Waiting                       | Show it immediately, keeping actions permitted by current access.                                                                                                       | Start blank. At 250ms show a centered dynamic skeleton without visible text. Announce `Loading image…` once. A neighboring static placeholder transitions to animation after settling. |
+| Waiting                       | Show it immediately, keeping actions permitted by current access.                                                                                                       | Start blank. At 250ms show a centered skeleton without visible text. Announce `Loading image…` once.                                                                                   |
 | Original ready                | Upgrade in the same viewport, preserving zoom and the same image detail at the same screen position where possible. Respect orientation and clamp to actual boundaries. | Replace the skeleton with the fitted original.                                                                                                                                         |
 | Temporary error               | Use bounded safe retry while retaining the thumbnail.                                                                                                                   | Keep the same skeleton during retry.                                                                                                                                                   |
 | Terminal failure              | Retain thumbnail and overlay `Couldn’t load image` at the viewport bottom.                                                                                              | Use the shared failure illustration with `Couldn’t load image` in the same viewport.                                                                                                   |
@@ -223,9 +223,11 @@ radius and elevation, and clip zoomed media at viewport edges.
 The skeleton uses `SurfaceContainerHigh`, 8dp corners, max width 260dp,
 and known aspect ratio or 4:3. Reduce proportionally for a smaller
 viewport. Use **the same size in light, dark and reduced motion**.
-The current page loops alpha 100% → 60% → 100% over 1.6 seconds
-with standard easing on each half. End it immediately when the image
-arrives or loading terminates. Reduced motion uses a solid placeholder.
+Image and video viewers share the
+[full-screen media skeleton exception](../shared/state-and-feedback.md#full-screen-media-skeletons).
+The active page pulses while it waits. Adjacent pages and reduced motion use a
+static placeholder. Remove the skeleton as soon as the image arrives or
+loading terminates.
 
 The thumbnail status is horizontally centered, 16dp from the bottom and
 at least 16dp from sides, with `SurfaceContainerHigh`, 4dp corners, 8dp
@@ -291,6 +293,16 @@ remain completely visible without control overlap. Use `ContentFrame` with a
 `TextureView` surface (preventing pager and dialog clipping artifacts) and keep
 the poster or placeholder shutter visible until the first video frame renders.
 
+On a cold read without a playable source, show the 16:9 metadata skeleton at
+250ms, with space reserved for the playback control bar. It shares the
+[full-screen media skeleton exception](../shared/state-and-feedback.md#full-screen-media-skeletons)
+with the image viewer. The active page pulses while it waits. Adjacent pages
+and reduced motion keep the placeholder static.
+
+The play badge over a video poster or its placeholder uses the
+[video badge color exception](../shared/components.md#color-exceptions) in
+the viewer, on inline video tiles, and on sent video attachment tiles.
+
 Video and audio share the same Material 3 playback control bar: `PlayPauseButton`
 (with Material Symbols `play_arrow` / `pause` and automatic replay from start
 after completion), `ProgressSlider` (scrubbing and seeking without triggering
@@ -310,12 +322,12 @@ visit.
 
 ## Sharing and access
 
-| Action                     | Contract                                                                                                                                                                                                                                                                                       |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Copy Link and Share Link   | Use the server-provided address for this resource and version. Link panel shows confirmed scope. Explain that a private link opens only for its owner. A workspace link is authorized by recipient and resource workspace. Public link is for anyone with the address.                         |
-| Manage Access              | Show object, effective scope, and supported choices for users with management permission. Use `Only me`, `Workspace members` with workspace name, and `Anyone with the link` where allowed. Keep pending scope in the panel. Save updates effective scope and address only after confirmation. |
-| Share Image and Share File | Verify original/export access for this source. Use readable local draft original or authorized remote original, correct filename and MIME, and a `content://` payload with temporary read grant to Android. Exported formats use their actual output. The receiving app can retain the copy.   |
-| Save Image and Save File   | Confirm export permissions and choose destination with the Android file picker. After confirmed writing, use `File saved` once if neither visible result nor system feedback is available.                                                                                                     |
+| Action                     | Contract                                                                                                                                                                                                                                                                                     |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Copy Link and Share Link   | Use the server-provided address for this resource and version. For private access, explain that the owner and invited people can open the link.                                                                                                                                              |
+| Manage Access              | Show the object, confirmed scope, and supported choices to users with management permission. Keep the draft in the panel. Save updates the effective scope and address after confirmation.                                                                                                   |
+| Share Image and Share File | Verify original/export access for this source. Use readable local draft original or authorized remote original, correct filename and MIME, and a `content://` payload with temporary read grant to Android. Exported formats use their actual output. The receiving app can retain the copy. |
+| Save Image and Save File   | Confirm export permissions and choose destination with the Android file picker. After confirmed writing, use `File saved` once if neither visible result nor system feedback is available.                                                                                                   |
 
 File copies and later link access follow their own permissions.
 Changing link scope applies to future link access. Already delivered
@@ -323,19 +335,14 @@ copies are held by their recipients. An image operation applies to
 the current page and source. A website uses its provided current or
 selected-version link.
 
-Use standard `IconButton`, `DropdownMenu` and the shared adaptive panels.
-Visibility uses whole-row Material 3 `RadioButton` choices. Current scope
-and workspace use wrapping `bodyMedium` supporting text. Bring the current
-choice into view when opening the panel. In keyboard mode focus it and
-move between options with arrow keys. Tap or press the confirm key to
-choose a draft scope, then Save to apply it. Link surface uses 1dp
-supporting border, 12dp corners, 8dp vertical and 12dp horizontal
-padding, 14/20sp wrapping text. Use the original button slot and panel
-status area for progress and errors. Measure the action slot for its
-longest localized label through loading and saving. A failed read keeps Back
-and the panel status visible. Opening the panel or returning to the foreground
-starts its ordinary read. Keep the previous scope during submit. A failed or
-unknown save retains the draft and restores Save under the shared write rules.
+Use standard `IconButton` and `DropdownMenu` entries. Share link and Manage
+access follow the shared
+[visibility scope and confirmed link](../shared/components.md#visibility-scope-and-confirmed-link)
+contract used for [conversation sharing](conversation.md#share-conversation).
+Read visibility when opening the link controls and resume a failed access read
+when the panel returns to the foreground. Keep the previous scope during submit.
+A failed or unknown save retains the draft and restores Save under the shared
+write rules.
 
 On preparation keep one source-bound request and retry safe retrieval
 boundedly. Before Android handoff, leaving or switching item cancels
@@ -366,6 +373,11 @@ cancelling system UI restores item, zoom, scroll and focus.
   viewport. Verify 0dp fit padding and identical skeleton size in
   light and dark. Exercise partial reveal, reverse, cancel, zoom,
   original upgrade, pane expand, and TalkBack at limits.
+- Hold an image read without a thumbnail and a video metadata read without
+  a playable source. Verify the same 1.6s opacity pulse on the active page
+  and static placeholders on adjacent pages and with reduced motion.
+  Compare the play badge on a paused video, an inline video tile, and a sent
+  video attachment tile against the shared color exception.
 - Compare no thumbnail, thumbnail-only, successful original,
   terminal original failure, and access loss during preparation.
   Preserve allowed content and Back. Change pages during a pending
@@ -375,3 +387,7 @@ cancelling system UI restores item, zoom, scroll and focus.
 - Compare a private original export, workspace link, and preview-only
   resource. Verify the confirmed permission and selected version, and
   dismissal of the native chooser to the same view.
+- Compare Share link and Manage access in light and dark, including at 320dp
+  and 200% font scale. Check all three descriptions and the source workspace
+  name, initial selected-row focus, URL wrapping, and stable action and
+  status placement during a permission change.

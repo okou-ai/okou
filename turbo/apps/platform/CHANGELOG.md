@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1249.1](https://github.com/okou-ai/okou/compare/app-v0.1249.0...app-v0.1249.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **app:** render and filter batch mail progressively ([#55269](https://github.com/okou-ai/okou/issues/55269)) ([8c1ee5c](https://github.com/okou-ai/okou/commit/8c1ee5c217d6127ee34f217ab4c8700bca62706c))
+* **platform:** align remote access section headings and clean up private network settings ([#55267](https://github.com/okou-ai/okou/issues/55267)) ([c2bbccb](https://github.com/okou-ai/okou/commit/c2bbccb3216f4b45178c42bc0d69268a7dc259dd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.4.2
+    * @okouai/core bumped to 8.929.1
+    * @okouai/ui bumped to 1.27.23
+
 ## [0.1249.0](https://github.com/okou-ai/okou/compare/app-v0.1248.0...app-v0.1249.0) (2026-12-09)
 
 

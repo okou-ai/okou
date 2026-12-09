@@ -110,6 +110,13 @@ contracts. Do not expose scheduler internals or add a clock to preserve an
 implementation assertion. Native input access belongs on the main actor. Keep
 hosted tests sequential on one simulator, with one heavy local check at a time.
 
+Hosted tests run without the system keyboard UI. Before the first test, the
+`OkouTests` principal class gives UIKit text inputs an empty input view and
+drives one warm-up input session, because the simulator's keyboard daemon
+stalls UIKit for seconds while it loads language models. Responders,
+`UITextInput` editing, marked text and the product's input bridges stay real;
+keyboard presentation and IME candidates remain native acceptance.
+
 A full suite runs every retained test. Do not use exclusion lists, selected
 happy paths, automatic assertion retries, or skipped required checks to shorten
 the run. Reduce duplicate work, unnecessary UI coverage,

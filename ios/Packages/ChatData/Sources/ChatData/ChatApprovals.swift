@@ -30,6 +30,20 @@ public struct ChatMailDraft: Decodable, Equatable, Sendable {
   public var needsReconnect: Bool { accessStatus == "reconnect" }
 }
 
+/// Mail drafts the user reviews together. The stored batch owns its title and members; each
+/// member's provider and status are Okou's record when the batch was read, not a provider read.
+public struct ChatMailDraftBatch: Decodable, Equatable, Sendable {
+  public struct Member: Decodable, Equatable, Sendable {
+    public let mailDraftId: String
+    /// nil, like `status`, when the member's draft no longer exists for the user.
+    public let provider: String?
+    public let status: ChatMailDraft.Status?
+  }
+
+  public let title: String
+  public let drafts: [Member]
+}
+
 /// A request to run commands on the user's own computer, approved per chat.
 public struct ChatShellAuthorization: Decodable, Equatable, Sendable {
   public enum Status: String, Decodable, Sendable {
@@ -72,6 +86,16 @@ extension APIClient {
 
   public func discardMailDraft(id: String) async throws {
     try await data("/api/mail/drafts/\(id)", method: "DELETE")
+  }
+
+  /// nil when the batch does not exist for the current user.
+  public func mailDraftBatch(id: String) async throws -> ChatMailDraftBatch? {
+    do {
+      let batch: ChatMailDraftBatch = try await request("/api/mail/batches/\(id)")
+      return batch
+    } catch let error as APIClientError where error.statusCode == 404 {
+      return nil
+    }
   }
 
   public func shellAuthorization(id: String) async throws -> ChatShellAuthorization {
