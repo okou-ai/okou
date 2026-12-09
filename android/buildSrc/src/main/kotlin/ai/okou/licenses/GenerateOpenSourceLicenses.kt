@@ -181,6 +181,7 @@ internal class LicenseCatalog(private val licenses: File, private val bundled: F
         val notices = archive.notices.toMutableList()
         val licensed = mutableListOf<LicenseText>()
         val upstream = policy.upstreamLicenses[input.coordinate]
+        val mermaidNative = input.coordinate.startsWith("build.raft.mermaid:")
         if (ids.size == 1 && archive.licenses.isNotEmpty()) {
             archive.licenses.forEach { licensed.add(licenseText(ids.single(), it)) }
         } else {
@@ -188,6 +189,8 @@ internal class LicenseCatalog(private val licenses: File, private val bundled: F
                 val text =
                     when {
                         id == "MIT" && upstream != null -> licenses.resolve(upstream).readText()
+                        id == "Apache-2.0" && mermaidNative ->
+                            bundled.resolve("Mermaid-Native-LICENSE.txt").readText()
                         id == "Apache-2.0" -> apacheText()
                         id == googleSdk || id == "CC0-1.0" -> licenses.resolve("$id.txt").readText()
                         else ->
@@ -199,7 +202,7 @@ internal class LicenseCatalog(private val licenses: File, private val bundled: F
             }
             notices.addAll(archive.licenses)
         }
-        if (input.coordinate.startsWith("build.raft.mermaid:")) {
+        if (mermaidNative) {
             licensed.add(
                 licenseText(
                     "MIT",
