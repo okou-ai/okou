@@ -198,13 +198,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ArtifactCheckboxContext]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Add checkbox selections from an owned HTML preview to its chat composer as removable context.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ArtifactLinkHoverCard]: {
     maintainer: "ethan@okou.ai",
     description:

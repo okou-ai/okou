@@ -97,7 +97,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ComposerVoiceMessages,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ArtifactLibrary,
-    FeatureSwitchKey.ArtifactCheckboxContext,
     FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles,
     FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.ComposerImageModelPicker,
