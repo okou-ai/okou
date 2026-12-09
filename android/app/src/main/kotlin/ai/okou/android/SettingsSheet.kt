@@ -70,6 +70,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -530,18 +531,17 @@ private fun SettingsSheetPageBody(
     frame: WorkspacePageFrame<SettingsSheetPage>,
     content: @Composable (Modifier, Boolean) -> Unit,
 ) {
+    val pages = listOfNotNull(frame.outgoing, frame.target)
+    val viewportConstraints = remember { mutableMapOf<SettingsSheetPage, Constraints>() }
     Layout(
         modifier = modifier.clipToBounds(),
         content = {
-            for (page in listOfNotNull(frame.outgoing, frame.target)) {
+            for (page in pages) {
                 key(page.key) {
                     val active = page == frame.target
                     val render = retainWorkspacePageValue(active, content)
-                    WorkspacePaneLayer(
-                        active,
-                        Modifier.fillMaxWidth().workspacePageLayer(frame, page),
-                    ) {
-                        render(Modifier.fillMaxWidth(), active)
+                    WorkspacePaneLayer(active, Modifier.fillMaxWidth()) {
+                        render(Modifier.fillMaxWidth().workspacePageLayer(frame, page), active)
                     }
                 }
             }
@@ -549,7 +549,13 @@ private fun SettingsSheetPageBody(
     ) { measurables, constraints ->
         // Only the active viewport sets the size for the native modal's height animation.
         val active = measurables.last().measure(constraints)
-        val outgoing = if (measurables.size == 2) measurables.first().measure(constraints) else null
+        // A taller destination can otherwise clamp the outgoing viewport's retained scroll.
+        val outgoing =
+            frame.outgoing?.let { page ->
+                measurables.first().measure(viewportConstraints[page] ?: constraints)
+            }
+        viewportConstraints.keys.retainAll(pages)
+        viewportConstraints[frame.target] = constraints
         layout(active.width, active.height) {
             outgoing?.placeRelative(0, 0)
             active.placeRelative(0, 0)

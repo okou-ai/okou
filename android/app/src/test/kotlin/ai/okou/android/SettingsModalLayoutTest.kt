@@ -8,6 +8,8 @@ import android.view.WindowManager.LayoutParams.MATCH_PARENT
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -255,6 +257,54 @@ class SettingsModalLayoutTest {
         } finally {
             compose.mainClock.autoAdvance = true
         }
+    }
+
+    @Test
+    fun sheetSubpageWithoutFooterDoesNotClampTheOverviewScrollOnExit() {
+        val detail = mutableStateOf(false)
+        val overviewScroll = ScrollState(0)
+        compose.setContent {
+            val showingDetail = detail.value
+            OkouTheme(false) {
+                SettingsSheet(
+                    title = if (showingDetail) "Accounts" else "Connectors",
+                    onDismiss = {},
+                    onBack = if (showingDetail) ({ detail.value = false }) else null,
+                    actions =
+                        if (showingDetail) null else ({ Text("Manage", Modifier.height(56.dp)) }),
+                    pinActions = true,
+                    retainedScroll = overviewScroll.takeUnless { showingDetail },
+                    contentKey = showingDetail,
+                    navigationDepth = if (showingDetail) 2 else 1,
+                    content =
+                        captureWorkspacePageContent<@Composable ColumnScope.() -> Unit> {
+                            {
+                                if (showingDetail) Text("Account", Modifier.height(72.dp))
+                                else
+                                    Box(Modifier.height(1_200.dp)) {
+                                        TextButton(
+                                            onClick = { detail.value = true },
+                                            modifier = Modifier.align(Alignment.BottomStart),
+                                        ) {
+                                            Text("Open accounts")
+                                        }
+                                    }
+                            }
+                        },
+                )
+            }
+        }
+
+        val open = compose.onNodeWithText("Open accounts")
+        open.performScrollTo().assertIsDisplayed()
+        val previousOffset = compose.runOnIdle { overviewScroll.value }
+        assertTrue(previousOffset > 0)
+        open.performClick()
+        compose.onNodeWithText("Account").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(previousOffset, overviewScroll.value) }
+        compose.onNodeWithContentDescription("Back").performClick()
+        open.assertIsDisplayed()
+        compose.runOnIdle { assertEquals(previousOffset, overviewScroll.value) }
     }
 
     @Test
