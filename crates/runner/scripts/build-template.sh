@@ -113,16 +113,16 @@ CACHE_TMP_TAR=""
 
 # Pinned versions (changes here invalidate the template cache via script hash)
 NODE_VERSION="26.14.0"
-GO_VERSION="1.27.4"
+GO_VERSION="1.27.5"
 RUST_VERSION="1.100.1"
-CLAUDE_CODE_VERSION="2.1.339"
-CODEX_CLI_VERSION="0.174.0"
-AGY_VERSION="1.5.26"
-AGY_BUILD="5842117080252416"
+CLAUDE_CODE_VERSION="2.1.340"
+CODEX_CLI_VERSION="0.175.0"
+AGY_VERSION="1.5.27"
+AGY_BUILD="6126849739325440"
 GWSCLI_VERSION="1.0.6.1026726559"
 XURL_VERSION="1.3.4"
 AGENT_BROWSER_VERSION="0.39.4-vm0.1"
-PNPM_VERSION="12.26.0"
+PNPM_VERSION="12.28.0"
 UV_VERSION="0.13.13"
 CHROMIUM_VERSION="156.0.8078.129-1~deb12u1"
 CHROMIUM_SECURITY_SNAPSHOT_URL="https://snapshot.debian.org/archive/debian-security/20261205T035324Z"
@@ -530,11 +530,11 @@ install_runtimes() {
     case "$(dpkg --print-architecture)" in
       amd64)
         asset=linux-x64/cli_linux_x64.tar.gz
-        digest=329e6075826b130477140cc53d19c51dc92336d417283902d33414a0bef4e3fbc9c504c93d8c3174ed5e2449d9378edffefbaeaca0c0a1c40a4b2fb74fb7fe81
+        digest=10e4b681c388e020d56f25e07c1838d5dee2a23a57b2cd36bc354c02a58d212b6cbc3b0b7e713c8acd697ac1e74317abbd60aeebb6351ae21c3a158c7ecef8be
         ;;
       arm64)
         asset=linux-arm/cli_linux_arm64.tar.gz
-        digest=e4c21ab9f2d4e201f987eac13a57a984874d5ac5baea8f8aed7a976bd218f1a691c6cb6ac67aa9316f1653c4da83bc1df2d44748d00b4748cfe507ee5f0c7f4a
+        digest=a3fd0c0844122e9c49471dca97064a34767291243466465be87ade0a258c2f3f36b206b3d0b3c4d281464a8541f56f8675c179952bb258b75d018b95e4d2bf23
         ;;
       *) echo "Unsupported Antigravity CLI architecture" >&2; exit 1 ;;
     esac
