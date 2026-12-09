@@ -116,8 +116,8 @@ def test_antigravity_missing_cache_write_and_credential_attribution(real_flow, t
     flow = make_model_provider_sse_flow(
         real_flow,
         tmp_path,
-        host="cloudcode-pa.googleapis.com",
-        original_url="https://cloudcode-pa.googleapis.com/v1internal:streamGenerateContent",
+        host="daily-cloudcode-pa.googleapis.com",
+        original_url="https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent",
         firewall_name="model-provider:antigravity",
         model_usage_provider=None,
     )
@@ -125,21 +125,50 @@ def test_antigravity_missing_cache_write_and_credential_attribution(real_flow, t
     flow.request.content = (
         b'{"request":{"generationConfig":{"thinkingConfig":{"thinkingLevel":"HIGH"}}}}'
     )
-    _attribute(flow, "antigravity", resolved_alias="UNRELATED_SECRET")
+    # Antigravity resolves its token from the persisted run account binding and
+    # intentionally sends no secretConnectorMetadataMap entry for itself.
+    antigravity_sandbox = {
+        "subscriptionUsageIdentity": {
+            "userId": "user_run",
+            "orgId": "org_run",
+            "providerType": "antigravity",
+            "accountId": "account-agy-1",
+        },
+        "secretConnectorMetadataMap": None,
+    }
+    subscription_usage.record_attribution(flow, "model-provider:antigravity", antigravity_sandbox)
+    flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = ["UNRELATED_SECRET"]
+    flow.metadata[metadata_keys.FIREWALL_BILLABLE] = False
     subscription_usage.report_http(flow, latency_ms=10)
     assert records == []
 
-    _attribute(flow, "antigravity")
+    subscription_usage.record_attribution(flow, "model-provider:antigravity", antigravity_sandbox)
+    flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = ["ANTIGRAVITY_ACCESS_TOKEN"]
+    flow.metadata[metadata_keys.FIREWALL_BILLABLE] = False
     mitm_addon.responseheaders(flow)
     response_stream(flow)(
-        b'data: {"response":{"responseId":"google-response","modelVersion":"gemini",'
+        b'data: {"response":{"responseId":"google-response","modelVersion":"gemini-4-neon",'
         b'"usageMetadata":{"promptTokenCount":31,"cachedContentTokenCount":21,'
         b'"candidatesTokenCount":8,"thoughtsTokenCount":2}}}\n\n'
     )
     mitm_addon.response(flow)
     [row] = records
-    assert (row["effort"], row["cache_read_tokens"], row["cache_write_tokens"]) == (
+    assert (
+        row["provider_type"],
+        row["subscription_account_id"],
+        row["model"],
+        row["effort"],
+        row["input_tokens"],
+        row["output_tokens"],
+        row["cache_read_tokens"],
+        row["cache_write_tokens"],
+    ) == (
+        "antigravity",
+        "account-agy-1",
+        "gemini-4-neon",
         "high",
+        10,
+        10,
         21,
         None,
     )

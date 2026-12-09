@@ -315,6 +315,15 @@ describe("Antigravity execution", () => {
         expect(refreshes).toHaveLength(0);
         expect(JSON.stringify(execution)).not.toContain("test-google-refresh");
         expect(execution.secretConnectorMetadataMap ?? {}).toStrictEqual({});
+        expect(execution.subscriptionUsageIdentity).toStrictEqual({
+          userId: actor.userId,
+          orgId,
+          providerType: "antigravity",
+          accountId: expect.any(String),
+        });
+        expect(
+          execution.subscriptionUsageIdentity?.accountId?.length,
+        ).toBeGreaterThan(0);
         expect(execution.firewalls).toContainEqual({
           kind: "builtin",
           name: "model-provider:antigravity",

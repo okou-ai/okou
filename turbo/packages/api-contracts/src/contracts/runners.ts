@@ -768,6 +768,8 @@ const executionContextObjectSchema = object({
   subscriptionUsageIdentity: object({
     userId: string(),
     orgId: string(),
+    providerType: string().optional(),
+    accountId: string().optional(),
   }).optional(),
   runId: uuid(),
   reuseKey: string().nullable().optional(),

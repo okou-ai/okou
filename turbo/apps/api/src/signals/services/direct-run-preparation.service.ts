@@ -222,7 +222,7 @@ export function completeDirectRunPreparation(
     0,
     prepared.networkPolicyTiming.readyAt - prepared.readyAt,
   );
-  const { run } = input;
+  const { run, facts } = input;
   const context = prepared.context;
   const executionContext = buildExecutionContext({
     run,
@@ -230,6 +230,14 @@ export function completeDirectRunPreparation(
     preparedContext: context,
     networkPolicyInputs: prepared.networkPolicyInputs,
     contentBundles: publication.signed.contentBundles,
+    subscriptionAccount:
+      facts.modelProvider.credentialOwner === "member" &&
+      facts.modelProvider.subscriptionAccountId
+        ? {
+            providerType: facts.modelProvider.type,
+            accountId: facts.modelProvider.subscriptionAccountId,
+          }
+        : undefined,
   });
   return {
     cachePublication: {

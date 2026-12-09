@@ -1989,6 +1989,8 @@ async fn register_sandbox_preserves_exact_connector_source_metadata() {
     let identity = runner_types::types::SubscriptionUsageIdentity {
         user_id: "run-user".to_string(),
         org_id: "run-org".to_string(),
+        provider_type: Some("antigravity".to_string()),
+        account_id: Some("acct-antigravity-1".to_string()),
     };
     let registration = SandboxRegistration {
         secret_connector_metadata_map: Some(&metadata),
@@ -2008,7 +2010,12 @@ async fn register_sandbox_preserves_exact_connector_source_metadata() {
     let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(
         value["sandboxes"]["10.200.0.6"]["subscriptionUsageIdentity"],
-        serde_json::json!({"userId": "run-user", "orgId": "run-org"})
+        serde_json::json!({
+            "userId": "run-user",
+            "orgId": "run-org",
+            "providerType": "antigravity",
+            "accountId": "acct-antigravity-1",
+        })
     );
     assert_eq!(
         value["sandboxes"]["10.200.0.6"]["secretConnectorMetadataMap"]["CHATGPT_ACCESS_TOKEN"]["sourceUserId"],

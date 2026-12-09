@@ -20,6 +20,7 @@ from utc_timestamp import utc_millisecond_timestamp
 PREFIX = b"VM0_SUBSCRIPTION_LLM_USAGE_V1 "
 _ATTRIBUTION = "_subscription_usage_attribution"
 _CREDENTIAL_ALIASES = "_subscription_usage_credential_aliases"
+_ANTIGRAVITY_CREDENTIAL_ALIAS = "ANTIGRAVITY_ACCESS_TOKEN"
 _REQUEST_EFFORT = "_subscription_usage_request_effort"
 _HTTP_REPORTED = "_subscription_usage_http_reported"
 _IDENTIFIER = re.compile(r"[a-zA-Z0-9_.:/-]{1,192}")
@@ -52,27 +53,45 @@ def record_attribution(flow: http.HTTPFlow, namespace: str, sandbox: dict) -> No
     if provider not in _EFFORT_PATHS or not namespace.startswith("model-provider:"):
         return
     identity = sandbox.get("subscriptionUsageIdentity")
-    sources = sandbox.get("secretConnectorMetadataMap")
-    if not isinstance(identity, dict) or not isinstance(sources, dict):
+    if not isinstance(identity, dict):
         return
     user_id = _identifier(identity.get("userId"))
     org_id = _identifier(identity.get("orgId"))
-    matching_sources = {
-        alias: _identifier(source.get("sourceId"))
-        for alias, source in sources.items()
-        if isinstance(source, dict)
-        and source.get("sourceType") == "model-provider"
-        and source.get("metadataKey") == provider
-    }
-    accounts = set(matching_sources.values())
-    if not user_id or not org_id or len(accounts) != 1 or None in accounts:
+    if not user_id or not org_id:
         return
-    flow.metadata[_CREDENTIAL_ALIASES] = tuple(matching_sources)
+    sources = sandbox.get("secretConnectorMetadataMap")
+    matching_sources = (
+        {
+            alias: _identifier(source.get("sourceId"))
+            for alias, source in sources.items()
+            if isinstance(source, dict)
+            and source.get("sourceType") == "model-provider"
+            and source.get("metadataKey") == provider
+        }
+        if isinstance(sources, dict)
+        else {}
+    )
+    accounts = set(matching_sources.values())
+    if len(accounts) == 1 and None not in accounts:
+        aliases: tuple[str, ...] = tuple(matching_sources)
+        account_id = accounts.pop()
+    elif (
+        provider == "antigravity"
+        and not matching_sources
+        and identity.get("providerType") == "antigravity"
+    ):
+        account_id = _identifier(identity.get("accountId"))
+        if account_id is None:
+            return
+        aliases = (_ANTIGRAVITY_CREDENTIAL_ALIAS,)
+    else:
+        return
+    flow.metadata[_CREDENTIAL_ALIASES] = aliases
     flow.metadata[_ATTRIBUTION] = {
         "provider_type": provider,
         "user_id": user_id,
         "org_id": org_id,
-        "subscription_account_id": accounts.pop(),
+        "subscription_account_id": account_id,
     }
 
 

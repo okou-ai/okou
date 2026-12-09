@@ -18,6 +18,7 @@ export interface ResolvedModelProviderEnvironment {
   readonly authMethod?: string | null;
   readonly piModelConfig?: PiModelConfig;
   readonly id: string | null;
+  readonly subscriptionAccountId?: string;
   readonly type: ModelProviderType;
   readonly concreteType?: ModelProviderType;
   readonly environment: Record<string, string>;
