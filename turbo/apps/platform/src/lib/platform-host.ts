@@ -157,14 +157,8 @@ export function resolveDataRouterUrl():
 }
 
 export function resolveRunDebugUrl(runId: string): string {
-  const url = new URL(
-    `/runs/${encodeURIComponent(runId)}`,
-    "https://debug.okou.ai",
-  );
-  if (resolvePlatformEnvironment() !== "production") {
-    url.searchParams.set("env", "dev");
-  }
-  return url.href;
+  return new URL(`/runs/${encodeURIComponent(runId)}`, "https://debug.okou.ai")
+    .href;
 }
 
 export function resolveOfficeDocumentViewerBaseUrl(): string {
