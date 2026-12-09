@@ -132,20 +132,23 @@ internal fun SettingsChoiceFocus(
     revealOnOpen: Boolean = false,
     content: @Composable ((String) -> Modifier) -> Unit,
 ) {
+    val active = LocalWorkspacePaneInteractive.current
     // Keep the last option outside the modal so a replacement panel can restore it.
     val openingKey =
-        remember(selectionPending) {
+        remember(selectionPending, active) {
             if (selectionPending) null else focusedKey.value?.takeIf(isAvailable) ?: initialKey
         }
     val focus = remember(openingKey) { FocusRequester() }
     val reveal = if (revealOnOpen) remember(openingKey) { BringIntoViewRequester() } else null
-    var positioned by remember(openingKey) { mutableStateOf(false) }
-    var coordinates by remember(openingKey) { mutableStateOf<LayoutCoordinates?>(null) }
-    LaunchedEffect(coordinates) {
-        if (!positioned && coordinates?.isAttached == true) {
-            positioned = true
-            if (inputMode.inputMode == InputMode.Keyboard) focus.requestFocus()
-            reveal?.bringIntoView()
+    var positioned by remember(openingKey, active) { mutableStateOf(false) }
+    var coordinates by remember(openingKey, active) { mutableStateOf<LayoutCoordinates?>(null) }
+    if (active) {
+        LaunchedEffect(coordinates) {
+            if (!positioned && coordinates?.isAttached == true) {
+                positioned = true
+                if (inputMode.inputMode == InputMode.Keyboard) focus.requestFocus()
+                reveal?.bringIntoView()
+            }
         }
     }
     val anchor =

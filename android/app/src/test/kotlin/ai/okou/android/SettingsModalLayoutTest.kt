@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
@@ -17,7 +18,11 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -33,8 +38,10 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -156,6 +163,98 @@ class SettingsModalLayoutTest {
             }
         }
         panel.assertDoesNotExist()
+    }
+
+    @Test
+    fun sheetSubpageMotionKeepsOutgoingDrawingAndUsesActiveHeightAndBack() {
+        val detail = mutableStateOf(false)
+        val scale = mutableFloatStateOf(1f)
+        val mounted = mutableSetOf<Boolean>()
+        compose.setContent {
+            val showingDetail = detail.value
+            CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                OkouTheme(false) {
+                    SettingsSheet(
+                        title = if (showingDetail) "Details" else "Options",
+                        onDismiss = {},
+                        modifier = Modifier.testTag("options-sheet"),
+                        onBack = if (showingDetail) ({ detail.value = false }) else null,
+                        contentKey = showingDetail,
+                        navigationDepth = if (showingDetail) 1 else 0,
+                        content =
+                            captureWorkspacePageContent<@Composable ColumnScope.() -> Unit> {
+                                {
+                                    DisposableEffect(showingDetail) {
+                                        mounted += showingDetail
+                                        onDispose { mounted -= showingDetail }
+                                    }
+                                    if (showingDetail) {
+                                        Text("Detail body", Modifier.height(72.dp))
+                                    } else {
+                                        TextButton(
+                                            onClick = { detail.value = true },
+                                            modifier = Modifier.height(216.dp),
+                                        ) {
+                                            Text("Open details")
+                                        }
+                                    }
+                                }
+                            },
+                    )
+                }
+            }
+        }
+
+        val sheet = compose.onNodeWithTag("options-sheet")
+        val open = compose.onNodeWithText("Open details")
+        val back = compose.onNodeWithContentDescription("Back")
+        val optionsBounds = sheet.getUnclippedBoundsInRoot()
+        val titleStart = compose.onNodeWithText("Options").getUnclippedBoundsInRoot().left
+        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+
+        fun drawFrames(count: Int) {
+            repeat(count) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+        }
+
+        compose.mainClock.autoAdvance = false
+        try {
+            open.performClick()
+            drawFrames(3)
+            compose.runOnIdle {
+                assertSame(dialog, ShadowDialog.getLatestDialog())
+                assertEquals(setOf(false, true), mounted)
+            }
+            open.assertDoesNotExist()
+            val detailBounds = sheet.getUnclippedBoundsInRoot()
+            assertTrue(
+                detailBounds.bottom - detailBounds.top < optionsBounds.bottom - optionsBounds.top,
+            )
+            assertEquals(
+                titleStart,
+                compose.onNodeWithText("Details").getUnclippedBoundsInRoot().left,
+            )
+
+            back.performClick()
+            drawFrames(1)
+            open.assertExists()
+            back.assertDoesNotExist()
+            compose.onNodeWithText("Detail body").assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(200)
+            compose.runOnIdle { assertEquals(setOf(false), mounted) }
+            assertEquals(optionsBounds, sheet.getUnclippedBoundsInRoot())
+
+            compose.runOnIdle { scale.floatValue = 0f }
+            open.performClick()
+            drawFrames(3)
+            compose.runOnIdle { assertEquals(setOf(true), mounted) }
+            assertEquals(detailBounds, sheet.getUnclippedBoundsInRoot())
+            back.assertExists()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test

@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -45,14 +46,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
@@ -61,7 +65,9 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -86,6 +92,8 @@ internal data class SettingsSheetFeedback(
     val modifier: Modifier = Modifier,
     val manageTimeout: Boolean = true,
 )
+
+private data class SettingsSheetPage(val key: Any, val depth: Int)
 
 private val LocalSettingsSheetBodyHeight = compositionLocalOf { 0.dp }
 private val LocalSettingsSheetSnackbarClearance = compositionLocalOf { 0.dp }
@@ -123,6 +131,7 @@ internal fun SettingsSheet(
     confirmDismiss: (() -> Boolean)? = null,
     feedback: SettingsSheetFeedback? = null,
     alwaysFullScreen: Boolean = false,
+    navigationDepth: Int? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val window = currentWindowSizeDp()
@@ -165,6 +174,20 @@ internal fun SettingsSheet(
             },
         onBack = onBack,
     ) { centered ->
+        val pageFrame =
+            if (navigationDepth != null && separateBody) {
+                rememberWorkspacePageFrame(
+                    SettingsSheetPage(contentKey, navigationDepth),
+                    window,
+                    motion = WorkspacePageMotion.Compact,
+                ) { from, to ->
+                    when {
+                        from.depth < to.depth -> WorkspacePageDirection.Push
+                        from.depth > to.depth -> WorkspacePageDirection.Pop
+                        else -> null
+                    }
+                }
+            } else null
         val header: @Composable (compactBottomPadding: Dp) -> Unit = { compactBottomPadding ->
             Box(Modifier.fillMaxWidth()) {
                 val titleFocusModifier =
@@ -182,22 +205,47 @@ internal fun SettingsSheet(
                             titleFocus = titleFocus,
                         )
                     }
-                } else if (hasHeaderBack) {
+                } else if (hasHeaderBack || pageFrame != null) {
                     Row(
                         Modifier.fillMaxWidth()
                             .padding(bottom = if (separateBody) 8.dp else 0.dp)
                             .heightIn(min = if (separateBody) 48.dp else 64.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(
-                            headerBackAction,
-                            backFocusModifier.size(48.dp),
-                            enabled = dismissible,
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_arrow_back),
-                                stringResource(R.string.back),
-                            )
+                        Box(Modifier.size(48.dp)) {
+                            val backTransition =
+                                pageFrame?.segment?.takeIf {
+                                    (it.from.depth == 0) != (it.to.depth == 0)
+                                }
+                            if (hasHeaderBack || backTransition != null) {
+                                val fade =
+                                    if (backTransition == null) Modifier
+                                    else
+                                        Modifier.graphicsLayer {
+                                            val progress = backTransition.progress.value
+                                            alpha =
+                                                if (backTransition.to.depth > 0) progress
+                                                else 1f - progress
+                                        }
+                                val accessibility =
+                                    if (hasHeaderBack) Modifier
+                                    else Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                                val colors = IconButtonDefaults.iconButtonColors()
+                                IconButton(
+                                    headerBackAction,
+                                    backFocusModifier.fillMaxSize().then(fade).then(accessibility),
+                                    enabled = dismissible && hasHeaderBack,
+                                    colors =
+                                        if (hasHeaderBack) colors
+                                        else
+                                            colors.copy(disabledContentColor = colors.contentColor),
+                                ) {
+                                    Icon(
+                                        painterResource(R.drawable.ic_arrow_back),
+                                        stringResource(R.string.back),
+                                    )
+                                }
+                            }
                         }
                         Text(
                             title,
@@ -308,6 +356,7 @@ internal fun SettingsSheet(
                             fullScreen = fullScreen,
                             centerCompactContent = centerCompactContent,
                             scrollTogether = scrollActions,
+                            pageFrame = pageFrame,
                             content = content,
                         )
                         actions?.invoke()
@@ -447,23 +496,64 @@ private fun SettingsSheetBodyViewport(
     fullScreen: Boolean,
     centerCompactContent: Boolean,
     scrollTogether: Boolean = false,
+    pageFrame: WorkspacePageFrame<SettingsSheetPage>? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    BoxWithConstraints(
-        modifier.trackSettingsSheetBodyBottom(outsideAnchor),
-        propagateMinConstraints = true,
-    ) {
-        SettingsSheetFeedbackBody(
-            contentKey = contentKey,
-            feedback = feedback,
-            modifier = scrollModifier,
-            availableWidth = maxWidth,
-            availableHeight = maxHeight,
-            fullScreen = fullScreen,
-            centerCompactContent = centerCompactContent,
-            scrollTogether = scrollTogether,
-            content = content,
-        )
+    val render =
+        captureWorkspacePageContent<@Composable (Modifier, Boolean) -> Unit> {
+            { viewport, active ->
+                BoxWithConstraints(
+                    viewport.trackSettingsSheetBodyBottom(outsideAnchor.takeIf { active }),
+                    propagateMinConstraints = true,
+                ) {
+                    SettingsSheetFeedbackBody(
+                        contentKey = contentKey,
+                        feedback = feedback.takeIf { active },
+                        modifier = scrollModifier,
+                        availableWidth = maxWidth,
+                        availableHeight = maxHeight,
+                        fullScreen = fullScreen,
+                        centerCompactContent = centerCompactContent,
+                        scrollTogether = scrollTogether,
+                        content = content,
+                    )
+                }
+            }
+        }
+    if (pageFrame == null) render(modifier, true)
+    else SettingsSheetPageBody(modifier, pageFrame, render)
+}
+
+@Composable
+private fun SettingsSheetPageBody(
+    modifier: Modifier,
+    frame: WorkspacePageFrame<SettingsSheetPage>,
+    content: @Composable (Modifier, Boolean) -> Unit,
+) {
+    Layout(
+        modifier = modifier.clipToBounds(),
+        content = {
+            for (page in listOfNotNull(frame.outgoing, frame.target)) {
+                key(page.key) {
+                    val active = page == frame.target
+                    val render = retainWorkspacePageValue(active, content)
+                    WorkspacePaneLayer(
+                        active,
+                        Modifier.fillMaxWidth().workspacePageLayer(frame, page),
+                    ) {
+                        render(Modifier.fillMaxWidth(), active)
+                    }
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        // Only the active viewport sets the size for the native modal's height animation.
+        val active = measurables.last().measure(constraints)
+        val outgoing = if (measurables.size == 2) measurables.first().measure(constraints) else null
+        layout(active.width, active.height) {
+            outgoing?.placeRelative(0, 0)
+            active.placeRelative(0, 0)
+        }
     }
 }
 
