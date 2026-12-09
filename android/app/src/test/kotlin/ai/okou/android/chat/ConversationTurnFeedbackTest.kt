@@ -267,7 +267,8 @@ class ConversationTurnFeedbackTest {
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun recoveryDetailsStackBelow312DpOrAboveFontScale13() {
-        val account = "fixture@example.test"
+        // Keep the pair short enough to fit inline at the threshold.
+        val account = "a@b.test"
         val data =
             FailureRecoveryData(
                 RecoverySelection(CHAT_PERSONAL, "failed", "gpt-recovery", false),
