@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { once } from "node:events";
 
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import { personalModelProvidersMainContract } from "@okouai/api-contracts/contracts/personal-model-providers";
@@ -437,16 +436,32 @@ describe("Antigravity Google sign-in", () => {
     await optedInStaffMember();
     const email = `member-${randomUUID()}@gmail.com`;
     googleAccount(email);
+
+    const deadline = new AbortController();
+    const timeout = new DOMException(
+      "Cloud Code quota deadline",
+      "TimeoutError",
+    );
+    context.mocks.abortSignal.timeout.mockImplementation((milliseconds) => {
+      if (milliseconds !== 2000) {
+        return undefined;
+      }
+      context.mocks.abortSignal.timeout.mockReset();
+      return deadline.signal;
+    });
+    let quotaSignal: AbortSignal | undefined;
     server.use(
-      http.post(RETRIEVE_USER_QUOTA_SUMMARY_URL, async ({ request }) => {
-        await once(request.signal, "abort");
-        return HttpResponse.error();
+      http.post(RETRIEVE_USER_QUOTA_SUMMARY_URL, ({ request }) => {
+        quotaSignal = request.signal;
+        deadline.abort(timeout);
+        return HttpResponse.json({ groups: [] });
       }),
     );
     await expect(completeGoogleSignIn()).resolves.toMatchObject({
       accountEmail: email,
       isActive: true,
     });
+    expect(quotaSignal?.reason).toBe(timeout);
   });
 
   it("keeps the last known plan only for the same Google identity when Cloud Code is unavailable", async () => {
