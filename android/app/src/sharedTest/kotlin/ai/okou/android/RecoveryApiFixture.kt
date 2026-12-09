@@ -109,16 +109,26 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
         val billing =
             """{"tier":"free","status":"active","canBuyConcurrency":false,"concurrencyPurchaseReviewAvailable":false,"canBuyCredits":false,"showUsagePack":false,"autoRechargeAllowed":false,"restrictedBuiltInModels":true,"workflowWebhookAutomationAllowed":false,"credits":0,"onboardingPaymentPending":false,"subscriptionStatus":null,"currentPeriodEnd":null,"cancelAtPeriodEnd":false,"scheduledChange":null,"canRestorePlan":false,"hasSubscription":false,"autoRecharge":{"enabled":false,"threshold":null,"amount":null},"creditExpiry":{"expiringNextCycle":0,"nextExpiryDate":null},"creditBreakdown":[],"creditGrants":[],"concurrencyLimit":1,"concurrencySubscriptions":[]}"""
 
-        fun input(seq: Long = 1, revoke: String? = null, run: String = HISTORY_RUN) =
-            historyEventWire(
+        fun input(
+            seq: Long = 1,
+            revoke: String? = null,
+            run: String = HISTORY_RUN,
+            selectedModel: String? = null,
+        ): String {
+            val modelPart =
+                selectedModel
+                    ?.let { """,{"type":"model","selectedModel":${JsonPrimitive(it)}}""" }
+                    .orEmpty()
+            return historyEventWire(
                 UUID.randomUUID().toString(),
                 seq,
                 type = "input.prompt",
                 payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Original input"}]}}""",
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Original input"}$modelPart]}}""",
                 revoke = revoke,
                 run = run,
             )
+        }
 
         fun failure(
             reason: String = "usage_limit",

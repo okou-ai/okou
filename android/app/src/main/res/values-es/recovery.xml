@@ -20,4 +20,6 @@
     <string name="recovery_reset_title">Restablecer el uso</string>
     <string name="recovery_open_model_accounts">Abrir Cuentas de modelos</string>
     <string name="recovery_open_claude">Abrir Claude</string>
+    <string name="recovery_open_credits">Ver saldo de créditos</string>
+    <string name="recovery_change_model">Cambiar modelo</string>
 </resources>

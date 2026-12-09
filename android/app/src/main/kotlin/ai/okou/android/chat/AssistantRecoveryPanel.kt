@@ -53,6 +53,10 @@ fun AssistantRecoveryPanel(
     restoreOpenModelAccountsFocus: (() -> Unit)? = null,
     onOpenModelAccounts: ((restoreFocus: Boolean) -> Unit)? = null,
     onOpenClaude: (() -> Unit)? = null,
+    onOpenCredits: (() -> Unit)? = null,
+    onNewChat: (() -> Unit)? = null,
+    onChangeModel: (() -> Unit)? = null,
+    savingModel: Boolean = false,
 ) {
     val outputError =
         if (failure.status == "output.error") {
@@ -64,10 +68,35 @@ fun AssistantRecoveryPanel(
     val initialClassification =
         if (outputError != null) classifyOutputFailure(outputError, null)
         else classifyRunFailure(failure.failureReason)
-    if (initialClassification.kind == FailureKind.Terms && onOpenClaude != null) {
+    val read by model.uiState.collectAsStateWithLifecycle()
+    if (read.selection?.threadId != target.threadId || read.selection?.failureId != failure.id) {
+        ConversationFailureCard(failure)
+        return
+    }
+    fun isCurrentFailure() =
+        model.selection()?.let { it.threadId == target.threadId && it.failureId == failure.id } ==
+            true
+
+    val destination =
+        when (initialClassification.kind) {
+            FailureKind.Terms -> onOpenClaude?.let { R.string.recovery_open_claude to it }
+            FailureKind.Billing -> onOpenCredits?.let { R.string.recovery_open_credits to it }
+            FailureKind.NewChat -> onNewChat?.let { R.string.composer_new to it }
+            else -> null
+        }
+    if (destination != null) {
         ConversationFailureCard(failure) {
-            Button(onClick = onOpenClaude, modifier = Modifier.padding(top = 8.dp)) {
-                Text(stringResource(R.string.recovery_open_claude))
+            if (initialClassification.kind == FailureKind.Billing) {
+                read.data?.let { RecoveryInformation(it) }
+            }
+            ConversationActionButtons {
+                Button(
+                    onClick = {
+                        if (isCurrentFailure()) destination.second()
+                    },
+                ) {
+                    Text(stringResource(destination.first))
+                }
             }
         }
         return
@@ -83,11 +112,6 @@ fun AssistantRecoveryPanel(
             initialClassification.kind != FailureKind.Billing &&
             openModelAccounts == null
     ) {
-        ConversationFailureCard(failure)
-        return
-    }
-    val read by model.uiState.collectAsStateWithLifecycle()
-    if (read.selection?.threadId != target.threadId || read.selection?.failureId != failure.id) {
         ConversationFailureCard(failure)
         return
     }
@@ -154,7 +178,7 @@ fun AssistantRecoveryPanel(
                 confirmReset = false
                 composer.confirmRecoveryReset(target, failure.id, account.id)
             },
-            confirmEnabled = !busy && entry.pending == null,
+            confirmEnabled = !busy && !savingModel && entry.pending == null,
         ) {
             Text(
                 stringResource(
@@ -164,12 +188,20 @@ fun AssistantRecoveryPanel(
             )
         }
     }
+    val changeModel = onChangeModel?.let { open -> { if (isCurrentFailure()) open() } }
     ConversationFailureCard(failure) {
         if (read.phase == ChatReadPhase.Loading && read.data == null)
             RecoveryNote(stringResource(R.string.recovery_loading), announced = true)
         if (read.phase == ChatReadPhase.Failed && read.data == null)
             RecoveryNote(stringResource(R.string.recovery_read_failed), announced = true)
         val data = read.data
+        if (data == null && initialClassification.canChangeModel && changeModel != null) {
+            ConversationActionButtons {
+                Button(onClick = changeModel, enabled = !busy && !savingModel) {
+                    Text(stringResource(R.string.recovery_change_model))
+                }
+            }
+        }
         if (data != null) {
             val confirmedReset =
                 attempt?.reset?.accountId == data.account?.id &&
@@ -206,24 +238,35 @@ fun AssistantRecoveryPanel(
                     attempt?.submitted != true
             )
                 ConversationActionButtons {
-                    Button(
-                        onClick = { composer.recover(target, data.selection.failureId) },
-                        enabled = !busy && !unknownReset && !unresolvedOther,
-                    ) {
-                        Text(
-                            stringResource(
-                                when (data.classification.kind) {
-                                    FailureKind.Retryable,
-                                    FailureKind.Capacity,
-                                    FailureKind.Unavailable -> R.string.recovery_retry
-                                    else -> R.string.recovery_continue
-                                },
-                            ),
-                        )
+                    if (data.canSend)
+                        Button(
+                            onClick = { composer.recover(target, data.selection.failureId) },
+                            enabled = !busy && !savingModel && !unknownReset && !unresolvedOther,
+                        ) {
+                            Text(
+                                stringResource(
+                                    when (data.classification.kind) {
+                                        FailureKind.Retryable,
+                                        FailureKind.Capacity,
+                                        FailureKind.Unavailable -> R.string.recovery_retry
+                                        else -> R.string.recovery_continue
+                                    },
+                                ),
+                            )
+                        }
+                    if (data.classification.canChangeModel && changeModel != null) {
+                        val enabled = !busy && !savingModel && !unknownReset && !unresolvedOther
+                        val label = stringResource(R.string.recovery_change_model)
+                        if (data.canSend)
+                            OutlinedButton(onClick = changeModel, enabled = enabled) {
+                                Text(label)
+                            }
+                        else Button(onClick = changeModel, enabled = enabled) { Text(label) }
                     }
                     if (data.resetAccount != null && !confirmedReset || unknownReset) {
                         val resetEnabled =
                             !busy &&
+                                !savingModel &&
                                 !unresolvedOther &&
                                 (!unknownReset || attempt.reset.accountId == data.account?.id)
                         OutlinedButton(
@@ -255,6 +298,12 @@ private data class RecoveryFact(val label: String, val value: String)
 
 @Composable
 internal fun RecoveryInformation(data: FailureRecoveryData) {
+    val locale = LocalConfiguration.current.locales[0]
+    val integer = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    val balance =
+        remember(locale) {
+            NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 }
+        }
     val facts = buildList {
         data.account?.let {
             add(RecoveryFact(stringResource(R.string.recovery_account), it.label()))
@@ -265,10 +314,10 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
             }
         }
         data.account?.subscriptionResetCredits?.let {
-            add(RecoveryFact(stringResource(R.string.recovery_credits), it.toString()))
+            add(RecoveryFact(stringResource(R.string.recovery_credits), integer.format(it)))
         }
         data.billing?.let {
-            add(RecoveryFact(stringResource(R.string.recovery_billing), it.credits.toString()))
+            add(RecoveryFact(stringResource(R.string.recovery_billing), balance.format(it.credits)))
         }
     }
     RecoveryFacts(facts)
