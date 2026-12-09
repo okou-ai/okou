@@ -6,6 +6,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -88,7 +89,7 @@ class BrowserSessionModelTest {
                             val first = reads.incrementAndGet() == 1
                             if (first) {
                                 entered.complete(Unit)
-                                release.await()
+                                assertTrue(release.await(10, TimeUnit.SECONDS))
                             }
                             return MockResponse()
                                 .setBody(
@@ -204,7 +205,7 @@ class BrowserSessionModelTest {
                             val count = reads.incrementAndGet()
                             if (count == 1) {
                                 entered.complete(Unit)
-                                gate.await()
+                                assertTrue(gate.await(10, TimeUnit.SECONDS))
                             }
                             return MockResponse()
                                 .setBody(
@@ -214,40 +215,45 @@ class BrowserSessionModelTest {
                     }
                 server.start()
                 ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
-                    val changes = MutableSharedFlow<ChatChanges>()
-                    val model =
-                        BrowserSessionModel(
-                            BrowserSessionService(api),
-                            changes,
-                            { fail("Unexpected session failure") },
+                    try {
+                        val changes = MutableSharedFlow<ChatChanges>()
+                        val model =
+                            BrowserSessionModel(
+                                BrowserSessionService(api),
+                                changes,
+                                { fail("Unexpected session failure") },
+                            )
+                        store.put("browser", model)
+                        model.activate(CHAT_PERSONAL)
+                        model.activate(CHAT_PERSONAL)
+                        entered.await()
+                        changes.emit(ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL)))
+                        changes.emit(ChatChanges(resync = true))
+                        gate.countDown()
+                        model.state.first {
+                            it[CHAT_PERSONAL]?.summary?.name == "Latest" &&
+                                it[CHAT_PERSONAL]?.reading == false
+                        }
+                        assertEquals(2, reads.get())
+                        model.deactivate(CHAT_PERSONAL)
+                        changes.emit(
+                            ChatChanges(
+                                browserSessionThreads =
+                                    setOf("55555555-5555-4555-8555-555555555555"),
+                            ),
                         )
-                    store.put("browser", model)
-                    model.activate(CHAT_PERSONAL)
-                    model.activate(CHAT_PERSONAL)
-                    entered.await()
-                    changes.emit(ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL)))
-                    changes.emit(ChatChanges(resync = true))
-                    gate.countDown()
-                    model.state.first {
-                        it[CHAT_PERSONAL]?.summary?.name == "Latest" &&
-                            it[CHAT_PERSONAL]?.reading == false
+                        runCurrent()
+                        assertEquals("Latest", model.state.value[CHAT_PERSONAL]?.summary?.name)
+                        assertEquals(2, reads.get())
+                        model.deactivate(CHAT_PERSONAL)
+                        model.activate(CHAT_PERSONAL)
+                        runCurrent()
+                        model.state.first { it[CHAT_PERSONAL]?.reading == false }
+                        assertEquals(3, reads.get())
+                    } finally {
+                        gate.countDown()
+                        store.clear()
                     }
-                    assertEquals(2, reads.get())
-                    model.deactivate(CHAT_PERSONAL)
-                    changes.emit(
-                        ChatChanges(
-                            browserSessionThreads = setOf("55555555-5555-4555-8555-555555555555"),
-                        ),
-                    )
-                    runCurrent()
-                    assertEquals("Latest", model.state.value[CHAT_PERSONAL]?.summary?.name)
-                    assertEquals(2, reads.get())
-                    model.deactivate(CHAT_PERSONAL)
-                    model.activate(CHAT_PERSONAL)
-                    runCurrent()
-                    model.state.first { it[CHAT_PERSONAL]?.reading == false }
-                    assertEquals(3, reads.get())
-                    store.clear()
                 }
             }
         } finally {
@@ -316,7 +322,7 @@ class BrowserSessionModelTest {
                                 1 -> MockResponse().setBody(browserSessionWire())
                                 2 -> {
                                     secondEntered.complete(Unit)
-                                    gate.await()
+                                    assertTrue(gate.await(10, TimeUnit.SECONDS))
                                     MockResponse()
                                         .setResponseCode(401)
                                         .setBody(
@@ -329,31 +335,35 @@ class BrowserSessionModelTest {
                     }
                 server.start()
                 ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
-                    val changes = MutableSharedFlow<ChatChanges>()
-                    val failures = mutableListOf<ApiFailure>()
-                    val model =
-                        BrowserSessionModel(
-                            BrowserSessionService(api),
-                            changes,
-                            { failures.add(it) },
+                    try {
+                        val changes = MutableSharedFlow<ChatChanges>()
+                        val failures = mutableListOf<ApiFailure>()
+                        val model =
+                            BrowserSessionModel(
+                                BrowserSessionService(api),
+                                changes,
+                                { failures.add(it) },
+                            )
+                        store.put("browser", model)
+                        model.activate(CHAT_PERSONAL)
+                        model.state.first { it[CHAT_PERSONAL]?.summary != null }
+                        changes.emit(ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL)))
+                        secondEntered.await()
+                        changes.emit(ChatChanges(resync = true))
+                        gate.countDown()
+                        model.state.first { it[CHAT_PERSONAL]?.failed == true }
+                        runCurrent()
+                        assertNull(model.state.value[CHAT_PERSONAL]?.summary)
+                        assertEquals(1, failures.size)
+                        assertTrue(
+                            failures[0] is ApiFailure.Http &&
+                                (failures[0] as ApiFailure.Http).status == 401,
                         )
-                    store.put("browser", model)
-                    model.activate(CHAT_PERSONAL)
-                    model.state.first { it[CHAT_PERSONAL]?.summary != null }
-                    changes.emit(ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL)))
-                    secondEntered.await()
-                    changes.emit(ChatChanges(resync = true))
-                    gate.countDown()
-                    model.state.first { it[CHAT_PERSONAL]?.failed == true }
-                    runCurrent()
-                    assertNull(model.state.value[CHAT_PERSONAL]?.summary)
-                    assertEquals(1, failures.size)
-                    assertTrue(
-                        failures[0] is ApiFailure.Http &&
-                            (failures[0] as ApiFailure.Http).status == 401,
-                    )
-                    assertEquals(2, reads.get())
-                    store.clear()
+                        assertEquals(2, reads.get())
+                    } finally {
+                        gate.countDown()
+                        store.clear()
+                    }
                 }
             }
         } finally {

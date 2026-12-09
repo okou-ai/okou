@@ -35,6 +35,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -70,7 +71,7 @@ class BrowserSessionCardTest {
                     val first = reads.incrementAndGet() == 1
                     if (first) {
                         entered.countDown()
-                        release.await()
+                        assertTrue(release.await(10, TimeUnit.SECONDS))
                     }
                     jsonResponse(
                         browserSessionWire(name = if (first) "Old browser" else "Current browser"),
