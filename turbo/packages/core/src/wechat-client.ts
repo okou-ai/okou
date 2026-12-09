@@ -9,6 +9,7 @@ import {
   string,
   enum as zEnum,
   unknown as zUnknown,
+  type infer as zInfer,
 } from "zod";
 import { parseWechatJson } from "./wechat-json";
 export const WECHAT_ORIGIN = "https://ilinkai.weixin.qq.com";
@@ -67,6 +68,40 @@ export function wechatRequest(
     token,
     AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
   );
+}
+async function requestWechatLongPoll(
+  baseUrl: string,
+  path: string,
+  body: unknown | undefined,
+  token: string | undefined,
+  signal: AbortSignal,
+): Promise<unknown | null> {
+  const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  try {
+    const result = await requestWechat(
+      baseUrl,
+      path,
+      body,
+      token,
+      AbortSignal.any([signal, timeoutSignal]),
+    );
+    signal.throwIfAborted();
+    return result;
+  } catch (error) {
+    signal.throwIfAborted();
+    if (
+      timeoutSignal.aborted &&
+      (error === timeoutSignal.reason ||
+        ((error instanceof Error || error instanceof DOMException) &&
+          (error.name === "AbortError" || error.name === "TimeoutError")))
+    ) {
+      // Only this request's idle long-poll deadline is expected; caller
+      // cancellation remains an error. workerd clones timeout DOMExceptions
+      // instead of preserving identity.
+      return null;
+    }
+    throw error;
+  }
 }
 async function requestWechat(
   baseUrl: string,
@@ -148,25 +183,35 @@ const qrStatusSchema = object({
   baseurl: string().optional(),
   redirect_host: string().optional(),
 });
+type WechatQrStatus = zInfer<typeof qrStatusSchema>;
 export async function pollWechatQr(
   baseUrl: string,
   qr: string,
   verifyCode: string | undefined,
   signal: AbortSignal,
-) {
+): Promise<WechatQrStatus> {
   const query = new URLSearchParams({ qrcode: qr });
   if (verifyCode) {
     query.set("verify_code", verifyCode);
+    // Submitting a verification code is not an idle scan wait; keep timeouts visible.
+    return qrStatusSchema.parse(
+      await wechatRequest(
+        baseUrl,
+        `/ilink/bot/get_qrcode_status?${query}`,
+        undefined,
+        undefined,
+        signal,
+      ),
+    );
   }
-  return qrStatusSchema.parse(
-    await wechatRequest(
-      baseUrl,
-      `/ilink/bot/get_qrcode_status?${query}`,
-      undefined,
-      undefined,
-      signal,
-    ),
+  const result = await requestWechatLongPoll(
+    baseUrl,
+    `/ilink/bot/get_qrcode_status?${query}`,
+    undefined,
+    undefined,
+    signal,
   );
+  return result === null ? { status: "wait" } : qrStatusSchema.parse(result);
 }
 const providerUpdatesSchema = wechatUpdatesSchema.extend({
   // One malformed provider input must not discard the rest of its batch.
@@ -185,32 +230,14 @@ export async function getWechatUpdates(
   cursor: string,
   signal: AbortSignal,
 ) {
-  const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  try {
-    const result = await requestWechat(
-      baseUrl,
-      "/ilink/bot/getupdates",
-      { get_updates_buf: cursor, base_info: baseInfo },
-      token,
-      AbortSignal.any([signal, timeoutSignal]),
-    );
-    signal.throwIfAborted();
-    return providerUpdatesSchema.parse(result);
-  } catch (error) {
-    signal.throwIfAborted();
-    if (
-      timeoutSignal.aborted &&
-      (error === timeoutSignal.reason ||
-        (error instanceof Error && error.name === "AbortError") ||
-        (error instanceof DOMException && error.name === "TimeoutError"))
-    ) {
-      // An idle long poll ends without advancing the cursor. Only this
-      // request's deadline is expected; caller cancellation remains an error.
-      // workerd clones the timeout DOMException instead of preserving identity.
-      return null;
-    }
-    throw error;
-  }
+  const result = await requestWechatLongPoll(
+    baseUrl,
+    "/ilink/bot/getupdates",
+    { get_updates_buf: cursor, base_info: baseInfo },
+    token,
+    signal,
+  );
+  return result === null ? null : providerUpdatesSchema.parse(result);
 }
 const wechatConfigSchema = object({
   typing_ticket: string().optional(),

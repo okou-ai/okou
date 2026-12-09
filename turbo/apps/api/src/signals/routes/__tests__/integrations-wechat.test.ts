@@ -17,6 +17,7 @@ import { env, mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { integrationsWechatRoutes } from "../integrations-wechat";
 import { integrationsWechatMessagesRoutes } from "../integrations-wechat-messages";
 import { wechatReceiverRoutes } from "../wechat-receiver";
@@ -196,6 +197,46 @@ async function joinWorkspace(actor: Actor): Promise<void> {
 function signIn(actor: Actor): typeof AUTH {
   createRouteMocks(context).clerk.session(actor.userId, actor.orgId);
   return AUTH;
+}
+
+function controlWechatLongPollDeadline(): () => void {
+  let current: AbortController | undefined;
+  context.mocks.abortSignal.timeout.mockImplementation((milliseconds) => {
+    if (milliseconds !== 40_000) {
+      return undefined;
+    }
+    current = new AbortController();
+    return current.signal;
+  });
+  return () => {
+    if (!current) {
+      throw new Error("Expected a pending WeChat long-poll deadline");
+    }
+    const deadline = current;
+    current = undefined;
+    context.mocks.abortSignal.timeout.mockReset();
+    deadline.abort(
+      new DOMException(
+        "The operation was aborted due to timeout",
+        "TimeoutError",
+      ),
+    );
+  };
+}
+
+function waitForProviderRequestAbort(request: Request): Promise<void> {
+  if (request.signal.aborted) {
+    return Promise.resolve();
+  }
+  const aborted = createDeferredPromise<void>(context.signal);
+  request.signal.addEventListener(
+    "abort",
+    () => {
+      aborted.resolve();
+    },
+    { once: true },
+  );
+  return aborted.promise;
 }
 
 function wechatApi() {
@@ -508,6 +549,168 @@ describe("WeChat QR owner binding", () => {
       status: "disconnected",
     });
   });
+
+  it("integrations-wechat-054 keeps polling after an idle 40-second QR status deadline and binds on confirmation", async () => {
+    const tencent = installWechat();
+    const member = await newMember();
+    const scanner = `scanner-${member.userId}`;
+    const id = await startAttempt(member);
+    const expireDeadline = controlWechatLongPollDeadline();
+
+    server.use(
+      http.get(
+        `${TENCENT}/ilink/bot/get_qrcode_status`,
+        async ({ request }) => {
+          expireDeadline();
+          await waitForProviderRequestAbort(request);
+          return HttpResponse.json(confirmed(scanner));
+        },
+      ),
+    );
+
+    await expect(poll(member, id)).resolves.toMatchObject({
+      status: 200,
+      body: { status: "waiting" },
+    });
+    expect(tencent.starts).toHaveLength(0);
+
+    server.use(
+      http.get(`${TENCENT}/ilink/bot/get_qrcode_status`, () => {
+        return HttpResponse.json(confirmed(scanner));
+      }),
+    );
+
+    await expect(poll(member, id)).resolves.toMatchObject({
+      status: 200,
+      body: { status: "connected" },
+    });
+    await flushWaitUntilForTest();
+    expect(tencent.starts).toHaveLength(1);
+    await expect(status(member)).resolves.toMatchObject({
+      status: "active",
+      binding: { accountId: scanner },
+    });
+  });
+
+  it("integrations-wechat-055 completes an in-flight idle QR poll as waiting after cancellation without starting a receiver", async () => {
+    const tencent = installWechat();
+    const member = await newMember();
+    const id = await startAttempt(member);
+    const expireDeadline = controlWechatLongPollDeadline();
+    const pollEntered = createDeferredPromise<void>(context.signal);
+
+    server.use(
+      http.get(
+        `${TENCENT}/ilink/bot/get_qrcode_status`,
+        async ({ request }) => {
+          pollEntered.resolve();
+          await waitForProviderRequestAbort(request);
+          return HttpResponse.json(confirmed(`scanner-${member.userId}`));
+        },
+      ),
+    );
+
+    const pendingPoll = poll(member, id);
+    await pollEntered.promise;
+    await accept(
+      wechatApi().cancel({ headers: signIn(member), body: { id } }),
+      [204],
+    );
+    expireDeadline();
+
+    await expect(pendingPoll).resolves.toMatchObject({
+      status: 200,
+      body: { status: "waiting" },
+    });
+    expect(tencent.starts).toHaveLength(0);
+    await expect(poll(member, id)).resolves.toMatchObject({
+      status: 200,
+      body: { status: "expired" },
+    });
+  });
+
+  it("integrations-wechat-056 keeps verify-code timeouts and provider failures visible instead of reporting waiting", async () => {
+    installWechat();
+    const member = await newMember();
+    const id = await startAttempt(member);
+    const expireDeadline = controlWechatLongPollDeadline();
+
+    server.use(
+      http.get(
+        `${TENCENT}/ilink/bot/get_qrcode_status`,
+        async ({ request }) => {
+          expireDeadline();
+          await waitForProviderRequestAbort(request);
+          return HttpResponse.json({ status: "wait" });
+        },
+      ),
+    );
+
+    await expect(
+      wechatApi().poll({
+        headers: signIn(member),
+        body: { id, verifyCode: "123456" },
+      }),
+    ).rejects.toThrow("Unknown response status 500");
+
+    for (const response of [
+      () => {
+        return new HttpResponse(null, { status: 504 });
+      },
+      () => {
+        return HttpResponse.json({ ret: -1 });
+      },
+      () => {
+        return HttpResponse.error();
+      },
+    ]) {
+      server.use(http.get(`${TENCENT}/ilink/bot/get_qrcode_status`, response));
+      await expect(
+        wechatApi().poll({ headers: signIn(member), body: { id } }),
+      ).rejects.toThrow("Unknown response status 500");
+    }
+  });
+
+  it.each(["AbortError", "TimeoutError"])(
+    "integrations-wechat-057 propagates a caller-owned %s during QR polling instead of reporting waiting",
+    async (name) => {
+      installWechat();
+      const member = await newMember();
+      const id = await startAttempt(member);
+      const entered = createDeferredPromise<void>(context.signal);
+      const controller = new AbortController();
+      const signal = AbortSignal.any([context.signal, controller.signal]);
+
+      server.use(
+        http.get(
+          `${TENCENT}/ilink/bot/get_qrcode_status`,
+          async ({ request }) => {
+            entered.resolve();
+            await waitForProviderRequestAbort(request);
+            return HttpResponse.json({ status: "wait" });
+          },
+        ),
+      );
+
+      const app = setupApp({
+        context,
+        routes: integrationsWechatRoutes,
+        signal,
+        rethrowErrors: true,
+      })(integrationsWechatContract);
+      const reason = new DOMException("Instance stopped", name);
+      const pending = settleIncludingAbort(
+        app.poll({ headers: signIn(member), body: { id } }),
+      );
+      await entered.promise;
+      controller.abort(reason);
+
+      await expect(pending).resolves.toStrictEqual({
+        ok: false,
+        error: reason,
+      });
+    },
+  );
 
   it("integrations-wechat-030 stops authenticated receiver requests for missing bindings and rejects forged requests", async () => {
     installWechat();
