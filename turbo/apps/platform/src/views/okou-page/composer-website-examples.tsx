@@ -46,7 +46,10 @@ export function ComposerWebsiteExamples({
   });
 
   return (
-    <section aria-label={copy.title} className="flex min-w-0 flex-col gap-3">
+    <section
+      aria-label={copy.title}
+      className="@container flex min-w-0 flex-col gap-3"
+    >
       <div className="flex min-w-0 flex-col-reverse gap-2 @2xl:flex-row @2xl:items-center @2xl:justify-between">
         <div className="min-w-0 overflow-x-auto [scrollbar-width:thin]">
           <SegmentControl
