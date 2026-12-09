@@ -142,7 +142,7 @@ function installPlaceholderChats(delayCurrentFollowup: boolean) {
 }
 
 test.each([false, true])(
-  "The placeholder button and Tab both accept the follow-up (touch: %s)",
+  "The follow-up is text only and Tab accepts it (touch: %s)",
   async (touch) => {
     context.mocks.browser.matchMedia((query) => {
       return touch && query === "(pointer: coarse)";
@@ -168,22 +168,9 @@ test.each([false, true])(
     });
     expect(screen.getByText(PRESENTATION_PROMPT)).toBeVisible();
     expect(screen.queryByRole("group", { name: "Keep going" })).toBeNull();
-    const accept = await findFastControl("button", "Use this suggestion");
-    expect(accept).toHaveTextContent(touch ? "OK" : "Tab");
-    await user.click(accept);
-    expect(editor).toHaveFocus();
-    expect(editor.textContent).toBe(PRESENTATION_PROMPT);
-    expect(accept).not.toBeInTheDocument();
-    await fill(editor, "");
-    await user.click(editor);
-    await user.keyboard("{Shift>}{Tab}{/Shift}");
-    await expect(
-      findFastControl("button", "Use this suggestion"),
-    ).resolves.toHaveFocus();
-    await user.keyboard("{Enter}");
-    expect(editor.textContent).toBe(PRESENTATION_PROMPT);
-    expect(editor).toHaveFocus();
-    await fill(editor, "");
+    expect(
+      screen.queryByRole("button", { name: "Use this suggestion" }),
+    ).toBeNull();
     expect(editor.textContent).toBe("");
     await user.click(editor);
     editor.addEventListener(
@@ -208,7 +195,7 @@ test.each([false, true])(
   },
 );
 
-test("An empty new chat has no fallback placeholder", async () => {
+test("An empty new chat shows a default placeholder without taking Tab", async () => {
   mockAttachmentChat(context);
   await setupPage({
     context,
@@ -216,12 +203,17 @@ test("An empty new chat has no fallback placeholder", async () => {
   });
   const editor = await findComposer();
   await waitFor(() => {
-    expect(editor).toHaveAttribute("placeholder", "");
+    expect(editor).toHaveAttribute("aria-placeholder", "What can I help with?");
   });
   expect(editor).toHaveAccessibleName("Message");
   expect(
-    screen.queryByText("Ask me to automate workflows, manage tasks..."),
-  ).toBeNull();
+    screen.getByText("What would you like Okou to do?"),
+  ).toBeInTheDocument();
+  const user = userEvent.setup({ delay: null });
+  await user.click(editor);
+  await user.tab();
+  expect(editor).not.toHaveFocus();
+  expect(editor.textContent).toBe("");
 });
 
 test("A late follow-up preserves the current draft and appears when cleared", async () => {

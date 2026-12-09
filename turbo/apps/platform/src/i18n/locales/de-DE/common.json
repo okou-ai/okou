@@ -2520,10 +2520,11 @@
         "slideCountAuto": "Automatisch",
         "slideCountRange": "{{range}} Folien"
       },
-      "followupAcceptLabel": "Übernehmen",
-      "followupTabLabel": "Tab",
-      "followupTouchLabel": "OK",
-      "mentionHint": "Chats oder Projekte suchen…",
+      "emptyPrompt": "Was soll Okou für dich tun?",
+      "emptyPromptCompact": "Wobei kann ich helfen?",
+      "emptyPromptShortcuts": "Mit / findest du Aktionen und Workflows, mit @ verweist du auf Chats und Projekte.",
+      "mentionArtifactHint": "Chats, Projekte und Artefakte suchen…",
+      "mentionHint": "Chats und Projekte suchen…",
       "message": "Nachricht",
       "modelForThisChat": "Modell für diesen Chat",
       "presentationFormat": {
@@ -2561,12 +2562,11 @@
         "unpin": "Chat lösen"
       },
       "slashPanel": {
-        "hint": "Aktion auswählen",
+        "hint": "Aktionen und Workflows suchen…",
         "useTemplate": "Vorlage {{title}} verwenden"
       },
       "temporarilySwitchTo": "Vorübergehend wechseln zu",
       "useForFutureChats": "Dieses Modell für zukünftige Chats verwenden",
-      "useSuggestion": "Diesen Vorschlag verwenden",
       "workflows": {
         "loading": "Workflows werden geladen...",
         "manage": "Workflows verwalten",

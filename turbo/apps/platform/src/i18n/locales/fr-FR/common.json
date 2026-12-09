@@ -2550,10 +2550,11 @@
         "slideCountAuto": "Automatique",
         "slideCountRange": "{{range}} diapositives"
       },
-      "followupAcceptLabel": "Accepter",
-      "followupTabLabel": "Tab",
-      "followupTouchLabel": "OK",
-      "mentionHint": "Rechercher des chats ou des projets…",
+      "emptyPrompt": "Que veux-tu qu’Okou fasse ?",
+      "emptyPromptCompact": "Comment puis-je t’aider ?",
+      "emptyPromptShortcuts": "Saisis / pour trouver des actions et workflows, ou @ pour citer des chats et projets.",
+      "mentionArtifactHint": "Rechercher des chats, projets et artefacts…",
+      "mentionHint": "Rechercher des chats et projets…",
       "message": "Message",
       "modelForThisChat": "Modèle pour cette discussion",
       "presentationFormat": {
@@ -2591,12 +2592,11 @@
         "unpin": "Désépingler la discussion"
       },
       "slashPanel": {
-        "hint": "Choisir une action",
+        "hint": "Rechercher des actions et workflows…",
         "useTemplate": "Utiliser le modèle {{title}}"
       },
       "temporarilySwitchTo": "Passer temporairement à",
       "useForFutureChats": "Utiliser ce modèle pour les prochaines discussions",
-      "useSuggestion": "Utiliser cette suggestion",
       "workflows": {
         "loading": "Chargement des workflows...",
         "manage": "Gérer les workflows",

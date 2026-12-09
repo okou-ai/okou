@@ -38,7 +38,8 @@ struct ComposerMentionMenu: View {
   var body: some View {
     let suggestions = editor.mentionSuggestions(from: source)
     OkouSuggestionPanel(
-      title: "Chats", availableHeight: availableHeight,
+      title: editor.mentionQuery == "" ? "Search chats…" : "Chats",
+      availableHeight: availableHeight,
       dismissLabel: "Dismiss chat suggestions", dismissIdentifier: "dismiss-mentions",
       dismiss: editor.dismissMentions
     ) { height in

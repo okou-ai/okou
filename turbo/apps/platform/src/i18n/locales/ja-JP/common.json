@@ -2514,9 +2514,10 @@
         "slideCountAuto": "自動",
         "slideCountRange": "{{range}}枚"
       },
-      "followupAcceptLabel": "採用",
-      "followupTabLabel": "Tab",
-      "followupTouchLabel": "OK",
+      "emptyPrompt": "Okou に何を頼みたいですか？",
+      "emptyPromptCompact": "何をお手伝いしましょうか？",
+      "emptyPromptShortcuts": "/ で操作やワークフローを検索し、@ でチャットやプロジェクトを参照できます。",
+      "mentionArtifactHint": "チャット、プロジェクト、成果物を検索…",
       "mentionHint": "チャットやプロジェクトを検索…",
       "message": "メッセージ",
       "modelForThisChat": "このチャットのモデル",
@@ -2555,12 +2556,11 @@
         "unpin": "ピン留めを解除"
       },
       "slashPanel": {
-        "hint": "アクションを選択",
+        "hint": "操作やワークフローを検索…",
         "useTemplate": "テンプレート {{title}} を使う"
       },
       "temporarilySwitchTo": "一時的な切り替え先",
       "useForFutureChats": "今後のチャットでも使用",
-      "useSuggestion": "この提案を使う",
       "workflows": {
         "loading": "ワークフローを読み込んでいます...",
         "manage": "ワークフローを管理",

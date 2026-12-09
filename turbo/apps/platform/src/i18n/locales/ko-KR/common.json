@@ -2514,10 +2514,11 @@
         "slideCountAuto": "자동",
         "slideCountRange": "{{range}}장"
       },
-      "followupAcceptLabel": "적용",
-      "followupTabLabel": "Tab",
-      "followupTouchLabel": "OK",
-      "mentionHint": "채팅 또는 프로젝트 검색…",
+      "emptyPrompt": "Okou에게 어떤 일을 맡기고 싶으세요?",
+      "emptyPromptCompact": "무엇을 도와드릴까요?",
+      "emptyPromptShortcuts": "/를 입력하면 작업과 워크플로를 찾고, @를 입력하면 채팅과 프로젝트를 참조할 수 있어요.",
+      "mentionArtifactHint": "채팅, 프로젝트, 아티팩트 검색…",
+      "mentionHint": "채팅과 프로젝트 검색…",
       "message": "메시지",
       "modelForThisChat": "이 채팅의 모델",
       "presentationFormat": {
@@ -2555,12 +2556,11 @@
         "unpin": "고정 해제"
       },
       "slashPanel": {
-        "hint": "작업 선택",
+        "hint": "작업과 워크플로 검색…",
         "useTemplate": "템플릿 {{title}} 사용"
       },
       "temporarilySwitchTo": "임시로 전환할 모델",
       "useForFutureChats": "향후 채팅에도 사용",
-      "useSuggestion": "이 제안 사용",
       "workflows": {
         "loading": "워크플로 로딩 중...",
         "manage": "워크플로 관리",

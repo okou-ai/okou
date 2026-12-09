@@ -69,6 +69,7 @@
     <string name="composer_new">Nova conversa</string>
     <string name="composer_new_project">Nova conversa neste Projeto</string>
     <string name="composer_message">Mensagem</string>
+    <string name="composer_empty_prompt">Como posso ajudar?</string>
     <string name="composer_send">Enviar</string>
     <string name="composer_send_to">Enviar para</string>
     <string name="composer_use_project_name">Usar este nome</string>

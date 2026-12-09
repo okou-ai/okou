@@ -31,7 +31,8 @@ private struct ComposerWorkflowContent: View {
 
   var body: some View {
     OkouSuggestionPanel(
-      title: "Workflows", availableHeight: availableHeight,
+      title: suggestions.query == "" ? "Search workflows…" : "Workflows",
+      availableHeight: availableHeight,
       dismissLabel: "Dismiss Workflow suggestions", dismissIdentifier: "dismiss-workflows",
       dismiss: suggestions.dismiss
     ) { height in

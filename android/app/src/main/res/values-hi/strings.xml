@@ -69,6 +69,7 @@
     <string name="composer_new">नई चैट</string>
     <string name="composer_new_project">इस प्रोजेक्ट में नई चैट</string>
     <string name="composer_message">संदेश</string>
+    <string name="composer_empty_prompt">मैं कैसे मदद कर सकता हूँ?</string>
     <string name="composer_send">भेजें</string>
     <string name="composer_send_to">यहाँ भेजें</string>
     <string name="composer_use_project_name">इस नाम का उपयोग करें</string>

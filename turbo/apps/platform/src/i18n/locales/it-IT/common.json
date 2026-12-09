@@ -2550,10 +2550,11 @@
         "slideCountAuto": "Automatico",
         "slideCountRange": "{{range}} diapositive"
       },
-      "followupAcceptLabel": "Accetta",
-      "followupTabLabel": "Tab",
-      "followupTouchLabel": "OK",
-      "mentionHint": "Cerca chat o progetti…",
+      "emptyPrompt": "Cosa vuoi che faccia Okou?",
+      "emptyPromptCompact": "Come posso aiutarti?",
+      "emptyPromptShortcuts": "Digita / per trovare azioni e flussi di lavoro, o @ per citare chat e progetti.",
+      "mentionArtifactHint": "Cerca chat, progetti e artefatti…",
+      "mentionHint": "Cerca chat e progetti…",
       "message": "Messaggio",
       "modelForThisChat": "Modello per questa chat",
       "presentationFormat": {
@@ -2591,12 +2592,11 @@
         "unpin": "Sblocca chat"
       },
       "slashPanel": {
-        "hint": "Scegli un'azione",
+        "hint": "Cerca azioni e flussi di lavoro…",
         "useTemplate": "Usa il modello {{title}}"
       },
       "temporarilySwitchTo": "Passa temporaneamente a",
       "useForFutureChats": "Usa questo modello per le chat future",
-      "useSuggestion": "Usa questo suggerimento",
       "workflows": {
         "loading": "Caricamento flussi di lavoro...",
         "manage": "Gestisci flussi di lavoro",

@@ -265,6 +265,7 @@ export interface WorkflowComposerSignals {
     [HTMLElement | null]
   >;
   readonly setMentionHintMenuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"];
+  readonly setArtifactMentionHintMenuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"];
   /** Drops the typed `/token` for a row that does not insert one itself. */
   readonly clearSlashRange$: Command<void, []>;
   readonly insertWorkflow$: Command<void, [ComposerSlashWorkflow]>;
@@ -2217,7 +2218,7 @@ function createSuggestionMenuBoundary() {
 
 function createSuggestionHintPlugin(
   key: PluginKey<boolean>,
-  kind: "slash" | "mention",
+  kind: "slash" | "mention" | "artifactMention",
 ): Plugin<boolean> {
   return new Plugin<boolean>({
     key,
@@ -2257,14 +2258,18 @@ function createSuggestionHintPlugin(
             ? i18n.t(($) => {
                 return $.chat.composer.slashPanel.hint;
               })
-            : i18n.t(($) => {
-                return $.chat.composer.mentionHint;
-              });
+            : kind === "artifactMention"
+              ? i18n.t(($) => {
+                  return $.chat.composer.mentionArtifactHint;
+                })
+              : i18n.t(($) => {
+                  return $.chat.composer.mentionHint;
+                });
         const attributes = {
           class:
             "after:pointer-events-none after:select-none " +
-            "after:text-muted-foreground/80 after:content-[attr(data-placeholder)]",
-          "data-placeholder": ` ${hint}`,
+            "after:text-muted-foreground/80 after:content-[attr(data-composer-query-hint)]",
+          "data-composer-query-hint": ` ${hint}`,
         };
         return DecorationSet.create(doc, [
           // Generated content has no extra caret stop and stays out of copied,
@@ -2292,7 +2297,7 @@ function createSuggestionHintPlugin(
 function createSuggestionHintMenuRef(
   editor: Editor,
   menuRef$: WorkflowComposerSignals["setSlashHintMenuRef$"],
-  kind: "slash" | "mention",
+  kind: "slash" | "mention" | "artifactMention",
 ) {
   return onRef(
     command(({ set }, element: HTMLElement, signal: AbortSignal) => {
@@ -2324,6 +2329,11 @@ function createSuggestionMenuRefs(
       editor,
       menuRef$,
       "mention",
+    ),
+    setArtifactMentionHintMenuRef$: createSuggestionHintMenuRef(
+      editor,
+      menuRef$,
+      "artifactMention",
     ),
   };
 }

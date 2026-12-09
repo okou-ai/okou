@@ -169,7 +169,7 @@ test("An empty Project composer stays blank in creation mode", async () => {
   await expect(
     screen.findByRole("radiogroup", { name: "Create" }),
   ).resolves.toBeInTheDocument();
-  expect(editor).toHaveAttribute("placeholder", "");
+  expect(editor).toHaveAttribute("placeholder", "What can I help with?");
   expect(screen.queryByText("What is your presentation about?")).toBeNull();
 });
 

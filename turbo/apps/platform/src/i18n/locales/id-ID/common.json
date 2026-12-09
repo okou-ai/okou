@@ -2514,10 +2514,11 @@
         "slideCountAuto": "Otomatis",
         "slideCountRange": "{{range}} slide"
       },
-      "followupAcceptLabel": "Terima",
-      "followupTabLabel": "Tab",
-      "followupTouchLabel": "OK",
-      "mentionHint": "Cari obrolan atau proyek…",
+      "emptyPrompt": "Apa yang ingin Anda minta Okou lakukan?",
+      "emptyPromptCompact": "Ada yang bisa saya bantu?",
+      "emptyPromptShortcuts": "Ketik / untuk mencari tindakan dan alur kerja, atau @ untuk merujuk ke chat dan proyek.",
+      "mentionArtifactHint": "Cari chat, proyek, dan artefak…",
+      "mentionHint": "Cari chat dan proyek…",
       "message": "Pesan",
       "modelForThisChat": "Model untuk chat ini",
       "presentationFormat": {
@@ -2555,12 +2556,11 @@
         "unpin": "Lepas sematan"
       },
       "slashPanel": {
-        "hint": "Pilih tindakan",
+        "hint": "Cari tindakan dan alur kerja…",
         "useTemplate": "Gunakan templat {{title}}"
       },
       "temporarilySwitchTo": "Beralih sementara ke",
       "useForFutureChats": "Gunakan ini untuk chat berikutnya",
-      "useSuggestion": "Gunakan saran ini",
       "workflows": {
         "loading": "Memuat alur kerja...",
         "manage": "Kelola alur kerja",

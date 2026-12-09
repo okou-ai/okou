@@ -69,6 +69,7 @@
     <string name="composer_new">新對話</string>
     <string name="composer_new_project">在此專案中新建對話</string>
     <string name="composer_message">訊息</string>
+    <string name="composer_empty_prompt">想讓我幫你做什麼？</string>
     <string name="composer_send">傳送</string>
     <string name="composer_send_to">傳送到</string>
     <string name="composer_use_project_name">使用此名稱</string>
