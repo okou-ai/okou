@@ -304,6 +304,17 @@ interface MailDraftResourceSignals extends Pick<
   readonly clearQueuedMutationOnReload$: State<boolean>;
 }
 
+function summarizeMailDraft(
+  draft: MailDraft | null,
+  missingStatus: MailDraftSummary["status"],
+): MailDraftSummary {
+  return {
+    provider: draft?.provider ?? null,
+    status: draft?.status ?? missingStatus,
+    ready: isMailDraftReady(draft),
+  };
+}
+
 function createMailDraftResourceSignals(
   descriptor: MailDraftDescriptor,
   limitReads: LimitFunction,
@@ -381,11 +392,7 @@ function createMailDraftResourceSignals(
         );
         const draft = response.status === 200 ? response.body.mailDraft : null;
         if (version === get(draftReloadVersion$)) {
-          set(readSummary$, {
-            provider: draft?.provider ?? null,
-            status: draft?.status ?? null,
-            ready: isMailDraftReady(draft),
-          });
+          set(readSummary$, summarizeMailDraft(draft, null));
         }
         return draft;
       });
@@ -425,11 +432,7 @@ function createMailDraftResourceSignals(
       if (written === undefined) {
         return get(readSummary$);
       }
-      return {
-        provider: written?.provider ?? null,
-        status: written?.status ?? "deleted",
-        ready: isMailDraftReady(written),
-      };
+      return summarizeMailDraft(written, "deleted");
     }),
     reloadVersion$: computed((get) => {
       return get(draftReloadVersion$);

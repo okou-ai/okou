@@ -10,9 +10,12 @@ function iosCompatibleStatus(
   return status;
 }
 
+// Surface: old iOS app -> new API (docs/fallback.md Section 7).
 // Installed iOS builds decode mail draft statuses with a closed enum
 // (`draft | sending | sent | deleted`). Map `queued` to `sending` for iOS
-// builds until an iOS release adopts `queued` and raises the enforced floor.
+// builds until an iOS release adopts `queued` and the enforced floor in
+// `ios-client-compatibility.json` excludes pre-`queued` builds; remove these
+// transforms, their `ios.ts` registrations, and their iOS compat tests together.
 export const mailDraftGetIosTransforms: readonly ClientResponseTransform[] = [
   {
     client: "ios",
