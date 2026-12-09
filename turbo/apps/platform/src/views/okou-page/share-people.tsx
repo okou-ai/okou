@@ -246,7 +246,7 @@ function OwnerRow() {
           </span>
         )}
       </span>
-      <span className="shrink-0 pr-2 text-xs text-muted-foreground">
+      <span className="shrink-0 text-xs text-muted-foreground">
         {t(($) => {
           return $.artifacts.people.owner;
         })}
@@ -322,6 +322,7 @@ function PeopleList({
                 value={share.role ?? "viewer"}
                 label={share.email}
                 disabled={busy}
+                className="-mr-1.5"
                 onRemove={() => {
                   return onRemove(share.userId);
                 }}
@@ -335,6 +336,7 @@ function PeopleList({
                 type="button"
                 size="icon-xs"
                 variant="quiet"
+                className="-mr-1.5"
                 disabled={busy}
                 aria-label={t(
                   ($) => {

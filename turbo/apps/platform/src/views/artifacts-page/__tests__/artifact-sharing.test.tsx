@@ -62,20 +62,28 @@ async function openOwnerMenu(audience: "private" | "public") {
     screen.findByRole("heading", { name: "Coast.png" }),
   ).resolves.toBeInTheDocument();
   click(getButtonByName("Share"));
-  return await screen.findByRole("radiogroup");
+  return await screen.findByRole("combobox", { name: "Who can access" });
+}
+
+function chooseAudience(trigger: HTMLElement, name: string) {
+  click(trigger);
+  click(screen.getByRole("option", { name }));
 }
 
 test("artifact-sharing-001 explains the three audiences to the private file owner", async () => {
-  const menu = await openOwnerMenu("private");
-  for (const [name, description, checked] of [
+  const trigger = await openOwnerMenu("private");
+  expect(trigger).toHaveTextContent("Invited people");
+  click(trigger);
+  for (const [name, description, selected] of [
     ["Invited people", "Only you and invited people", "true"],
     ["Workspace", "Acme members and invited people", "false"],
     ["Anyone", "Anyone with the link", "false"],
   ] as const) {
-    const choice = within(menu).getByLabelText(name);
+    const choice = screen.getByRole("option", { name });
     expect(choice).toHaveAccessibleDescription(description);
-    expect(choice).toHaveAttribute("aria-checked", checked);
+    expect(choice).toHaveAttribute("aria-selected", selected);
   }
+  click(screen.getByRole("option", { name: "Invited people" }));
   expect(getButtonByName("Invitation role")).toHaveTextContent("Can view");
   expect(getButtonByName("Copy link")).toBeEnabled();
 });
@@ -128,20 +136,19 @@ test("artifact-sharing-002 The owner copies the canonical link across all audien
       return respond(200, permissions(body.visibility));
     },
   );
-  const menu = within(await openOwnerMenu("private"));
+  const trigger = await openOwnerMenu("private");
   await expect(
     screen.findByRole("combobox", { name: "Share with people" }),
   ).resolves.toBeVisible();
   expect(screen.queryByRole("textbox")).toBeNull();
   const labels = ["Workspace", "Anyone", "Invited people"];
   for (const [index, label] of labels.entries()) {
-    const option = menu.getByLabelText(label);
-    click(option);
+    chooseAudience(trigger, label);
     await waitFor(() => {
       return expect(amendments).toHaveLength(index + 1);
     });
     await waitFor(() => {
-      return expect(option).toHaveAttribute("aria-checked", "true");
+      return expect(trigger).toHaveTextContent(label);
     });
     click(getButtonByName("Copy link"));
     await waitFor(() => {
@@ -229,7 +236,7 @@ test("public links have one role and switching back restores the invitation cont
       });
     },
   );
-  const menu = within(await openOwnerMenu("private"));
+  const trigger = await openOwnerMenu("private");
   const inviteRole = await screen.findByLabelText("Invitation role");
   const recipient = screen.getByLabelText("Share with people");
   expect(recipient).toBeVisible();
@@ -239,16 +246,19 @@ test("public links have one role and switching back restores the invitation cont
   await expect(
     screen.findByLabelText("invitee@example.test"),
   ).resolves.toHaveTextContent("Can edit");
-  click(menu.getByLabelText("Workspace"));
-  await expect(screen.findByText("Acme members")).resolves.toBeVisible();
+  chooseAudience(trigger, "Workspace");
+  await expect(
+    screen.findByText("Acme members and invited people"),
+  ).resolves.toBeVisible();
+  expect(getButtonByName("Workspace")).toHaveTextContent("Can view");
   expect(inviteRole).toBeVisible();
-  click(menu.getByLabelText("Anyone"));
+  chooseAudience(trigger, "Anyone");
   const publicRole = await waitFor(() => {
     return getButtonByName("Anyone");
   });
   expect(publicRole).toHaveTextContent("Can view");
   expect(screen.queryByLabelText("Invitation role")).toBeNull();
-  expect(screen.queryByText("Acme members")).toBeNull();
+  expect(screen.queryByText("Acme members and invited people")).toBeNull();
   expect(screen.queryByText("invitee@example.test")).toBeNull();
   click(publicRole);
   const publicMenu = within(
@@ -262,7 +272,7 @@ test("public links have one role and switching back restores the invitation cont
       expectedVisibility: "public",
     });
   });
-  click(menu.getByLabelText("Invited people"));
+  chooseAudience(trigger, "Invited people");
   await expect(
     screen.findByLabelText("invitee@example.test"),
   ).resolves.toHaveTextContent("Can edit");

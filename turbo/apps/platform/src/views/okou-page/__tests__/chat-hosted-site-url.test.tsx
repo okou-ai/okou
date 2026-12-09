@@ -335,7 +335,7 @@ function tabNamed(name: string, container: HTMLElement) {
 async function openHostedSiteShare(preview: HTMLElement) {
   click(await findNamedButton("Share artifact", preview));
   const menu = await screen.findByRole("dialog", { name: "Share artifact" });
-  await within(menu).findByRole("radiogroup", { name: "Who can access" });
+  await within(menu).findByRole("combobox", { name: "Who can access" });
   return menu;
 }
 test("custom domain verification stays manual and saves directly from the verification view", async () => {
