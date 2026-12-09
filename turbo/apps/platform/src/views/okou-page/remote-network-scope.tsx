@@ -176,7 +176,7 @@ export function RemoteNetworkScopeField({
           );
         })}
       </RadioGroup>
-      {hasConnectorDependencies && (
+      {hasConnectorDependencies && !standard && (
         <p className="text-sm text-muted-foreground">
           {t(($) => {
             return $.cloudflareAccess.inUse;
