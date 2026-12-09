@@ -720,25 +720,53 @@ class NativeUpdateTest {
             withShortWindowAndLargeText(width = 1000, height = 620) {
                 val retry =
                     By.pkg(app.packageName).text(app.getString(R.string.updates_retry_download))
-                val footer = button(close).visibleBounds to button(retry).visibleBounds
+                val heading = By.pkg(app.packageName).text(app.getString(R.string.updates_title))
+                val back = By.pkg(app.packageName).desc(app.getString(R.string.back))
+                val installed = By.pkg(app.packageName).text(installedVersion)
+                val dialog = awaitFocusedWindowShowing(installed)
+                checkNotNull(dialog.findObject(back))
+                val headerBounds = checkNotNull(dialog.findObject(heading)).visibleBounds
                 val minimumHeight = (48 * density).roundToInt() - 1
-                assertTrue(footer.first.height() >= minimumHeight)
-                assertTrue(footer.second.height() >= minimumHeight)
-                focusReadingRegion(retry)
-                assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_UP))
-                exists(R.string.updates_title)
-                assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_UP))
-                captureState("details-extreme-short")
-                assertEquals(footer, button(close).visibleBounds to button(retry).visibleBounds)
-                // A page shows only about one line here. Read down to the error from the title.
-                repeat(6) {
-                    if (!device.hasObject(downloadError)) {
+
+                fun pageDownTo(description: String, visible: () -> Boolean) {
+                    val target =
+                        Condition<UiDevice, Boolean> {
+                            try {
+                                check(automation.clearCache())
+                                visible()
+                            } catch (_: StaleObjectException) {
+                                false
+                            }
+                        }
+                    repeat(6) {
+                        if (target.apply(device)) return
                         assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_DOWN))
-                        device.wait(Until.hasObject(downloadError), 1_000)
+                        if (device.wait(target, 1_000)) return
+                    }
+                    assertTrue("Page Down did not reveal $description", target.apply(device))
+                }
+
+                focusReadingRegion(installed)
+                assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_UP))
+                assertNotNull(text(installedVersion))
+                captureState("details-extreme-short")
+                pageDownTo("the download error") { device.hasObject(downloadError) }
+                // Insets and large text leave too little space for a body line and a pinned footer.
+                pageDownTo("both actions with a usable touch target") {
+                    listOf(close, retry).all { label ->
+                        generateSequence(device.findObject(label)) { it.parent }
+                            .any {
+                                it.isClickable &&
+                                    it.isEnabled &&
+                                    it.visibleBounds.height() >= minimumHeight
+                            }
                     }
                 }
-                exists(R.string.updates_error_download)
-                assertEquals(footer, button(close).visibleBounds to button(retry).visibleBounds)
+                assertEquals(
+                    headerBounds,
+                    checkNotNull(awaitFocusedWindowShowing(retry).findObject(heading))
+                        .visibleBounds,
+                )
                 captureState("details-extreme-short-recovery")
             }
             click(R.string.updates_retry_download)

@@ -336,6 +336,7 @@ internal fun UpdateSheet(
 ) {
     val compactHeight = isShortWindowHeight(currentWindowSizeDp().height)
     val release = state.offeredRelease
+    val measureActions = updateActionSizer(required = false)
     val resultSpacing = 4.dp
     // Match the rounding of each text row and the gap.
     val resultMinHeight =
@@ -349,7 +350,7 @@ internal fun UpdateSheet(
         modifier = Modifier.testTag("update-sheet"),
         actions = {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val actions = measureUpdateActions(maxWidth, required = false)
+                val actions = measureActions(maxWidth)
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(updateSheetActionGap),
@@ -373,8 +374,8 @@ internal fun UpdateSheet(
         },
         pinActions = true,
         actionSpacing = if (compactHeight) 12.dp else 16.dp,
-        showDragHandle = !compactHeight,
         keyboardReadingBody = true,
+        compactActionHeight = { measureActions(it).height },
     ) {
         UpdateCopy(
             stringResource(R.string.updates_installed, state.installedVersion),
@@ -426,7 +427,7 @@ private fun RequiredUpdateScreen(
         ) {
             val shortTitle = maxHeight < base * 13
             val actionWidth = (maxWidth - EntryContentGutter * 2).coerceIn(0.dp, EntryContentWidth)
-            val actionHeight = measureUpdateActions(actionWidth, required = true).height
+            val actionHeight = updateActionSizer(required = true)(actionWidth).height
             Column(
                 Modifier.padding(horizontal = EntryContentGutter)
                     .widthIn(max = EntryContentWidth)
@@ -826,7 +827,7 @@ private data class UpdateActionSize(val dismissWidth: Dp, val height: Dp)
 
 // Reserve room for both buttons and progress so localized wrapping cannot move the footer.
 @Composable
-private fun measureUpdateActions(width: Dp, required: Boolean): UpdateActionSize {
+private fun updateActionSizer(required: Boolean): (Dp) -> UpdateActionSize {
     val measurer = rememberTextMeasurer(cacheSize = 16)
     val dismissLabel = if (required) null else stringResource(R.string.updates_close)
     val horizontalPadding =
@@ -850,32 +851,35 @@ private fun measureUpdateActions(width: Dp, required: Boolean): UpdateActionSize
         )
     val labelStyle = MaterialTheme.typography.labelLarge
     val progressStyle = updateProgressStyle()
-    return with(LocalDensity.current) {
-        val dismissWidth =
-            dismissLabel?.let {
-                (measurer.measure(it, labelStyle, softWrap = false).size.width.toDp() +
-                        horizontalPadding * 2)
-                    .coerceAtLeast(72.dp)
-                    .coerceAtMost((width - updateSheetActionGap - 48.dp).coerceAtLeast(0.dp))
-            } ?: 0.dp
-        val mainWidth = if (required) width else width - dismissWidth - updateSheetActionGap
-        fun textHeight(label: String, style: TextStyle, slotWidth: Dp): Dp {
-            val available = (slotWidth - horizontalPadding * 2).roundToPx().coerceAtLeast(0)
-            return measurer
-                .measure(label, style, constraints = Constraints(maxWidth = available))
-                .size
-                .height
-                .toDp()
-        }
-        val textHeight =
-            maxOf(
-                dismissLabel?.let { textHeight(it, labelStyle, dismissWidth) } ?: 0.dp,
-                mainLabels.maxOf { textHeight(it, labelStyle, mainWidth) },
-                progressLabels.maxOf { textHeight(it, progressStyle, mainWidth) },
+    val density = LocalDensity.current
+    return { width ->
+        with(density) {
+            val dismissWidth =
+                dismissLabel?.let {
+                    (measurer.measure(it, labelStyle, softWrap = false).size.width.toDp() +
+                            horizontalPadding * 2)
+                        .coerceAtLeast(72.dp)
+                        .coerceAtMost((width - updateSheetActionGap - 48.dp).coerceAtLeast(0.dp))
+                } ?: 0.dp
+            val mainWidth = if (required) width else width - dismissWidth - updateSheetActionGap
+            fun textHeight(label: String, style: TextStyle, slotWidth: Dp): Dp {
+                val available = (slotWidth - horizontalPadding * 2).roundToPx().coerceAtLeast(0)
+                return measurer
+                    .measure(label, style, constraints = Constraints(maxWidth = available))
+                    .size
+                    .height
+                    .toDp()
+            }
+            val textHeight =
+                maxOf(
+                    dismissLabel?.let { textHeight(it, labelStyle, dismissWidth) } ?: 0.dp,
+                    mainLabels.maxOf { textHeight(it, labelStyle, mainWidth) },
+                    progressLabels.maxOf { textHeight(it, progressStyle, mainWidth) },
+                )
+            UpdateActionSize(
+                dismissWidth,
+                (textHeight + updateActionVerticalPadding * 2).coerceAtLeast(updateActionMinHeight),
             )
-        UpdateActionSize(
-            dismissWidth,
-            (textHeight + updateActionVerticalPadding * 2).coerceAtLeast(updateActionMinHeight),
-        )
+        }
     }
 }
