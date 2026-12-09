@@ -2550,7 +2550,7 @@
         "slideCountAuto": "Automatico",
         "slideCountRange": "{{range}} diapositive"
       },
-      "emptyPrompt": "Assegna un compito a Okou. Usa / per le azioni e @ per il contesto.",
+      "emptyPrompt": "Chiedimi quello che vuoi. Usa / per le azioni e @ per il contesto.",
       "emptyPromptCompact": "Come posso aiutarti?",
       "followupAcceptLabel": "Accetta",
       "followupTabLabel": "Tab",

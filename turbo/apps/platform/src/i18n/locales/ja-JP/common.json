@@ -2514,7 +2514,7 @@
         "slideCountAuto": "自動",
         "slideCountRange": "{{range}}枚"
       },
-      "emptyPrompt": "Okou にタスクを頼みましょう。操作には /、参照には @ を使えます。",
+      "emptyPrompt": "何でも聞いてください。操作には /、参照には @ を使えます。",
       "emptyPromptCompact": "何をお手伝いしましょうか？",
       "followupAcceptLabel": "採用",
       "followupTabLabel": "Tab",

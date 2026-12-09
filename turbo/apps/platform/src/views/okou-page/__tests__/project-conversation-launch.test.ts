@@ -173,7 +173,7 @@ test("An empty Project composer keeps the default prompt in creation mode", asyn
   ).resolves.toBeInTheDocument();
   expect(editor).toHaveAttribute(
     "placeholder",
-    "Give Okou a task. Use / for actions and @ for context.",
+    "Ask anything. Use / for actions and @ for context.",
   );
   expect(screen.queryByText("What is your presentation about?")).toBeNull();
 });
