@@ -143,11 +143,12 @@ final class MailDraftBatchHTTPFixture: Sendable {
   private static func batchResponse(id: String, _ state: State) -> ChatHTTPResponse {
     guard let batch = state.batches[id] else { return failure(404) }
     guard batch.readStatus == 200 else { return failure(batch.readStatus) }
-    let drafts = batch.ids.map { draftID in
-      [
-        "mailDraftId": draftID, "provider": state.drafts[draftID]?.provider ?? "gmail",
-        "status": state.drafts[draftID]?.status ?? "deleted"
-      ]
+    let drafts = batch.ids.map { draftID -> [String: Any] in
+      // Like the API, a member whose draft no longer exists has no provider or status.
+      guard let draft = state.drafts[draftID] else {
+        return ["mailDraftId": draftID, "provider": NSNull(), "status": NSNull()]
+      }
+      return ["mailDraftId": draftID, "provider": draft.provider, "status": draft.status]
     }
     let data = try! JSONSerialization.data(withJSONObject: [
       "title": batch.title, "drafts": drafts

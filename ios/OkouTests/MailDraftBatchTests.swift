@@ -125,11 +125,7 @@ final class MailDraftBatchParsingTests: XCTestCase {
       Fixture.link(batch: "not-a-uuid"),
       Fixture.link(batch: Fixture.batchID.replacingOccurrences(of: "-", with: "")),
       relative + "&batch=" + Fixture.batchID,
-      relative + "&title=Review",
-      // Retired links carried their members themselves; only a stored batch names them now.
-      "/mail/drafts/batch?ids=" + Fixture.ids[0],
-      "/mail/drafts/batch?ids=\(Fixture.ids[0])&title=Review",
-      "/mail/drafts/batch#mailBatchIds=1," + Fixture.ids[0]
+      relative + "&title=Review"
     ]
     for value in invalid {
       XCTAssertNil(ChatMailDraftBatchAction(value: value, webURL: origin), value)

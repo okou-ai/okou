@@ -51,12 +51,17 @@ final class MailDraftBatchLinkTests: XCTestCase {
     } catch {
       XCTAssertEqual((error as? APIClientError)?.statusCode, 503)
     }
+    let gone = "63010000-0000-4000-8000-0000000000ee"
     fixture.state.withLock {
-      $0.batches[Fixture.otherBatchID] = .init(title: "Retried", ids: [Fixture.ids[0]])
+      $0.batches[Fixture.otherBatchID] = .init(title: "Retried", ids: [Fixture.ids[0], gone])
     }
     failing.refresh()
     let retried = try await registry.stateStore.get(failing.batch).value
     XCTAssertEqual(retried?.title, "Retried")
+    // A member whose draft is gone keeps its place without a provider or status.
+    XCTAssertEqual(retried?.drafts.map(\.mailDraftId), [Fixture.ids[0], gone])
+    XCTAssertEqual(retried?.drafts.map(\.provider), ["gmail", nil])
+    XCTAssertEqual(retried?.drafts.map(\.status), [.draft, nil])
     XCTAssertEqual(fixture.batchReadCount(Fixture.otherBatchID), 2)
   }
 

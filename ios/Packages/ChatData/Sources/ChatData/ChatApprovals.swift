@@ -35,21 +35,9 @@ public struct ChatMailDraft: Decodable, Equatable, Sendable {
 public struct ChatMailDraftBatch: Decodable, Equatable, Sendable {
   public struct Member: Decodable, Equatable, Sendable {
     public let mailDraftId: String
+    /// nil, like `status`, when the member's draft no longer exists for the user.
     public let provider: String?
     public let status: ChatMailDraft.Status?
-
-    private enum CodingKeys: String, CodingKey {
-      case mailDraftId, provider, status
-    }
-
-    public init(from decoder: Decoder) throws {
-      let container = try decoder.container(keyedBy: CodingKeys.self)
-      mailDraftId = try container.decode(String.self, forKey: .mailDraftId).lowercased()
-      provider = try container.decodeIfPresent(String.self, forKey: .provider)
-      // A status this version does not know leaves the member unknown, not the batch unreadable.
-      status = try container.decodeIfPresent(String.self, forKey: .status)
-        .flatMap(ChatMailDraft.Status.init(rawValue:))
-    }
   }
 
   public let title: String

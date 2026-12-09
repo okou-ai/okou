@@ -95,26 +95,26 @@ private struct MailDraftBatchLinkValue: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      switch batch {
-      case .hasData(let value?):
-        if let store {
-          MailDraftBatchCard(store: store, recorded: value.drafts)
-        } else {
+      // The first confirmed read builds the review. Later reads only change its status, so a
+      // failed or missing re-read never dismisses an open review or stops its sends.
+      if let store {
+        MailDraftBatchCard(store: store, link: link, batch: batch)
+      } else {
+        switch batch {
+        case .hasData(.some), .loading:
           MailDraftBatchPendingCard(status: String(localized: "Loading emails…"))
+        case .hasData(nil):
+          MailDraftBatchPendingCard(status: String(localized: "Email batch unavailable"))
+        case .hasError:
+          Button {
+            link.refresh()
+          } label: {
+            ChatCardSummary(
+              title: String(localized: "Batch email"), icon: "mail", subtitle: nil,
+              status: String(localized: "Tap to try again"))
+          }
+          .buttonStyle(.plain)
         }
-      case .hasData(nil):
-        MailDraftBatchPendingCard(status: String(localized: "Email batch unavailable"))
-      case .loading:
-        MailDraftBatchPendingCard(status: String(localized: "Loading emails…"))
-      case .hasError:
-        Button {
-          link.refresh()
-        } label: {
-          ChatCardSummary(
-            title: String(localized: "Batch email"), icon: "mail", subtitle: nil,
-            status: String(localized: "Tap to try again"))
-        }
-        .buttonStyle(.plain)
       }
     }
     .task(id: loaded != nil) {
@@ -144,8 +144,9 @@ private struct MailDraftBatchCard: View {
   private static let pageSize = 20
 
   let store: MailDraftBatchStore
-  /// Each member's status as Okou recorded it at the latest batch read.
-  let recorded: [ChatMailDraftBatch.Member]
+  let link: MailDraftBatchLinkStore
+  /// The latest batch read; its members' statuses are Okou's record as of that read.
+  let batch: Loadable<ChatMailDraftBatch?>
   @LoadableValue private var values: Loadable<[MailDraftBatchStore.Item]>
   @LoadableValue private var working: Loadable<Bool>
   @LoadableValue private var activation: Loadable<[Int]>
@@ -158,9 +159,13 @@ private struct MailDraftBatchCard: View {
   @State private var expanded = Set<String>()
   @State private var confirmation: MailDraftBatchConfirmation?
 
-  init(store: MailDraftBatchStore, recorded: [ChatMailDraftBatch.Member]) {
+  init(
+    store: MailDraftBatchStore, link: MailDraftBatchLinkStore,
+    batch: Loadable<ChatMailDraftBatch?>
+  ) {
     self.store = store
-    self.recorded = recorded
+    self.link = link
+    self.batch = batch
     _values = LoadableValue(store.items)
     _working = LoadableValue(store.workingValue)
     _activation = LoadableValue(store.activationValue)
@@ -171,13 +176,22 @@ private struct MailDraftBatchCard: View {
   private var readyIDs: [String] { items.filter(\.isReady).map(\.id) }
   private var selectedIDs: [String] { readyIDs.filter { selected.contains($0) } }
   private var summaryStatus: String {
-    let record = Dictionary(
-      recorded.map { ($0.mailDraftId, $0.status) }, uniquingKeysWith: { first, _ in first })
-    // A member read or written during this visit is newer than the batch's record.
-    let statuses = items.map { item in item.draft?.status ?? record[item.id].flatMap { $0 } }
-    let sent = statuses.filter { $0 == .sent }.count
-    let unsent = statuses.filter { $0 == .draft }.count
-    return String(localized: "\(sent) sent · \(unsent) not sent")
+    switch batch {
+    case .hasData(let value?):
+      let record = Dictionary(
+        value.drafts.map { ($0.mailDraftId, $0.status) }, uniquingKeysWith: { first, _ in first })
+      // A member read or written during this visit is newer than the batch's record.
+      let statuses = items.map { item in item.draft?.status ?? record[item.id].flatMap { $0 } }
+      let sent = statuses.filter { $0 == .sent }.count
+      let unsent = statuses.filter { $0 == .draft }.count
+      return String(localized: "\(sent) sent · \(unsent) not sent")
+    case .hasData(nil):
+      return String(localized: "Email batch unavailable")
+    case .loading:
+      return String(localized: "Loading emails…")
+    case .hasError:
+      return String(localized: "View details to try again")
+    }
   }
   private var filtered: [MailDraftBatchStore.Item] {
     items.filter { item in
@@ -207,6 +221,9 @@ private struct MailDraftBatchCard: View {
       let rows = filtered
       let visible = rows.prefix(visibleLimit)
       OkouApprovalSheet(title: store.title, detents: [.large]) {
+        if case .hasError(let error) = batch {
+          OkouLoadErrorRow(message: ChatRequestFailure.message(for: error)) { link.refresh() }
+        }
         controls
         ForEach(visible) { item in
           if let card = store.cards.first(where: { $0.id == item.id }) {
