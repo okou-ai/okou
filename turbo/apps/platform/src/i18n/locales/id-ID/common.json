@@ -3585,7 +3585,7 @@
       "items": {
         "alpine": {
           "description": "Ganti seri dan telusuri foto lanskap satu per satu.",
-          "prompt": "Buat portofolio fotografer dengan lanskap gunung layar penuh. Pengunjung dapat beralih seri dan menelusuri foto satu per satu.",
+          "prompt": "Buat situs portofolio fotografer dengan lanskap gunung layar penuh. Pengunjung dapat beralih seri dan menelusuri foto satu per satu.",
           "title": "Portofolio fotografi pegunungan"
         },
         "audio": {
@@ -3615,12 +3615,12 @@
         },
         "pack": {
           "description": "Centang barang yang sudah dikemas dan lihat kemajuanmu.",
-          "prompt": "Buat daftar bawaan untuk liburan akhir pekan. Kelompokkan pakaian, kebutuhan utama, dan elektronik, lalu perbarui progres saat barang dicentang.",
+          "prompt": "Buat situs dengan daftar bawaan interaktif untuk liburan akhir pekan. Kelompokkan pakaian, kebutuhan utama, dan elektronik, lalu perbarui progres saat barang dicentang.",
           "title": "Daftar bawaan akhir pekan"
         },
         "studio": {
           "description": "Buka proyek desain untuk membaca permintaan klien.",
-          "prompt": "Buat portofolio desain identitas merek dan kemasan. Tampilkan kebutuhan klien, pertimbangan desain, dan hasil akhir tiap proyek.",
+          "prompt": "Buat situs portofolio desain identitas merek dan kemasan. Tampilkan kebutuhan klien, pertimbangan desain, dan hasil akhir tiap proyek.",
           "title": "Studi kasus desain merek"
         }
       },

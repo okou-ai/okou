@@ -3662,7 +3662,7 @@
       "items": {
         "alpine": {
           "description": "Alterne entre séries e navegue pelas fotos de paisagens.",
-          "prompt": "Crie um portfólio fotográfico com paisagens de montanha em tela cheia. Permita trocar de série e percorrer as fotos.",
+          "prompt": "Crie um site de portfólio fotográfico com paisagens de montanha em tela cheia. Permita trocar de série e percorrer as fotos.",
           "title": "Portfólio de fotografia de montanha"
         },
         "audio": {
@@ -3672,12 +3672,12 @@
         },
         "brew": {
           "description": "Abra uma aula e navegue entre os capítulos.",
-          "prompt": "Crie um curso online de café coado com capítulos sobre utensílios, moagem e preparo. Permita ler a primeira aula e navegar entre os capítulos.",
+          "prompt": "Crie um site para um curso de café coado com capítulos sobre utensílios, moagem e preparo. Permita ler a primeira aula e navegar entre os capítulos.",
           "title": "Curso de café coado"
         },
         "clay": {
           "description": "Escolha um esmalte e adicione uma xícara à sacola.",
-          "prompt": "Crie uma loja de cerâmica com fotos em luz natural. Permita escolher o esmalte, ver o preço e adicionar uma xícara ao carrinho.",
+          "prompt": "Crie uma loja virtual de cerâmica com fotos em luz natural. Permita escolher o esmalte, ver o preço e adicionar uma xícara ao carrinho.",
           "title": "Loja de cerâmica artesanal"
         },
         "court": {
@@ -3692,12 +3692,12 @@
         },
         "pack": {
           "description": "Marque os itens guardados e acompanhe o progresso da mala.",
-          "prompt": "Crie uma lista de bagagem para viagens de fim de semana. Agrupe roupas, itens essenciais e eletrônicos, atualizando o progresso ao marcar cada item.",
+          "prompt": "Crie uma página web com uma lista de bagagem para viagens de fim de semana. Agrupe roupas, itens essenciais e eletrônicos, atualizando o progresso ao marcar cada item.",
           "title": "Lista de bagagem para o fim de semana"
         },
         "studio": {
           "description": "Abra um projeto de design e leia o pedido do cliente.",
-          "prompt": "Crie um portfólio de identidade visual e embalagens. Mostre o pedido do cliente, as decisões de design e o resultado de cada projeto.",
+          "prompt": "Crie um site de portfólio de identidade visual e embalagens. Mostre o pedido do cliente, as decisões de design e o resultado de cada projeto.",
           "title": "Projetos de design de marca"
         }
       },

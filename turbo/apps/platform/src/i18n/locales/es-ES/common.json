@@ -3662,7 +3662,7 @@
       "items": {
         "alpine": {
           "description": "Cambia de serie y recorre las fotografías de paisajes.",
-          "prompt": "Crea un portafolio con paisajes de montaña a pantalla completa. Permite cambiar de serie y recorrer las fotografías.",
+          "prompt": "Crea un sitio web de fotografía con paisajes de montaña a pantalla completa. Permite cambiar de serie y recorrer las fotografías.",
           "title": "Portafolio de fotografía de montaña"
         },
         "audio": {
@@ -3672,12 +3672,12 @@
         },
         "brew": {
           "description": "Abre una lección y pasa de un capítulo a otro.",
-          "prompt": "Crea un curso en línea de café de filtro con capítulos sobre equipo, molienda y vertido. Permite leer la primera lección y cambiar de capítulo.",
+          "prompt": "Crea un sitio web para un curso de café de filtro con capítulos sobre equipo, molienda y vertido. Permite leer la primera lección y cambiar de capítulo.",
           "title": "Curso de café de filtro"
         },
         "clay": {
           "description": "Elige un esmalte y añade una taza a la cesta.",
-          "prompt": "Crea una tienda de cerámica con fotos de producto con luz natural. Permite elegir el esmalte, ver el precio y añadir una taza al carrito.",
+          "prompt": "Crea una tienda en línea de cerámica con fotos de producto con luz natural. Permite elegir el esmalte, ver el precio y añadir una taza al carrito.",
           "title": "Tienda de cerámica artesanal"
         },
         "court": {
@@ -3692,12 +3692,12 @@
         },
         "pack": {
           "description": "Marca lo que ya has guardado y consulta tu progreso.",
-          "prompt": "Crea una lista de equipaje para escapadas. Agrupa ropa, artículos esenciales y electrónica, y actualiza el progreso al marcar cada artículo.",
+          "prompt": "Crea una web con una lista de equipaje para escapadas. Agrupa ropa, artículos esenciales y electrónica, y actualiza el progreso al marcar cada artículo.",
           "title": "Lista de equipaje para el fin de semana"
         },
         "studio": {
           "description": "Abre un proyecto de diseño y lee el encargo del cliente.",
-          "prompt": "Crea un portafolio de identidad de marca y diseño de envases. Muestra el encargo, las decisiones de diseño y el resultado de cada proyecto.",
+          "prompt": "Crea un portafolio web de identidad de marca y diseño de envases. Muestra el encargo, las decisiones de diseño y el resultado de cada proyecto.",
           "title": "Casos de diseño de marca"
         }
       },

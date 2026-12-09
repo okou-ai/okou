@@ -3606,7 +3606,7 @@
       "items": {
         "alpine": {
           "description": "Wechsle die Serie und blättere durch Landschaftsfotos.",
-          "prompt": "Erstelle ein Fotografie-Portfolio mit großformatigen Berglandschaften. Besucher sollen zwischen Serien wechseln und die Bilder durchblättern können.",
+          "prompt": "Erstelle eine Portfolio-Website für Fotografie mit großformatigen Berglandschaften. Besucher sollen zwischen Serien wechseln und die Bilder durchblättern können.",
           "title": "Portfolio für Bergfotografie"
         },
         "audio": {
@@ -3616,12 +3616,12 @@
         },
         "brew": {
           "description": "Öffne eine Lektion und wechsle zwischen den Kapiteln.",
-          "prompt": "Erstelle einen Onlinekurs für Handfilterkaffee mit Kapiteln zu Zubehör, Mahlgrad und Aufgießen. Die erste Lektion soll als Vorschau lesbar sein, mit Navigation zwischen Kapiteln.",
+          "prompt": "Erstelle eine Kurswebsite für Handfilterkaffee mit Kapiteln zu Zubehör, Mahlgrad und Aufgießen. Die erste Lektion soll als Vorschau lesbar sein, mit Navigation zwischen Kapiteln.",
           "title": "Einstieg in den Handfilterkaffee"
         },
         "clay": {
           "description": "Wähle eine Glasur und lege eine Tasse in den Warenkorb.",
-          "prompt": "Erstelle einen Keramikshop mit Produktfotos bei Tageslicht. Kunden sollen eine Glasur wählen, den Preis sehen und eine Tasse in den Warenkorb legen können.",
+          "prompt": "Erstelle einen Onlineshop für Keramik mit Produktfotos bei Tageslicht. Kunden sollen eine Glasur wählen, den Preis sehen und eine Tasse in den Warenkorb legen können.",
           "title": "Shop für handgemachte Keramik"
         },
         "court": {
@@ -3636,12 +3636,12 @@
         },
         "pack": {
           "description": "Hake Gegenstände ab und verfolge deinen Packfortschritt.",
-          "prompt": "Erstelle eine Packliste für Wochenendreisen. Gruppiere Kleidung, wichtige Dinge und Elektronik und aktualisiere den Fortschritt beim Abhaken.",
+          "prompt": "Erstelle eine Website mit interaktiver Packliste für Wochenendreisen. Gruppiere Kleidung, wichtige Dinge und Elektronik und aktualisiere den Fortschritt beim Abhaken.",
           "title": "Packliste fürs Wochenende"
         },
         "studio": {
           "description": "Öffne ein Designprojekt und lies den Kundenauftrag.",
-          "prompt": "Erstelle ein Portfolio für Markenidentität und Verpackungsdesign. Stelle in jedem Projekt Kundenbriefing, Gestaltungsentscheidungen und Ergebnis vor.",
+          "prompt": "Erstelle eine Portfolio-Website für Markenidentität und Verpackungsdesign. Stelle in jedem Projekt Kundenbriefing, Gestaltungsentscheidungen und Ergebnis vor.",
           "title": "Fallstudien für Markendesign"
         }
       },

@@ -3662,7 +3662,7 @@
       "items": {
         "alpine": {
           "description": "Cambia serie e sfoglia le fotografie di paesaggio.",
-          "prompt": "Crea un portfolio fotografico con paesaggi montani a tutta pagina. Consenti di cambiare serie e sfogliare le fotografie.",
+          "prompt": "Crea un sito di fotografia con paesaggi montani a tutta pagina. Consenti di cambiare serie e sfogliare le fotografie.",
           "title": "Portfolio di fotografia di montagna"
         },
         "audio": {
@@ -3672,12 +3672,12 @@
         },
         "brew": {
           "description": "Apri una lezione e passa da un capitolo all’altro.",
-          "prompt": "Crea un corso online sul caffè filtro con capitoli su attrezzatura, macinatura e versamento. Permetti di leggere la prima lezione e cambiare capitolo.",
+          "prompt": "Crea un sito per un corso sul caffè filtro con capitoli su attrezzatura, macinatura e versamento. Permetti di leggere la prima lezione e cambiare capitolo.",
           "title": "Corso di caffè filtro"
         },
         "clay": {
           "description": "Scegli uno smalto e aggiungi una tazza al carrello.",
-          "prompt": "Crea un negozio di ceramiche con foto in luce naturale. Permetti di scegliere lo smalto, vedere il prezzo e aggiungere una tazza al carrello.",
+          "prompt": "Crea un negozio online di ceramiche con foto in luce naturale. Permetti di scegliere lo smalto, vedere il prezzo e aggiungere una tazza al carrello.",
           "title": "Negozio di ceramiche artigianali"
         },
         "court": {
@@ -3692,12 +3692,12 @@
         },
         "pack": {
           "description": "Spunta gli oggetti in valigia e controlla i progressi.",
-          "prompt": "Crea una lista per la valigia di un weekend. Raggruppa vestiti, oggetti essenziali ed elettronica e aggiorna i progressi quando si spunta un elemento.",
+          "prompt": "Crea una pagina web con una lista per la valigia di un weekend. Raggruppa vestiti, oggetti essenziali ed elettronica e aggiorna i progressi quando si spunta un elemento.",
           "title": "Lista per la valigia del fine settimana"
         },
         "studio": {
           "description": "Apri un progetto di design e leggi la richiesta del cliente.",
-          "prompt": "Crea un portfolio di identità visive e packaging. Ogni caso deve illustrare la richiesta del cliente, le scelte progettuali e il risultato finale.",
+          "prompt": "Crea un sito portfolio di identità visive e packaging. Ogni caso deve illustrare la richiesta del cliente, le scelte progettuali e il risultato finale.",
           "title": "Progetti di design del marchio"
         }
       },
