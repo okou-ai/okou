@@ -52,6 +52,7 @@ internal fun WorkspaceDetailTopBar(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     titleStyle: TextStyle = MaterialTheme.typography.titleLarge,
+    wrapTitle: Boolean = false,
     onBack: (() -> Unit)? = null,
     backLabel: String = stringResource(R.string.back),
     backEnabled: Boolean = true,
@@ -93,7 +94,7 @@ internal fun WorkspaceDetailTopBar(
                         modifier = Modifier.semantics { heading() },
                         style = titleStyle,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = if (wrapTitle) Int.MAX_VALUE else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (subtitle != null) {

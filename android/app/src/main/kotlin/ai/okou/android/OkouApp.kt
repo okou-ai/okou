@@ -3040,6 +3040,7 @@ internal fun OkouApp(
                     titleStyle =
                         if (useConversationTitleStyle) conversationTitleStyle
                         else MaterialTheme.typography.titleLarge,
+                    wrapTitle = licensesVisit != null,
                     onBack =
                         if (shareVisit != null) ::finishShare
                         else if (
