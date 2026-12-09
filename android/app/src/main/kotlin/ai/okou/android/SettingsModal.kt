@@ -77,7 +77,6 @@ internal fun SettingsModal(
     onDismiss: () -> Unit,
     dismissible: Boolean = true,
     fullScreen: Boolean = false,
-    showDragHandle: Boolean = true,
     confirmDismiss: (() -> Boolean)? = null,
     snackbar: (@Composable (width: Dp, above: Boolean) -> Unit)? = null,
     onBack: (() -> Unit)? = null,
@@ -153,17 +152,14 @@ internal fun SettingsModal(
                     },
                 ),
             sheetGesturesEnabled = dismissible,
-            dragHandle =
-                if (showDragHandle) {
-                    {
-                        if (snackbar == null) BottomSheetDefaults.DragHandle()
-                        else
-                            BoxWithConstraints {
-                                BottomSheetDefaults.DragHandle()
-                                snackbar(maxWidth, true)
-                            }
+            dragHandle = {
+                if (snackbar == null) BottomSheetDefaults.DragHandle()
+                else
+                    BoxWithConstraints {
+                        BottomSheetDefaults.DragHandle()
+                        snackbar(maxWidth, true)
                     }
-                } else null,
+            },
             properties =
                 ModalBottomSheetProperties(
                     shouldDismissOnBackPress =

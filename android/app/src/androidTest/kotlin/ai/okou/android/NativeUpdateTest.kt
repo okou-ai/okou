@@ -720,6 +720,11 @@ class NativeUpdateTest {
             withShortWindowAndLargeText(width = 1000, height = 620) {
                 val retry =
                     By.pkg(app.packageName).text(app.getString(R.string.updates_retry_download))
+                val dialog = awaitFocusedWindowShowing(retry)
+                val heading = By.pkg(app.packageName).text(app.getString(R.string.updates_title))
+                val back = By.pkg(app.packageName).desc(app.getString(R.string.back))
+                checkNotNull(dialog.findObject(back))
+                val headerBounds = checkNotNull(dialog.findObject(heading)).visibleBounds
                 val footer = button(close).visibleBounds to button(retry).visibleBounds
                 val minimumHeight = (48 * density).roundToInt() - 1
                 assertTrue(footer.first.height() >= minimumHeight)
@@ -730,7 +735,7 @@ class NativeUpdateTest {
                 assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_UP))
                 captureState("details-extreme-short")
                 assertEquals(footer, button(close).visibleBounds to button(retry).visibleBounds)
-                // A page shows only about one line here. Read down to the error from the title.
+                // Read down to the error while the app bar and actions stay fixed.
                 repeat(6) {
                     if (!device.hasObject(downloadError)) {
                         assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_PAGE_DOWN))
@@ -738,6 +743,11 @@ class NativeUpdateTest {
                     }
                 }
                 exists(R.string.updates_error_download)
+                assertEquals(
+                    headerBounds,
+                    checkNotNull(awaitFocusedWindowShowing(retry).findObject(heading))
+                        .visibleBounds,
+                )
                 assertEquals(footer, button(close).visibleBounds to button(retry).visibleBounds)
                 captureState("details-extreme-short-recovery")
             }

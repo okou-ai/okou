@@ -130,8 +130,8 @@ class SettingsModalLayoutTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w960dp-h360dp")
-    fun wideShortWindowKeepsCenteredPanelWidthCompactBottomPaddingAndOverlaySnackbar() {
+    @Config(qualifiers = "en-rUS-w960dp-h480dp")
+    fun regularHeightWideWindowKeepsCenteredPanelWidthAndOverlaySnackbar() {
         val snackbar = SnackbarHostState()
         var dialogWindow: Window? = null
         lateinit var triggerNotice: () -> Unit
@@ -146,7 +146,7 @@ class SettingsModalLayoutTest {
                 SettingsSheet(
                     title = "Feedback",
                     onDismiss = {},
-                    modifier = Modifier.testTag("wide-short-sheet"),
+                    modifier = Modifier.testTag("wide-sheet"),
                     feedback = SettingsSheetFeedback(snackbar),
                     actions = {
                         TextButton(onClick = {}, modifier = Modifier.testTag("sheet-cancel")) {
@@ -165,11 +165,11 @@ class SettingsModalLayoutTest {
         compose.runOnIdle {
             assertEquals(MATCH_PARENT, checkNotNull(dialogWindow).attributes.height)
         }
-        val sheet = compose.onNodeWithTag("wide-short-sheet").assertWidthIsEqualTo(460.dp)
+        val sheet = compose.onNodeWithTag("wide-sheet").assertWidthIsEqualTo(460.dp)
         val cancel = compose.onNodeWithTag("sheet-cancel").assertIsDisplayed()
         val sheetBounds = sheet.getUnclippedBoundsInRoot()
         val cancelBounds = cancel.getUnclippedBoundsInRoot()
-        assertEquals(12.dp, sheetBounds.bottom - cancelBounds.bottom)
+        assertEquals(22.dp, sheetBounds.bottom - cancelBounds.bottom)
 
         compose.runOnIdle { triggerNotice() }
         compose.onNodeWithText("Could not submit feedback.").assertIsDisplayed()
@@ -398,9 +398,9 @@ class SettingsModalLayoutTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    @Config(qualifiers = "en-rUS-w400dp-h400dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun choiceSheetOpeningWithActiveFeedbackDisplaysChoicesClearOfNotice() {
+    fun shortChoiceSheetOpeningWithActiveFeedbackDisplaysChoicesClearOfNotice() {
         val snackbar = SnackbarHostState()
         val open = mutableStateOf(false)
         val options = listOf("Standard", "Vivid")
@@ -435,6 +435,7 @@ class SettingsModalLayoutTest {
 
         compose.waitUntil(5_000) { snackbar.currentSnackbarData != null }
         compose.runOnIdle { open.value = true }
+        compose.onNodeWithTag("compact-panel-top-app-bar").assertIsDisplayed()
         val firstBounds =
             compose.onNodeWithText("Standard").assertIsDisplayed().getUnclippedBoundsInRoot()
         val secondBounds =

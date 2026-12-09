@@ -1,8 +1,10 @@
 package ai.okou.android
 
 import ai.okou.android.state.rememberSettingsChoiceFocus
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -29,6 +31,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun <T : Enum<T>> SettingsRadioSheet(
@@ -94,27 +97,28 @@ internal fun SettingsChoicePanel(
     isAvailable: (String) -> Boolean,
     snackbar: SnackbarHostState? = null,
     selectionPending: Boolean = false,
-    fullScreenInShortWindow: Boolean = false,
     content: @Composable ((String) -> Modifier) -> Unit,
 ) {
     val focusedKey = rememberSettingsChoiceFocus()
     val inputMode = LocalInputModeManager.current
+    val topPadding = if (isShortWindowHeight()) 8.dp else 0.dp
     SettingsSheet(
         title,
         dismiss,
         scroll = SettingsSheetScroll.None,
-        fullScreenInShortWindow = fullScreenInShortWindow,
         dismissible = !selectionPending,
         feedback = snackbar?.let { SettingsSheetFeedback(it, manageTimeout = false) },
     ) {
-        SettingsChoiceFocus(
-            focusedKey,
-            initialKey,
-            isAvailable,
-            inputMode,
-            selectionPending,
-            content = content,
-        )
+        Box(Modifier.padding(top = topPadding)) {
+            SettingsChoiceFocus(
+                focusedKey,
+                initialKey,
+                isAvailable,
+                inputMode,
+                selectionPending,
+                content = content,
+            )
+        }
     }
 }
 
