@@ -22,7 +22,6 @@ import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import { settle } from "../utils";
-import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 
 interface Cancellation {
   readonly grantId: string;
@@ -227,10 +226,6 @@ export const cancelAtomSubscriptionGrant$ = command(
           ),
         );
       signal.throwIfAborted();
-      if (type === "codex-oauth-token") {
-        invalidateCodexResetCreditExpiry(args, { binding: grant.accountId });
-        invalidateCodexResetCreditExpiry(args, { binding: null });
-      }
     }
     await publishPersonalModelProvidersChangedSafely(args.userId);
     signal.throwIfAborted();

@@ -9,10 +9,15 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { cronProcessSubscriptionUsageQueriesRoutes } from "../cron-process-subscription-usage-queries";
 import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { createRouteMocks } from "./helpers/route-test";
+import {
+  mockSubscriptionProbeWorker,
+  runSubscriptionUsageProbeCron,
+} from "./helpers/subscription-probe-worker";
 
 const context = testContext();
 const mocks = createRouteMocks(context);
@@ -26,6 +31,7 @@ const DAY_MS = 24 * HOUR_MS;
 const BASE_TIME = Date.parse("2030-06-01T12:00:00Z");
 
 const routes = Object.freeze([
+  ...cronProcessSubscriptionUsageQueriesRoutes,
   ...cronRefreshCodexTokensRoutes,
   ...meModelProvidersListRoutes,
   ...meModelProvidersUpsertRoutes,
@@ -280,12 +286,25 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
     });
     expect(refreshCalls).toHaveLength(1);
 
-    // Both sibling accounts now use the rotated access token without calling refresh.
+    // Both sibling accounts now use the rotated access token via the probe worker without calling refresh.
+    const probe = mockSubscriptionProbeWorker({
+      onUsage() {
+        return HttpResponse.json({
+          status: "ok",
+          snapshot: { planType: "pro", subscriptionUsage: null },
+        });
+      },
+    });
     await listCodexProviders(app, { ...memberA, refresh: true });
     await listCodexProviders(app, { ...memberB, refresh: true });
-    expect(seenUsageBearers).toStrictEqual([
-      { accountId: sharedAccountId, auth: `Bearer ${rotatedAccessToken}` },
-      { accountId: sharedAccountId, auth: `Bearer ${rotatedAccessToken}` },
+    await runSubscriptionUsageProbeCron(app);
+    expect(
+      probe.usageCalls.map((call) => {
+        return { accountId: call.accountId, accessToken: call.accessToken };
+      }),
+    ).toStrictEqual([
+      { accountId: sharedAccountId, accessToken: rotatedAccessToken },
+      { accountId: sharedAccountId, accessToken: rotatedAccessToken },
     ]);
     expect(refreshCalls).toHaveLength(1);
 

@@ -1,17 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { expect } from "vitest";
-import { http, HttpResponse } from "msw";
 import {
   personalModelProviderAccountsByIdContract,
   personalModelProvidersByTypeContract,
   personalModelProvidersMainContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
-import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { now } from "../../../../lib/time";
-import { server } from "../../../../mocks/server";
 import { meModelProvidersListRoutes } from "../../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../../me-model-providers-upsert";
 import { meModelProvidersResetSubscriptionRoutes } from "../../me-model-providers-reset-subscription";
@@ -23,8 +19,6 @@ const routes = Object.freeze([
   ...meModelProvidersListRoutes,
   ...meModelProvidersUpsertRoutes,
 ]);
-export const detailsUrl =
-  "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
 
 export function jwt(payload: Record<string, unknown>): string {
   return `${Buffer.from('{"alg":"RS256","typ":"JWT"}').toString("base64url")}.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.signature`;
@@ -52,39 +46,6 @@ export function credentials(accountId = randomUUID(), accessToken?: string) {
       },
     }),
   };
-}
-
-export function expiryResponse(expiry: string | null) {
-  return HttpResponse.json({
-    credits: [{ status: "available", expires_at: expiry }],
-  });
-}
-
-export function upstream() {
-  const control = {
-    usageCalls: 0,
-    detailsCalls: 0,
-    expiry: new Date(now() + 3_600_000).toISOString(),
-    details: (_request: Request): Response | Promise<Response> => {
-      return expiryResponse(control.expiry);
-    },
-    usage: (): Response | Promise<Response> => {
-      return HttpResponse.json({
-        rate_limit_reset_credits: { available_count: control.usageCalls },
-      });
-    },
-  };
-  server.use(
-    http.get("https://chatgpt.com/backend-api/wham/usage", () => {
-      control.usageCalls += 1;
-      return control.usage();
-    }),
-    http.get(detailsUrl, ({ request }) => {
-      control.detailsCalls += 1;
-      return control.details(request);
-    }),
-  );
-  return control;
 }
 
 export function createCodexExpiryFixture(context: TestContext) {
@@ -164,15 +125,4 @@ export function createCodexExpiryFixture(context: TestContext) {
       },
     };
   };
-}
-
-export function expectExpiry(
-  providers: readonly ModelProviderResponse[],
-  expiry: string | null,
-  count?: number,
-) {
-  expect(providers[0]).toMatchObject({
-    subscriptionResetCreditsNextExpiresAt: expiry,
-    ...(count === undefined ? {} : { subscriptionResetCredits: count }),
-  });
 }

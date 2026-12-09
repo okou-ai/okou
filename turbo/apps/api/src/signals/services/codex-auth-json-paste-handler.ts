@@ -7,14 +7,9 @@ import {
   isCodexAuthJsonShapeError,
   isCodexAuthJsonFreePlanError,
 } from "./codex-auth-json-parser";
-import { fetchCodexUsageMetadata } from "./codex-usage.service";
 import type { PersonalProviderAccountErrorResponse } from "./model-provider-account.service";
-import {
-  invalidateCodexResetCreditExpiry,
-  prepareCodexResetCreditExpiryRead,
-} from "./codex-reset-credit-expiry.service";
 import { logger } from "../../lib/log";
-import { settle, tapError, throwIfAbort } from "../utils";
+import { settle, throwIfAbort } from "../utils";
 
 /**
  * Caller-supplied upsert. Personal routes bind it to
@@ -69,59 +64,22 @@ export async function handleCodexAuthJsonPaste(
   const pasteResult = await settle(
     (async () => {
       const parsed = parseCodexAuthJson(args.rawAuthJson);
-      const invalidateExpiry = () => {
-        invalidateCodexResetCreditExpiry(args, { accountId: parsed.accountId });
-      };
-      invalidateExpiry();
-      const readResetCreditExpiry = prepareCodexResetCreditExpiryRead(
-        args,
-        "connect",
-      );
-      const usageMetadata =
-        (await tapError(
-          fetchCodexUsageMetadata(
-            {
-              accessToken: parsed.accessToken,
-              accountId: parsed.accountId,
-              idToken: parsed.idToken,
-              readResetCreditExpiry,
-            },
-            signal,
-          ),
-          () => {
-            signal.throwIfAborted();
-            return undefined;
-          },
-        )) ?? null;
-
-      const upserted = await args
-        .upsert({
-          authMethod: "auth_json",
-          secretValues: {
-            CHATGPT_ACCESS_TOKEN: parsed.accessToken,
-            CHATGPT_REFRESH_TOKEN: parsed.refreshToken,
-            CHATGPT_ACCOUNT_ID: parsed.accountId,
-            CHATGPT_ID_TOKEN: parsed.idToken,
-          },
-          metadata: {
-            externalAccountId: parsed.accountId,
-            accountEmail:
-              usageMetadata?.accountEmail ??
-              extractCodexAccountEmailFromIdToken(parsed.idToken),
-            tokenExpiresAt: parsed.tokenExpiresAt,
-            workspaceName: usageMetadata?.workspaceName ?? parsed.workspaceName,
-            planType: usageMetadata?.planType ?? parsed.planType,
-            ...(usageMetadata
-              ? {
-                  subscriptionResetPeriod:
-                    usageMetadata.subscriptionResetPeriod,
-                  subscriptionNextResetAt:
-                    usageMetadata.subscriptionNextResetAt,
-                }
-              : {}),
-          },
-        })
-        .finally(invalidateExpiry);
+      const upserted = await args.upsert({
+        authMethod: "auth_json",
+        secretValues: {
+          CHATGPT_ACCESS_TOKEN: parsed.accessToken,
+          CHATGPT_REFRESH_TOKEN: parsed.refreshToken,
+          CHATGPT_ACCOUNT_ID: parsed.accountId,
+          CHATGPT_ID_TOKEN: parsed.idToken,
+        },
+        metadata: {
+          externalAccountId: parsed.accountId,
+          accountEmail: extractCodexAccountEmailFromIdToken(parsed.idToken),
+          tokenExpiresAt: parsed.tokenExpiresAt,
+          workspaceName: parsed.workspaceName,
+          planType: parsed.planType,
+        },
+      });
       if ("status" in upserted) {
         return upserted;
       }

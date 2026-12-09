@@ -10,8 +10,9 @@ import {
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
-import { mockNow, now } from "../../../lib/time";
+import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { cronProcessSubscriptionUsageQueriesRoutes } from "../cron-process-subscription-usage-queries";
 import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
@@ -19,9 +20,12 @@ import { meModelProvidersResetSubscriptionRoutes } from "../me-model-providers-r
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { createRouteMocks } from "./helpers/route-test";
 import {
+  mockSubscriptionProbeWorker,
+  runSubscriptionUsageProbeCron,
+} from "./helpers/subscription-probe-worker";
+import {
   createCodexExpiryFixture,
   credentials,
-  detailsUrl,
   headers,
   jwt,
 } from "./helpers/codex-reset-credit-expiry";
@@ -219,19 +223,28 @@ test("me-model-providers-upsert-003 creates a personal Claude Code OAuth provide
   });
 });
 
-test("me-model-providers-upsert-004 shows a Claude Max 5x account as plan max", async () => {
-  claudeProfile({
-    account: { uuid: randomUUID(), email: "max@example.com" },
-    organization: {
-      uuid: randomUUID(),
-      name: "Max Workspace",
-      organization_type: "claude_max",
-      rate_limit_tier: "default_claude_max_5x",
+test("me-model-providers-upsert-004 shows a Claude Max 5x account as plan max after probe", async () => {
+  const probeCronApp = await setupApp({
+    context,
+    routes: cronProcessSubscriptionUsageQueriesRoutes,
+    isolatePg: true,
+  });
+  mockSubscriptionProbeWorker({
+    onUsage() {
+      return HttpResponse.json({
+        status: "ok",
+        snapshot: {
+          accountEmail: "max@example.com",
+          workspaceName: "Max Workspace",
+          planType: "max",
+          subscriptionUsage: { fiveHour: null, weekly: null },
+        },
+      });
     },
   });
   const client = member();
 
-  const created = await accept(
+  await accept(
     client.upsert({
       headers,
       body: {
@@ -241,119 +254,61 @@ test("me-model-providers-upsert-004 shows a Claude Max 5x account as plan max", 
     }),
     [201],
   );
+  await accept(client.list({ headers }), [200]);
+  await runSubscriptionUsageProbeCron(probeCronApp);
   const listed = await accept(client.list({ headers }), [200]);
 
-  expect(created.body.provider.planType).toBe("max");
   expect(listed.body.modelProviders).toHaveLength(1);
   expect(listed.body.modelProviders[0]?.planType).toBe("max");
 });
 
-test("me-model-providers-upsert-006 reuses a legacy Claude account after recovering its uuid identity", async () => {
-  const legacySecret = `sk-ant-oat01-${randomUUID()}`;
-  const replacementSecret = `sk-ant-oat01-${randomUUID()}`;
-  const accountUuid = randomUUID();
-  const organizationUuid = randomUUID();
-  let profileAvailable = false;
-  server.use(
-    http.get("https://api.anthropic.com/api/oauth/profile", ({ request }) => {
-      if (!profileAvailable) {
-        return HttpResponse.json({ error: "unavailable" }, { status: 503 });
-      }
-      const legacy =
-        request.headers.get("authorization") === `Bearer ${legacySecret}`;
-      return HttpResponse.json({
-        account: {
-          uuid: accountUuid,
-          email: legacy ? "old-name@example.com" : "claude@example.com",
-          has_claude_pro: true,
-        },
-        organization: {
-          uuid: organizationUuid,
-          name: legacy ? "Old Workspace" : "Recovered Workspace",
-          organization_type: "claude_pro",
-        },
-      });
-    }),
-    http.get("https://api.anthropic.com/api/oauth/usage", () => {
-      return HttpResponse.json({});
-    }),
-  );
-  const client = member();
-  mockNow(Date.parse("2026-03-01T00:00:00.000Z"));
-  const legacy = await accept(
-    client.upsert({
-      headers,
-      body: { type: "claude-code-oauth-token", secret: legacySecret },
-    }),
-    [201],
-  );
-  expect(legacy.body.provider).toMatchObject({
-    accountEmail: null,
-    workspaceName: null,
+test("me-model-providers-upsert-009 imports Codex auth.json with ID-token account, plan, credits and usage via probe worker", async () => {
+  const probeCronApp = await setupApp({
+    context,
+    routes: cronProcessSubscriptionUsageQueriesRoutes,
+    isolatePg: true,
   });
-
-  profileAvailable = true;
-  mockNow(Date.parse("2026-03-02T00:00:00.000Z"));
-  const replaced = await accept(
-    client.upsert({
-      headers,
-      body: { type: "claude-code-oauth-token", secret: replacementSecret },
-    }),
-    [200],
-  );
-  const listed = await accept(client.list({ headers }), [200]);
-
-  expect(replaced.body.created).toBeFalsy();
-  expect(replaced.body.provider).toMatchObject({
-    id: legacy.body.provider.id,
-    modelProviderId: legacy.body.provider.modelProviderId,
-    createdAt: legacy.body.provider.createdAt,
-    updatedAt: "2026-03-02T00:00:00.000Z",
-    accountEmail: "claude@example.com",
-    workspaceName: "Recovered Workspace",
-    planType: "pro",
-    isActive: true,
-  });
-  expect(
-    listed.body.modelProviders.map(({ id, accountEmail }) => {
-      return { id, accountEmail };
-    }),
-  ).toStrictEqual([
-    { id: legacy.body.provider.id, accountEmail: "claude@example.com" },
-  ]);
-});
-
-test("me-model-providers-upsert-009 imports Codex auth.json with ID-token account, plan, credits and usage", async () => {
   const usage = usageBody();
-  const seen = codexProvider({
-    usage: () => {
+  const earliest = new Date(now() + 2 * 3_600_000).toISOString();
+  const idTokenAccountId = randomUUID();
+  const probe = mockSubscriptionProbeWorker({
+    onUsage(body) {
+      if (body.accountId === idTokenAccountId) {
+        return HttpResponse.json({
+          status: "ok",
+          snapshot: {
+            accountEmail: "codex-owner@example.com",
+            workspaceName: "Personal Acme",
+            planType: "pro",
+            subscriptionResetPeriod: "weekly",
+            subscriptionNextResetAt: new Date(
+              usage.weeklyReset * 1000,
+            ).toISOString(),
+            subscriptionResetCredits: 3,
+            subscriptionResetCreditsNextExpiresAt: earliest,
+            subscriptionUsage: {
+              fiveHour: {
+                usedPercent: 25,
+                remainingPercent: 75,
+                resetAt: new Date(usage.fiveHourReset * 1000).toISOString(),
+                windowSeconds: FIVE_HOURS,
+              },
+              weekly: {
+                usedPercent: 40,
+                remainingPercent: 60,
+                resetAt: new Date(usage.weeklyReset * 1000).toISOString(),
+                windowSeconds: WEEK,
+              },
+            },
+          },
+        });
+      }
       return HttpResponse.json({
-        ...usage.body,
-        workspace: { name: "Personal Acme" },
-        rate_limit_reset_credits: { available_count: 3 },
+        status: "ok",
+        snapshot: { subscriptionUsage: null },
       });
     },
   });
-  const earliest = new Date(now() + 2 * 3_600_000).toISOString();
-  server.use(
-    http.get(detailsUrl, () => {
-      return HttpResponse.json({
-        credits: [
-          {
-            status: "redeemed",
-            expires_at: new Date(now() + 600_000).toISOString(),
-          },
-          {
-            status: "available",
-            expires_at: new Date(now() + 9 * 3_600_000).toISOString(),
-          },
-          { status: "available", expires_at: earliest },
-          { status: "available", expires_at: null },
-        ],
-      });
-    }),
-  );
-  const idTokenAccountId = randomUUID();
   const raw = JSON.stringify({
     tokens: {
       access_token: jwt({ exp: Math.floor(now() / 1000) + 7200 }),
@@ -370,21 +325,25 @@ test("me-model-providers-upsert-009 imports Codex auth.json with ID-token accoun
   });
 
   const imported = await importCodex(raw);
+  await imported.list();
+  await runSubscriptionUsageProbeCron(probeCronApp);
   const providers = await imported.list();
 
-  expect(seen.usageAccounts[0]).toBe(idTokenAccountId);
+  expect(
+    probe.usageCalls.some((call) => {
+      return call.accountId === idTokenAccountId;
+    }),
+  ).toBeTruthy();
   expect(imported.created.body.provider).toMatchObject({
     type: "codex-oauth-token",
-    workspaceName: "Personal Acme",
     planType: "pro",
-    subscriptionResetPeriod: "weekly",
-    subscriptionNextResetAt: new Date(usage.weeklyReset * 1000).toISOString(),
     needsReconnect: false,
   });
   expect(providers).toHaveLength(1);
   expect(providers[0]).toMatchObject({
     id: imported.created.body.provider.id,
     accountEmail: "codex-owner@example.com",
+    workspaceName: "Personal Acme",
     subscriptionResetCredits: 3,
     subscriptionResetCreditsNextExpiresAt: earliest,
     subscriptionUsage: {
@@ -402,12 +361,13 @@ test("me-model-providers-upsert-009 imports Codex auth.json with ID-token accoun
   });
 });
 
-test("me-model-providers-upsert-011 consumes a Codex reset credit with the idempotency key", async () => {
-  const seen = codexProvider({
-    usage: () => {
+test("me-model-providers-upsert-011 consumes a Codex reset credit with the idempotency key via probe worker", async () => {
+  const probe = mockSubscriptionProbeWorker({
+    onCodexResetConsume() {
       return HttpResponse.json({
-        plan_type: "pro",
-        rate_limit_reset_credits: { available_count: 2 },
+        status: "ok",
+        outcome: "reset",
+        snapshot: null,
       });
     },
   });
@@ -418,17 +378,26 @@ test("me-model-providers-upsert-011 consumes a Codex reset credit with the idemp
   const result = await accept(resetByType(idempotencyKey), [200]);
 
   expect(result.body).toMatchObject({ outcome: "reset" });
-  expect(seen.consumed).toStrictEqual([
-    {
-      bearer: `Bearer ${fixture.auth.accessToken}`,
+  expect(probe.consumeCalls).toStrictEqual([
+    expect.objectContaining({
+      accessToken: fixture.auth.accessToken,
       accountId: fixture.auth.accountId,
-      body: { redeem_request_id: idempotencyKey },
-    },
+      idempotencyKey,
+    }),
   ]);
 });
 
 test("me-model-providers-upsert-012 consumes a reset credit using the stored Codex token without on-demand refresh", async () => {
   const seen = codexProvider({});
+  const probe = mockSubscriptionProbeWorker({
+    onCodexResetConsume() {
+      return HttpResponse.json({
+        status: "ok",
+        outcome: "reset",
+        snapshot: null,
+      });
+    },
+  });
   const auth = expiredCredentials();
   const fixture = await codexFixture({ auth });
   const idempotencyKey = randomUUID();
@@ -438,24 +407,26 @@ test("me-model-providers-upsert-012 consumes a reset credit using the stored Cod
 
   expect(result.body).toMatchObject({ outcome: "reset" });
   expect(seen.refreshTokens).toHaveLength(0);
-  expect(seen.consumed).toStrictEqual([
-    {
-      bearer: `Bearer ${auth.accessToken}`,
+  expect(probe.consumeCalls).toStrictEqual([
+    expect.objectContaining({
+      accessToken: auth.accessToken,
       accountId: auth.accountId,
-      body: { redeem_request_id: idempotencyKey },
-    },
+      idempotencyKey,
+    }),
   ]);
 });
 
 test("me-model-providers-upsert-013 rejects reset-credit consumption after scheduled refresh marks the account for reconnect", async () => {
   mockEnv("CRON_SECRET", "upsert-cron-secret");
-  const cron = (
-    await setupApp({
-      context,
-      routes: cronRefreshCodexTokensRoutes,
-      isolatePg: true,
-    })
-  )(cronRefreshCodexTokensContract);
+  const cronApp = await setupApp({
+    context,
+    routes: [
+      ...cronRefreshCodexTokensRoutes,
+      ...cronProcessSubscriptionUsageQueriesRoutes,
+    ],
+    isolatePg: true,
+  });
+  const cron = cronApp(cronRefreshCodexTokensContract);
   const seen = codexProvider({
     refresh: () => {
       return HttpResponse.json(
@@ -506,19 +477,40 @@ test("me-model-providers-upsert-013 rejects reset-credit consumption after sched
 
 test("me-model-providers-upsert-015 uses the stored rotated token after scheduled refresh without triggering refresh during list", async () => {
   mockEnv("CRON_SECRET", "upsert-cron-secret");
-  const cron = (
-    await setupApp({
-      context,
-      routes: cronRefreshCodexTokensRoutes,
-      isolatePg: true,
-    })
-  )(cronRefreshCodexTokensContract);
+  const cronApp = await setupApp({
+    context,
+    routes: [
+      ...cronRefreshCodexTokensRoutes,
+      ...cronProcessSubscriptionUsageQueriesRoutes,
+    ],
+    isolatePg: true,
+  });
+  const cron = cronApp(cronRefreshCodexTokensContract);
   const fresh = freshTokens();
-  const usage = usageBody();
   const seen = codexProvider({
     refresh: fresh.response,
-    usage: () => {
-      return HttpResponse.json(usage.body);
+  });
+  const probe = mockSubscriptionProbeWorker({
+    onUsage() {
+      return HttpResponse.json({
+        status: "ok",
+        snapshot: {
+          subscriptionUsage: {
+            fiveHour: {
+              usedPercent: 25,
+              remainingPercent: 75,
+              resetAt: null,
+              windowSeconds: FIVE_HOURS,
+            },
+            weekly: {
+              usedPercent: 40,
+              remainingPercent: 60,
+              resetAt: null,
+              windowSeconds: WEEK,
+            },
+          },
+        },
+      });
     },
   });
   const auth = expiredCredentials();
@@ -530,8 +522,12 @@ test("me-model-providers-upsert-015 uses the stored rotated token after schedule
     }),
     [200],
   );
-  const first = await imported.list(true);
-  const second = await imported.list(true);
+  await imported.list(true);
+  await runSubscriptionUsageProbeCron(cronApp);
+  const first = await imported.list();
+  await imported.list(true);
+  await runSubscriptionUsageProbeCron(cronApp);
+  const second = await imported.list();
 
   const id = imported.created.body.provider.id;
   expect(imported.created.body.provider.needsReconnect).toBeFalsy();
@@ -551,31 +547,59 @@ test("me-model-providers-upsert-015 uses the stored rotated token after schedule
       return token === storedRefreshToken(auth);
     }),
   ).toStrictEqual([storedRefreshToken(auth)]);
-  expect(seen.usageTokens).toStrictEqual([
-    `Bearer ${auth.accessToken}`,
-    `Bearer ${fresh.accessToken}`,
-    `Bearer ${fresh.accessToken}`,
-  ]);
-  expect(seen.usageAccounts).toStrictEqual([
-    auth.accountId,
-    auth.accountId,
-    auth.accountId,
-  ]);
+  const accountCalls = probe.usageCalls.filter((call) => {
+    return call.accountId === auth.accountId;
+  });
+  expect(
+    accountCalls.map((call) => {
+      return call.accessToken;
+    }),
+  ).toStrictEqual([fresh.accessToken, fresh.accessToken]);
 });
 
 test("me-model-providers-upsert-019 keeps the Codex provider through an upstream usage outage", async () => {
-  const usage = usageBody();
-  const seen = codexProvider({
-    usage: (call) => {
-      return call <= 2
-        ? HttpResponse.json({ detail: "unavailable" }, { status: 503 })
-        : HttpResponse.json(usage.body);
+  const probeCronApp = await setupApp({
+    context,
+    routes: cronProcessSubscriptionUsageQueriesRoutes,
+    isolatePg: true,
+  });
+  const seen = codexProvider({});
+  let probeAvailable = false;
+  mockSubscriptionProbeWorker({
+    onUsage() {
+      if (!probeAvailable) {
+        return HttpResponse.json({
+          status: "error",
+          errorCode: "codex_rpc_error",
+          message: "unavailable",
+        });
+      }
+      return HttpResponse.json({
+        status: "ok",
+        snapshot: {
+          subscriptionUsage: {
+            fiveHour: {
+              usedPercent: 25,
+              remainingPercent: 75,
+              resetAt: null,
+              windowSeconds: FIVE_HOURS,
+            },
+            weekly: {
+              usedPercent: 40,
+              remainingPercent: 60,
+              resetAt: null,
+              windowSeconds: WEEK,
+            },
+          },
+        },
+      });
     },
   });
 
   const imported = await importCodex(credentials().raw);
+  await imported.list();
+  await runSubscriptionUsageProbeCron(probeCronApp);
   const during = await imported.list();
-  const recovered = await imported.list();
 
   const id = imported.created.body.provider.id;
   expect(during).toHaveLength(1);
@@ -586,6 +610,10 @@ test("me-model-providers-upsert-019 keeps the Codex provider through an upstream
   });
   expect(during[0]?.subscriptionUsage ?? null).toBeNull();
   expect(seen.refreshTokens).toHaveLength(0);
+
+  probeAvailable = true;
+  await runSubscriptionUsageProbeCron(probeCronApp);
+  const recovered = await imported.list();
   expect(recovered).toHaveLength(1);
   expect(recovered[0]).toMatchObject({
     id,
@@ -594,7 +622,6 @@ test("me-model-providers-upsert-019 keeps the Codex provider through an upstream
       weekly: { usedPercent: 40 },
     },
   });
-  expect(seen.usageTokens).toHaveLength(3);
 });
 
 test("me-model-providers-upsert-020 rejects Codex auth.json without a refresh token", async () => {

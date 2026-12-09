@@ -106,6 +106,7 @@ jobs:
       okou_gateway_tag: ${{ steps.release.outputs['crates/okou-gateway--tag_name'] }}
       host_worker_release_created: ${{ steps.release.outputs['turbo/apps/host-worker--release_created'] }}
       pipe_worker_release_created: ${{ steps.release.outputs['turbo/apps/pipe-worker--release_created'] }}
+      subscription_probe_worker_release_created: ${{ steps.release.outputs['turbo/apps/subscription-probe-worker--release_created'] }}
       runner_rs_release_created: ${{ steps.release.outputs['crates/runner--release_created'] }}
       api_runtime_dependency_release_created: ${{ steps.release.outputs['turbo/packages/core--release_created'] == 'true' || steps.release.outputs['turbo/packages/api-contracts--release_created'] == 'true' || steps.release.outputs['turbo/packages/connectors--release_created'] == 'true' }}
       api_deploy_required: ${{ steps.release.outputs['turbo/apps/api--release_created'] == 'true' || steps.release.outputs['turbo/packages/core--release_created'] == 'true' || steps.release.outputs['turbo/packages/api-contracts--release_created'] == 'true' || steps.release.outputs['turbo/packages/connectors--release_created'] == 'true' || steps.release.outputs['turbo/apps/browser-extension--release_created'] == 'true' }}
@@ -219,6 +220,7 @@ jobs:
               ${{ toJSON(steps.release.outputs['desktop--sha']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/host-worker--sha']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/pipe-worker--sha']) }},
+              ${{ toJSON(steps.release.outputs['turbo/apps/subscription-probe-worker--sha']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/platform--sha']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/app-worker--sha']) }},
               ${{ toJSON(steps.release.outputs['turbo/packages/api-contracts--sha']) }},
@@ -319,6 +321,7 @@ jobs:
               ${{ toJSON(steps.release.outputs['desktop--tag_name']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/host-worker--tag_name']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/pipe-worker--tag_name']) }},
+              ${{ toJSON(steps.release.outputs['turbo/apps/subscription-probe-worker--tag_name']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/platform--tag_name']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/app-worker--tag_name']) }},
               ${{ toJSON(steps.release.outputs['turbo/packages/api-contracts--tag_name']) }},
@@ -1811,14 +1814,127 @@ jobs:
           echo "✅ All build-phase jobs succeeded or were skipped."
 
   # Build the API artifact and apply its prerequisite migrations before serving.
+  deploy-subscription-probe-worker-production:
+    needs: [release-please]
+    if: >-
+      always() && !cancelled() &&
+      needs.release-please.result == 'success' &&
+      needs.release-please.outputs.subscription_probe_worker_release_created == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    concurrency:
+      group: deploy-subscription-probe-worker-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.release_target }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
+        with:
+          node-version: 22.23.4
+          cache: pnpm
+          cache-dependency-path: turbo/pnpm-lock.yaml
+      - name: Install dependencies
+        working-directory: turbo
+        run: pnpm install --frozen-lockfile --filter @okouai/subscription-probe-worker...
+
+      - name: Notify Slack - Starting
+        id: slack-start
+        if: ${{ vars.SLACK_RELEASE_CHANNEL_ID != '' }}
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        with:
+          method: chat.postMessage
+          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
+          payload: |
+            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
+            text: "*Subscription Probe Worker* deploying to Cloudflare..."
+            blocks:
+              - type: section
+                text:
+                  type: mrkdwn
+                  text: "*Subscription Probe Worker* deploying to Cloudflare...\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
+
+      - name: Record start time
+        id: timer
+        run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy Subscription Probe Worker to Cloudflare
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          SECRETS_ENCRYPTION_KEY: ${{ secrets.SECRETS_ENCRYPTION_KEY }}
+          CF_SUBSCRIPTION_PROBE_LOGS_DESTINATION: ${{ vars.CF_SUBSCRIPTION_PROBE_LOGS_DESTINATION }}
+        run: bash .github/scripts/deploy-subscription-probe-worker.sh production
+
+      - name: Verify Subscription Probe Worker health
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 5 --retry-delay 2 --retry-all-errors \
+            https://subscription-probe.okou.site/healthz >/dev/null
+
+      - name: Calculate duration
+        id: duration
+        if: ${{ always() && steps.timer.outputs.start }}
+        env:
+          START_TIME: ${{ steps.timer.outputs.start }}
+        run: |
+          elapsed=$(( $(date +%s) - START_TIME ))
+          h=$((elapsed / 3600)) m=$(( (elapsed % 3600) / 60 )) s=$((elapsed % 60))
+          if [ "$h" -gt 0 ]; then text="${h}h ${m}m ${s}s"
+          elif [ "$m" -gt 0 ]; then text="${m}m ${s}s"
+          else text="${s}s"; fi
+          echo "text=$text" >> "$GITHUB_OUTPUT"
+
+      - name: Notify Slack - Success
+        if: ${{ success() && steps.slack-start.outputs.ts }}
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        with:
+          method: chat.update
+          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
+          payload: |
+            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
+            ts: "${{ steps.slack-start.outputs.ts }}"
+            text: "*Subscription Probe Worker* ✅ Deployed to Cloudflare"
+            blocks:
+              - type: section
+                text:
+                  type: mrkdwn
+                  text: "*Subscription Probe Worker* ✅ Deployed to Cloudflare\n⏱️ `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
+
+      - name: Notify Slack - Failure
+        if: ${{ failure() && steps.slack-start.outputs.ts }}
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        with:
+          method: chat.update
+          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
+          payload: |
+            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
+            ts: "${{ steps.slack-start.outputs.ts }}"
+            text: "*Subscription Probe Worker* ❌ Deploy failed"
+            blocks:
+              - type: section
+                text:
+                  type: mrkdwn
+                  text: "*Subscription Probe Worker* ❌ Deploy failed\n⏱️ `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
+
   promote-api-production:
-    needs: [release-please, builds-complete, publish-browser-extension]
+    needs: [release-please, builds-complete, publish-browser-extension, deploy-subscription-probe-worker-production]
     if: >-
       always() &&
       !failure() && !cancelled() &&
       (needs.publish-browser-extension.result == 'success' ||
        (needs.release-please.outputs.browser_extension_release_created != 'true' &&
         needs.publish-browser-extension.result == 'skipped')) &&
+      (needs.deploy-subscription-probe-worker-production.result == 'success' ||
+       (needs.release-please.outputs.subscription_probe_worker_release_created != 'true' &&
+        needs.deploy-subscription-probe-worker-production.result == 'skipped')) &&
       needs.release-please.outputs.releases_created == 'true'
     runs-on: ubuntu-latest
     container:

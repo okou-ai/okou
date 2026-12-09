@@ -161,6 +161,15 @@
       "project": ["src/**/*.ts", "*.config.{ts,mjs}"],
       "ignoreDependencies": ["cloudflare"]
     },
+    "apps/subscription-probe-worker": {
+      "entry": [
+        "src/index.ts",
+        "container/server.mjs",
+        "src/**/*.{test,spec}.ts"
+      ],
+      "project": ["src/**/*.ts", "container/**/*.mjs", "*.config.{ts,mjs}"],
+      "ignoreDependencies": ["cloudflare"]
+    },
     "apps/wechat-gateway-worker": {
       "entry": ["src/index.ts", "src/**/*.{test,spec}.ts"],
       "project": ["src/**/*.ts", "*.config.{ts,mjs}"],

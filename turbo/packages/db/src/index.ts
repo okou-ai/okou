@@ -53,6 +53,7 @@ import * as chatTelegramContextSchema from "./schema/chat-telegram-context";
 import * as secretSchema from "./schema/secret";
 import * as modelProviderSchema from "./schema/model-provider";
 import * as modelProviderAccountSchema from "./schema/model-provider-account";
+import * as subscriptionUsageQuerySchema from "./schema/subscription-usage-query";
 import * as runModelCatalogSchema from "./schema/run-model-catalog";
 import * as modelRouteSchema from "./schema/model-route";
 import * as variableSchema from "./schema/variable";
@@ -232,6 +233,7 @@ export const schema = {
   ...secretSchema,
   ...modelProviderSchema,
   ...modelProviderAccountSchema,
+  ...subscriptionUsageQuerySchema,
   ...runModelCatalogSchema,
   ...modelRouteSchema,
   ...slackOrgInstallationSchema,

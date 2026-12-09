@@ -27,7 +27,6 @@ import {
   settle,
   tapError,
 } from "../utils";
-import { fetchClaudeCodeSubscriptionMetadata } from "./claude-code-usage.service";
 import {
   decryptPersistentSecretValue,
   decryptSecretValue,
@@ -776,16 +775,6 @@ const importClaudeCodeOAuthToken$ = command(
       }
     | PersonalProviderAccountErrorResponse
   > => {
-    const metadata = await tapError(
-      fetchClaudeCodeSubscriptionMetadata(
-        {
-          accessToken: args.accessToken,
-        },
-        signal,
-      ),
-    );
-    signal.throwIfAborted();
-
     const featureSwitchContext = await get(
       userFeatureSwitchContext(args.orgId, args.userId),
     );
@@ -801,7 +790,6 @@ const importClaudeCodeOAuthToken$ = command(
         secretValues: {
           CLAUDE_CODE_OAUTH_TOKEN: args.accessToken,
         },
-        metadata,
         mode: personalAccountMutation(args),
         featureSwitchContext,
       },

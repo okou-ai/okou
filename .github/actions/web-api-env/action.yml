@@ -402,6 +402,11 @@ runs:
           add_doppler_config LINK_APPROVAL_WORKER_URL
           add_doppler_config LINK_APPROVAL_WORKER_SECRET
           add_doppler_config LINK_APPROVAL_CONTROL_SECRET
+          if [[ "$INPUT_ENVIRONMENT" == "production" ]]; then
+            add_env SUBSCRIPTION_PROBE_WORKER_URL "https://subscription-probe.okou.site"
+          else
+            add_doppler_config SUBSCRIPTION_PROBE_WORKER_URL
+          fi
           add_doppler_config WECHAT_GATEWAY_URL
           add_doppler_config WECHAT_GATEWAY_SECRET
           add_doppler_config WECHAT_GATEWAY_CONTROL_SECRET

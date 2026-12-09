@@ -1,0 +1,29 @@
+{
+  "name": "@okouai/subscription-probe-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "wrangler deploy --env test --dry-run --containers-rollout=none --outdir dist",
+    "check-types": "tsc --noEmit",
+    "lint": "oxlint && eslint . --max-warnings 0",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@cloudflare/containers": "^0.3.7",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20260903.1",
+    "@okouai/eslint-config": "workspace:*",
+    "@okouai/eslint-rules": "workspace:*",
+    "@okouai/typescript-config": "workspace:*",
+    "@types/node": "^24.3.0",
+    "@typescript/native": "npm:typescript@7.0.2",
+    "eslint": "^9.34.0",
+    "oxlint": "^1.75.0",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.129.0"
+  }
+}

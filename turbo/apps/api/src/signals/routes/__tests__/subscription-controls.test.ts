@@ -13,6 +13,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { cronProcessSubscriptionUsageQueriesRoutes } from "../cron-process-subscription-usage-queries";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meThirdPartySubscriptionsListRoutes } from "../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
@@ -22,6 +23,10 @@ import {
   mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
 import { createRouteMocks } from "./helpers/route-test";
+import {
+  mockSubscriptionProbeWorker,
+  runSubscriptionUsageProbeCron,
+} from "./helpers/subscription-probe-worker";
 
 const context = testContext();
 const deviceAuth = createAuthDeviceApiActions(context);
@@ -81,64 +86,6 @@ function chatgptUsage(fiveHourUsed: number, weeklyUsed: number): void {
       });
     }),
   );
-}
-
-function chatgptUsageWithResetCredits(available: number): void {
-  const resetAt = Math.floor(now() / 1000) + 3600;
-  server.use(
-    http.get("https://chatgpt.com/backend-api/wham/usage", () => {
-      return HttpResponse.json({
-        plan_type: "pro",
-        rate_limit: {
-          primary_window: {
-            used_percent: 75,
-            limit_window_seconds: FIVE_HOURS,
-            reset_at: resetAt,
-          },
-          secondary_window: {
-            used_percent: 40,
-            limit_window_seconds: WEEK,
-            reset_at: resetAt + 2 * 86_400,
-          },
-        },
-        rate_limit_reset_credits: { available_count: available },
-      });
-    }),
-    http.get(
-      "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
-      () => {
-        return HttpResponse.json({
-          credits: Array.from({ length: available }, () => {
-            return { status: "available", expires_at: null };
-          }),
-        });
-      },
-    ),
-  );
-}
-
-function anthropic(usage: () => Response): void {
-  server.use(
-    http.get("https://api.anthropic.com/api/oauth/profile", () => {
-      return HttpResponse.json({});
-    }),
-    http.get("https://api.anthropic.com/api/oauth/usage", () => {
-      return usage();
-    }),
-  );
-}
-
-function claudeUsage(fiveHourUsed: number, weeklyUsed: number): Response {
-  return HttpResponse.json({
-    five_hour: {
-      utilization: fiveHourUsed,
-      resets_at: new Date(now() + 3_600_000).toISOString(),
-    },
-    seven_day: {
-      utilization: weeklyUsed,
-      resets_at: new Date(now() + 3 * 86_400_000).toISOString(),
-    },
-  });
 }
 
 /** Connect one Codex subscription through ChatGPT device authorization. */
@@ -228,12 +175,43 @@ async function observeAsOther(other: ApiTestUser, ownedId: string) {
 
 describe("personal subscription controls", () => {
   it("subscription-controls-009 shows Claude Code usage windows but refuses a manual reset", async () => {
-    anthropic(() => {
-      return claudeUsage(12, 24);
+    const probeCronApp = await setupApp({
+      context,
+      routes: cronProcessSubscriptionUsageQueriesRoutes,
+      isolatePg: true,
+    });
+    mockSubscriptionProbeWorker({
+      onUsage() {
+        return HttpResponse.json({
+          status: "ok",
+          snapshot: {
+            subscriptionUsage: {
+              fiveHour: {
+                usedPercent: 12,
+                remainingPercent: 88,
+                resetAt: new Date(now() + 3_600_000).toISOString(),
+                windowSeconds: FIVE_HOURS,
+              },
+              weekly: {
+                usedPercent: 24,
+                remainingPercent: 76,
+                resetAt: new Date(now() + 3 * 86_400_000).toISOString(),
+                windowSeconds: WEEK,
+              },
+            },
+          },
+        });
+      },
     });
     const member = user();
     const connected = await connectClaude(member);
 
+    signIn(member);
+    await accept(
+      subscription.get({ headers, params: { id: connected.body.provider.id } }),
+      [200],
+    );
+    await runSubscriptionUsageProbeCron(probeCronApp);
     signIn(member);
     const detail = await accept(
       subscription.get({ headers, params: { id: connected.body.provider.id } }),
@@ -273,18 +251,73 @@ describe("personal subscription controls", () => {
   });
 
   it("subscription-controls-010 keeps Codex usage when Claude Code usage becomes unavailable", async () => {
-    chatgptUsage(75, 40);
+    const probeCronApp = await setupApp({
+      context,
+      routes: cronProcessSubscriptionUsageQueriesRoutes,
+      isolatePg: true,
+    });
+    const fiveHourReset = new Date(now() + 3_600_000).toISOString();
+    const weeklyReset = new Date(now() + 2 * 86_400_000).toISOString();
     let claudeAvailable = true;
-    anthropic(() => {
-      return claudeAvailable
-        ? claudeUsage(12, 24)
-        : HttpResponse.json({ error: "unavailable" }, { status: 503 });
+    mockSubscriptionProbeWorker({
+      onUsage(body) {
+        if (body.provider === "codex-oauth-token") {
+          return HttpResponse.json({
+            status: "ok",
+            snapshot: {
+              planType: "pro",
+              subscriptionUsage: {
+                fiveHour: {
+                  usedPercent: 75,
+                  remainingPercent: 25,
+                  resetAt: fiveHourReset,
+                  windowSeconds: FIVE_HOURS,
+                },
+                weekly: {
+                  usedPercent: 40,
+                  remainingPercent: 60,
+                  resetAt: weeklyReset,
+                  windowSeconds: WEEK,
+                },
+              },
+            },
+          });
+        }
+        if (!claudeAvailable) {
+          return HttpResponse.json({
+            status: "error",
+            errorCode: "usage_unavailable",
+            message: "unavailable",
+          });
+        }
+        return HttpResponse.json({
+          status: "ok",
+          snapshot: {
+            subscriptionUsage: {
+              fiveHour: {
+                usedPercent: 12,
+                remainingPercent: 88,
+                resetAt: new Date(now() + 3_600_000).toISOString(),
+                windowSeconds: FIVE_HOURS,
+              },
+              weekly: {
+                usedPercent: 24,
+                remainingPercent: 76,
+                resetAt: new Date(now() + 3 * 86_400_000).toISOString(),
+                windowSeconds: WEEK,
+              },
+            },
+          },
+        });
+      },
     });
     const member = user();
     await connectCodex(member, `acct_${randomUUID()}`);
     await connectCodex(member, `acct_${randomUUID()}`);
     await connectClaude(member);
 
+    await listSubscriptions(member);
+    await runSubscriptionUsageProbeCron(probeCronApp);
     const first = await listSubscriptions(member);
     expect(first).toHaveLength(3);
     const codex = first.filter((entry) => {
@@ -306,7 +339,9 @@ describe("personal subscription controls", () => {
     });
 
     claudeAvailable = false;
-    const second = await listSubscriptions(member, true);
+    await listSubscriptions(member, true);
+    await runSubscriptionUsageProbeCron(probeCronApp);
+    const second = await listSubscriptions(member);
     expect(
       second.map((entry) => {
         return entry.id;
@@ -324,6 +359,7 @@ describe("personal subscription controls", () => {
       codex.map((entry) => {
         return expect.objectContaining({
           ...entry,
+          updatedAt: expect.any(String),
           subscriptionUsageCachedAt: expect.any(String),
         });
       }),
@@ -335,14 +371,44 @@ describe("personal subscription controls", () => {
       type: "claude-code-oauth-token",
       needsReconnect: false,
     });
-    expect(unavailable?.subscriptionUsage ?? null).toBeNull();
   });
 
   it("subscription-controls-007 rejects resets of foreign, logical-provider and disconnected IDs without changing the remaining account", async () => {
-    chatgptUsageWithResetCredits(3);
+    const probeCronApp = await setupApp({
+      context,
+      routes: cronProcessSubscriptionUsageQueriesRoutes,
+      isolatePg: true,
+    });
+    mockSubscriptionProbeWorker({
+      onUsage() {
+        return HttpResponse.json({
+          status: "ok",
+          snapshot: {
+            planType: "pro",
+            subscriptionResetCredits: 3,
+            subscriptionUsage: {
+              fiveHour: {
+                usedPercent: 75,
+                remainingPercent: 25,
+                resetAt: new Date(now() + 3_600_000).toISOString(),
+                windowSeconds: FIVE_HOURS,
+              },
+              weekly: {
+                usedPercent: 40,
+                remainingPercent: 60,
+                resetAt: new Date(now() + 2 * 86_400_000).toISOString(),
+                windowSeconds: WEEK,
+              },
+            },
+          },
+        });
+      },
+    });
     const owner = user();
     const kept = await connectCodex(owner, `acct_${randomUUID()}`);
     const removed = await connectCodex(owner, `acct_${randomUUID()}`);
+    await listSubscriptions(owner);
+    await runSubscriptionUsageProbeCron(probeCronApp);
     const original = (await listSubscriptions(owner)).find((entry) => {
       return entry.id === kept.id;
     });

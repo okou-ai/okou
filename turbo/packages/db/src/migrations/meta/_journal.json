@@ -4474,6 +4474,13 @@
       "when": 1796783945434,
       "tag": "1717_rename_auto_model_display_name_to_okou",
       "breakpoints": true
+    },
+    {
+      "idx": 1718,
+      "version": "7",
+      "when": 1796790073455,
+      "tag": "1718_add_subscription_usage_queries",
+      "breakpoints": true
     }
   ]
 }

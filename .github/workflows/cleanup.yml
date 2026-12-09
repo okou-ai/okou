@@ -93,6 +93,38 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/api-worker-preview.cjs cleanup
 
+  cleanup-subscription-probe-worker:
+    if: >-
+      github.event_name == 'pull_request_target' && github.event.action == 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    concurrency:
+      group: deploy-subscription-probe-pr-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
+        with:
+          node-version: 22.23.4
+          cache: pnpm
+          cache-dependency-path: turbo/pnpm-lock.yaml
+      - name: Install subscription probe worker dependencies
+        working-directory: turbo
+        run: pnpm install --frozen-lockfile --filter @okouai/subscription-probe-worker...
+      - name: Remove Subscription Probe Worker preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+        run: bash .github/scripts/deploy-subscription-probe-worker.sh cleanup "pr-${{ github.event.pull_request.number }}"
+
   cleanup-database:
     # Skip for release-please PRs (only version bumps and changelogs)
     if: "github.event.action == 'closed' && !startsWith(github.head_ref || '', 'release-please--branches--')"

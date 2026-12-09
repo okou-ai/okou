@@ -233,6 +233,7 @@ function billingAndMessagingEnvSchema() {
     LINK_APPROVAL_WORKER_URL: url().optional(),
     LINK_APPROVAL_WORKER_SECRET: string().optional(),
     LINK_APPROVAL_CONTROL_SECRET: string().optional(),
+    SUBSCRIPTION_PROBE_WORKER_URL: url().optional(),
     WECHAT_GATEWAY_URL: url().optional(),
     WECHAT_GATEWAY_SECRET: string().optional(),
     WECHAT_GATEWAY_CONTROL_SECRET: string().optional(),

@@ -64,6 +64,9 @@
     "turbo/apps/pipe-worker": {
       "release-type": "node"
     },
+    "turbo/apps/subscription-probe-worker": {
+      "release-type": "node"
+    },
     "turbo/packages/api-contracts": {
       "release-type": "node",
       "skip-changelog": true

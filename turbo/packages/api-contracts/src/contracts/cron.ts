@@ -765,3 +765,22 @@ export const cronRefreshCodexTokensContract = c.router({
       "Refresh expiring Codex personal subscription OAuth tokens grouped by shared refresh token",
   },
 });
+
+export const cronProcessSubscriptionUsageQueriesContract = c.router({
+  process: {
+    method: "GET",
+    path: "/api/cron/process-subscription-usage-queries",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({
+        claimed: number().int().nonnegative(),
+        completed: number().int().nonnegative(),
+        failed: number().int().nonnegative(),
+        reclaimedStale: number().int().nonnegative(),
+      }),
+      401: apiErrorSchema,
+    },
+    summary:
+      "Process queued personal subscription usage queries through the Cloudflare Containers probe worker",
+  },
+});

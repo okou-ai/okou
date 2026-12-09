@@ -95,6 +95,7 @@ import { cronPruneMemoryVersionsRoutes } from "./routes/cron-prune-memory-versio
 import { cronPruneStoragePresignedUrlsRoutes } from "./routes/cron-prune-storage-presigned-urls";
 import { cronReconcileBillingEntitlementsRoutes } from "./routes/cron-reconcile-billing-entitlements";
 import { cronRefreshCodexTokensRoutes } from "./routes/cron-refresh-codex-tokens";
+import { cronProcessSubscriptionUsageQueriesRoutes } from "./routes/cron-process-subscription-usage-queries";
 import { cronRenewGmailWatchesRoutes } from "./routes/cron-renew-gmail-watches";
 import { cronRenewGoogleCalendarWatchesRoutes } from "./routes/cron-renew-google-calendar-watches";
 import { cronRenewGoogleFormsWatchesRoutes } from "./routes/cron-renew-google-forms-watches";
@@ -331,6 +332,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronProcessUsageEventsRoutes,
   ...cronReconcileBillingEntitlementsRoutes,
   ...cronRefreshCodexTokensRoutes,
+  ...cronProcessSubscriptionUsageQueriesRoutes,
   ...cronPruneStoragePresignedUrlsRoutes,
   ...cronPruneMemoryVersionsRoutes,
   ...cronComputerUseScreenshotCleanupRoutes,

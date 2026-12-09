@@ -1,4 +1,3 @@
-import { HttpStatusError } from "@okouai/connectors/accept";
 import { command } from "ccstate";
 import {
   modelProviderSubscriptionCreditsSchema,
@@ -9,55 +8,55 @@ import {
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
-import { and, eq, isNull, lt, or } from "drizzle-orm";
+import { subscriptionUsageQueries } from "@okouai/db/schema/subscription-usage-query";
+import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { number, object, string } from "zod";
 
-import {
-  invalidateCodexResetCreditExpiry,
-  prepareCodexResetCreditExpiryRead,
-} from "./codex-reset-credit-expiry.service";
-import { logger } from "../../lib/log";
-import { now } from "../../lib/time";
-import { db$, writeDb$ } from "../external/db";
-import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
+import { parseRawRows } from "../../lib/db-raw-rows";
 import { notFound } from "../../lib/error";
-import { settle, tapError } from "../utils";
+import { logger } from "../../lib/log";
+import { now, nowDate } from "../../lib/time";
+import { writeDb$, db$ } from "../external/db";
+import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
+import { settle } from "../utils";
 import { resolveCurrentPersonalSubscriptionBundleForApi$ } from "./agent-webhook-firewall-auth.service";
 import {
   AntigravityAccountUnavailable,
   refreshAntigravityAccessToken$,
 } from "./antigravity-run-credential.service";
-import {
-  AntigravityCloudCodeForbiddenError,
-  fetchAntigravitySubscriptionMetadata,
-} from "./antigravity-usage.service";
-import { fetchClaudeCodeSubscriptionMetadata } from "./claude-code-usage.service";
-import {
-  consumeCodexRateLimitResetCredit,
-  fetchCodexUsageMetadata,
-  isCodexUsageRequestError,
-  type CodexRateLimitResetCreditOutcome,
-} from "./codex-usage.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
-import type {
-  SubscriptionUsageMetadata,
-  SubscriptionUsageWindowMetadata,
-} from "./model-provider-subscription-usage.types";
+import type { StoredSubscriptionUsageCache } from "./model-provider-account.service";
 import {
-  accountResponse,
-  personalSubscriptionAccountsCiphertextsByIdFromRows,
-  personalSubscriptionAccountsCiphertextsReadPlan,
-  type PersonalSubscriptionAccountCiphertexts,
-  type StoredSubscriptionUsageCache,
-} from "./model-provider-account.service";
+  consumeCodexResetCreditViaWorker,
+  isSubscriptionProbeWorkerConfigured,
+  probeSubscriptionUsageViaWorker,
+  type CodexRateLimitResetCreditOutcome,
+  type SubscriptionProbeSnapshot,
+  type SubscriptionProbeUsageResult,
+} from "./subscription-probe-client.service";
 
 const L = logger("model-provider-subscription-usage.service");
 
 const CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME = "CLAUDE_CODE_OAUTH_TOKEN";
 
 const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
+const STALE_RUNNING_QUERY_TIMEOUT_MS = 2 * 60 * 1000;
+const TERMINAL_QUERY_RETENTION_MS = 24 * 60 * 60 * 1000;
+const MAX_QUERIES_PER_CRON_TICK = 10;
+
 const PLAN_TYPE_MAX_LENGTH = 32;
+const ACCOUNT_EMAIL_MAX_LENGTH = 320;
+const WORKSPACE_NAME_MAX_LENGTH = 255;
 const SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH = 64;
+const ERROR_MESSAGE_MAX_LENGTH = 500;
+
+function isProbeableProviderType(type: string): boolean {
+  return (
+    type === "antigravity" ||
+    type === "claude-code-oauth-token" ||
+    type === "codex-oauth-token"
+  );
+}
 
 const storedSubscriptionUsageCacheSchema = object({
   accountEmail: string().nullable().optional(),
@@ -73,109 +72,19 @@ const storedSubscriptionUsageCacheSchema = object({
   subscriptionResetCreditsNextExpiresAt: string().nullable().optional(),
 });
 
-interface SubscriptionMetadata {
-  readonly accountEmail?: string | null;
-  readonly workspaceName?: string | null;
-  readonly planType?: string | null;
-  readonly subscriptionResetPeriod?: string | null;
-  readonly subscriptionNextResetAt?: Date | null;
-  readonly subscriptionUsage?: SubscriptionUsageMetadata | null;
-  readonly subscriptionResetCredits?: number | null;
-  readonly subscriptionResetCreditsNextExpiresAt?: Date | null;
-}
+const claimedQueryRowSchema = object({
+  id: string(),
+  model_provider_account_id: string(),
+  org_id: string(),
+  user_id: string(),
+  provider_type: string(),
+});
 
-type SerializedSubscriptionUsage = NonNullable<
-  ModelProviderResponse["subscriptionUsage"]
->;
-
-function serializeUsageWindow(
-  window: SubscriptionUsageWindowMetadata | null,
-): SerializedSubscriptionUsage["fiveHour"] {
-  if (!window) {
-    return null;
-  }
-  return {
-    usedPercent: window.usedPercent,
-    remainingPercent: window.remainingPercent,
-    resetAt: window.resetAt?.toISOString() ?? null,
-    windowSeconds: window.windowSeconds,
-  };
-}
-
-function serializeSubscriptionUsage(
-  usage: SubscriptionUsageMetadata | null | undefined,
-): SerializedSubscriptionUsage | null {
-  if (!usage) {
-    return null;
-  }
-
-  const fiveHour = serializeUsageWindow(usage.fiveHour);
-  const weekly = serializeUsageWindow(usage.weekly);
-  if (!fiveHour && !weekly) {
-    return null;
-  }
-
-  return {
-    fiveHour,
-    weekly,
-  };
-}
-
-function withSubscriptionMetadata(
-  provider: ModelProviderResponse,
-  metadata: SubscriptionMetadata | null | undefined,
-): ModelProviderResponse {
-  if (!metadata) {
-    return provider;
-  }
-
-  const nextResetAt = metadata.subscriptionNextResetAt?.toISOString() ?? null;
-  return {
-    ...provider,
-    accountEmail: metadata.accountEmail ?? provider.accountEmail,
-    workspaceName: metadata.workspaceName ?? provider.workspaceName,
-    planType: metadata.planType ?? provider.planType,
-    subscriptionResetPeriod: nextResetAt
-      ? (metadata.subscriptionResetPeriod ?? null)
-      : provider.subscriptionResetPeriod,
-    subscriptionNextResetAt: nextResetAt ?? provider.subscriptionNextResetAt,
-    subscriptionUsage: serializeSubscriptionUsage(metadata.subscriptionUsage),
-    subscriptionResetCredits:
-      metadata.subscriptionResetCredits ?? provider.subscriptionResetCredits,
-    // No column backs this field, so there is no stored value to fall back to:
-    // an absent expiry is reported as such rather than deferred to the row.
-    subscriptionResetCreditsNextExpiresAt:
-      metadata.subscriptionResetCreditsNextExpiresAt?.toISOString() ?? null,
-  };
-}
-
-export function buildUsageCacheSnapshot(
-  metadata: SubscriptionMetadata,
-  subscriptionCredits?: ModelProviderResponse["subscriptionCredits"],
-): ModelProviderSubscriptionUsageCache {
-  return {
-    accountEmail: metadata.accountEmail ?? null,
-    workspaceName: metadata.workspaceName ?? null,
-    planType: metadata.planType ?? null,
-    subscriptionResetPeriod: metadata.subscriptionResetPeriod ?? null,
-    subscriptionNextResetAt:
-      metadata.subscriptionNextResetAt?.toISOString() ?? null,
-    subscriptionUsage: serializeSubscriptionUsage(metadata.subscriptionUsage),
-    ...(subscriptionCredits !== undefined ? { subscriptionCredits } : {}),
-    subscriptionResetCredits: metadata.subscriptionResetCredits ?? null,
-    subscriptionResetCreditsNextExpiresAt:
-      metadata.subscriptionResetCreditsNextExpiresAt?.toISOString() ?? null,
-  };
-}
-
-function applyCachedSubscriptionUsage(
+function hydrateProviderFromCachedSnapshot(
   provider: ModelProviderResponse,
   cached: StoredSubscriptionUsageCache,
   nowMs: number,
 ): ModelProviderResponse | null {
-  if (nowMs - cached.cachedAt.getTime() >= SUBSCRIPTION_USAGE_CACHE_TTL_MS) {
-    return null;
-  }
   const parsed = storedSubscriptionUsageCacheSchema.safeParse(cached.snapshot);
   if (!parsed.success) {
     return null;
@@ -218,6 +127,14 @@ function boundedText(
   return trimmed && trimmed.length <= maxLength ? trimmed : undefined;
 }
 
+function truncateErrorMessage(message: string): string {
+  const trimmed = message.trim();
+  if (trimmed.length <= ERROR_MESSAGE_MAX_LENGTH) {
+    return trimmed;
+  }
+  return trimmed.slice(0, ERROR_MESSAGE_MAX_LENGTH);
+}
+
 function persistedResetColumns(snapshot: ModelProviderSubscriptionUsageCache): {
   readonly subscriptionResetPeriod?: string | null;
   readonly subscriptionNextResetAt?: Date;
@@ -239,536 +156,42 @@ function persistedResetColumns(snapshot: ModelProviderSubscriptionUsageCache): {
   };
 }
 
-function nextSubscriptionUsageCachedAt(args: {
-  readonly refreshStartedAtMs: number;
-  readonly priorCachedAt: Date | undefined;
-  readonly forceRefresh: boolean | undefined;
-}): Date {
-  if (
-    args.forceRefresh &&
-    args.priorCachedAt !== undefined &&
-    args.refreshStartedAtMs <= args.priorCachedAt.getTime()
-  ) {
-    return new Date(args.priorCachedAt.getTime() + 1);
-  }
-  return new Date(args.refreshStartedAtMs);
-}
-
-function supersededProviderResponse(
-  row: typeof modelProviderAccounts.$inferSelect,
+function isCacheFresh(
+  cached: StoredSubscriptionUsageCache | undefined,
   nowMs: number,
-): ModelProviderResponse {
-  const published = accountResponse({
-    account: row,
-    provider: { id: row.modelProviderId },
-  });
-  const cached =
-    row.subscriptionUsageCachedAt && row.subscriptionUsageCache
-      ? applyCachedSubscriptionUsage(
-          published,
-          {
-            snapshot: row.subscriptionUsageCache,
-            cachedAt: row.subscriptionUsageCachedAt,
-          },
-          nowMs,
-        )
-      : null;
-  return cached ?? { ...published, subscriptionUsageCachedAt: null };
-}
-
-interface RefreshedProviderResult {
-  readonly provider: ModelProviderResponse;
-  readonly cacheSnapshot: ModelProviderSubscriptionUsageCache | null;
-}
-
-interface RefreshProviderArgs {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly provider: ModelProviderResponse;
-  readonly featureSwitchContext: FeatureSwitchContext;
-  readonly prefetchedCiphertexts?: PersonalSubscriptionAccountCiphertexts | null;
-}
-
-function accountNeedsCiphertextPrefetch(
-  provider: ModelProviderResponse,
 ): boolean {
-  if (!provider.modelProviderId) {
+  if (!cached) {
     return false;
   }
-  if (provider.type === "codex-oauth-token") {
+  return nowMs - cached.cachedAt.getTime() < SUBSCRIPTION_USAGE_CACHE_TTL_MS;
+}
+
+function shouldEnqueueUsageQuery(args: {
+  readonly provider: ModelProviderResponse;
+  readonly cached: StoredSubscriptionUsageCache | undefined;
+  readonly forceRefresh: boolean | undefined;
+  readonly nowMs: number;
+}): boolean {
+  if (!args.provider.modelProviderId) {
+    return false;
+  }
+  if (!isProbeableProviderType(args.provider.type)) {
+    return false;
+  }
+  if (args.provider.needsReconnect) {
+    return false;
+  }
+  if (args.forceRefresh) {
     return true;
   }
-  if (provider.needsReconnect) {
-    return false;
-  }
-  return (
-    provider.type === "claude-code-oauth-token" ||
-    provider.type === "antigravity"
-  );
+  return !isCacheFresh(args.cached, args.nowMs);
 }
 
-function unavailableCodexProviderResult(
-  provider: ModelProviderResponse,
-  reconnectState: {
-    readonly needsReconnect: boolean;
-    readonly lastRefreshErrorCode: string | null;
-  } | null,
-): RefreshedProviderResult {
-  return {
-    provider: reconnectState
-      ? {
-          ...provider,
-          needsReconnect: reconnectState.needsReconnect,
-          lastRefreshErrorCode: reconnectState.lastRefreshErrorCode,
-        }
-      : provider,
-    cacheSnapshot: null,
-  };
-}
-
-function codexRefreshedProviderResult(
-  provider: ModelProviderResponse,
-  metadata: Awaited<ReturnType<typeof fetchCodexUsageMetadata>>,
-): RefreshedProviderResult {
-  return {
-    provider: {
-      ...withSubscriptionMetadata(provider, metadata),
-      needsReconnect: false,
-      lastRefreshErrorCode: null,
-      subscriptionCredits: metadata.subscriptionCredits,
-    },
-    cacheSnapshot: buildUsageCacheSnapshot(
-      metadata,
-      metadata.subscriptionCredits,
-    ),
-  };
-}
-
-const refreshCodexProvider$ = command(
-  async (
-    { set },
-    args: RefreshProviderArgs,
-    signal: AbortSignal,
-  ): Promise<RefreshedProviderResult> => {
-    const expiryBinding = args.provider.modelProviderId
-      ? args.provider.id
-      : null;
-    const accountMetadata = {
-      sourceType: "model-provider" as const,
-      sourceUserId: args.userId,
-      ...(args.provider.modelProviderId ? { sourceId: args.provider.id } : {}),
-      metadataKey: args.provider.type,
-    };
-    const readResetCreditExpiry = prepareCodexResetCreditExpiryRead(
-      { orgId: args.orgId, userId: args.userId },
-      expiryBinding,
-    );
-    const accessTokenResult = await set(
-      resolveCurrentPersonalSubscriptionBundleForApi$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        key: "CHATGPT_ACCESS_TOKEN",
-        providerKey: args.provider.type,
-        metadata: accountMetadata,
-        featureSwitchContext: args.featureSwitchContext,
-        prefetchedCiphertexts: args.prefetchedCiphertexts,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (accessTokenResult.status === "unavailable") {
-      return unavailableCodexProviderResult(
-        args.provider,
-        accessTokenResult.reconnectState,
-      );
-    }
-
-    const accountId = accessTokenResult.values.get("CHATGPT_ACCOUNT_ID");
-    const idToken = accessTokenResult.values.get("CHATGPT_ID_TOKEN");
-    const accessToken = accessTokenResult.values.get("CHATGPT_ACCESS_TOKEN");
-    if (!accountId || !accessToken) {
-      return { provider: args.provider, cacheSnapshot: null };
-    }
-
-    const metadata = await fetchCodexUsageMetadata(
-      {
-        accessToken,
-        accountId,
-        idToken,
-        readResetCreditExpiry,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    return codexRefreshedProviderResult(args.provider, metadata);
-  },
-);
-
-const refreshClaudeCodeProvider$ = command(
-  async (
-    { set },
-    args: RefreshProviderArgs,
-    signal: AbortSignal,
-  ): Promise<RefreshedProviderResult> => {
-    const bundle = await set(
-      resolveCurrentPersonalSubscriptionBundleForApi$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        key: CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME,
-        providerKey: args.provider.type,
-        metadata: {
-          sourceType: "model-provider",
-          sourceUserId: args.userId,
-          metadataKey: args.provider.type,
-          ...(args.provider.modelProviderId
-            ? { sourceId: args.provider.id }
-            : {}),
-        },
-        featureSwitchContext: args.featureSwitchContext,
-        prefetchedCiphertexts: args.prefetchedCiphertexts,
-      },
-      signal,
-    );
-    const accessToken =
-      bundle.status === "available"
-        ? bundle.values.get(CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME)
-        : undefined;
-    if (!accessToken) {
-      return { provider: args.provider, cacheSnapshot: null };
-    }
-
-    const metadata = await fetchClaudeCodeSubscriptionMetadata(
-      {
-        accessToken,
-      },
-      signal,
-    );
-
-    return {
-      provider: withSubscriptionMetadata(args.provider, metadata),
-      cacheSnapshot:
-        metadata && metadata.usageResolved
-          ? buildUsageCacheSnapshot(metadata)
-          : null,
-    };
-  },
-);
-
-function unavailableAntigravityProviderResult(
-  provider: ModelProviderResponse,
-  error: unknown,
-): RefreshedProviderResult | null {
-  if (!(error instanceof AntigravityAccountUnavailable)) {
-    return null;
-  }
-  if (error.reason === "reconnect_required") {
-    return {
-      provider: {
-        ...provider,
-        needsReconnect: true,
-        lastRefreshErrorCode: error.lastRefreshErrorCode ?? null,
-      },
-      cacheSnapshot: null,
-    };
-  }
-  return { provider, cacheSnapshot: null };
-}
-
-function antigravityRefreshedProviderResult(
-  provider: ModelProviderResponse,
-  metadata: Awaited<ReturnType<typeof fetchAntigravitySubscriptionMetadata>>,
-): RefreshedProviderResult {
-  return {
-    provider: withSubscriptionMetadata(provider, metadata),
-    cacheSnapshot: metadata ? buildUsageCacheSnapshot(metadata) : null,
-  };
-}
-
-const refreshAntigravityProvider$ = command(
-  async (
-    { set },
-    args: RefreshProviderArgs,
-    signal: AbortSignal,
-  ): Promise<RefreshedProviderResult> => {
-    // Only a concrete personal account owns the stored Google AI grant.
-    if (!args.provider.modelProviderId) {
-      return { provider: args.provider, cacheSnapshot: null };
-    }
-    const grant = await settle(
-      set(
-        refreshAntigravityAccessToken$,
-        {
-          orgId: args.orgId,
-          userId: args.userId,
-          accountId: args.provider.id,
-          featureSwitchContext: args.featureSwitchContext,
-          prefetchedCiphertexts: args.prefetchedCiphertexts,
-        },
-        signal,
-      ),
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!grant.ok) {
-      const unavailable = unavailableAntigravityProviderResult(
-        args.provider,
-        grant.error,
-      );
-      if (unavailable) {
-        return unavailable;
-      }
-      throw grant.error;
-    }
-    const firstMetadata = await settle(
-      fetchAntigravitySubscriptionMetadata(
-        { accessToken: grant.value.accessToken },
-        signal,
-      ),
-      signal,
-    );
-    signal.throwIfAborted();
-    if (firstMetadata.ok) {
-      return antigravityRefreshedProviderResult(
-        args.provider,
-        firstMetadata.value,
-      );
-    }
-    if (
-      grant.value.refreshed ||
-      !(firstMetadata.error instanceof HttpStatusError) ||
-      firstMetadata.error.status !== 401
-    ) {
-      throw firstMetadata.error;
-    }
-    // Cached access token was rejected upstream: force one refresh against the
-    // current stored grant so an early revocation either recovers or surfaces
-    // needsReconnect immediately instead of waiting out the cached token TTL.
-    const retriedGrant = await settle(
-      set(
-        refreshAntigravityAccessToken$,
-        {
-          orgId: args.orgId,
-          userId: args.userId,
-          accountId: args.provider.id,
-          forceRefresh: true,
-          featureSwitchContext: args.featureSwitchContext,
-        },
-        signal,
-      ),
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!retriedGrant.ok) {
-      const unavailable = unavailableAntigravityProviderResult(
-        args.provider,
-        retriedGrant.error,
-      );
-      if (unavailable) {
-        return unavailable;
-      }
-      throw retriedGrant.error;
-    }
-    const retriedMetadata = await fetchAntigravitySubscriptionMetadata(
-      { accessToken: retriedGrant.value.accessToken },
-      signal,
-    );
-    signal.throwIfAborted();
-    return antigravityRefreshedProviderResult(args.provider, retriedMetadata);
-  },
-);
-
-const refreshProvider$ = command(
-  async (
-    { set },
-    args: RefreshProviderArgs,
-    signal: AbortSignal,
-  ): Promise<RefreshedProviderResult> => {
-    if (args.provider.type === "codex-oauth-token") {
-      return await set(refreshCodexProvider$, args, signal);
-    }
-    if (args.provider.needsReconnect) {
-      return { provider: args.provider, cacheSnapshot: null };
-    }
-    if (args.provider.type === "claude-code-oauth-token") {
-      return await set(refreshClaudeCodeProvider$, args, signal);
-    }
-    if (args.provider.type === "antigravity") {
-      return await set(refreshAntigravityProvider$, args, signal);
-    }
-    return { provider: args.provider, cacheSnapshot: null };
-  },
-);
-
-function partitionCachedSubscriptionUsage(args: {
-  readonly modelProviders: readonly ModelProviderResponse[];
-  readonly usageCacheByAccountId?: ReadonlyMap<
-    string,
-    StoredSubscriptionUsageCache
-  >;
-  readonly forceRefresh?: boolean;
-  readonly nowMs: number;
-}): {
-  readonly cachedProvidersById: ReadonlyMap<string, ModelProviderResponse>;
-  readonly providersToRefresh: readonly ModelProviderResponse[];
-} {
-  const cachedProvidersById = new Map<string, ModelProviderResponse>();
-  const providersToRefresh: ModelProviderResponse[] = [];
-  for (const provider of args.modelProviders) {
-    const cached =
-      !args.forceRefresh && !provider.needsReconnect
-        ? args.usageCacheByAccountId?.get(provider.id)
-        : undefined;
-    const hydrated = cached
-      ? applyCachedSubscriptionUsage(provider, cached, args.nowMs)
-      : null;
-    if (hydrated) {
-      cachedProvidersById.set(provider.id, hydrated);
-    } else {
-      providersToRefresh.push(provider);
-    }
-  }
-  return { cachedProvidersById, providersToRefresh };
-}
-
-function priorUsageCachedAtByAccountId(
-  usageCacheByAccountId:
-    ReadonlyMap<string, StoredSubscriptionUsageCache> | undefined,
-  prefetchedCiphertextsById: ReadonlyMap<
-    string,
-    PersonalSubscriptionAccountCiphertexts
-  > | null,
-): ReadonlyMap<string, Date> {
-  const byAccountId = new Map<string, Date>();
-  for (const [accountId, cached] of usageCacheByAccountId ?? []) {
-    byAccountId.set(accountId, cached.cachedAt);
-  }
-  for (const [accountId, bundle] of prefetchedCiphertextsById ?? []) {
-    if (
-      !byAccountId.has(accountId) &&
-      bundle.account.subscriptionUsageCachedAt !== null
-    ) {
-      byAccountId.set(accountId, bundle.account.subscriptionUsageCachedAt);
-    }
-  }
-  return byAccountId;
-}
-
-const persistRefreshedSubscriptionUsage$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly refreshedEntries: readonly RefreshedProviderResult[];
-      readonly refreshStartedAtMs: number;
-      readonly priorCachedAtByAccountId: ReadonlyMap<string, Date>;
-      readonly forceRefresh?: boolean;
-    },
-    signal: AbortSignal,
-  ): Promise<ReadonlyMap<string, ModelProviderResponse>> => {
-    const refreshedProvidersById = new Map<string, ModelProviderResponse>();
-    for (const entry of args.refreshedEntries) {
-      const snapshot = entry.cacheSnapshot;
-      if (snapshot !== null && entry.provider.modelProviderId) {
-        const cachedAt = nextSubscriptionUsageCachedAt({
-          refreshStartedAtMs: args.refreshStartedAtMs,
-          priorCachedAt: args.priorCachedAtByAccountId.get(entry.provider.id),
-          forceRefresh: args.forceRefresh,
-        });
-        const db = set(writeDb$);
-        const account = and(
-          eq(modelProviderAccounts.id, entry.provider.id),
-          eq(modelProviderAccounts.orgId, args.orgId),
-          eq(modelProviderAccounts.userId, args.userId),
-          isNull(modelProviderAccounts.disconnectedAt),
-        );
-        const write = await db
-          .update(modelProviderAccounts)
-          .set({
-            subscriptionUsageCache: snapshot,
-            subscriptionUsageCachedAt: cachedAt,
-            planType: boundedText(snapshot.planType, PLAN_TYPE_MAX_LENGTH),
-            ...persistedResetColumns(snapshot),
-          })
-          .where(
-            and(
-              account,
-              // For reads started in the same millisecond, keep the first published snapshot.
-              or(
-                isNull(modelProviderAccounts.subscriptionUsageCachedAt),
-                lt(modelProviderAccounts.subscriptionUsageCachedAt, cachedAt),
-              ),
-            ),
-          );
-        signal.throwIfAborted();
-        if (write.rowCount === 1) {
-          refreshedProvidersById.set(entry.provider.id, {
-            ...entry.provider,
-            subscriptionUsageCachedAt: cachedAt.toISOString(),
-          });
-          continue;
-        }
-        // Only a superseded write needs to read the published account back.
-        const [row] = await db
-          .select()
-          .from(modelProviderAccounts)
-          .where(account);
-        signal.throwIfAborted();
-        if (row) {
-          refreshedProvidersById.set(
-            entry.provider.id,
-            supersededProviderResponse(row, now()),
-          );
-        }
-      } else {
-        refreshedProvidersById.set(entry.provider.id, {
-          ...entry.provider,
-          subscriptionUsageCachedAt: null,
-        });
-      }
-    }
-    return refreshedProvidersById;
-  },
-);
-
-function logRefreshProviderError(args: {
-  readonly error: unknown;
-  readonly orgId: string;
-  readonly userId: string;
-  readonly provider: ModelProviderResponse;
-}): void {
-  const providerFields = {
-    ...(args.provider.modelProviderId
-      ? { modelProviderAccountId: args.provider.id }
-      : {}),
-    orgId: args.orgId,
-    providerType: args.provider.type,
-    userId: args.userId,
-  };
-  // A 503 from the ChatGPT usage GET is an upstream outage this service already
-  // handles: the list response still carries the stored provider row, only
-  // without live usage. Record it so the degradation stays traceable, but not
-  // at a severity that reads as a fault here. Every other failure — including
-  // an authentication rejection, an unrecognized response, and any other
-  // provider's failure — keeps its existing severity.
-  if (isCodexUsageRequestError(args.error) && args.error.status === 503) {
-    L.info("codex usage unavailable upstream", {
-      status: args.error.status,
-      ...providerFields,
-    });
-  } else {
-    L.warn("failed to refresh personal model provider subscription usage", {
-      error: args.error,
-      ...(args.error instanceof AntigravityCloudCodeForbiddenError
-        ? args.error.logFields
-        : {}),
-      ...providerFields,
-    });
-  }
-}
-
+/**
+ * Hydrate personal subscription accounts from the DB cache and enqueue
+ * out-of-band CLI probe jobs for any accounts with missing or expired cache
+ * (or when `forceRefresh` is requested). Never calls provider APIs inline.
+ */
 export const refreshPersonalModelProviderSubscriptionUsage$ = command(
   async (
     { get, set },
@@ -788,113 +211,707 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
       return args.result;
     }
 
-    const refreshStartedAtMs = now();
-    const { cachedProvidersById, providersToRefresh } =
-      partitionCachedSubscriptionUsage({
-        modelProviders: args.result.modelProviders,
-        usageCacheByAccountId: args.usageCacheByAccountId,
-        forceRefresh: args.forceRefresh,
-        nowMs: refreshStartedAtMs,
-      });
-
-    if (providersToRefresh.length === 0) {
-      return {
-        modelProviders: args.result.modelProviders.map((provider) => {
-          return cachedProvidersById.get(provider.id) ?? provider;
-        }),
-      };
+    let usageCacheByAccountId = args.usageCacheByAccountId;
+    if (!usageCacheByAccountId) {
+      const accountIds = args.result.modelProviders
+        .filter((provider) => {
+          return Boolean(provider.modelProviderId);
+        })
+        .map((provider) => {
+          return provider.id;
+        });
+      if (accountIds.length > 0) {
+        const rows = await get(db$)
+          .select({
+            id: modelProviderAccounts.id,
+            subscriptionUsageCache:
+              modelProviderAccounts.subscriptionUsageCache,
+            subscriptionUsageCachedAt:
+              modelProviderAccounts.subscriptionUsageCachedAt,
+          })
+          .from(modelProviderAccounts)
+          .where(
+            and(
+              eq(modelProviderAccounts.orgId, args.orgId),
+              eq(modelProviderAccounts.userId, args.userId),
+              inArray(modelProviderAccounts.id, accountIds),
+              isNull(modelProviderAccounts.disconnectedAt),
+            ),
+          );
+        signal.throwIfAborted();
+        const loaded = new Map<string, StoredSubscriptionUsageCache>();
+        for (const row of rows) {
+          if (row.subscriptionUsageCache && row.subscriptionUsageCachedAt) {
+            loaded.set(row.id, {
+              snapshot: row.subscriptionUsageCache,
+              cachedAt: row.subscriptionUsageCachedAt,
+            });
+          }
+        }
+        usageCacheByAccountId = loaded;
+      }
     }
 
-    const featureSwitchContext = await get(
-      userFeatureSwitchContext(args.orgId, args.userId),
-    );
-    signal.throwIfAborted();
+    const nowMs = now();
+    const accountsToQueue: {
+      readonly modelProviderAccountId: string;
+      readonly providerType: string;
+    }[] = [];
 
-    const prefetchAccountIds = providersToRefresh
-      .filter(accountNeedsCiphertextPrefetch)
-      .map((provider) => {
-        return provider.id;
-      });
-    const prefetchedCiphertextsById =
-      prefetchAccountIds.length > 0
-        ? await (async () => {
-            const plan = personalSubscriptionAccountsCiphertextsReadPlan({
+    const modelProviders = args.result.modelProviders.map((provider) => {
+      const cached = usageCacheByAccountId?.get(provider.id);
+      if (
+        shouldEnqueueUsageQuery({
+          provider,
+          cached,
+          forceRefresh: args.forceRefresh,
+          nowMs,
+        })
+      ) {
+        accountsToQueue.push({
+          modelProviderAccountId: provider.id,
+          providerType: provider.type,
+        });
+      }
+      if (!cached || provider.needsReconnect) {
+        return provider;
+      }
+      return (
+        hydrateProviderFromCachedSnapshot(provider, cached, nowMs) ?? provider
+      );
+    });
+
+    if (accountsToQueue.length > 0) {
+      const requestedAt = new Date(nowMs);
+      await set(writeDb$)
+        .insert(subscriptionUsageQueries)
+        .values(
+          accountsToQueue.map((item) => {
+            return {
+              modelProviderAccountId: item.modelProviderAccountId,
               orgId: args.orgId,
               userId: args.userId,
-              accountIds: prefetchAccountIds,
-            });
-            const rows = await get(db$)
-              .select(plan.columns)
-              .from(plan.from)
-              .leftJoin(plan.join.table, plan.join.on)
-              .where(plan.where);
-            signal.throwIfAborted();
-            return personalSubscriptionAccountsCiphertextsByIdFromRows(rows);
-          })()
-        : null;
-
-    const usageRequests: Promise<RefreshedProviderResult>[] = [];
-    for (const provider of providersToRefresh) {
-      const prefetchedCiphertexts =
-        prefetchedCiphertextsById && accountNeedsCiphertextPrefetch(provider)
-          ? (prefetchedCiphertextsById.get(provider.id) ?? null)
-          : undefined;
-      usageRequests.push(
-        (async (): Promise<RefreshedProviderResult> => {
-          return (
-            (await tapError(
-              set(
-                refreshProvider$,
-                {
-                  orgId: args.orgId,
-                  userId: args.userId,
-                  provider,
-                  featureSwitchContext,
-                  prefetchedCiphertexts,
-                },
-                signal,
-              ),
-              (error) => {
-                signal.throwIfAborted();
-                logRefreshProviderError({
-                  error,
-                  orgId: args.orgId,
-                  userId: args.userId,
-                  provider,
-                });
-              },
-            )) ?? { provider, cacheSnapshot: null }
-          );
-        })(),
-      );
+              providerType: item.providerType,
+              status: "pending" as const,
+              requestedAt,
+              createdAt: requestedAt,
+              updatedAt: requestedAt,
+            };
+          }),
+        )
+        .onConflictDoNothing();
+      signal.throwIfAborted();
     }
-    const refreshedEntries = await Promise.all(usageRequests);
-    signal.throwIfAborted();
 
-    const refreshedProvidersById = await set(
-      persistRefreshedSubscriptionUsage$,
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        refreshedEntries,
-        refreshStartedAtMs,
-        priorCachedAtByAccountId: priorUsageCachedAtByAccountId(
-          args.usageCacheByAccountId,
-          prefetchedCiphertextsById,
+    return { modelProviders };
+  },
+);
+
+function snapshotToUsageCache(
+  snapshot: SubscriptionProbeSnapshot,
+  account: typeof modelProviderAccounts.$inferSelect,
+): ModelProviderSubscriptionUsageCache {
+  return {
+    accountEmail: snapshot.accountEmail ?? account.accountEmail ?? null,
+    workspaceName: snapshot.workspaceName ?? account.workspaceName ?? null,
+    planType: snapshot.planType ?? account.planType ?? null,
+    subscriptionResetPeriod: snapshot.subscriptionResetPeriod ?? null,
+    subscriptionNextResetAt: snapshot.subscriptionNextResetAt ?? null,
+    subscriptionUsage: snapshot.subscriptionUsage ?? null,
+    ...(snapshot.subscriptionCredits !== undefined
+      ? { subscriptionCredits: snapshot.subscriptionCredits }
+      : {}),
+    subscriptionResetCredits: snapshot.subscriptionResetCredits ?? null,
+    subscriptionResetCreditsNextExpiresAt:
+      snapshot.subscriptionResetCreditsNextExpiresAt ?? null,
+  };
+}
+
+const persistProbeSnapshotToAccount$ = command(
+  async (
+    { set },
+    args: {
+      readonly account: typeof modelProviderAccounts.$inferSelect;
+      readonly snapshot: SubscriptionProbeSnapshot;
+      readonly cachedAt: Date;
+    },
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const cache = snapshotToUsageCache(args.snapshot, args.account);
+    const planType = boundedText(cache.planType, PLAN_TYPE_MAX_LENGTH);
+    const accountEmail = boundedText(
+      args.snapshot.accountEmail,
+      ACCOUNT_EMAIL_MAX_LENGTH,
+    );
+    const workspaceName = boundedText(
+      args.snapshot.workspaceName,
+      WORKSPACE_NAME_MAX_LENGTH,
+    );
+
+    await set(writeDb$)
+      .update(modelProviderAccounts)
+      .set({
+        subscriptionUsageCache: cache,
+        subscriptionUsageCachedAt: args.cachedAt,
+        ...(planType ? { planType } : {}),
+        ...(accountEmail && !args.account.accountEmail ? { accountEmail } : {}),
+        ...(workspaceName && !args.account.workspaceName
+          ? { workspaceName }
+          : {}),
+        ...persistedResetColumns(cache),
+        ...(args.account.type === "codex-oauth-token"
+          ? { needsReconnect: false, lastRefreshErrorCode: null }
+          : {}),
+        updatedAt: args.cachedAt,
+      })
+      .where(
+        and(
+          eq(modelProviderAccounts.id, args.account.id),
+          isNull(modelProviderAccounts.disconnectedAt),
         ),
-        forceRefresh: args.forceRefresh,
+      );
+    signal.throwIfAborted();
+  },
+);
+
+type ProbeAccountOutcome =
+  | {
+      readonly kind: "completed";
+      readonly notifyUser: boolean;
+    }
+  | {
+      readonly kind: "failed";
+      readonly errorMessage: string;
+      readonly notifyUser: boolean;
+    };
+
+const probeCodexAccount$ = command(
+  async (
+    { set },
+    args: {
+      readonly account: typeof modelProviderAccounts.$inferSelect;
+      readonly featureSwitchContext: FeatureSwitchContext;
+    },
+    signal: AbortSignal,
+  ): Promise<ProbeAccountOutcome> => {
+    const bundle = await set(
+      resolveCurrentPersonalSubscriptionBundleForApi$,
+      {
+        orgId: args.account.orgId,
+        userId: args.account.userId,
+        key: "CHATGPT_ACCESS_TOKEN",
+        providerKey: "codex-oauth-token",
+        metadata: {
+          sourceType: "model-provider",
+          sourceUserId: args.account.userId,
+          sourceId: args.account.id,
+          metadataKey: "codex-oauth-token",
+        },
+        featureSwitchContext: args.featureSwitchContext,
       },
       signal,
     );
+    signal.throwIfAborted();
+    if (bundle.status === "unavailable") {
+      return {
+        kind: "failed",
+        errorMessage: "Codex credentials unavailable",
+        notifyUser: Boolean(bundle.reconnectState?.needsReconnect),
+      };
+    }
+
+    const accessToken = bundle.values.get("CHATGPT_ACCESS_TOKEN");
+    const accountId = bundle.values.get("CHATGPT_ACCOUNT_ID");
+    const idToken = bundle.values.get("CHATGPT_ID_TOKEN") ?? null;
+    if (!accessToken || !accountId) {
+      return {
+        kind: "failed",
+        errorMessage: "Codex account credentials incomplete",
+        notifyUser: false,
+      };
+    }
+
+    const probeResult = await probeSubscriptionUsageViaWorker(
+      {
+        provider: "codex-oauth-token",
+        accessToken,
+        accountId,
+        idToken,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (probeResult.status !== "ok") {
+      return {
+        kind: "failed",
+        errorMessage: `${probeResult.errorCode}: ${probeResult.message}`,
+        notifyUser: false,
+      };
+    }
+
+    await set(
+      persistProbeSnapshotToAccount$,
+      {
+        account: args.account,
+        snapshot: probeResult.snapshot,
+        cachedAt: nowDate(),
+      },
+      signal,
+    );
+    return { kind: "completed", notifyUser: true };
+  },
+);
+
+const probeClaudeCodeAccount$ = command(
+  async (
+    { set },
+    args: {
+      readonly account: typeof modelProviderAccounts.$inferSelect;
+      readonly featureSwitchContext: FeatureSwitchContext;
+    },
+    signal: AbortSignal,
+  ): Promise<ProbeAccountOutcome> => {
+    const bundle = await set(
+      resolveCurrentPersonalSubscriptionBundleForApi$,
+      {
+        orgId: args.account.orgId,
+        userId: args.account.userId,
+        key: CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME,
+        providerKey: "claude-code-oauth-token",
+        metadata: {
+          sourceType: "model-provider",
+          sourceUserId: args.account.userId,
+          sourceId: args.account.id,
+          metadataKey: "claude-code-oauth-token",
+        },
+        featureSwitchContext: args.featureSwitchContext,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    const accessToken =
+      bundle.status === "available"
+        ? bundle.values.get(CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME)
+        : undefined;
+    if (!accessToken) {
+      return {
+        kind: "failed",
+        errorMessage: "Claude Code OAuth token unavailable",
+        notifyUser: false,
+      };
+    }
+
+    const probeResult = await probeSubscriptionUsageViaWorker(
+      {
+        provider: "claude-code-oauth-token",
+        accessToken,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (probeResult.status !== "ok") {
+      return {
+        kind: "failed",
+        errorMessage: `${probeResult.errorCode}: ${probeResult.message}`,
+        notifyUser: false,
+      };
+    }
+
+    await set(
+      persistProbeSnapshotToAccount$,
+      {
+        account: args.account,
+        snapshot: probeResult.snapshot,
+        cachedAt: nowDate(),
+      },
+      signal,
+    );
+    return { kind: "completed", notifyUser: true };
+  },
+);
+
+const probeAntigravityAccount$ = command(
+  async (
+    { set },
+    args: {
+      readonly account: typeof modelProviderAccounts.$inferSelect;
+      readonly featureSwitchContext: FeatureSwitchContext;
+    },
+    signal: AbortSignal,
+  ): Promise<ProbeAccountOutcome> => {
+    const grant = await settle(
+      set(
+        refreshAntigravityAccessToken$,
+        {
+          orgId: args.account.orgId,
+          userId: args.account.userId,
+          accountId: args.account.id,
+          featureSwitchContext: args.featureSwitchContext,
+        },
+        signal,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!grant.ok) {
+      if (grant.error instanceof AntigravityAccountUnavailable) {
+        return {
+          kind: "failed",
+          errorMessage: grant.error.message,
+          notifyUser: grant.error.reason === "reconnect_required",
+        };
+      }
+      throw grant.error;
+    }
+
+    let probeResult: SubscriptionProbeUsageResult =
+      await probeSubscriptionUsageViaWorker(
+        {
+          provider: "antigravity",
+          accessToken: grant.value.accessToken,
+        },
+        signal,
+      );
+    signal.throwIfAborted();
+
+    if (probeResult.status === "auth_error" && !grant.value.refreshed) {
+      const retriedGrant = await settle(
+        set(
+          refreshAntigravityAccessToken$,
+          {
+            orgId: args.account.orgId,
+            userId: args.account.userId,
+            accountId: args.account.id,
+            forceRefresh: true,
+            featureSwitchContext: args.featureSwitchContext,
+          },
+          signal,
+        ),
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!retriedGrant.ok) {
+        if (retriedGrant.error instanceof AntigravityAccountUnavailable) {
+          return {
+            kind: "failed",
+            errorMessage: retriedGrant.error.message,
+            notifyUser: retriedGrant.error.reason === "reconnect_required",
+          };
+        }
+        throw retriedGrant.error;
+      }
+      probeResult = await probeSubscriptionUsageViaWorker(
+        {
+          provider: "antigravity",
+          accessToken: retriedGrant.value.accessToken,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+    }
+
+    if (probeResult.status !== "ok") {
+      return {
+        kind: "failed",
+        errorMessage: `${probeResult.errorCode}: ${probeResult.message}`,
+        notifyUser: false,
+      };
+    }
+
+    await set(
+      persistProbeSnapshotToAccount$,
+      {
+        account: args.account,
+        snapshot: probeResult.snapshot,
+        cachedAt: nowDate(),
+      },
+      signal,
+    );
+    return { kind: "completed", notifyUser: true };
+  },
+);
+
+const executeClaimedUsageQuery$ = command(
+  async (
+    { get, set },
+    job: {
+      readonly id: string;
+      readonly modelProviderAccountId: string;
+      readonly orgId: string;
+      readonly userId: string;
+      readonly providerType: string;
+    },
+    signal: AbortSignal,
+  ): Promise<ProbeAccountOutcome> => {
+    const db = set(writeDb$);
+    const [account] = await db
+      .select()
+      .from(modelProviderAccounts)
+      .where(
+        and(
+          eq(modelProviderAccounts.id, job.modelProviderAccountId),
+          eq(modelProviderAccounts.orgId, job.orgId),
+          eq(modelProviderAccounts.userId, job.userId),
+          isNull(modelProviderAccounts.disconnectedAt),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+
+    if (!account || account.needsReconnect) {
+      return { kind: "completed", notifyUser: false };
+    }
+
+    const featureSwitchContext = await get(
+      userFeatureSwitchContext(account.orgId, account.userId),
+    );
+    signal.throwIfAborted();
+
+    if (account.type === "codex-oauth-token") {
+      return await set(
+        probeCodexAccount$,
+        { account, featureSwitchContext },
+        signal,
+      );
+    }
+    if (account.type === "claude-code-oauth-token") {
+      return await set(
+        probeClaudeCodeAccount$,
+        { account, featureSwitchContext },
+        signal,
+      );
+    }
+    if (account.type === "antigravity") {
+      return await set(
+        probeAntigravityAccount$,
+        { account, featureSwitchContext },
+        signal,
+      );
+    }
 
     return {
-      modelProviders: args.result.modelProviders.map((provider) => {
-        return (
-          cachedProvidersById.get(provider.id) ??
-          refreshedProvidersById.get(provider.id) ??
-          provider
+      kind: "failed",
+      errorMessage: `Unsupported provider type: ${account.type}`,
+      notifyUser: false,
+    };
+  },
+);
+
+const claimNextUsageQueries$ = command(async ({ set }, signal: AbortSignal) => {
+  const db = set(writeDb$);
+  const currentNow = nowDate();
+  const staleCutoff = new Date(
+    currentNow.getTime() - STALE_RUNNING_QUERY_TIMEOUT_MS,
+  );
+  const retentionCutoff = new Date(
+    currentNow.getTime() - TERMINAL_QUERY_RETENTION_MS,
+  );
+
+  const reclaimed = await db
+    .update(subscriptionUsageQueries)
+    .set({
+      status: "failed",
+      errorMessage: "Subscription usage probe timed out",
+      finishedAt: currentNow,
+      updatedAt: currentNow,
+    })
+    .where(
+      and(
+        eq(subscriptionUsageQueries.status, "running"),
+        lt(subscriptionUsageQueries.startedAt, staleCutoff),
+      ),
+    );
+  signal.throwIfAborted();
+  const reclaimedStale = reclaimed.rowCount ?? 0;
+
+  await db
+    .delete(subscriptionUsageQueries)
+    .where(
+      and(
+        inArray(subscriptionUsageQueries.status, ["completed", "failed"]),
+        lt(subscriptionUsageQueries.finishedAt, retentionCutoff),
+      ),
+    );
+  signal.throwIfAborted();
+
+  const claimedRows = parseRawRows(
+    claimedQueryRowSchema,
+    await db.execute(sql`
+        WITH next_jobs AS (
+          SELECT id
+          FROM ${subscriptionUsageQueries}
+          WHERE status = 'pending'
+          ORDER BY requested_at ASC
+          LIMIT ${MAX_QUERIES_PER_CRON_TICK}
+          FOR UPDATE SKIP LOCKED
+        )
+        UPDATE ${subscriptionUsageQueries} q
+        SET status = 'running',
+            started_at = ${currentNow},
+            updated_at = ${currentNow}
+        FROM next_jobs
+        WHERE q.id = next_jobs.id
+        RETURNING q.id, q.model_provider_account_id, q.org_id, q.user_id, q.provider_type
+      `),
+  );
+  signal.throwIfAborted();
+  return { claimedRows, reclaimedStale };
+});
+
+const finalizeClaimedUsageQuery$ = command(
+  async (
+    { set },
+    row: {
+      readonly id: string;
+      readonly model_provider_account_id: string;
+      readonly org_id: string;
+      readonly user_id: string;
+      readonly provider_type: string;
+    },
+    signal: AbortSignal,
+  ): Promise<{
+    readonly status: "completed" | "failed";
+    readonly notifyUser: boolean;
+  }> => {
+    const db = set(writeDb$);
+    const result = await settle(
+      set(
+        executeClaimedUsageQuery$,
+        {
+          id: row.id,
+          modelProviderAccountId: row.model_provider_account_id,
+          orgId: row.org_id,
+          userId: row.user_id,
+          providerType: row.provider_type,
+        },
+        signal,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+
+    const finishedAt = nowDate();
+    if (result.ok && result.value.kind === "completed") {
+      await db
+        .update(subscriptionUsageQueries)
+        .set({
+          status: "completed",
+          errorMessage: null,
+          finishedAt,
+          updatedAt: finishedAt,
+        })
+        .where(eq(subscriptionUsageQueries.id, row.id));
+      signal.throwIfAborted();
+      return { status: "completed", notifyUser: result.value.notifyUser };
+    }
+
+    const failedOutcome =
+      result.ok && result.value.kind === "failed" ? result.value : null;
+    const errorMessage = failedOutcome
+      ? failedOutcome.errorMessage
+      : !result.ok && result.error instanceof Error
+        ? result.error.message
+        : "Subscription usage probe failed";
+    L.warn("subscription usage probe job failed", {
+      queryId: row.id,
+      modelProviderAccountId: row.model_provider_account_id,
+      orgId: row.org_id,
+      userId: row.user_id,
+      providerType: row.provider_type,
+      errorMessage: truncateErrorMessage(errorMessage),
+    });
+    await db
+      .update(subscriptionUsageQueries)
+      .set({
+        status: "failed",
+        errorMessage: truncateErrorMessage(errorMessage),
+        finishedAt,
+        updatedAt: finishedAt,
+      })
+      .where(eq(subscriptionUsageQueries.id, row.id));
+    signal.throwIfAborted();
+    return {
+      status: "failed",
+      notifyUser: failedOutcome?.notifyUser ?? false,
+    };
+  },
+);
+
+export const processSubscriptionUsageQueries$ = command(
+  async (
+    { set },
+    signal: AbortSignal,
+  ): Promise<{
+    readonly claimed: number;
+    readonly completed: number;
+    readonly failed: number;
+    readonly reclaimedStale: number;
+  }> => {
+    const { claimedRows, reclaimedStale } = await set(
+      claimNextUsageQueries$,
+      signal,
+    );
+    if (claimedRows.length === 0) {
+      return { claimed: 0, completed: 0, failed: 0, reclaimedStale };
+    }
+
+    if (!isSubscriptionProbeWorkerConfigured()) {
+      const db = set(writeDb$);
+      const finishedAt = nowDate();
+      await db
+        .update(subscriptionUsageQueries)
+        .set({
+          status: "failed",
+          errorMessage: "SUBSCRIPTION_PROBE_WORKER_URL is not configured",
+          finishedAt,
+          updatedAt: finishedAt,
+        })
+        .where(
+          inArray(
+            subscriptionUsageQueries.id,
+            claimedRows.map((row) => {
+              return row.id;
+            }),
+          ),
         );
+      signal.throwIfAborted();
+      return {
+        claimed: claimedRows.length,
+        completed: 0,
+        failed: claimedRows.length,
+        reclaimedStale,
+      };
+    }
+
+    let completed = 0;
+    let failed = 0;
+    const notifiedUserIds = new Set<string>();
+
+    await Promise.all(
+      claimedRows.map(async (row) => {
+        const outcome = await set(finalizeClaimedUsageQuery$, row, signal);
+        if (outcome.status === "completed") {
+          completed += 1;
+        } else {
+          failed += 1;
+        }
+        if (outcome.notifyUser) {
+          notifiedUserIds.add(row.user_id);
+        }
       }),
+    );
+    signal.throwIfAborted();
+
+    for (const userId of notifiedUserIds) {
+      await publishPersonalModelProvidersChangedSafely(userId);
+      signal.throwIfAborted();
+    }
+
+    return {
+      claimed: claimedRows.length,
+      completed,
+      failed,
+      reclaimedStale,
     };
   },
 );
@@ -953,51 +970,76 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
 
     const accountId = accessTokenResult.values.get("CHATGPT_ACCOUNT_ID");
     const accessToken = accessTokenResult.values.get("CHATGPT_ACCESS_TOKEN");
+    const idToken = accessTokenResult.values.get("CHATGPT_ID_TOKEN") ?? null;
     if (!accountId || !accessToken) {
       return notFound("Resource not found");
     }
 
-    const invalidateExpiry = () => {
-      invalidateCodexResetCreditExpiry(
-        { orgId: args.orgId, userId: args.userId },
-        { binding: args.modelProviderAccountId ?? null },
-      );
-    };
+    const db = set(writeDb$);
+    const targetCondition = and(
+      eq(modelProviderAccounts.orgId, args.orgId),
+      eq(modelProviderAccounts.userId, args.userId),
+      eq(modelProviderAccounts.type, "codex-oauth-token"),
+      isNull(modelProviderAccounts.disconnectedAt),
+      ...(args.modelProviderAccountId
+        ? [eq(modelProviderAccounts.id, args.modelProviderAccountId)]
+        : [eq(modelProviderAccounts.isActive, true)]),
+    );
+
+    const [targetAccount] = await db
+      .select()
+      .from(modelProviderAccounts)
+      .where(targetCondition)
+      .limit(1);
+    signal.throwIfAborted();
+
     const clearUsageCache = async () => {
-      await set(writeDb$)
+      await db
         .update(modelProviderAccounts)
         .set({
           subscriptionUsageCache: null,
           subscriptionUsageCachedAt: null,
         })
-        .where(
-          and(
-            eq(modelProviderAccounts.orgId, args.orgId),
-            eq(modelProviderAccounts.userId, args.userId),
-            eq(modelProviderAccounts.type, "codex-oauth-token"),
-            isNull(modelProviderAccounts.disconnectedAt),
-            ...(args.modelProviderAccountId
-              ? [eq(modelProviderAccounts.id, args.modelProviderAccountId)]
-              : [eq(modelProviderAccounts.isActive, true)]),
-          ),
-        );
+        .where(targetCondition);
     };
-    invalidateExpiry();
+
     await clearUsageCache();
     signal.throwIfAborted();
-    const result = await consumeCodexRateLimitResetCredit(
+
+    const result = await consumeCodexResetCreditViaWorker(
       {
         accessToken,
         accountId,
+        idToken,
         idempotencyKey: args.idempotencyKey,
       },
       signal,
-    ).finally(invalidateExpiry);
+    );
     signal.throwIfAborted();
-    await clearUsageCache();
+
+    if (result.status !== "ok") {
+      throw new Error(
+        `Codex reset credit consume failed (${result.errorCode}): ${result.message}`,
+      );
+    }
+
+    if (targetAccount && result.snapshot) {
+      await set(
+        persistProbeSnapshotToAccount$,
+        {
+          account: targetAccount,
+          snapshot: result.snapshot,
+          cachedAt: nowDate(),
+        },
+        signal,
+      );
+    } else {
+      await clearUsageCache();
+    }
     signal.throwIfAborted();
+
     await publishPersonalModelProvidersChangedSafely(args.userId);
     signal.throwIfAborted();
-    return result;
+    return { outcome: result.outcome };
   },
 );

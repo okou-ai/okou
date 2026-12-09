@@ -38,6 +38,7 @@
 1 runner-guest-binaries-test.sh
 1 resolve-app-preview-url-test.sh
 1 deploy-pipe-worker-workflow-test.sh
+1 deploy-subscription-probe-worker-workflow-test.sh
 
 # Shard 2 (20 tests, est sum 134.0s)
 2 cleanup-stale-runners-test.sh

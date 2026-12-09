@@ -40,8 +40,6 @@ import { alias, QueryBuilder, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import { settle } from "../utils";
-import { fetchClaudeCodeProfileMetadata } from "./claude-code-usage.service";
-import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import {
   decryptStoredSecretValue,
   encryptStoredSecretValue,
@@ -55,7 +53,6 @@ import {
   logicalProviderIdentityValues,
   claudeAccountIdentityToApply,
   claudeAccountIdentityValues,
-  hasClaudeIdentity,
   type PersonalProviderAccountMetadata,
 } from "./model-provider-account-identity";
 
@@ -415,33 +412,6 @@ function planAccountMutation(args: {
   };
 }
 
-function affectedCodexExpiryBindings(
-  args: Parameters<typeof selectMutationTarget>[0],
-): (string | null)[] {
-  if (args.type !== CODEX_TYPE) {
-    return [];
-  }
-  const selected = selectMutationTarget(args);
-  if (selected && "status" in selected) {
-    return [];
-  }
-  // Fence replaced/deleted rows even when reconnect changes upstream identity.
-  // Unrelated concrete accounts retain their values and Retry-After deadlines.
-  return [
-    null,
-    ...args.accounts
-      .filter((account) => {
-        return (
-          account.id === selected?.id ||
-          identityMatches(account, args.type, args.metadata)
-        );
-      })
-      .map((account) => {
-        return account.id;
-      }),
-  ];
-}
-
 type UpsertPersonalAccountArgs = {
   readonly authSession?: DeviceAuthSessionPublication;
   readonly orgId: string;
@@ -460,37 +430,6 @@ type UpsertPersonalAccountResult =
       readonly provider: ModelProviderResponse;
       readonly created: boolean;
     };
-
-async function resolveConnectionIdentityMetadata(
-  args: UpsertPersonalAccountArgs,
-  signal: AbortSignal,
-): Promise<PersonalProviderAccountMetadata | undefined> {
-  const accessToken = args.secretValues.CLAUDE_CODE_OAUTH_TOKEN;
-  if (
-    args.type !== CLAUDE_CODE_TYPE ||
-    !accessToken ||
-    args.metadata?.accountEmail
-  ) {
-    return args.metadata;
-  }
-  const profile = await settle(
-    fetchClaudeCodeProfileMetadata({ accessToken }, signal),
-  );
-  signal.throwIfAborted();
-  return profile.ok ? { ...args.metadata, ...profile.value } : args.metadata;
-}
-
-function invalidateAccountExpiry(
-  args: { readonly orgId: string; readonly userId: string },
-  bindings: ReadonlySet<string | null>,
-) {
-  for (const binding of bindings) {
-    invalidateCodexResetCreditExpiry(
-      { orgId: args.orgId, userId: args.userId },
-      { binding },
-    );
-  }
-}
 
 interface PreparedPersonalAccountPublication {
   readonly orgId: string;
@@ -540,10 +479,6 @@ function preparedPersonalAccountPublication(
       encryptedSecrets: args.encryptedSecrets,
       ...(args.authSession ? { authSession: args.authSession } : {}),
     } satisfies PreparedPersonalAccountPublication,
-    expiryBindings: affectedCodexExpiryBindings({
-      ...args,
-      accounts: hydrated,
-    }),
   };
 }
 
@@ -999,8 +934,7 @@ export const upsertPersonalModelProviderAccount$ = command(
     ) {
       return badRequestMessage("Unsupported secrets for subscription account");
     }
-    const metadata = await resolveConnectionIdentityMetadata(args, signal);
-    signal.throwIfAborted();
+    const metadata = args.metadata;
     const encryptedSecrets = await encryptAccountSecrets(
       args.type,
       args.secretValues,
@@ -1008,11 +942,7 @@ export const upsertPersonalModelProviderAccount$ = command(
       signal,
     );
     const db = get(db$);
-    const identities =
-      args.type === CLAUDE_CODE_TYPE
-        ? await set(prepareClaudeAccountIdentities$, args, signal)
-        : null;
-    signal.throwIfAborted();
+    const identities = null;
     const [provider] = await db
       .select(providerColumns)
       .from(modelProviders)
@@ -1041,77 +971,15 @@ export const upsertPersonalModelProviderAccount$ = command(
       provider,
       accounts,
     );
-    const expiryBindings = new Set<string | null>(
-      "status" in prepared.publication.plan ? [] : prepared.expiryBindings,
-    );
     const result = await withAccountConflict(
       set(commitPersonalAccountPublication$, prepared.publication),
-    ).finally(() => {
-      invalidateAccountExpiry(args, expiryBindings);
-    });
+    );
     signal.throwIfAborted();
     if (!("status" in result)) {
       await publishPersonalModelProvidersChangedSafely(args.userId);
       signal.throwIfAborted();
     }
     return result;
-  },
-);
-
-/** Profile identity for older Claude accounts is fetched outside any
- * transaction. */
-const prepareClaudeAccountIdentities$ = command(
-  async (
-    { get },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly featureSwitchContext: FeatureSwitchContext;
-    },
-    signal: AbortSignal,
-  ): Promise<ReadonlyMap<string, PersonalProviderAccountMetadata> | null> => {
-    const rows = await get(db$)
-      .select({
-        account: modelProviderAccounts,
-        encryptedValue: modelProviderAccountSecrets.encryptedValue,
-      })
-      .from(modelProviderAccounts)
-      .innerJoin(
-        modelProviderAccountSecrets,
-        eq(
-          modelProviderAccountSecrets.modelProviderAccountId,
-          modelProviderAccounts.id,
-        ),
-      )
-      .where(
-        and(
-          eq(modelProviderAccounts.orgId, args.orgId),
-          eq(modelProviderAccounts.userId, args.userId),
-          eq(modelProviderAccounts.type, CLAUDE_CODE_TYPE),
-          isNull(modelProviderAccounts.disconnectedAt),
-          eq(modelProviderAccountSecrets.name, "CLAUDE_CODE_OAUTH_TOKEN"),
-        ),
-      );
-    signal.throwIfAborted();
-    const identities = new Map<string, PersonalProviderAccountMetadata>();
-    for (const row of rows) {
-      if (hasClaudeIdentity(row.account)) {
-        continue;
-      }
-      const accessToken = await decryptStoredSecretValue(
-        row.encryptedValue,
-        args.featureSwitchContext,
-      );
-      signal.throwIfAborted();
-      const result = await settle(
-        fetchClaudeCodeProfileMetadata({ accessToken }, signal),
-      );
-      signal.throwIfAborted();
-      if (result.ok && hasClaudeIdentity(result.value)) {
-        identities.set(row.account.id, result.value);
-      }
-    }
-    return identities.size === 0 ? null : identities;
   },
 );
 
@@ -1456,11 +1324,7 @@ export const disconnectPersonalModelProviderAccounts$ = command(
       return notFound("Resource not found");
     }
     const providerId = first.modelProviderId;
-    const identities =
-      first.type === CLAUDE_CODE_TYPE
-        ? await set(prepareClaudeAccountIdentities$, args, signal)
-        : null;
-    signal.throwIfAborted();
+    const identities = null;
     const result = await set(
       commitPersonalAccountDisconnection$,
       {
@@ -1638,74 +1502,6 @@ export interface PersonalSubscriptionAccountCiphertexts {
     readonly name: string;
     readonly encryptedValue: string;
   }[];
-}
-
-/** One non-locking statement for a set of member accounts and their whole
- * ciphertext bundles. Callers execute it once before fan-out so concurrent
- * usage refreshes reuse one pooled connection instead of opening N connections. */
-export function personalSubscriptionAccountsCiphertextsReadPlan(args: {
-  readonly orgId: string;
-  readonly userId: string;
-  readonly accountIds: readonly string[];
-}) {
-  return {
-    columns: {
-      account: modelProviderAccounts,
-      secret: {
-        name: modelProviderAccountSecrets.name,
-        encryptedValue: modelProviderAccountSecrets.encryptedValue,
-      },
-    },
-    from: modelProviderAccounts,
-    join: {
-      table: modelProviderAccountSecrets,
-      on: eq(
-        modelProviderAccountSecrets.modelProviderAccountId,
-        modelProviderAccounts.id,
-      ),
-    },
-    where: and(
-      inArray(modelProviderAccounts.id, [...args.accountIds]),
-      personalSubscriptionAccountAccessCondition(),
-      eq(modelProviderAccounts.orgId, args.orgId),
-      eq(modelProviderAccounts.userId, args.userId),
-    ),
-  };
-}
-
-export function personalSubscriptionAccountsCiphertextsByIdFromRows(
-  rows: readonly {
-    readonly account: AccountRow;
-    readonly secret: {
-      readonly name: string;
-      readonly encryptedValue: string;
-    } | null;
-  }[],
-): ReadonlyMap<string, PersonalSubscriptionAccountCiphertexts> {
-  const byId = new Map<
-    string,
-    {
-      readonly account: AccountRow;
-      readonly secrets: {
-        readonly name: string;
-        readonly encryptedValue: string;
-      }[];
-    }
-  >();
-  for (const row of rows) {
-    let entry = byId.get(row.account.id);
-    if (!entry) {
-      entry = {
-        account: row.account,
-        secrets: [],
-      };
-      byId.set(row.account.id, entry);
-    }
-    if (row.secret) {
-      entry.secrets.push(row.secret);
-    }
-  }
-  return byId;
 }
 
 export function matchingPersonalSubscriptionAccountCiphertexts(

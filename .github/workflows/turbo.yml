@@ -261,6 +261,7 @@ jobs:
       app-preview-url: ${{ steps.preview-urls.outputs.app-url }}
       api-preview-url: ${{ steps.preview-urls.outputs.api-url }}
       api-changed: ${{ steps.detect.outputs.api-changed }}
+      subscription-probe-worker-changed: ${{ steps.detect.outputs.subscription-probe-worker-changed }}
       cli-changed: ${{ steps.detect.outputs.cli-changed }}
       platform-changed: ${{ steps.detect.outputs.platform-changed }}
       migration-changed: ${{ steps.detect.outputs.migration-changed }}
@@ -1133,6 +1134,42 @@ jobs:
           files: turbo/junit.xml
           report_type: test_results
 
+  test-subscription-probe-worker:
+    needs: [detect-turbo-ts-checks]
+    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261203
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/toolchain-init
+      - name: Build subscription probe worker dry-run
+        working-directory: turbo
+        run: pnpm --filter @okouai/subscription-probe-worker run build
+      - name: Test subscription probe worker
+        working-directory: turbo
+        run: pnpm vitest run --project=@okouai/subscription-probe-worker --coverage.enabled --coverage.reporter=json
+      - name: Upload coverage to Codecov
+        if: success() || failure()
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          flags: subscription-probe-worker
+          files: turbo/coverage/coverage-final.json
+      - name: Upload test results to Codecov
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          flags: subscription-probe-worker
+          files: turbo/junit.xml
+          report_type: test_results
+
   test-wechat-gateway:
     needs: [detect-turbo-ts-checks]
     if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
@@ -1264,6 +1301,53 @@ jobs:
           report_type: test_results
 
   # Deploy both API targets with one toolchain and prepared preview database.
+  # Deploy an isolated Cloudflare Containers preview worker only when
+  # subscription-probe-worker changes; untouched PRs reuse the shared test worker.
+  deploy-subscription-probe-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [prepare]
+    concurrency:
+      group: deploy-subscription-probe-${{ needs.prepare.outputs.job-ref }}
+      cancel-in-progress: true
+    if: |
+      (github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore: release')) &&
+      (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) &&
+      needs.prepare.outputs.job-ref != '' &&
+      needs.prepare.outputs.subscription-probe-worker-changed == 'true'
+    outputs:
+      worker-url: ${{ steps.deploy.outputs.worker-url }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
+        with:
+          node-version: 22.23.4
+          cache: pnpm
+          cache-dependency-path: turbo/pnpm-lock.yaml
+      - name: Install subscription probe worker dependencies
+        working-directory: turbo
+        run: pnpm install --frozen-lockfile --filter @okouai/subscription-probe-worker...
+      - name: Deploy Subscription Probe Worker preview or staging
+        id: deploy
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          SECRETS_ENCRYPTION_KEY: ${{ secrets.SECRETS_ENCRYPTION_KEY }}
+          JOB_REF: ${{ needs.prepare.outputs.job-ref }}
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == "refs/heads/main" ]]; then
+            bash .github/scripts/deploy-subscription-probe-worker.sh test
+          else
+            bash .github/scripts/deploy-subscription-probe-worker.sh preview "$JOB_REF"
+          fi
+
   deploy-api:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -1274,16 +1358,19 @@ jobs:
       cancel-in-progress: true
     container:
       image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261203
-    needs: [prepare]
+    needs: [prepare, deploy-subscription-probe-worker]
     # Deploy if job-ref is set (PR or main), not a release-please commit, and anything
     # that needs a live API preview or E2E API token changed.
     # Runs in merge queue too, but skips GitHub Deployment creation (the bobheadxi/deployments action
     # cannot resolve the temporary `gh-readonly-queue/*` ref via the GitHub API).
     if: |
+      always() && !cancelled() &&
+      needs.prepare.result == 'success' &&
       (github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore: release')) &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       needs.prepare.outputs.job-ref != '' && (
         needs.prepare.outputs.api-changed == 'true' ||
+        needs.prepare.outputs.subscription-probe-worker-changed == 'true' ||
         needs.prepare.outputs.cli-changed == 'true' ||
         needs.prepare.outputs.platform-changed == 'true' ||
         needs.prepare.outputs.crates-changed == 'true' ||
@@ -1451,6 +1538,19 @@ jobs:
           import { configurePreviewClerkWebhook } from "./e2e/scripts/preview-clerk-webhook-key.ts";
           configurePreviewClerkWebhook(process.env.API_ENV_FILE);
           JS
+
+      - name: Override preview Subscription Probe Worker URL when deployed
+        if: needs.deploy-subscription-probe-worker.outputs.worker-url != ''
+        env:
+          API_ENV_FILE: ${{ steps.api-deploy-env.outputs.file }}
+          PROBE_WORKER_URL: ${{ needs.deploy-subscription-probe-worker.outputs.worker-url }}
+        run: |
+          set -euo pipefail
+          if grep -q '^SUBSCRIPTION_PROBE_WORKER_URL=' "$API_ENV_FILE"; then
+            sed -i "s|^SUBSCRIPTION_PROBE_WORKER_URL=.*|SUBSCRIPTION_PROBE_WORKER_URL=${PROBE_WORKER_URL}|" "$API_ENV_FILE"
+          else
+            printf 'SUBSCRIPTION_PROBE_WORKER_URL=%s\n' "$PROBE_WORKER_URL" >> "$API_ENV_FILE"
+          fi
 
       # Validate the final rendered environment before deploying either API
       # target. Its decoded record lets their runtimes skip schema validation.
@@ -3102,6 +3202,7 @@ jobs:
       - test-discord-gateway
       - test-link-approval
       - test-pipe-worker
+      - test-subscription-probe-worker
       - test-wechat-gateway
       - deploy-api
       - deploy-app
@@ -3249,6 +3350,7 @@ jobs:
           check_result "test-discord-gateway" "${{ needs.test-discord-gateway.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-link-approval" "${{ needs.test-link-approval.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-pipe-worker" "${{ needs.test-pipe-worker.result }}" "$TS_CHECK_SKIP_ALLOWED"
+          check_result "test-subscription-probe-worker" "${{ needs.test-subscription-probe-worker.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-wechat-gateway" "${{ needs.test-wechat-gateway.result }}" "$TS_CHECK_SKIP_ALLOWED"
           # Staging reuses the protected merge group compatibility check.
           check_result "lint-runtime-api-compat" "${{ needs.lint-runtime-api-compat.result }}" "$RUNTIME_API_COMPAT_SKIP_ALLOWED"

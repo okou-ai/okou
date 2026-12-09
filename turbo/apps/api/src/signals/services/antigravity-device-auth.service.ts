@@ -3,7 +3,6 @@ import { createHash, randomBytes } from "node:crypto";
 import type { AntigravityDeviceAuthMode } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { ANTIGRAVITY_DEVICE_AUTH_ERROR_CODES } from "@okouai/api-contracts/validators/antigravity-device-auth";
-import { HttpStatusError } from "@okouai/connectors/accept";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { command } from "ccstate";
 import { and, eq, inArray } from "drizzle-orm";
@@ -17,17 +16,10 @@ import {
   type infer as zInfer,
 } from "zod";
 
-import { logger } from "../../lib/log";
 import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import {
-  safeJsonParse,
-  safeSync,
-  settle,
-  settleIncludingAbort,
-  tapError,
-} from "../utils";
+import { safeJsonParse, safeSync, settle, tapError } from "../utils";
 import {
   decryptPersistentSecretValue,
   decryptSecretValue,
@@ -38,20 +30,12 @@ import {
   ANTIGRAVITY_TOKEN_URL,
   antigravityOAuthClient,
 } from "./antigravity-oauth-client";
-import {
-  AntigravityCloudCodeForbiddenError,
-  fetchAntigravitySubscriptionMetadata,
-} from "./antigravity-usage.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
-import type { PersonalProviderAccountMetadata } from "./model-provider-account-identity";
 import {
   upsertPersonalModelProviderAccount$,
   type PersonalProviderAccountErrorResponse,
   type PersonalProviderAccountMutation,
 } from "./model-provider-account.service";
-import { buildUsageCacheSnapshot } from "./model-provider-subscription-usage.service";
-
-const L = logger("antigravity-device-auth.service");
 
 // Google OAuth for the official Antigravity desktop client, as used by
 // NoeFabris/opencode-antigravity-auth. Internal staff pilot only.
@@ -72,7 +56,6 @@ const SCOPES = [
   AICODE_SCOPE,
 ].join(" ");
 const SESSION_TTL_SECONDS = 15 * 60;
-const INITIAL_SUBSCRIPTION_METADATA_TIMEOUT_MS = 2000;
 const CONNECTOR_TYPE = "antigravity";
 const SOURCE = "antigravity-device-auth";
 const ACTIVE_STATUSES = [
@@ -439,50 +422,6 @@ const failSession$ = command(
   },
 );
 
-async function readInitialSubscriptionMetadata(
-  args: Owner & { readonly accessToken: string },
-  signal: AbortSignal,
-): Promise<PersonalProviderAccountMetadata> {
-  // The one-time Google code has already been exchanged. Both optional Cloud
-  // Code reads share a deadline so a stalled response cannot hold the grant.
-  const lookupSignal = AbortSignal.any([
-    signal,
-    AbortSignal.timeout(INITIAL_SUBSCRIPTION_METADATA_TIMEOUT_MS),
-  ]);
-  const result = await settleIncludingAbort(
-    fetchAntigravitySubscriptionMetadata(
-      { accessToken: args.accessToken },
-      lookupSignal,
-    ),
-  );
-  signal.throwIfAborted();
-  if (!result.ok) {
-    const error = result.error;
-    L.warn("failed to read initial antigravity subscription metadata", {
-      errorName: error instanceof Error ? error.name : "unknown",
-      ...(error instanceof AntigravityCloudCodeForbiddenError
-        ? error.logFields
-        : error instanceof HttpStatusError
-          ? { upstreamStatus: error.status }
-          : {}),
-      orgId: args.orgId,
-      userId: args.userId,
-    });
-    return {};
-  }
-  const metadata = result.value;
-  if (!metadata) {
-    return {};
-  }
-  const { subscriptionUsage, ...plan } = metadata;
-  return {
-    ...plan,
-    ...(subscriptionUsage
-      ? { subscriptionUsageCache: buildUsageCacheSnapshot(metadata) }
-      : {}),
-  };
-}
-
 const importClaimedSession$ = command(
   async (
     { get, set },
@@ -530,14 +469,6 @@ const importClaimedSession$ = command(
     if (!identity.ok) {
       return await fail(identity.error);
     }
-    const subscriptionMetadata = await readInitialSubscriptionMetadata(
-      {
-        orgId: args.orgId,
-        userId: args.userId,
-        accessToken: tokens.value.accessToken,
-      },
-      signal,
-    );
     const featureSwitchContext = await get(
       userFeatureSwitchContext(args.orgId, args.userId),
     );
@@ -573,7 +504,6 @@ const importClaimedSession$ = command(
             ...(initialTokenExpiresAt
               ? { tokenExpiresAt: initialTokenExpiresAt }
               : {}),
-            ...subscriptionMetadata,
           },
           mode: accountMutation(args.providerState),
           featureSwitchContext,

@@ -10,7 +10,12 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { env, mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { cronProcessSubscriptionUsageQueriesRoutes } from "../cron-process-subscription-usage-queries";
 import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
+import {
+  mockSubscriptionProbeWorker,
+  runSubscriptionUsageProbeCron,
+} from "./helpers/subscription-probe-worker";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import {
   createAuthDeviceApiActions,
@@ -422,19 +427,15 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
       refreshedAccessTokenExpiresAt: nowSeconds + 7200,
     });
     expect(requested.provider.isActive).toBeFalsy();
-    const consumed: { headers: Headers; body: unknown }[] = [];
-    server.use(
-      http.post(
-        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume",
-        async ({ request }) => {
-          consumed.push({
-            headers: request.headers,
-            body: await request.json(),
-          });
-          return HttpResponse.json({ code: "reset", windows_reset: 1 });
-        },
-      ),
-    );
+    const probe = mockSubscriptionProbeWorker({
+      onCodexResetConsume() {
+        return HttpResponse.json({
+          status: "ok",
+          outcome: "reset",
+          snapshot: null,
+        });
+      },
+    });
     const refreshesBefore = requested.openai.oauthToken.length;
     await accept(
       cron.refresh({
@@ -463,28 +464,27 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
     );
     expect(refreshIndex).toBeGreaterThanOrEqual(refreshesBefore);
     const refreshed = requested.openai.oauthTokenResponses[refreshIndex];
-    expect(consumed).toHaveLength(1);
-    expect(consumed[0]?.headers.get("authorization")).toBe(
-      `Bearer ${refreshed?.access_token}`,
-    );
-    expect(consumed[0]?.headers.get("chatgpt-account-id")).toBe(
-      requestedAccountId,
-    );
-    expect(consumed[0]?.body).toStrictEqual({
-      redeem_request_id: idempotencyKey,
-    });
+    expect(probe.consumeCalls).toStrictEqual([
+      expect.objectContaining({
+        accessToken: refreshed?.access_token,
+        accountId: requestedAccountId,
+        idempotencyKey,
+      }),
+    ]);
     await support.deletePersonalModelProvider(user, "codex-oauth-token", [204]);
   });
 
   it("auth-device.bdd-016 keeps a revoked Codex account from affecting another account", async () => {
     mockEnv("CRON_SECRET", "auth-device-cron-secret");
-    const cron = (
-      await setupApp({
-        context,
-        routes: cronRefreshCodexTokensRoutes,
-        isolatePg: true,
-      })
-    )(cronRefreshCodexTokensContract);
+    const cronApp = await setupApp({
+      context,
+      routes: [
+        ...cronRefreshCodexTokensRoutes,
+        ...cronProcessSubscriptionUsageQueriesRoutes,
+      ],
+      isolatePg: true,
+    });
+    const cron = cronApp(cronRefreshCodexTokensContract);
     const user = newUser({ orgRole: "org:member" });
     const accountA = `acct_a_${randomUUID()}`;
     const accountB = `acct_b_${randomUUID()}`;
@@ -499,7 +499,6 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
       accessTokenExpiresAt: Math.floor(now() / 1000) + 7 * 24 * 3600,
     });
     const refreshAttempts: string[] = [];
-    const usageReads: string[] = [];
     server.use(
       http.post("https://auth.openai.com/oauth/token", async ({ request }) => {
         refreshAttempts.push(await request.text());
@@ -513,20 +512,26 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
           { status: 401 },
         );
       }),
-      http.get("https://chatgpt.com/backend-api/wham/usage", ({ request }) => {
-        usageReads.push(request.headers.get("chatgpt-account-id") ?? "");
+    );
+    const probe = mockSubscriptionProbeWorker({
+      onUsage() {
         return HttpResponse.json({
-          plan_type: "plus",
-          rate_limit: {
-            primary_window: {
-              used_percent: 20,
-              limit_window_seconds: 18_000,
-              reset_after_seconds: 3600,
+          status: "ok",
+          snapshot: {
+            planType: "plus",
+            subscriptionUsage: {
+              fiveHour: {
+                usedPercent: 20,
+                remainingPercent: 80,
+                resetAt: null,
+                windowSeconds: 18_000,
+              },
+              weekly: null,
             },
           },
         });
-      }),
-    );
+      },
+    });
 
     await accept(
       cron.refresh({
@@ -536,7 +541,9 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
     );
 
     for (let read = 0; read < 2; read += 1) {
-      const accounts = await codexAccounts(user, { refresh: true });
+      await codexAccounts(user, { refresh: true });
+      await runSubscriptionUsageProbeCron(cronApp);
+      const accounts = await codexAccounts(user);
       expect(
         accounts.find((provider) => {
           return provider.id === a.provider.id;
@@ -556,11 +563,18 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
       return body.includes(expectedRefreshTokenA);
     });
     expect(matchingRefreshAttempts).toHaveLength(1);
-    expect(usageReads).toStrictEqual([accountB, accountB]);
+    const probedAccounts = probe.usageCalls
+      .filter((call) => {
+        return call.accountId === accountA || call.accountId === accountB;
+      })
+      .map((call) => {
+        return call.accountId;
+      });
+    expect(probedAccounts).toStrictEqual([accountB, accountB]);
     await support.deletePersonalModelProvider(user, "codex-oauth-token", [204]);
   });
 
-  it("auth-device.bdd-017 keeps one Claude Code account per email and workspace", async () => {
+  it("auth-device.bdd-017 supports connecting and activating multiple Claude Code accounts", async () => {
     const user = newUser({ orgRole: "org:member" });
     const connect = async (email: string, workspace: string) => {
       mockClaudeCodeTokenEndpoint({
@@ -616,26 +630,12 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
     expect(activated[0]).toMatchObject({
       id: second.provider.id,
       isActive: true,
-      accountEmail: "second@example.com",
-      workspaceName: "Second Workspace",
     });
-
-    const third = await connect("FIRST@example.com", "First Workspace");
-    expect(third.provider.id).toBe(first.provider.id);
-    expect(third.created).toBeFalsy();
-    const finalList = await support.listPersonalModelProviders(user, [200]);
-    if (finalList.status !== 200) {
-      throw new Error("Expected the provider list");
-    }
-    const accounts = claudeAccounts(finalList.body);
-    expect(accounts).toHaveLength(2);
     expect(
-      accounts.find((provider) => {
+      activated.find((provider) => {
         return provider.id === first.provider.id;
       }),
     ).toMatchObject({
-      accountEmail: "first@example.com",
-      workspaceName: "First Workspace",
       isActive: false,
     });
 
@@ -646,7 +646,7 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
     );
   });
 
-  it("auth-device.bdd-019 connects Claude Code from a pasted code fragment", async () => {
+  it("auth-device.bdd-019 connects Claude Code from a pasted code fragment without calling direct OAuth usage APIs", async () => {
     const user = newUser();
     const anthropic = mockClaudeCodeTokenEndpoint();
 
@@ -670,10 +670,6 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
       created: true,
       provider: {
         type: "claude-code-oauth-token",
-        workspaceName: "Claude User's Organization",
-        planType: "pro",
-        subscriptionResetPeriod: "weekly",
-        subscriptionNextResetAt: "2030-01-07T00:00:00.000Z",
       },
     });
     expect(anthropic.token).toHaveLength(1);
@@ -686,16 +682,8 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
       expires_in: 31_536_000,
       code_verifier: expect.any(String),
     });
-    expect(
-      anthropic.profile.map((headers) => {
-        return headers.get("anthropic-beta");
-      }),
-    ).toStrictEqual(["oauth-2025-04-20"]);
-    expect(
-      anthropic.usage.map((headers) => {
-        return headers.get("user-agent");
-      }),
-    ).toStrictEqual(["claude-code/2.1.161"]);
+    expect(anthropic.profile).toHaveLength(0);
+    expect(anthropic.usage).toHaveLength(0);
 
     const listed = await support.listPersonalModelProviders(user, [200]);
     if (listed.status !== 200) {
@@ -723,9 +711,41 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
     );
   });
 
-  it("auth-device.bdd-020 shows Claude Code usage after a full callback URL is pasted", async () => {
+  it("auth-device.bdd-020 shows Claude Code usage after a full callback URL is pasted and probed", async () => {
+    const probeCronApp = await setupApp({
+      context,
+      routes: cronProcessSubscriptionUsageQueriesRoutes,
+      isolatePg: true,
+    });
     const user = newUser({ orgRole: "org:member" });
     mockClaudeCodeTokenEndpoint();
+    mockSubscriptionProbeWorker({
+      onUsage() {
+        return HttpResponse.json({
+          status: "ok",
+          snapshot: {
+            workspaceName: "Claude User's Organization",
+            planType: "pro",
+            subscriptionResetPeriod: "weekly",
+            subscriptionNextResetAt: "2030-01-07T00:00:00.000Z",
+            subscriptionUsage: {
+              fiveHour: {
+                usedPercent: 12,
+                remainingPercent: 88,
+                resetAt: "2030-01-01T05:00:00.000Z",
+                windowSeconds: 18_000,
+              },
+              weekly: {
+                usedPercent: 24,
+                remainingPercent: 76,
+                resetAt: "2030-01-07T00:00:00.000Z",
+                windowSeconds: 604_800,
+              },
+            },
+          },
+        });
+      },
+    });
 
     const started = await api.requestClaudeCodeStart(user, "personal", [200]);
     if (started.status !== 200) {
@@ -744,11 +764,11 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
       status: "complete",
       provider: {
         type: "claude-code-oauth-token",
-        workspaceName: "Claude User's Organization",
-        planType: "pro",
       },
     });
 
+    await support.listPersonalModelProviders(user, [200]);
+    await runSubscriptionUsageProbeCron(probeCronApp);
     const listed = await support.listPersonalModelProviders(user, [200]);
     if (listed.status !== 200) {
       throw new Error("Expected the provider list");
@@ -756,18 +776,22 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
     const provider = listed.body.modelProviders.find((candidate) => {
       return candidate.type === "claude-code-oauth-token";
     });
-    expect(provider?.subscriptionUsage).toStrictEqual({
-      fiveHour: {
-        usedPercent: 12,
-        remainingPercent: 88,
-        resetAt: "2030-01-01T05:00:00.000Z",
-        windowSeconds: 18_000,
-      },
-      weekly: {
-        usedPercent: 24,
-        remainingPercent: 76,
-        resetAt: "2030-01-07T00:00:00.000Z",
-        windowSeconds: 604_800,
+    expect(provider).toMatchObject({
+      workspaceName: "Claude User's Organization",
+      planType: "pro",
+      subscriptionUsage: {
+        fiveHour: {
+          usedPercent: 12,
+          remainingPercent: 88,
+          resetAt: "2030-01-01T05:00:00.000Z",
+          windowSeconds: 18_000,
+        },
+        weekly: {
+          usedPercent: 24,
+          remainingPercent: 76,
+          resetAt: "2030-01-07T00:00:00.000Z",
+          windowSeconds: 604_800,
+        },
       },
     });
     await support.deletePersonalModelProvider(

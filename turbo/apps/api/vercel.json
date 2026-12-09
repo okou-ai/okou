@@ -13,6 +13,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/api/cron/process-subscription-usage-queries",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/api/cron/process-marketing-reward-jobs",
       "schedule": "*/5 * * * *"
     },
