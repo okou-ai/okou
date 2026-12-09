@@ -134,6 +134,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             _ ->
             val original = confirmGrantAndLoseSession(model)
             backend.recoverAuthorization()
+            backend.accessAllowed = false
             auth.state.value =
                 auth.state.value.copy(
                     membershipAccess = listOf(MembershipAccess("org-a", "org:member", emptyList())),
@@ -170,6 +171,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
         val grants = mutableListOf<String>()
         val sends = mutableListOf<String>()
         var beforeGrantResponse: suspend () -> Unit = {}
+        var accessAllowed = false
         private var rejectsStatus = false
         private var acceptsFollowup = false
         private var recordedEvent: String? = null
@@ -177,14 +179,21 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
         override suspend fun remoteDeviceDirectory() =
             RemoteDeviceDirectory(
                 listOf(
-                    RemoteDeviceDirectoryDevicesItem(deviceId, "Desktop", false, null, emptyList()),
+                    RemoteDeviceDirectoryDevicesItem(
+                        deviceId,
+                        "Desktop",
+                        accessAllowed,
+                        null,
+                        emptyList(),
+                    ),
                 ),
             )
 
         override suspend fun approveRemoteDevice(threadId: String, deviceId: String): RemoteDevice {
             grants += deviceId
             beforeGrantResponse()
-            return RemoteDevice(deviceId, "Desktop", true, "2026-12-08T04:00:00Z")
+            accessAllowed = true
+            return RemoteDevice(deviceId, "Desktop", true, null)
         }
 
         override suspend fun observeInput(threadId: String, eventId: String): InputObservation {

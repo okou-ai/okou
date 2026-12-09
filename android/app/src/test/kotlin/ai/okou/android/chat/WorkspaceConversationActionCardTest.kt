@@ -40,6 +40,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -305,9 +308,20 @@ class WorkspaceConversationActionCardTest {
         ChatListApiFixture().use { fixture ->
             val email = AtomicReference(identity)
             val writes = AtomicInteger()
+            val reads = AtomicInteger()
+            val preflightStarted = CountDownLatch(1)
+            val releasePreflight = CountDownLatch(1)
+            val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             fixture.commandResponse = { request ->
                 when (request.path) {
-                    "/api/me/subscriptions/$accountId" -> subscriptionResponse(1, email.get())
+                    "/api/me/subscriptions/$accountId" -> {
+                        val response = subscriptionResponse(1, email.get())
+                        if (reads.incrementAndGet() == 2) {
+                            preflightStarted.countDown()
+                            check(releasePreflight.await(5, TimeUnit.SECONDS))
+                        }
+                        response
+                    }
                     "/api/me/model-provider-accounts/$accountId/subscription-reset" -> {
                         writes.incrementAndGet()
                         jsonResponse("""{"outcome":"reset"}""")
@@ -315,12 +329,21 @@ class WorkspaceConversationActionCardTest {
                     else -> null
                 }
             }
-            render(fixture, "[Reset usage]($resetLink)")
+            render(fixture, "[Reset usage]($resetLink)", resetInvalidations = changes)
             tap("Reset usage")
             waitFor("This uses one reset credit for $identity.")
-            val replacement = "updated@example.test"
-            email.set(replacement)
-            tap("Reset usage", fromDialog = true)
+            val replacement = "newest@example.test"
+            email.set("updated@example.test")
+            try {
+                tap("Reset usage", fromDialog = true)
+                assertTrue(preflightStarted.await(5, TimeUnit.SECONDS))
+                compose.runOnIdle {
+                    email.set(replacement)
+                    check(changes.tryEmit(Unit))
+                }
+            } finally {
+                releasePreflight.countDown()
+            }
             waitFor(replacement)
             assertEquals(0, writes.get())
 
@@ -337,6 +360,7 @@ class WorkspaceConversationActionCardTest {
         markdown: String,
         composer: ChatComposerService = TestChatComposerService(),
         fontScale: Float = 1f,
+        resetInvalidations: Flow<Unit> = emptyFlow(),
     ) {
         compose.setContent {
             val model = viewModel {
@@ -345,6 +369,7 @@ class WorkspaceConversationActionCardTest {
                     composer,
                     {},
                     {},
+                    resetInvalidations = resetInvalidations,
                 )
             }
             CompositionLocalProvider(
@@ -364,6 +389,28 @@ class WorkspaceConversationActionCardTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    fun visibleResetRefreshesCreditsWhenAnotherClientUsesTheAccount() {
+        ChatListApiFixture().use { fixture ->
+            val credits = AtomicInteger(1)
+            val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+            fixture.commandResponse = { request ->
+                if (request.path == "/api/me/subscriptions/$accountId")
+                    subscriptionResponse(credits.get())
+                else null
+            }
+            render(fixture, "[Reset usage]($resetLink)", resetInvalidations = changes)
+            val reset = hasText("Reset usage") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(reset, 5_000)
+            compose.runOnIdle {
+                credits.set(0)
+                check(changes.tryEmit(Unit))
+            }
+            waitFor("There are no reset credits available.")
+            compose.onNode(reset).assertDoesNotExist()
         }
     }
 

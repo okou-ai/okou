@@ -72,8 +72,8 @@ internal fun ConnectorConversationCard(
     val snapshot by model.state.collectAsStateWithLifecycle()
     val entry = snapshot.entries[id]
     LifecycleResumeEffect(id, model) {
-        model.prepare(id, request)
-        onPauseOrDispose {}
+        model.activate(id, request)
+        onPauseOrDispose { model.deactivate(id) }
     }
     if (entry?.phase == Phase.Unavailable || entry != null && entry.request != request) {
         ConversationUnavailableActionCard(modifier)

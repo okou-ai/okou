@@ -38,6 +38,8 @@ data class ChatChanges(
     val forYou: Boolean = false,
     val remoteDevices: Boolean = false,
     val wallet: Boolean = false,
+    val connectorAccountAccess: Boolean = false,
+    val runModels: Boolean = false,
 ) {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
@@ -51,6 +53,8 @@ data class ChatChanges(
             forYou || other.forYou,
             remoteDevices || other.remoteDevices,
             wallet || other.wallet,
+            connectorAccountAccess || other.connectorAccountAccess,
+            runModels || other.runModels,
         )
 }
 
@@ -70,6 +74,8 @@ internal fun chatChanges(topic: String?): ChatChanges? {
         "chatThreadReadCursorUpdated" -> return ChatChanges(readCursor = true)
         "agentSuggestionsChanged" -> return ChatChanges(forYou = true)
         "remoteDevicesChanged" -> return ChatChanges(remoteDevices = true)
+        "connectorAccountAccessChanged" -> return ChatChanges(connectorAccountAccess = true)
+        "runModelsChanged" -> return ChatChanges(runModels = true)
     }
     val name = topic?.substringBefore(':') ?: return null
     val id = topic.substringAfter(':', "")

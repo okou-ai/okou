@@ -38,8 +38,8 @@ internal fun WorkspaceConversationActionCard(
         return
     }
     LifecycleResumeEffect(model, request) {
-        model.read(request)
-        onPauseOrDispose {}
+        model.activate(request)
+        onPauseOrDispose { model.deactivate(request) }
     }
     val state by model.state.collectAsStateWithLifecycle()
     val entry = state[request] ?: Entry(Phase.Reading)

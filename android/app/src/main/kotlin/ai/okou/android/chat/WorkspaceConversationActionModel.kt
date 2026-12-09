@@ -56,6 +56,7 @@ internal constructor(
     recovered: Map<ConversationWorkspaceRequest, Entry> = emptyMap(),
     walletInvalidations: Flow<Unit> = emptyFlow(),
     onPlanChanged: () -> Unit = {},
+    resetInvalidations: Flow<Unit> = emptyFlow(),
 ) : ViewModel() {
     internal enum class Phase {
         Reading,
@@ -92,13 +93,20 @@ internal constructor(
             onPlanChanged,
         )
 
-    init {
-        viewModelScope.launch { walletInvalidations.collect { handoffs.refreshWallet() } }
-    }
-
     private val browserInFlight = mutableSetOf<String>()
     private val mutable = MutableStateFlow(recovered)
+    private val visibleResets = VisibleConversationCards<ConversationWorkspaceRequest.Reset>()
+    private val refreshResetAgain = mutableSetOf<ConversationWorkspaceRequest.Reset>()
     internal val state = mutable.asStateFlow()
+
+    init {
+        viewModelScope.launch { walletInvalidations.collect { handoffs.refreshWallet() } }
+        viewModelScope.launch {
+            resetInvalidations.collect {
+                for (request in visibleResets.keys) refreshReset(request)
+            }
+        }
+    }
 
     internal fun recover(): Map<ConversationWorkspaceRequest, Entry> = buildMap {
         for ((request, entry) in mutable.value) {
@@ -115,6 +123,26 @@ internal constructor(
                     else -> continue
                 }
             put(request, entry.copy(phase = phase))
+        }
+    }
+
+    internal fun activate(request: ConversationWorkspaceRequest) {
+        when (request) {
+            is ConversationWorkspaceRequest.Browser -> read(request)
+            is ConversationWorkspaceRequest.Reset ->
+                if (visibleResets.enter(request)) refreshReset(request)
+        }
+    }
+
+    internal fun deactivate(request: ConversationWorkspaceRequest) {
+        if (request is ConversationWorkspaceRequest.Reset) visibleResets.leave(request)
+    }
+
+    private fun refreshReset(request: ConversationWorkspaceRequest.Reset) {
+        when (mutable.value[request]?.phase) {
+            Phase.Reading,
+            Phase.CheckingReset -> refreshResetAgain.add(request)
+            else -> read(request)
         }
     }
 
@@ -136,8 +164,14 @@ internal constructor(
                 put(request, entry ?: Entry(Phase.Unavailable))
             } catch (error: ApiFailure) {
                 fail(request, previous ?: Entry(Phase.Reading), error, Phase.ReadFailed)
+            } finally {
+                if (request is ConversationWorkspaceRequest.Reset) drainResetRefresh(request)
             }
         }
+    }
+
+    private fun drainResetRefresh(request: ConversationWorkspaceRequest.Reset) {
+        if (refreshResetAgain.remove(request) && request in visibleResets.keys) read(request)
     }
 
     internal fun cancel(request: ConversationWorkspaceRequest.Browser) {
@@ -234,9 +268,9 @@ internal constructor(
             entry.copy(phase = if (reviewed == null) Phase.Applying else Phase.CheckingReset)
         put(request, initial)
         viewModelScope.launch {
-            val submission =
-                if (reviewed == null) initial
-                else {
+            var submission = initial
+            try {
+                if (reviewed != null) {
                     val fresh =
                         try {
                             resetAccount(request)
@@ -254,13 +288,15 @@ internal constructor(
                         )
                         return@launch
                     }
-                    initial.copy(phase = Phase.Applying, account = fresh).also { put(request, it) }
+                    submission = initial.copy(phase = Phase.Applying, account = fresh)
+                    put(request, submission)
                 }
-            try {
                 val receipt = service.resetSubscription(request.accountId, request.idempotencyKey)
                 put(request, submission.copy(phase = Phase.ResetDone, outcome = receipt.outcome))
             } catch (error: ApiFailure) {
                 fail(request, submission, error, Phase.RetryApply)
+            } finally {
+                drainResetRefresh(request)
             }
         }
     }
