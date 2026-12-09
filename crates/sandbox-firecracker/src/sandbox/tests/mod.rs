@@ -2796,7 +2796,7 @@ async fn apply_storage_manifest_preserves_terminal_metadata() {
     let sandbox = test_sandbox_with_state(SandboxState::Running);
     let mut guest = attach_mock_shutdown_guest(&sandbox).await;
     let request = StorageManifestRequest {
-        manifest_json: b"{\"storages\":[]}",
+        payload: sandbox::StorageManifestPayload::Json(b"{\"storages\":[]}"),
         run_id: "run-1",
         runtime_dir: "/run/vm0/runs/run-1",
         timeout: Duration::from_secs(5),

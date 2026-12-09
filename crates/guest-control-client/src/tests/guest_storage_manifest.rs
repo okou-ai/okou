@@ -8,7 +8,7 @@ use guest_control_proto::{
     MSG_FILE_WRITE_STATUS_RESULT, MSG_GUEST_STORAGE_MANIFEST, MSG_GUEST_STORAGE_MANIFEST_RESULT,
 };
 use nix::sys::socket::{setsockopt, sockopt};
-use sandbox::StorageManifestRequestTiming;
+use sandbox::{StorageManifestPayload, StorageManifestRequestTiming};
 use tokio::io::AsyncReadExt;
 use tokio::sync::oneshot;
 
@@ -20,18 +20,21 @@ use crate::tests::support::{
 
 const LARGE_STORAGE_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
-fn large_storage_input() -> Vec<u8> {
-    let files: Vec<_> = (0..16)
+fn large_storage_files() -> Vec<StorageFile> {
+    (0..16)
         .map(|index| StorageFile {
             path: format!("file-{index}"),
             content: vec![index; storage_files::MAX_FILE_BYTES],
             mode: 0o644,
             mtime: 1,
         })
-        .collect();
-    storage_files::encode_input(
+        .collect()
+}
+
+fn large_vectored_storage_input(files: &[StorageFile]) -> storage_files::VectoredStorageInput<'_> {
+    storage_files::encode_vectored_input(
         br#"{"storageMounts":[{"mountPath":"/home/user/data","archiveUrl":null}]}"#,
-        &[("/home/user/data", &files)],
+        &[("/home/user/data", files)],
     )
     .unwrap()
 }
@@ -86,7 +89,7 @@ async fn storage_timing_retains_only_observed_phases_when_input_validation_fails
     };
     let error = host
         .guest_storage_manifest_with_timing(
-            b"{}",
+            StorageManifestPayload::Json(b"{}"),
             "",
             "/run",
             1,
@@ -139,7 +142,7 @@ async fn storage_timing_observes_frame_builder_contention_with_the_original_requ
         // Complete real handshake I/O before pausing only this blocked phase.
         tokio::time::pause();
         let request = host.guest_storage_manifest_with_timing(
-            b"{}",
+            StorageManifestPayload::Json(b"{}"),
             "run",
             "/run",
             1,
@@ -198,7 +201,7 @@ async fn guest_storage_manifest_sends_request_and_decodes_result() {
     let mut timing = StorageManifestRequestTiming::default();
     let result = host
         .guest_storage_manifest_with_timing(
-            b"{}",
+            StorageManifestPayload::Json(b"{}"),
             "run-1",
             "/run/vm0/runs/run-1",
             300_000,
@@ -236,7 +239,9 @@ async fn large_storage_payload_finishes_before_a_queued_control_frame() {
     use std::task::Poll;
 
     let (host, mut guest) = setup_storage_pair_with_backpressure().await;
-    let input = large_storage_input();
+    let files = large_storage_files();
+    let vectored = large_vectored_storage_input(&files);
+    let expected = vectored.to_vec();
     let status = FileWriteStatus {
         sequence: 0,
         stage: FileWriteStage::Idle,
@@ -249,7 +254,7 @@ async fn large_storage_payload_finishes_before_a_queued_control_frame() {
         assert_eq!(request.runtime_dir, "/run");
         assert_eq!(request.timeout_ms, 100);
         assert!(
-            request.manifest_json == input,
+            request.manifest_json == expected,
             "changed large storage input"
         );
         guest
@@ -270,8 +275,13 @@ async fn large_storage_payload_finishes_before_a_queued_control_frame() {
     };
 
     let writer = host.shared.writer.lock().await;
-    let storage =
-        host.guest_storage_manifest(&input, "run", "/run", 100, LARGE_STORAGE_REQUEST_TIMEOUT);
+    let storage = host.guest_storage_manifest(
+        StorageManifestPayload::Binary(&vectored),
+        "run",
+        "/run",
+        100,
+        LARGE_STORAGE_REQUEST_TIMEOUT,
+    );
     let control = host.file_write_status(LARGE_STORAGE_REQUEST_TIMEOUT);
     tokio::pin!(storage, control);
     // Queue the control query behind storage before any bytes are sent. If
@@ -292,22 +302,94 @@ async fn large_storage_payload_finishes_before_a_queued_control_frame() {
 }
 
 #[tokio::test]
-async fn cancelling_during_a_large_storage_payload_closes_the_connection() {
+async fn vectored_storage_payload_exceeding_iov_max_streams_completely_under_backpressure() {
     let (host, mut guest) = setup_storage_pair_with_backpressure().await;
-    let input = large_storage_input();
-    let mut prefix = Vec::new();
-    guest_control_proto::encode_guest_storage_manifest_request_frame_prefix_into(
-        &mut prefix,
-        1,
-        100,
-        "run",
-        "/run",
-        &input,
+    let files: Vec<_> = (0..1500)
+        .map(|index| StorageFile {
+            path: format!("nested/file-{index:04}.txt"),
+            content: vec![(index % 251) as u8; 1024],
+            mode: 0o644,
+            mtime: index as u64,
+        })
+        .collect();
+    let vectored = storage_files::encode_vectored_input(
+        br#"{"storageMounts":[{"mountPath":"/home/user/many","archiveUrl":null}]}"#,
+        &[("/home/user/many", &files)],
     )
     .unwrap();
-    let mut received = vec![0; prefix.len() + storage_files::INPUT_MAGIC.len()];
+    assert!(
+        vectored.slices().len() > 2048,
+        "expected > 2048 slices to exercise IOV_MAX chunking, got {}",
+        vectored.slices().len()
+    );
+    let expected = vectored.to_vec();
+
+    let peer = async {
+        let message = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+        let request =
+            guest_control_proto::decode_guest_storage_manifest_request(&message.payload).unwrap();
+        assert_eq!(request.run_id, "run-iov");
+        assert_eq!(request.runtime_dir, "/run");
+        assert_eq!(request.timeout_ms, 100);
+        assert!(
+            request.manifest_json == expected,
+            "high-slice-count vectored storage input corrupted across IOV_MAX boundary"
+        );
+        guest
+            .send_response(
+                MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                message.seq,
+                &success_payload(),
+            )
+            .await;
+    };
+
+    let mut timing = StorageManifestRequestTiming::default();
+    let (result, ()) = tokio::join!(
+        host.guest_storage_manifest_with_timing(
+            StorageManifestPayload::Binary(&vectored),
+            "run-iov",
+            "/run",
+            100,
+            LARGE_STORAGE_REQUEST_TIMEOUT,
+            &mut timing,
+        ),
+        peer
+    );
+    assert_eq!(
+        result.unwrap().termination,
+        ExecTermination::Exited { exit_code: 0 }
+    );
+    assert!(timing.host.setup.is_some());
+    assert!(timing.host.frame_builder_wait.is_some());
+    assert!(timing.host.frame_encode.is_some());
+    assert!(timing.host.writer_wait.is_some());
+    assert!(timing.host.frame_write.is_some());
+    assert!(timing.host.response_wait.is_some());
+    assert!(timing.host.result_decode.is_some());
+    assert_eq!(
+        normal_operation_readiness(&host),
+        NormalOperationReadiness::Idle
+    );
+}
+
+#[tokio::test]
+async fn cancelling_during_a_large_storage_payload_closes_the_connection() {
+    let (host, mut guest) = setup_storage_pair_with_backpressure().await;
+    let files = large_storage_files();
+    let vectored = large_vectored_storage_input(&files);
+    let expected = vectored.to_vec();
+    let prefix_len = guest_control_proto::encode_guest_storage_manifest_request_frame_parts(
+        1, 100, "run", "/run", &vectored,
+    )
+    .unwrap()
+    .slices()
+    .next()
+    .unwrap()
+    .len();
+    let mut received = vec![0; prefix_len + storage_files::INPUT_MAGIC.len()];
     let mut request = Box::pin(host.guest_storage_manifest(
-        &input,
+        StorageManifestPayload::Binary(&vectored),
         "run",
         "/run",
         100,
@@ -319,7 +401,7 @@ async fn cancelling_during_a_large_storage_payload_closes_the_connection() {
             result.expect("peer did not observe the start of the payload").unwrap();
         }
     }
-    assert_eq!(&received[prefix.len()..], storage_files::INPUT_MAGIC);
+    assert_eq!(&received[prefix_len..], storage_files::INPUT_MAGIC);
     drop(request);
 
     tokio::time::timeout(
@@ -329,8 +411,8 @@ async fn cancelling_during_a_large_storage_payload_closes_the_connection() {
     .await
     .expect("peer did not observe connection closure")
     .unwrap();
-    assert!(received.len() < prefix.len() + input.len());
-    assert!(input.starts_with(&received[prefix.len()..]));
+    assert!(received.len() < prefix_len + expected.len());
+    assert!(expected.starts_with(&received[prefix_len..]));
     let error = host
         .file_write_status(LARGE_STORAGE_REQUEST_TIMEOUT)
         .await
@@ -387,7 +469,7 @@ async fn storage_resources_are_bound_to_the_request_without_changing_core_result
     for case in 0..7 {
         let result = host
             .guest_storage_manifest(
-                b"{}",
+                StorageManifestPayload::Json(b"{}"),
                 "8d7a07c8-15b2-446f-9f47-36d32028baa6",
                 "/run",
                 1000,
@@ -492,7 +574,7 @@ async fn storage_terminal_timing_and_resources_are_independently_optional() {
     for case in 0..8 {
         let result = host
             .guest_storage_manifest_with_timing(
-                b"{}",
+                StorageManifestPayload::Json(b"{}"),
                 "8d7a07c8-15b2-446f-9f47-36d32028baa6",
                 "/run",
                 1000,
@@ -559,7 +641,13 @@ async fn guest_storage_manifest_surfaces_guest_error_and_completes_operation() {
     let host = host_from_stream(host_stream).await.unwrap();
 
     let error = host
-        .guest_storage_manifest(b"{}", "run", "/run", 1, Duration::from_secs(1))
+        .guest_storage_manifest(
+            StorageManifestPayload::Json(b"{}"),
+            "run",
+            "/run",
+            1,
+            Duration::from_secs(1),
+        )
         .await
         .unwrap_err();
 
@@ -588,7 +676,13 @@ async fn guest_storage_manifest_rejects_malformed_terminal_payload_after_complet
     let host = host_from_stream(host_stream).await.unwrap();
 
     let error = host
-        .guest_storage_manifest(b"{}", "run", "/run", 1, Duration::from_secs(1))
+        .guest_storage_manifest(
+            StorageManifestPayload::Json(b"{}"),
+            "run",
+            "/run",
+            1,
+            Duration::from_secs(1),
+        )
         .await
         .unwrap_err();
 
@@ -633,7 +727,7 @@ async fn guest_storage_manifest_timeout_abandons_connection_and_ignores_late_res
         };
         let result = request_host
             .guest_storage_manifest_with_timing(
-                b"{}",
+                StorageManifestPayload::Json(b"{}"),
                 "run",
                 "/run",
                 1,
@@ -680,7 +774,7 @@ async fn dropping_guest_storage_manifest_after_write_abandons_connection_for_par
         let mut timing = StorageManifestRequestTiming::default();
         request_host
             .guest_storage_manifest_with_timing(
-                b"{}",
+                StorageManifestPayload::Json(b"{}"),
                 "run",
                 "/run",
                 1,

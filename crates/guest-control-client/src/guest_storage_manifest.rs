@@ -1,15 +1,17 @@
-use guest_contracts::storage_files::INPUT_MAGIC;
 use guest_contracts::storage_resources::{
     StorageControlTimingMetadata, StorageResourceAvailability, StorageResourceUsage,
 };
-use sandbox::{StorageManifestGuestTiming, StorageManifestRequestTiming, StorageManifestResources};
+use sandbox::{
+    StorageManifestGuestTiming, StorageManifestPayload, StorageManifestRequestTiming,
+    StorageManifestResources,
+};
 use std::io;
 use std::time::{Duration, Instant};
 
 use guest_control_proto::{
     ExecTermination, MSG_ERROR, MSG_GUEST_STORAGE_MANIFEST_RESULT, RawMessage,
     decode_guest_storage_manifest_result, encode_guest_storage_manifest_request_frame_into,
-    encode_guest_storage_manifest_request_frame_prefix_into,
+    encode_guest_storage_manifest_request_frame_parts,
 };
 
 use crate::connection::OutboundFrame;
@@ -21,7 +23,6 @@ use crate::{
 };
 
 const TERMINAL_MSG_TYPES: &[u8] = &[MSG_ERROR, MSG_GUEST_STORAGE_MANIFEST_RESULT];
-const BORROWED_STORAGE_FRAME_MIN_BYTES: usize = 4 * 1024 * 1024;
 
 /// Owned result of the fixed guest storage-manifest helper.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -120,7 +121,7 @@ impl GuestControlClient {
         })
     }
 
-    /// Apply canonical manifest bytes through the fixed guest storage helper.
+    /// Apply a bounded canonical manifest or vectored binary payload through the fixed guest storage helper.
     ///
     /// The guest chooses the executable, argument, identity, containment, and
     /// output bounds. `request_timeout` covers request encoding/write and the
@@ -128,14 +129,14 @@ impl GuestControlClient {
     /// after the write boundary makes the connection non-parkable.
     pub async fn guest_storage_manifest(
         &self,
-        manifest_json: &[u8],
+        payload: StorageManifestPayload<'_>,
         run_id: &str,
         runtime_dir: &str,
         process_timeout_ms: u32,
         request_timeout: Duration,
     ) -> io::Result<GuestStorageManifestResult> {
         self.guest_storage_manifest_inner(
-            manifest_json,
+            payload,
             run_id,
             runtime_dir,
             process_timeout_ms,
@@ -153,7 +154,7 @@ impl GuestControlClient {
     /// normal-operation ownership, result, or partial-write cancellation policy.
     pub async fn guest_storage_manifest_with_timing(
         &self,
-        manifest_json: &[u8],
+        payload: StorageManifestPayload<'_>,
         run_id: &str,
         runtime_dir: &str,
         process_timeout_ms: u32,
@@ -162,7 +163,7 @@ impl GuestControlClient {
     ) -> io::Result<GuestStorageManifestResult> {
         *timing = StorageManifestRequestTiming::default();
         self.guest_storage_manifest_inner(
-            manifest_json,
+            payload,
             run_id,
             runtime_dir,
             process_timeout_ms,
@@ -174,7 +175,7 @@ impl GuestControlClient {
 
     async fn guest_storage_manifest_inner(
         &self,
-        manifest_json: &[u8],
+        payload: StorageManifestPayload<'_>,
         run_id: &str,
         runtime_dir: &str,
         process_timeout_ms: u32,
@@ -186,21 +187,9 @@ impl GuestControlClient {
             TERMINAL_MSG_TYPES,
             request_timeout,
             FrameWriteObserver::noop(),
-            |seq| {
-                let mut frame = Vec::new();
-                let suffix = if manifest_json.len() >= BORROWED_STORAGE_FRAME_MIN_BYTES
-                    && manifest_json.starts_with(INPUT_MAGIC)
-                {
-                    encode_guest_storage_manifest_request_frame_prefix_into(
-                        &mut frame,
-                        seq,
-                        process_timeout_ms,
-                        run_id,
-                        runtime_dir,
-                        manifest_json,
-                    )
-                    .map_err(protocol_error::invalid_input)?
-                } else {
+            |seq| match payload {
+                StorageManifestPayload::Json(manifest_json) => {
+                    let mut frame = Vec::new();
                     encode_guest_storage_manifest_request_frame_into(
                         &mut frame,
                         seq,
@@ -210,9 +199,19 @@ impl GuestControlClient {
                         manifest_json,
                     )
                     .map_err(protocol_error::invalid_input)?;
-                    &[]
-                };
-                Ok(OutboundFrame::bytes(frame, suffix))
+                    Ok(OutboundFrame::bytes(frame))
+                }
+                StorageManifestPayload::Binary(input) => {
+                    encode_guest_storage_manifest_request_frame_parts(
+                        seq,
+                        process_timeout_ms,
+                        run_id,
+                        runtime_dir,
+                        input,
+                    )
+                    .map(OutboundFrame::StorageManifest)
+                    .map_err(protocol_error::invalid_input)
+                }
             },
             timing.as_deref_mut().map(|timing| &mut timing.host),
         )

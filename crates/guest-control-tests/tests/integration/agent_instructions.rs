@@ -180,7 +180,7 @@ async fn blocked_helper(disconnect: bool) {
     // helper admission slot. The first child's timeout is still gated here.
     let competing = host
         .guest_storage_manifest(
-            b"{}",
+            sandbox::StorageManifestPayload::Json(b"{}"),
             "competing-storage",
             "/run/competing",
             1000,

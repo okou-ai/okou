@@ -328,7 +328,7 @@ impl GuestApplication {
         let checked = stage
             .sandbox
             .apply_storage_manifest(&sandbox::StorageManifestRequest {
-                manifest_json: &query,
+                payload: sandbox::StorageManifestPayload::Json(&query),
                 run_id: &self.run_id,
                 runtime_dir: self.runtime.to_str().ok_or_else(|| {
                     RunnerError::Internal("invalid Guest publication runtime".into())

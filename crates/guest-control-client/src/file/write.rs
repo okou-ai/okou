@@ -111,7 +111,7 @@ impl WriteFilesMode {
             Self::Private => {
                 let mut frame = Vec::new();
                 guest_control_proto::encode_private_write_files_frame_into(&mut frame, seq, files)?;
-                Ok(OutboundFrame::bytes(frame, &[]))
+                Ok(OutboundFrame::bytes(frame))
             }
         }
     }

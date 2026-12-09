@@ -7,7 +7,7 @@ use guest_control_proto::{
     MSG_GUEST_STORAGE_MANIFEST_RESULT, ProtocolError, decode_guest_storage_manifest_request,
     decode_guest_storage_manifest_result, encode, encode_exec_result,
     encode_guest_storage_manifest_request, encode_guest_storage_manifest_request_frame_into,
-    encode_guest_storage_manifest_request_frame_prefix_into, encode_guest_storage_manifest_result,
+    encode_guest_storage_manifest_request_frame_parts, encode_guest_storage_manifest_result,
     encode_guest_storage_manifest_result_frame_into,
 };
 use proptest::prelude::*;
@@ -45,62 +45,140 @@ fn request_has_stable_utf8_context_bytes() {
 }
 
 #[test]
-fn borrowed_storage_frame_matches_contiguous_encoding_at_large_input_boundaries() {
-    use guest_contracts::storage_files::{INPUT_MAGIC, MAX_INPUT_BYTES, MAX_PAYLOAD_BYTES};
+fn vectored_storage_frame_parts_match_contiguous_frame_bytes_and_validation() {
+    use guest_contracts::storage_files::{
+        self, MAX_FILE_BYTES, MAX_INPUT_BYTES, MAX_MANIFEST_BYTES, MAX_PAYLOAD_BYTES,
+        STAGED_ARCHIVE_DIR, StorageFile,
+    };
 
-    for size in [4 * 1024 * 1024 - 1, 4 * 1024 * 1024, MAX_INPUT_BYTES] {
-        // The outer storage codec validates the binary envelope. The Guest
-        // helper decodes and validates the file groups separately.
-        let envelope_len = INPUT_MAGIC.len() + 2 * size_of::<u32>();
-        let manifest_len = (size - envelope_len)
-            .saturating_sub(MAX_PAYLOAD_BYTES)
-            .max(2);
-        let files_len = size - envelope_len - manifest_len;
-        let mut input = Vec::with_capacity(size);
-        input.extend_from_slice(INPUT_MAGIC);
-        input.extend_from_slice(&u32::try_from(manifest_len).unwrap().to_be_bytes());
-        input.extend_from_slice(b"{}");
-        input.resize(INPUT_MAGIC.len() + size_of::<u32>() + manifest_len, b' ');
-        input.extend_from_slice(&u32::try_from(files_len).unwrap().to_be_bytes());
-        input.resize(size, 0xA5);
-
-        let mut frame = Vec::new();
-        encode_guest_storage_manifest_request_frame_into(&mut frame, 7, 100, "run", "/run", &input)
-            .unwrap();
-        let mut prefix = Vec::new();
-        let suffix = encode_guest_storage_manifest_request_frame_prefix_into(
-            &mut prefix,
-            7,
-            100,
-            "run",
-            "/run",
-            &input,
-        )
-        .unwrap();
-        assert!(std::ptr::eq(suffix, input.as_slice()));
-        assert_eq!(prefix, frame[..prefix.len()]);
-        assert!(
-            suffix == &frame[prefix.len()..],
-            "changed payload at size {size}"
-        );
-
-        if size == MAX_INPUT_BYTES {
-            input.pop();
-            let original_prefix = prefix.clone();
-            assert!(
-                encode_guest_storage_manifest_request_frame_prefix_into(
-                    &mut prefix,
-                    7,
-                    100,
-                    "run",
-                    "/run",
-                    &input,
-                )
-                .is_err()
-            );
-            assert_eq!(prefix, original_prefix);
+    let collect_frame = |frame: &guest_control_proto::StorageManifestFrame<'_>| {
+        let mut out = Vec::new();
+        for slice in frame.slices() {
+            assert!(!slice.is_empty(), "frame slices must be non-empty");
+            out.extend_from_slice(slice);
         }
-    }
+        out
+    };
+
+    // 1. Ordered archive + decoded batch exceeding 1,024 slices (borrowing payloads in place).
+    let files: Vec<_> = (0..1200)
+        .map(|index| StorageFile {
+            path: format!("f-{index:04}"),
+            mode: 0o644,
+            mtime: 42,
+            content: format!("body-{index:04}").into_bytes(),
+        })
+        .collect();
+    let prepared =
+        storage_files::PreparedInput::new(b"{\"decoded\":true}".to_vec(), vec![("/m", &files)])
+            .unwrap();
+    let archive_path = format!("{STAGED_ARCHIVE_DIR}/a.tar.gz");
+    let archive_bytes = b"archive-body";
+    let vectored_ordered = storage_files::inline_archives::encode_vectored_ordered_input(
+        b"{\"outer\":true}",
+        &[(archive_path.as_str(), archive_bytes.as_slice())],
+        &prepared,
+    )
+    .unwrap();
+    let contiguous_ordered = vectored_ordered.to_vec();
+
+    let mut expected_frame = Vec::new();
+    encode_guest_storage_manifest_request_frame_into(
+        &mut expected_frame,
+        11,
+        5_000,
+        "run-11",
+        "/run/vm0/runs/run-11",
+        &contiguous_ordered,
+    )
+    .unwrap();
+    let vectored_frame = encode_guest_storage_manifest_request_frame_parts(
+        11,
+        5_000,
+        "run-11",
+        "/run/vm0/runs/run-11",
+        &vectored_ordered,
+    )
+    .unwrap();
+    assert!(vectored_frame.slices().count() > 2048);
+    assert!(
+        vectored_frame
+            .slices()
+            .any(|s| std::ptr::eq(s, archive_bytes.as_slice()))
+    );
+    assert_eq!(collect_frame(&vectored_frame), expected_frame);
+
+    // 2. Exact MAX_INPUT_BYTES boundary parity.
+    let cap_mounts: Vec<_> = (0..15).map(|i| format!("/cap-{i}")).collect();
+    let mut cap_files: Vec<Vec<StorageFile>> = (0..15)
+        .map(|_| {
+            (0..4)
+                .map(|index| StorageFile {
+                    path: format!("f-{index}"),
+                    mode: 0o644,
+                    mtime: 1,
+                    content: vec![0xA5; MAX_FILE_BYTES],
+                })
+                .collect()
+        })
+        .collect();
+    cap_files[14][3].content.clear();
+    let cap_groups: Vec<_> = cap_mounts
+        .iter()
+        .zip(&cap_files)
+        .map(|(m, f)| (m.as_str(), f.as_slice()))
+        .collect();
+    let rem = MAX_PAYLOAD_BYTES - storage_files::encoded_payload_len(&cap_groups).unwrap();
+    cap_files[14][3].content.resize(rem, 0xA5);
+    let cap_groups: Vec<_> = cap_mounts
+        .iter()
+        .zip(&cap_files)
+        .map(|(m, f)| (m.as_str(), f.as_slice()))
+        .collect();
+    let cap_manifest = vec![b' '; MAX_MANIFEST_BYTES];
+    let cap_vectored = storage_files::encode_vectored_input(&cap_manifest, &cap_groups).unwrap();
+    assert_eq!(cap_vectored.total_len(), MAX_INPUT_BYTES);
+    let cap_contiguous = cap_vectored.to_vec();
+    let mut expected_cap = Vec::new();
+    encode_guest_storage_manifest_request_frame_into(
+        &mut expected_cap,
+        7,
+        100,
+        "run",
+        "/run",
+        &cap_contiguous,
+    )
+    .unwrap();
+    let cap_frame =
+        encode_guest_storage_manifest_request_frame_parts(7, 100, "run", "/run", &cap_vectored)
+            .unwrap();
+    assert_eq!(collect_frame(&cap_frame), expected_cap);
+
+    // 3. Validation error parity.
+    assert!(
+        encode_guest_storage_manifest_request_frame_parts(
+            11,
+            0,
+            "run-11",
+            "/run",
+            &vectored_ordered
+        )
+        .is_err()
+    );
+    assert!(
+        encode_guest_storage_manifest_request_frame_parts(11, 1, "", "/run", &vectored_ordered)
+            .is_err()
+    );
+    assert!(
+        encode_guest_storage_manifest_request_frame_parts(
+            11,
+            1,
+            "run-11",
+            "relative",
+            &vectored_ordered,
+        )
+        .is_err()
+    );
 }
 
 #[test]

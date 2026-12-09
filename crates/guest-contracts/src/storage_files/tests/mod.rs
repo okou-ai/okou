@@ -474,3 +474,226 @@ fn bindings_reject_artifact_overlap_before_transport_splitting() {
         );
     }
 }
+
+fn collect_vectored(input: &VectoredStorageInput<'_>) -> Vec<u8> {
+    let mut slices_iter = input.slices();
+    let expected_len = slices_iter.len();
+    let mut observed = 0;
+    let mut out = Vec::new();
+    for slice in &mut slices_iter {
+        assert!(!slice.is_empty(), "vectored slices must be non-empty");
+        observed += 1;
+        out.extend_from_slice(slice);
+    }
+    assert_eq!(observed, expected_len);
+    assert_eq!(slices_iter.next(), None);
+    assert_eq!(out.len(), input.total_len());
+    assert_eq!(input.to_vec(), out);
+    out
+}
+
+#[test]
+fn vectored_encoders_match_contiguous_bytes_across_all_formats_and_high_slice_counts() {
+    let first = [
+        StorageFile {
+            path: "empty".into(),
+            mode: 0o644,
+            mtime: 1,
+            content: Vec::new(),
+        },
+        StorageFile {
+            path: "alpha".into(),
+            mode: 0o755,
+            mtime: 7,
+            content: b"payload-alpha".to_vec(),
+        },
+    ];
+    let second = [StorageFile {
+        path: "beta".into(),
+        mode: 0o600,
+        mtime: 9,
+        content: b"payload-beta-12345".to_vec(),
+    }];
+    let groups = [("/first", first.as_slice()), ("/second", second.as_slice())];
+
+    // 1. Direct & PreparedInput decoded files (borrowing file slices in place).
+    let expected_files = encode_input(b"{\"m\":1}", &groups).unwrap();
+    let direct_vectored = encode_vectored_input(b"{\"m\":1}", &groups).unwrap();
+    assert_eq!(direct_vectored.manifest_len(), 7);
+    assert_eq!(direct_vectored.payload_len(), expected_files.len() - 16 - 7);
+    assert_eq!(collect_vectored(&direct_vectored), expected_files);
+    assert!(
+        direct_vectored
+            .slices()
+            .any(|s| std::ptr::eq(s, first[1].content.as_slice()))
+    );
+    assert!(
+        direct_vectored
+            .slices()
+            .any(|s| std::ptr::eq(s, second[0].content.as_slice()))
+    );
+
+    let prepared = PreparedInput::new(b"{\"m\":1}".to_vec(), groups.to_vec()).unwrap();
+    let prepared_vectored = prepared.into_vectored();
+    assert_eq!(collect_vectored(&prepared_vectored), expected_files);
+
+    // All-empty files batch (borrowed_slices == 0) emits one coalesced inline slice.
+    let empty_only = [StorageFile {
+        path: "zero".into(),
+        mode: 0o644,
+        mtime: 3,
+        content: Vec::new(),
+    }];
+    let empty_groups = [("/empty", empty_only.as_slice())];
+    let empty_vectored = encode_vectored_input(b"{}", &empty_groups).unwrap();
+    assert_eq!(empty_vectored.slices().len(), 1);
+    assert_eq!(
+        collect_vectored(&empty_vectored),
+        encode_input(b"{}", &empty_groups).unwrap()
+    );
+
+    // 2. Inline archives, mixed, and ordered inputs (borrowing archive & file slices).
+    let archive_a_path = format!("{STAGED_ARCHIVE_DIR}/a.tar.gz");
+    let archive_b_path = format!("{STAGED_ARCHIVE_DIR}/b.tar.gz");
+    let archive_a = b"gzip-bytes-a";
+    let archive_b = b"gzip-bytes-bb";
+    let sources = [
+        (archive_a_path.as_str(), archive_a.as_slice()),
+        (archive_b_path.as_str(), archive_b.as_slice()),
+    ];
+
+    let expected_archives = inline_archives::encode_input(b"archive-manifest", &sources).unwrap();
+    let vectored_archives =
+        inline_archives::encode_vectored_input(b"archive-manifest", &sources).unwrap();
+    assert_eq!(collect_vectored(&vectored_archives), expected_archives);
+    assert!(
+        vectored_archives
+            .slices()
+            .any(|s| std::ptr::eq(s, archive_a.as_slice()))
+    );
+    assert!(
+        vectored_archives
+            .slices()
+            .any(|s| std::ptr::eq(s, archive_b.as_slice()))
+    );
+
+    let prepared_for_mixed =
+        PreparedInput::new(b"mixed-manifest".to_vec(), groups.to_vec()).unwrap();
+    let expected_mixed =
+        inline_archives::encode_mixed_input(&sources, &prepared_for_mixed).unwrap();
+    let vectored_mixed =
+        inline_archives::encode_vectored_mixed_input(&sources, &prepared_for_mixed).unwrap();
+    assert_eq!(collect_vectored(&vectored_mixed), expected_mixed);
+    assert!(
+        vectored_mixed
+            .slices()
+            .any(|s| std::ptr::eq(s, archive_a.as_slice()))
+    );
+    assert!(
+        vectored_mixed
+            .slices()
+            .any(|s| std::ptr::eq(s, second[0].content.as_slice()))
+    );
+
+    let expected_ordered =
+        inline_archives::encode_ordered_input(b"outer-manifest", &sources, &prepared_for_mixed)
+            .unwrap();
+    let vectored_ordered = inline_archives::encode_vectored_ordered_input(
+        b"outer-manifest",
+        &sources,
+        &prepared_for_mixed,
+    )
+    .unwrap();
+    assert_eq!(collect_vectored(&vectored_ordered), expected_ordered);
+    assert!(
+        vectored_ordered
+            .slices()
+            .any(|s| std::ptr::eq(s, archive_b.as_slice()))
+    );
+    assert!(
+        vectored_ordered
+            .slices()
+            .any(|s| std::ptr::eq(s, first[1].content.as_slice()))
+    );
+
+    // 3. High slice count (> 1,024 Linux IOV_MAX) decoded batch.
+    let many_files: Vec<_> = (0..1500)
+        .map(|index| StorageFile {
+            path: format!("dir/file-{index:04}.txt"),
+            mode: 0o644,
+            mtime: index as u64,
+            content: format!("content-{index:04}").into_bytes(),
+        })
+        .collect();
+    let many_groups = [("/many", many_files.as_slice())];
+    let expected_many = encode_input(b"{}", &many_groups).unwrap();
+    let vectored_many = encode_vectored_input(b"{}", &many_groups).unwrap();
+    assert!(
+        vectored_many.slices().len() > 2048,
+        "expected > 2048 slices for 1500 non-empty files, got {}",
+        vectored_many.slices().len()
+    );
+    assert_eq!(collect_vectored(&vectored_many), expected_many);
+
+    // 4. Exact MAX_INPUT_BYTES cap parity.
+    let cap_mounts: Vec<_> = (0..15).map(|i| format!("/cap-{i}")).collect();
+    let mut cap_files: Vec<Vec<StorageFile>> = (0..15)
+        .map(|_| {
+            (0..4)
+                .map(|index| StorageFile {
+                    path: format!("f-{index}"),
+                    mode: 0o644,
+                    mtime: 1,
+                    content: vec![0x5a; MAX_FILE_BYTES],
+                })
+                .collect()
+        })
+        .collect();
+    cap_files[14][3].content.clear();
+    let cap_groups: Vec<_> = cap_mounts
+        .iter()
+        .zip(&cap_files)
+        .map(|(m, f)| (m.as_str(), f.as_slice()))
+        .collect();
+    let rem = MAX_PAYLOAD_BYTES - encoded_payload_len(&cap_groups).unwrap();
+    cap_files[14][3].content.resize(rem, 0x5a);
+    let cap_groups: Vec<_> = cap_mounts
+        .iter()
+        .zip(&cap_files)
+        .map(|(m, f)| (m.as_str(), f.as_slice()))
+        .collect();
+    let cap_manifest = vec![b' '; MAX_MANIFEST_BYTES];
+    let cap_vectored = PreparedInput::new(cap_manifest.clone(), cap_groups.clone())
+        .unwrap()
+        .into_vectored();
+    assert_eq!(cap_vectored.total_len(), MAX_INPUT_BYTES);
+    assert_eq!(
+        collect_vectored(&cap_vectored),
+        encode_input(&cap_manifest, &cap_groups).unwrap()
+    );
+
+    // 5. Validation error parity.
+    let oversized_manifest = vec![b' '; MAX_MANIFEST_BYTES + 1];
+    assert!(encode_vectored_input(&oversized_manifest, &groups).is_err());
+    assert!(encode_vectored_input(b"{}", &[]).is_err());
+    assert!(inline_archives::encode_vectored_input(&oversized_manifest, &sources).is_none());
+    assert!(inline_archives::encode_vectored_input(b"{}", &[]).is_none());
+    assert!(inline_archives::encode_vectored_input(b"{}", &[(&archive_a_path, b"")]).is_none());
+    assert!(inline_archives::encode_vectored_input(b"{}", &[("/bad/path.tar.gz", b"x")]).is_none());
+    assert!(
+        inline_archives::encode_vectored_ordered_input(
+            &oversized_manifest,
+            &sources,
+            &prepared_for_mixed
+        )
+        .is_none()
+    );
+    let max_plus_one = vec![0u8; MAX_PAYLOAD_BYTES];
+    assert!(
+        inline_archives::encode_vectored_mixed_input(
+            &[(archive_a_path.as_str(), max_plus_one.as_slice())],
+            &prepared_for_mixed
+        )
+        .is_none()
+    );
+}
