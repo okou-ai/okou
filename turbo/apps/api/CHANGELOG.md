@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.7.0](https://github.com/okou-ai/okou/compare/api-v3.6.0...api-v3.7.0) (2026-12-09)
+
+
+### Features
+
+* authorize organization-admin mcp member operations ([#55319](https://github.com/okou-ai/okou/issues/55319)) ([f9c955c](https://github.com/okou-ai/okou/commit/f9c955cb7ae813a84c9666afff3f724225383d07))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.6.0
+    * @okouai/core bumped to 8.931.0
+    * @okouai/db bumped to 3.3.1
+    * @okouai/pi-agent-runtime bumped to 1.54.6
+
 ## [3.6.0](https://github.com/okou-ai/okou/compare/api-v3.5.2...api-v3.6.0) (2026-12-09)
 
 
