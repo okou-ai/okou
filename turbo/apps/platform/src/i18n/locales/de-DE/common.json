@@ -6371,6 +6371,8 @@
         "usage": {
           "balanceDescription": "Was deinem Team noch zum Ausgeben bleibt.",
           "balanceTitle": "Credit-Guthaben",
+          "usageDashboardDescription": "Dein Abo-Token-Verbrauch und dein Thread-Guthabenverlauf.",
+          "usageDashboardTitle": "Nutzung",
           "usageDescription": "Ihre Credit-Nutzung, nach Thread gruppiert.",
           "usageTitle": "Credit-Nutzung"
         }
@@ -7241,6 +7243,19 @@
       "thread": "Thread",
       "unavailableThread": "Nicht verfügbarer Thread",
       "untitled": "(ohne Titel)"
+    },
+    "subscriptionTokens": {
+      "breakdownShort": "Ein {{input}} · Aus {{output}} · Cache {{cache}}",
+      "emptyBillingPeriod": "Kein aktiver Abrechnungszeitraum für den Abo-Token-Verbrauch.",
+      "emptyRange": "Kein Abo-Token-Verbrauch in diesem Zeitraum.",
+      "granularityDaily": "Täglich",
+      "granularityHourly": "Stündlich",
+      "loadError": "Abo-Token-Verbrauch konnte nicht geladen werden.",
+      "noBucketUsage": "Keine Nutzung in diesem Intervall.",
+      "periodMeta": "{{granularity}} · {{requests}} Anfragen",
+      "title": "Abo-Token-Verbrauch",
+      "tokenCount": "{{value}} Tokens",
+      "tokensUnit": "Tokens"
     },
     "units": {
       "credit_one": "{{value}} Credit",

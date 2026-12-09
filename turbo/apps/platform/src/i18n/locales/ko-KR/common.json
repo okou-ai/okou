@@ -6342,6 +6342,8 @@
         "usage": {
           "balanceDescription": "팀이 사용할 수 있는 잔액입니다.",
           "balanceTitle": "크레딧 잔액",
+          "usageDashboardDescription": "구독 토큰 사용량 및 스레드별 크레딧 내역입니다.",
+          "usageDashboardTitle": "사용량",
           "usageDescription": "스레드별로 그룹화된 크레딧 사용량입니다.",
           "usageTitle": "크레딧 사용량"
         }
@@ -7209,6 +7211,19 @@
       "thread": "스레드",
       "unavailableThread": "사용할 수 없는 스레드",
       "untitled": "(제목 없음)"
+    },
+    "subscriptionTokens": {
+      "breakdownShort": "입력 {{input}} · 출력 {{output}} · 캐시 {{cache}}",
+      "emptyBillingPeriod": "구독 토큰 사용량에 활성화된 결제 주기가 없습니다.",
+      "emptyRange": "이 기간에는 구독 토큰 사용량이 없습니다.",
+      "granularityDaily": "일별",
+      "granularityHourly": "시간별",
+      "loadError": "구독 토큰 사용량을 불러오지 못했습니다.",
+      "noBucketUsage": "이 구간에는 사용량이 없습니다.",
+      "periodMeta": "{{granularity}} · 요청 {{requests}}회",
+      "title": "구독 토큰 사용량",
+      "tokenCount": "{{value}} 토큰",
+      "tokensUnit": "토큰"
     },
     "units": {
       "credit_one": "{{value}} 크레딧",

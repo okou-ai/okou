@@ -2022,6 +2022,11 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
+    module: "usage-subscription-tokens",
+    contracts: ["usageSubscriptionTokensContract"],
+    bindings: [],
+  },
+  {
     module: "user-export",
     contracts: ["userExportContract"],
     bindings: [],

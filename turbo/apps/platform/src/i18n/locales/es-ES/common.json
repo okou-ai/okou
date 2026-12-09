@@ -6446,6 +6446,8 @@
         "usage": {
           "balanceDescription": "Lo que le queda a tu equipo para gastar.",
           "balanceTitle": "Saldo de créditos",
+          "usageDashboardDescription": "Tu consumo de tokens de suscripción y el historial de créditos por hilo.",
+          "usageDashboardTitle": "Uso",
           "usageDescription": "Tu consumo de créditos, agrupado por hilo.",
           "usageTitle": "Consumo de créditos"
         }
@@ -7321,6 +7323,19 @@
       "thread": "Hilo",
       "unavailableThread": "Hilo no disponible",
       "untitled": "(sin título)"
+    },
+    "subscriptionTokens": {
+      "breakdownShort": "Ent. {{input}} · Sal. {{output}} · Caché {{cache}}",
+      "emptyBillingPeriod": "No hay un período de facturación activo para el consumo de tokens de suscripción.",
+      "emptyRange": "No hay consumo de tokens de suscripción en este período.",
+      "granularityDaily": "Diario",
+      "granularityHourly": "Por hora",
+      "loadError": "No se pudo cargar el consumo de tokens de suscripción.",
+      "noBucketUsage": "Sin uso en este intervalo.",
+      "periodMeta": "{{granularity}} · {{requests}} solicitudes",
+      "title": "Consumo de tokens de suscripción",
+      "tokenCount": "{{value}} tokens",
+      "tokensUnit": "tokens"
     },
     "units": {
       "credit_one": "{{value}} crédito",

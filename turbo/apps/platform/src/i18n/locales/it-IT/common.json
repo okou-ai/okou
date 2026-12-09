@@ -6446,6 +6446,8 @@
         "usage": {
           "balanceDescription": "Quanto resta da spendere al tuo team.",
           "balanceTitle": "Saldo del credito",
+          "usageDashboardDescription": "Il tuo consumo di token dell’abbonamento e la cronologia dei crediti per thread.",
+          "usageDashboardTitle": "Utilizzo",
           "usageDescription": "Il tuo utilizzo dei crediti, raggruppato per conversazione.",
           "usageTitle": "Utilizzo del credito"
         }
@@ -7321,6 +7323,19 @@
       "thread": "Conversazione",
       "unavailableThread": "Conversazione non disponibile",
       "untitled": "(senza titolo)"
+    },
+    "subscriptionTokens": {
+      "breakdownShort": "In {{input}} · Out {{output}} · Cache {{cache}}",
+      "emptyBillingPeriod": "Nessun periodo di fatturazione attivo per il consumo di token dell’abbonamento.",
+      "emptyRange": "Nessun consumo di token dell’abbonamento in questo intervallo.",
+      "granularityDaily": "Giornaliero",
+      "granularityHourly": "Orario",
+      "loadError": "Impossibile caricare il consumo di token dell’abbonamento.",
+      "noBucketUsage": "Nessun utilizzo in questo intervallo.",
+      "periodMeta": "{{granularity}} · {{requests}} richieste",
+      "title": "Consumo token abbonamento",
+      "tokenCount": "{{value}} token",
+      "tokensUnit": "token"
     },
     "units": {
       "credit_one": "{{value}} credito",
