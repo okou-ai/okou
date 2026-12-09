@@ -341,7 +341,7 @@ function SuggestionDirection({
       aria-busy={(mine && expanded && !unfolded) || undefined}
       data-open={unfolded}
       className={cn(
-        "group/direction relative grid min-w-0 pt-14 transition-[grid-template-rows,background-color] duration-[420ms] ease-capability motion-reduce:transition-none",
+        "group/direction relative grid min-w-0 pt-14 duration-[420ms] ease-capability motion-safe:transition-[grid-template-rows,background-color]",
         SUGGESTION_ROW_RADIUS,
         unfolded
           ? "grid-rows-[1fr] bg-transparent"
@@ -350,11 +350,11 @@ function SuggestionDirection({
     >
       <div
         inert={!unfolded}
-        className="-mt-14 min-h-0 min-w-0 overflow-clip group-data-[open=true]/direction:group-data-settled/direction:overflow-visible motion-reduce:group-data-[open=true]/direction:overflow-visible"
+        className="-mt-14 min-h-0 min-w-0 group-data-[open=false]/direction:overflow-clip motion-safe:group-not-data-settled/direction:overflow-clip"
       >
         <div
           className={cn(
-            "transition-[opacity,translate] ease-out motion-reduce:transition-none",
+            "ease-out motion-safe:transition-[opacity,translate]",
             unfolded
               ? "translate-y-0 opacity-100 delay-100 duration-300"
               : "-translate-y-1 opacity-0 duration-150",

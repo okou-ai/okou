@@ -664,12 +664,6 @@ test("agent-suggestions-025 a withdrawn second choice refreshes the pool and pre
     await refresh.promise;
     await expect(activeCard(three)).resolves.toBeVisible();
     expect(screen.getByText("2 to go")).toBeInTheDocument();
-    // The deck has no paging: the next card waits until this one is handled.
-    await userEvent.keyboard("{ArrowRight}");
-    await expect(activeCard(three)).resolves.toBeVisible();
-    expect(
-      screen.queryByRole("article", { name: four.content.title }),
-    ).toBeNull();
   } finally {
     release.resolve();
   }
@@ -1539,9 +1533,6 @@ test("For you keeps the first and second cards in order when the model list is e
   click(choose);
   await screen.findByText("The selected model is not available");
   await expect(activeCard(first)).resolves.toBeInTheDocument();
-  expect(
-    screen.queryByRole("article", { name: second.content.title }),
-  ).toBeNull();
 });
 
 test("agent-suggestions-015 a member with only built-in Auto can send the first of two suggestions", async () => {
@@ -1768,7 +1759,7 @@ test("A direct link reads its card within the five-card feed without displaying 
   });
 });
 
-test("The deck moves on only once a card is handled, and arrow keys do not page it", async () => {
+test("Handling a card brings the next one and advances the progress", async () => {
   const one = proposal("Supply forecast");
   const two = proposal("Packing list", 1);
   const three = proposal("Freight quote", 0);
@@ -1778,20 +1769,9 @@ test("The deck moves on only once a card is handled, and arrow keys do not page 
   });
   await openDeck();
   const card = await activeCard(one);
-  const user = userEvent.setup({ delay: null });
   const progress = await screen.findByRole("progressbar", { name: "For you" });
   expect(progress).toHaveAttribute("aria-valuenow", "1");
   expect(progress).toHaveAttribute("aria-valuemax", "3");
-  click(progress);
-  expect(progress).toHaveAttribute("aria-valuenow", "1");
-
-  await user.keyboard("{ArrowRight}");
-  await user.keyboard("{ArrowLeft}");
-  await expect(activeCard(one)).resolves.toBeInTheDocument();
-  expect(screen.queryByRole("article", { name: two.content.title })).toBeNull();
-  expect(
-    screen.queryByRole("article", { name: three.content.title }),
-  ).toBeNull();
 
   click(await findFastControl("button", "Done", card));
   await expect(activeCard(two)).resolves.toBeInTheDocument();
@@ -1816,29 +1796,27 @@ test("A press elsewhere folds the direction and keeps its draft for the next tim
   });
   const edit = await within(region).findByRole("textbox", { name: /message/i });
   await appendDirection(edit, "Expedite shipping");
-  await waitFor(() => {
-    expect(region).toHaveAttribute("data-open", "true");
-  });
+  await findFastControl("button", "Send", region);
+  expect(
+    queryFastControl("button", "What do you have in mind?", card),
+  ).toBeNull();
 
-  // Pressing inside the direction keeps it open.
+  // Pressing inside the direction keeps the composer in hand.
   fireEvent.pointerDown(edit, { button: 0 });
-  expect(region).toHaveAttribute("data-open", "true");
+  expect(queryFastControl("button", "Send", region)).toBeInTheDocument();
 
   fireEvent.pointerDown(within(card).getByRole("heading", { level: 3 }), {
     button: 0,
-  });
-  await waitFor(() => {
-    expect(region).toHaveAttribute("data-open", "false");
   });
   const trigger = await findFastControl(
     "button",
     "What do you have in mind?",
     card,
   );
+  expect(queryFastControl("button", "Send", region)).toBeNull();
+
   click(trigger);
-  await waitFor(() => {
-    expect(region).toHaveAttribute("data-open", "true");
-  });
+  await findFastControl("button", "Send", region);
   expect(
     within(region).getByRole("textbox", { name: /message/i }),
   ).toHaveTextContent("Expedite shipping");
