@@ -1,8 +1,9 @@
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Image } from "lucide-react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@okouai/ui";
+import { TabsContent } from "@okouai/ui";
 import { CapabilityTrayBody } from "./capability-tray-body.tsx";
+import { TemplateCategoryTabs } from "./template-category-tabs.tsx";
 import type { BuiltinDocumentTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
 import type { UserTemplateCatalogEntry } from "@okouai/api-contracts/contracts/user-templates";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -244,10 +245,14 @@ interface DocumentTemplateRailProps {
 function ComposerDocumentTemplateRail({
   signals,
   category = "all",
+  itemWidth = 200,
   templates,
   items,
   isLoading = false,
-}: DocumentTemplateRailProps & { readonly category?: DocumentCategory }) {
+}: DocumentTemplateRailProps & {
+  readonly category?: DocumentCategory;
+  readonly itemWidth?: number;
+}) {
   const setMode = useSet(signals.create.setMode$);
   const selectTemplate = useSet(signals.taskChips.selectTemplate$);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
@@ -256,7 +261,7 @@ function ComposerDocumentTemplateRail({
   return (
     <ComposerRail
       rail={`templates:document:${category}`}
-      itemWidth={200}
+      itemWidth={itemWidth}
       items={[
         ...(category === "all"
           ? [
@@ -421,45 +426,37 @@ function DocumentTemplateTabs({
       return $.templates.custom;
     }),
   };
+  // Beside the category column the covers take 176px frames, so four still
+  // share a row in the widest tray.
   return (
-    <Tabs
+    <TemplateCategoryTabs
       defaultValue="all"
-      className="@container -mt-1 flex h-61 min-w-0 flex-col gap-2"
+      label={t(($) => {
+        return $.ideation.categoryFilter;
+      })}
+      categories={panels.map(({ category }) => {
+        return { value: category, label: categoryLabels[category] };
+      })}
+      className="@container -mt-1 h-61"
     >
-      <TabsList
-        variant="plain"
-        activateOnFocus
-        aria-label={t(($) => {
-          return $.ideation.categoryFilter;
-        })}
-        className="flex h-7 w-full shrink-0 justify-start overflow-x-auto [scrollbar-width:none]"
-      >
-        {panels.map(({ category }) => {
-          return (
-            <TabsTrigger
-              key={category}
-              value={category}
-              className="relative px-2 text-xs data-active:bg-transparent data-active:after:absolute data-active:after:inset-x-2 data-active:after:bottom-0 data-active:after:h-0.5 data-active:after:rounded-full data-active:after:bg-foreground focus-visible:ring-inset"
-            >
-              {categoryLabels[category]}
-            </TabsTrigger>
-          );
-        })}
-      </TabsList>
       {panels.map((panel) => {
         return (
           <TabsContent
             key={panel.category}
             value={panel.category}
-            className="min-h-0 flex-1 @max-sm:[&_[data-rail-track]]:grid-cols-2"
+            className="min-h-0 min-w-0 flex-1 @max-sm:[&_[data-rail-track]]:grid-cols-2"
           >
             <CapabilityTrayBody className="mt-0 h-full">
-              <ComposerDocumentTemplateRail signals={signals} {...panel} />
+              <ComposerDocumentTemplateRail
+                signals={signals}
+                itemWidth={176}
+                {...panel}
+              />
             </CapabilityTrayBody>
           </TabsContent>
         );
       })}
-    </Tabs>
+    </TemplateCategoryTabs>
   );
 }
 
