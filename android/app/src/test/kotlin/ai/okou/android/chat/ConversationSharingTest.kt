@@ -52,6 +52,39 @@ class ConversationSharingTest {
     }
 
     @Test
+    fun unavailableSingleReplyShareDisablesAudienceSelectionAndKeepsItsProblem() = runTest {
+        val question = message(1, HistoryRole.User)
+        val answer = message(2, HistoryRole.Assistant)
+        var history = transcript(question, answer)
+        val service = ShareService()
+        val visit =
+            ConversationShareVisit(
+                "chat",
+                service,
+                this,
+                { history },
+                { true },
+                {},
+                {},
+                replyId = answer.id,
+            )
+        visit.prepare()
+        assertTrue(visit.settled().canSelectAudience)
+
+        history = transcript(question)
+        visit.create()
+        val unavailable = visit.settled()
+        assertEquals(ConversationSharePanel.Review, unavailable.panel)
+        assertEquals(ConversationShareProblem.ChangedSelection, unavailable.problem)
+        assertFalse(unavailable.canCreate)
+        assertFalse(unavailable.canSelectAudience)
+
+        visit.selectAudience(ConversationShareVisibilityAudience.PUBLIC)
+        assertEquals(ConversationShareVisibilityAudience.PRIVATE, visit.state.value.audience)
+        assertEquals(ConversationShareProblem.ChangedSelection, visit.state.value.problem)
+    }
+
+    @Test
     fun onlyVisibleSettledEventsEnterTheSelectionAndNewRowsDoNotJoinIt() = runTest {
         val question = message(1, HistoryRole.User)
         val work = message(2, HistoryRole.Assistant)

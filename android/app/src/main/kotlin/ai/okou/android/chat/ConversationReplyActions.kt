@@ -64,6 +64,21 @@ private enum class ReplyPanel {
     Usage,
 }
 
+internal fun HistoryMessage.hasCopyableReplyText(): Boolean = blocks.any { block ->
+    block.kind == HistoryBlockKind.Text && block.text.isNotBlank()
+}
+
+internal fun hasVisibleReplyActions(
+    reply: HistoryMessage?,
+    canShare: Boolean,
+    usageHint: String?,
+    usageResult: RunUsageResult?,
+): Boolean {
+    val credits = usageResult?.usage?.totalCredits
+    val waiting = usageHint != null && usageHint != usageResult?.hint && credits == null
+    return reply?.hasCopyableReplyText() == true || canShare || credits != null || waiting
+}
+
 @Composable
 internal fun ConversationReplyActions(
     reply: HistoryMessage?,
@@ -76,9 +91,7 @@ internal fun ConversationReplyActions(
     onUsage: () -> Unit,
     usageOpened: Boolean,
 ) {
-    val copy = reply?.takeIf {
-        it.blocks.any { block -> block.kind == HistoryBlockKind.Text && block.text.isNotBlank() }
-    }
+    val copy = reply?.takeIf { it.hasCopyableReplyText() }
     val credits = usageResult?.usage?.totalCredits
     val waiting = usageHint != null && usageHint != usageResult?.hint && credits == null
     if (copy == null && onShare == null && credits == null && !waiting) return

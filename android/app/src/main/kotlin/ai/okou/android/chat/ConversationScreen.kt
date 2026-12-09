@@ -463,22 +463,6 @@ internal fun ConversationRoute(
                 (currentFeedback?.visuals as? ControlFailureSnackbar)?.kind == RunControlKind.Revoke
         }
         val paneFeedbackVisible = currentFeedback != null && queueFeedback == null
-        val tail = timeline.firstOrNull()
-        // Reserve end space in the stable item so the reverse list's origin stays fixed.
-        val endSpacerHeight =
-            when {
-                tail is ConversationCompletion ->
-                    ConversationTaskEndSpace - ConversationCompletionEndInset
-                // Read confirmation requires the end item to be visible at the viewport edge.
-                tail is ConversationActivityRow && tail.modelNotice != null ->
-                    ConversationTaskEndSpace
-                tail is ConversationActivityRow ||
-                    tail is ConversationMessage && tail.message.status == "run.cancelled" ->
-                    ConversationActivityEndInset
-                tail is ConversationMessage && tail.message.isTurnFeedback() ->
-                    ConversationTaskEndSpace
-                else -> DefaultTimelineEndClearance
-            }
         val jumpDistance = with(density) { 80.dp.roundToPx() }
         // Measure the tail and the nearest four rows, including their message spacing.
         val recentKeys =
@@ -588,6 +572,47 @@ internal fun ConversationRoute(
         LaunchedEffect(usageSelection, selectedUsage) {
             if (selectedUsage == null) usageSelection = null
         }
+        fun shareReplyAction(entry: ConversationMessage): (() -> Boolean)? {
+            if (shareVisit != null) return null
+            val reply = entry.replyTarget ?: return null
+            val open = onShareReply ?: return null
+            if (
+                reply.phase == ReplyPhase.Replying ||
+                    transcript == null ||
+                    !reply.message.eligibleForConversationShare(transcript)
+            )
+                return null
+            return { open(reply.message.id) }
+        }
+        fun entryHasReplyActions(entry: ConversationMessage): Boolean {
+            if (shareVisit != null) return false
+            val usageRun = usageAnchors[entry.key]
+            return hasVisibleReplyActions(
+                reply = entry.replyTarget?.message,
+                canShare = shareReplyAction(entry) != null,
+                usageHint = usageHints[usageRun],
+                usageResult = usageResults[usageRun],
+            )
+        }
+        val tail = timeline.firstOrNull()
+        val tailHasReplyActions = tail is ConversationMessage && entryHasReplyActions(tail)
+        // Reserve end space in the stable item so the reverse list's origin stays fixed.
+        val endSpacerHeight =
+            when {
+                tail is ConversationCompletion ->
+                    ConversationTaskEndSpace - ConversationCompletionEndInset
+                // Read confirmation requires the end item to be visible at the viewport edge.
+                tail is ConversationActivityRow && tail.modelNotice != null ->
+                    ConversationTaskEndSpace
+                tail is ConversationActivityRow ||
+                    tail is ConversationMessage &&
+                        tail.message.status == "run.cancelled" &&
+                        !tailHasReplyActions -> ConversationActivityEndInset
+                tail is ConversationMessage &&
+                    tail.message.isTurnFeedback() &&
+                    !tailHasReplyActions -> ConversationTaskEndSpace
+                else -> DefaultTimelineEndClearance
+            }
         val waitingForTimeline = waitingForHistory || !showTimeline
         val showSkeleton =
             waitingForTimeline &&
@@ -1102,6 +1127,16 @@ internal fun ConversationRoute(
                                         LocalConversationBrowserUnavailable provides
                                             browserUnavailable,
                                     ) {
+                                        val shareAction = shareReplyAction(entry)
+                                        val usageRun = usageAnchors[entry.key]
+                                        val hasReplyActions =
+                                            shareVisit == null &&
+                                                hasVisibleReplyActions(
+                                                    reply = entry.replyTarget?.message,
+                                                    canShare = shareAction != null,
+                                                    usageHint = usageHints[usageRun],
+                                                    usageResult = usageResults[usageRun],
+                                                )
                                         ConversationMessageRow(
                                             entry,
                                             artifactActions = visibleArtifacts,
@@ -1139,30 +1174,18 @@ internal fun ConversationRoute(
                                                 )
                                                     position.keepReplyTop(entry.key)
                                             },
-                                            alignStoppedTail = index == 0,
+                                            alignStoppedTail = index == 0 && !hasReplyActions,
                                             failureContent = recovery,
                                             motion = motion,
                                         )
                                         if (shareVisit == null) {
                                             val reply = entry.replyTarget
-                                            val share = onShareReply?.takeIf {
-                                                reply != null &&
-                                                    reply.phase != ReplyPhase.Replying &&
-                                                    transcript != null &&
-                                                    reply.message.eligibleForConversationShare(
-                                                        transcript,
-                                                    )
-                                            }
-                                            val usageRun = usageAnchors[entry.key]
                                             if (reply != null || usageRun != null) {
                                                 ConversationReplyActions(
                                                     reply?.message,
                                                     visibleArtifacts,
                                                     onCopyFeedback = { code?.feedback?.invoke(it) },
-                                                    onShare =
-                                                        share?.let { open ->
-                                                            { open(checkNotNull(reply).message.id) }
-                                                        },
+                                                    onShare = shareAction,
                                                     shareOpened =
                                                         shareReplyId != null &&
                                                             shareReplyId == reply?.message?.id,

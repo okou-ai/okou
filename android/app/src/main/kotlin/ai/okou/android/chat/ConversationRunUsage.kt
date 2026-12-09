@@ -54,7 +54,7 @@ internal class ConversationRunUsageStore(
         this.hints = hints
         if (hints != null) {
             cache.keys.removeAll { it.threadId == threadId && it.runId !in hints }
-            failures.keys.retainAll(hints.keys)
+            failures.entries.retainAll { (run, hint) -> hints[run] == hint }
         }
         publish()
         readNext()

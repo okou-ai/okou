@@ -122,6 +122,36 @@ class ConversationRunUsageTest {
     }
 
     @Test
+    fun revokingAFailedHintRestoresThePreviouslyCachedHintWithoutStaleFailureState() = runTest {
+        var calls = 0
+        val store =
+            ConversationRunUsageStore(
+                service = { _, _ ->
+                    if (++calls == 1) mapOf("run" to usage(12)) else throw http(503)
+                },
+                scope = this,
+                authorized = { true },
+                onFailure = {},
+                onDenied = { _, error -> throw error },
+            )
+        store.historyChanged("thread", mapOf("run" to "first"))
+        store.show("thread", Any(), listOf("run"))
+        advanceUntilIdle()
+        assertEquals(RunUsageResult("first", usage(12)), store.state.value.results["run"])
+
+        store.historyChanged("thread", mapOf("run" to "second"))
+        advanceUntilIdle()
+        assertEquals(4, calls)
+        assertEquals(RunUsageResult("second", usage(12)), store.state.value.results["run"])
+
+        store.historyChanged("thread", mapOf("run" to "first"))
+        advanceUntilIdle()
+        assertEquals(4, calls)
+        assertEquals(RunUsageResult("first", usage(12)), store.state.value.results["run"])
+        store.close()
+    }
+
+    @Test
     fun aDeniedReadClearsItsThreadAndARetiredOwnerCannotPublishLateAmounts() = runTest {
         val release = CompletableDeferred<Unit>()
         val denied = mutableListOf<String>()

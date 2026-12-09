@@ -86,7 +86,8 @@ internal data class ConversationShareState(
 
     val canSelectAudience: Boolean
         get() =
-            (panel == ConversationSharePanel.Review || panel == ConversationSharePanel.Access) &&
+            (panel == ConversationSharePanel.Review && selected.isNotEmpty() ||
+                panel == ConversationSharePanel.Access && link != null) &&
                 progress == null &&
                 !outcomeUnconfirmed
 

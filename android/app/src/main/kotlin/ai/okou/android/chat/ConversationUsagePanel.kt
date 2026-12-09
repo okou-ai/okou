@@ -84,9 +84,9 @@ internal fun creditUsageRows(usage: SettledRunUsage): List<CreditUsageRow> {
             val provider = recordedProvider.trim()
             val base = displayKind.substringBefore('/')
             val managed = managedUsageLabel(base)
-            val auto = displayKind == "model" && provider.isAutoUsageModel()
+            val auto = base == "model" && provider.isAutoUsageModel()
             val identity =
-                if (displayKind == "model") {
+                if (base == "model") {
                     if (auto) "auto" else entry.displayName ?: provider
                 } else recordedProvider
             val key = if (managed != null) "kind:$managed" else "$displayKind:$identity"

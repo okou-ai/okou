@@ -258,11 +258,15 @@ internal fun ConversationShareSheet(
     val statusLabels =
         when (panel) {
             ConversationSharePanel.Review ->
-                listOf(
-                    R.string.conversation_share_too_large,
-                    R.string.conversation_share_failed,
-                    R.string.conversation_share_unconfirmed,
-                )
+                buildList {
+                    add(R.string.conversation_share_too_large)
+                    add(R.string.conversation_share_failed)
+                    add(R.string.conversation_share_unconfirmed)
+                    if (visit.replyId != null) {
+                        add(R.string.conversation_share_selection_changed)
+                        add(R.string.artifact_link_unavailable)
+                    }
+                }
             ConversationSharePanel.Link ->
                 listOf(
                     R.string.artifact_link_copied,
