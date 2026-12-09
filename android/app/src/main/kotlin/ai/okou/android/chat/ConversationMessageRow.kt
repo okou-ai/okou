@@ -16,6 +16,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -1202,15 +1206,29 @@ private fun DeliveryIndicator(rejected: Boolean, modifier: Modifier, retry: (() 
     ) {
         if (retry != null) {
             val label = stringResource(R.string.composer_retry)
+            val interactions = remember { MutableInteractionSource() }
             // Shift the hit area away from the bubble while leaving the glyph in its 16dp slot.
             Box(
                 Modifier.offset(x = (-8).dp)
                     .requiredSize(48.dp)
-                    .clickable(role = Role.Button, onClick = retry)
+                    .clickable(
+                        interactionSource = interactions,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = retry,
+                    )
                     .semantics { contentDescription = label },
                 contentAlignment = Alignment.Center,
             ) {
-                RejectedDeliveryIcon(Modifier.offset(x = 8.dp))
+                Box(
+                    Modifier.offset(x = 8.dp)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .indication(interactions, ripple(bounded = false)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    RejectedDeliveryIcon()
+                }
             }
         } else {
             Box(Modifier.clearAndSetSemantics {}) {
@@ -1222,11 +1240,11 @@ private fun DeliveryIndicator(rejected: Boolean, modifier: Modifier, retry: (() 
 }
 
 @Composable
-private fun RejectedDeliveryIcon(modifier: Modifier = Modifier) {
+private fun RejectedDeliveryIcon() {
     Icon(
         painterResource(R.drawable.ic_error),
         contentDescription = null,
-        modifier = modifier.size(14.dp),
+        modifier = Modifier.size(14.dp),
         tint = MaterialTheme.colorScheme.error,
     )
 }
