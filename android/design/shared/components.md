@@ -132,9 +132,10 @@ scopes, borders, and backgrounds when changing these surfaces.
 | [Blank workspace search directory cards](#workspace-search-directory-entries)                                 | `SurfaceContainerLow` card with `SecondaryContainer` and `OnSecondaryContainer` for the leading icon tile.                                                                                                                                                        |
 | [Settings group](../features/settings.md#settings-layout)                                                     | `SurfaceContainerLow` and `OutlineVariant` express grouping                                                                                                                                                                                                       |
 | Segmented search, directory, and resource rows                                                                | Resting and disabled `SegmentedListItem` rows and loading skeletons use `SurfaceContainerLow` on `Background` to express group boundaries; selected rows use native `SecondaryContainer` and `OnSecondaryContainer`.                                              |
-| Selected and current rows                                                                                     | Settings, workspaces, models, current two-pane row, and workflow candidates use `SecondaryContainer` with `OnSecondaryContainer` across the row. Hover on a selected row adds 8% `OnSecondaryContainer`. Preserve selection marker and default control semantics. |
+| [Selected single-choice rows in adaptive panels](#switches-and-single-choices)                                 | Full-row `SecondaryContainer` and enabled `OnSecondaryContainer` content for check and radio rows in Settings options, Workspaces, Models, [Artifact access](../features/artifacts-and-sharing.md#sharing-and-access), [Conversation share visibility](../features/conversation.md#share-conversation), and [Connector authorization](../features/connectors.md#authorization). Disabled selected rows keep the container and use 38% `OnSurface` for content and marks. |
+| Other selected and current rows                                                                               | The current two-pane row and selected workflow candidates use `SecondaryContainer` with `OnSecondaryContainer` across the row. Hover on an enabled selected row adds 8% `OnSecondaryContainer`. Preserve selection markers and default control semantics. |
 | [Selected conversation share messages](../features/conversation.md#share-conversation)                        | The selected message row uses `SecondaryContainer` and `OnSecondaryContainer`.                                                                                                                                                                                    |
-| [Model account headers](../features/settings.md#model-accounts-and-quota)                                     | Active and standby headers share the provider card's `SurfaceContainerLow` with their details. Use a default trailing Material 3 radio and the localized status to show selection.                                                                                |
+| [Model account headers](../features/settings.md#model-accounts-and-quota)                                     | In a provider card group, active and standby headers share `SurfaceContainerLow` with their details. A native trailing Material 3 radio and semibold current status identify selection. |
 | [For You read-only Send to](../features/for-you.md#directions-and-send-outcomes)                              | The read-only `InputChip` retains the enabled selected colors, including its `SecondaryContainer` background, throughout editing and submission.                                                                                                                  |
 | [App update preparing and downloading action](../features/app-updates.md#action-and-progress-appearance)      | Keep the primary button frame with a `SurfaceContainerHigh` container and `OnSurface` label. Once byte progress is known, show a 2dp line along the bottom with `Primary` fill on a `SecondaryContainer` track.                                                   |
 | [Workflow command label](../features/workflows.md#catalog-and-detail)                                         | Detail command badge uses `TertiaryContainer` container and `OnTertiaryContainer` text.                                                                                                                                                                           |
@@ -148,8 +149,11 @@ Use the native Material 3 indication on buttons, rows, menu items, tabs, cards,
 standalone image links, and selection controls. Clip press and hover to the
 visible shape. The touch target can extend beyond this shape. Use one ripple
 for a row-owned choice. Disabled controls use their ordinary disabled surface
-and semantics. Disabled Settings row titles, supporting copy, values and
-icons use 38% `OnSurface`. Read-only information retains its normal content
+and semantics. In shared settings rows, switch rows and adaptive single-choice
+rows, disabled titles, supporting copy, values, icons, and selection marks
+use 38% `OnSurface`. Apply the opacity to each content color while preserving
+the row surface and any decorative placeholder. The switch itself uses the
+native disabled colors. Read-only information retains its normal content
 colors. Inline text links use the native text link interaction.
 
 Use the component's ripple timing, radius, and theme color. The audited state
@@ -331,16 +335,27 @@ composited on `Surface`, on track uses 12% `OnSurface` and its thumb
 uses `Surface`. Off track uses 12% of its track color, outline 12%
 `OnSurface`, and thumb 38% `OnSurface`.
 
-Text-only single-choice settings use the shared adaptive panel with its
-16dp side padding and 28dp grouped shape. Use `titleLarge` and leave
+A selected row in an adaptive modal single-choice list uses full-row
+`SecondaryContainer` with `OnSecondaryContainer` for enabled row content.
+Apply this treatment to both check and radio rows. Keep the default enabled
+radio mark colors. A disabled selected row retains its container and
+selection with 38% `OnSurface` for content and the selection mark. Hover on
+an enabled selected row uses the 8% `OnSecondaryContainer` layer. An in-flight
+operation in the indicator slot uses `Primary` for its active progress.
+The [Model accounts card header](../features/settings.md#model-accounts-and-quota)
+is the registered exception for a row that shares one `SurfaceContainerLow`
+with its details.
+
+Text-only single-choice settings use the shared adaptive panel with its 16dp
+side padding and 28dp grouped shape. Use `titleLarge` and leave
 8dp below the header. At least 56dp row height (72dp with supporting text),
 12dp corner radius, shared [ListItem padding](#list-rows), and 12dp element
 spacing, with `bodyLarge` (16/24sp) wrapping label and `bodyMedium` (14/20sp)
 supporting text. Reserve a 24dp trailing selection mark slot (or centered
-20dp progress indicator while switching). Use the shared
-selected-row and 2dp focus treatment. Where specified, use a default
-Material 3 `RadioButton` in this trailing slot. The entire row is one
-selectable target and announces its complete label and selection.
+20dp progress indicator while switching). Use the shared 2dp focus treatment.
+Where specified, use a default Material 3 `RadioButton` in this trailing
+slot. The entire row is one selectable target and announces its complete
+label and selection.
 
 Open with the current choice in the independent scrolling region,
 or first eligible choice if unresolved. Keep the title fixed. Move
