@@ -366,8 +366,14 @@ export const navigateThreadMail$ = command(
       set(navigatePreparedThreadMail$, thread, destination, signal);
       return;
     }
-    const signals = set(thread.mailDraftBatch.register$, destination.batch);
-    set(thread.mailDraftBatch.subscribe$, signal);
+    const signals = await set(
+      thread.mailDraftBatch.resolve$,
+      destination.batch.batchId,
+      signal,
+    );
+    if (!signals) {
+      return;
+    }
     set(signals.refresh$);
     set(navigatePreparedThreadMail$, thread, destination, signal);
     await set(signals.initializeSelection$, signal);

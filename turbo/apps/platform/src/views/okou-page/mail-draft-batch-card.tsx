@@ -4,8 +4,12 @@ import { cn } from "@okouai/ui";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { ChevronRight, Mail } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import type { ReactNode } from "react";
 
-import type { MailDraftBatchSignals } from "../../signals/chat-page/mail-draft-batch.ts";
+import type {
+  MailDraftBatchLinkSignals,
+  MailDraftBatchSignals,
+} from "../../signals/chat-page/mail-draft-batch.ts";
 import {
   activeSidebarMailDraftBatch$,
   openThreadMailBatch$,
@@ -27,21 +31,25 @@ interface BatchProps {
   readonly signals: MailDraftBatchSignals;
 }
 
-export function MailDraftBatchCard({ signals }: BatchProps) {
+export function MailDraftBatchCard({
+  signals,
+  children,
+}: {
+  readonly signals: MailDraftBatchLinkSignals;
+  readonly children: ReactNode;
+}) {
   const switches = useLoadable(featureSwitches$);
+  const batch = useLoadable(signals.batch$);
   const enabled =
     switches.state === "hasData" &&
     switches.data[FeatureSwitchKey.MailBatchSend];
+  const resolved = enabled && batch.state === "hasData" ? batch.data : null;
   return (
     <div
-      data-testid="mail-draft-batch-card-shell"
+      data-testid={resolved ? "mail-draft-batch-card-shell" : undefined}
       className="h-[76px] w-full max-w-xl"
     >
-      {enabled ? (
-        <MailDraftBatchCardContent signals={signals} />
-      ) : (
-        <a href={signals.originalUrl}>{signals.originalUrl}</a>
-      )}
+      {resolved ? <MailDraftBatchCardContent signals={resolved} /> : children}
     </div>
   );
 }

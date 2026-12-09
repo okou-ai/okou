@@ -50,7 +50,6 @@ import type {
   MailDraftBatchCardSignalsRegistry,
   MailDraftBatchSignals,
 } from "./mail-draft-batch.ts";
-import { readMailDraftBatch$ } from "./mail-draft-batch-ref.ts";
 import type { MailDraftBatchDescriptor } from "./mail-draft-batch-url.ts";
 import {
   closeThreadMailLocation$,
@@ -516,16 +515,8 @@ function createThreadSidebarTargetSignals(
         if (!features[FeatureSwitchKey.MailBatchSend]) {
           return;
         }
-        // A card in the transcript may already have read this batch.
-        const batch =
-          registeredBatch(get(batches$), batchId) ??
-          (await set(readMailDraftBatch$, batchId, signal));
-        if (!batch) {
-          return;
-        }
-        const signals = set(mailBatchRegistry.register$, batch);
-        set(mailBatchRegistry.subscribe$, signal);
-        if (location.view === "batch") {
+        const signals = await set(mailBatchRegistry.resolve$, batchId, signal);
+        if (signals && location.view === "batch") {
           await set(signals.initializeSelection$, signal);
           signal.throwIfAborted();
         }

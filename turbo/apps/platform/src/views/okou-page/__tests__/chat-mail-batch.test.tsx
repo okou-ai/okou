@@ -239,12 +239,12 @@ test("A batch card counts sent and unsent members from the batch read before any
   expect(mailbox.sends).toStrictEqual([]);
 });
 
-test("A batch card summarizes its members from one batch read and stays reviewable while a member draft is still loading", async () => {
+test("A batch card renders before member reads and reflects a status discovered when opening the review", async () => {
   const first = batchMailId(1);
   const second = batchMailId(2);
   const mailbox = installBatchMailApi(context, [
     [first, batchGmailDraft(1)],
-    [second, batchGmailDraft(2)],
+    [second, batchOutlookDraft(2)],
   ]);
   const reads: string[] = [];
   const release = context.mocks.deferred<void>();
@@ -253,6 +253,10 @@ test("A batch card summarizes its members from one batch read and stays reviewab
     reads.push(id);
     if (id === second) {
       await release.promise;
+      mailbox.drafts.set(
+        second,
+        batchOutlookDraft(2, { status: "sent", sentAt: MAIL_BATCH_TIMESTAMP }),
+      );
     }
     return respond(200, mailResponse(id, mailbox.drafts.get(id)!));
   });
@@ -289,8 +293,9 @@ test("A batch card summarizes its members from one batch read and stays reviewab
     release.resolve();
   }
   const panel = screen.getByTestId("mail-draft-batch-panel");
-  await within(panel).findByRole("checkbox", { name: "Select Proposal 2" });
-  await within(card).findByText("Draft");
+  await findBatchStatus(panel, second, "Sent");
+  await within(card).findByText("2 emails · 1 sent");
+  expect(mailbox.batchReads).toHaveLength(2);
   expect(mailbox.sends).toStrictEqual([]);
 });
 
@@ -1046,6 +1051,70 @@ test("A 90-draft chat batch appends rows on scroll and counts selections across 
   expect(mailbox.sends).toStrictEqual([]);
 });
 
+test.each([
+  { status: 200, restorePanel: false, result: "Slow review" },
+  { status: 503, restorePanel: false, result: "Batch unavailable" },
+  { status: 503, restorePanel: true, result: "Batch unavailable" },
+] as const)(
+  "The transcript stays readable during a batch read ($status, restore panel $restorePanel)",
+  async ({ status, restorePanel, result }) => {
+    const id = batchMailId(1);
+    const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
+    const batchId = "b0000000-0000-4000-a000-000000000001";
+    const url = batchMailRefUrl(batchId);
+    const requested = context.mocks.deferred<void>();
+    const release = context.mocks.deferred<void>();
+    context.mocks.api(mailContract.getBatch, async ({ respond }) => {
+      requested.resolve();
+      await release.promise;
+      return status === 200
+        ? respond(200, {
+            title: "Slow review",
+            drafts: [{ mailDraftId: id, provider: "gmail", status: "draft" }],
+          })
+        : respond(503, {
+            error: {
+              code: "INTERNAL_SERVER_ERROR",
+              message: "Batch unavailable",
+            },
+          });
+    });
+    installCapabilityChat({
+      events: completedConversation(
+        `[Review outgoing emails](${url})\n\nRead this while the batch loads.`,
+      ),
+    });
+    const params = new URLSearchParams({
+      mailThread: RUN_THREAD_ID,
+      mailView: "batch",
+      mailBatch: batchId,
+    });
+    const path = restorePanel ? `${RUN_PATH}?${params.toString()}` : RUN_PATH;
+    try {
+      await setupPage({
+        context,
+        path,
+        host: "app.okou.ai",
+        ...batchMailPageFixture(),
+      });
+      await requested.promise;
+      await screen.findByText("Read this while the batch loads.");
+      expect(screen.getByText("Review outgoing emails")).toHaveAttribute(
+        "href",
+        url,
+      );
+    } finally {
+      release.resolve();
+    }
+
+    await expect(screen.findByText(result)).resolves.toBeInTheDocument();
+    expect(
+      screen.queryByText("Review outgoing emails")?.getAttribute("href"),
+    ).toBe(status === 200 ? undefined : url);
+    expect(mailbox.reads).toStrictEqual([]);
+  },
+);
+
 test("A short batch link reads its stored batch once and becomes the same review card while an unavailable one stays a link", async () => {
   const first = batchMailId(1);
   const second = batchMailId(2);
@@ -1152,6 +1221,7 @@ test("Untrusted or malformed batch links remain ordinary links without partially
     expect(link).toHaveAttribute("href", href);
   }
   expect(mailbox.reads).toStrictEqual([]);
+  expect(mailbox.batchReads).toStrictEqual([]);
 });
 
 test("With MailBatchSend off the batch stays a portable plain link and legacy single email cards still work", async () => {

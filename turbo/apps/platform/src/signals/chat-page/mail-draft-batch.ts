@@ -10,23 +10,25 @@ import { mailContract } from "@okouai/api-contracts/client/mail";
 import type {
   MailDraft,
   MailDraftBatchMember,
+  StoredMailDraftBatch,
 } from "@okouai/api-contracts/contracts/mail";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { mailDraftBatchRefUrl } from "@okouai/core/mail-draft-batch";
 
 import { accept } from "../../lib/accept.ts";
-import { apiClient$ } from "../api-client.ts";
-import { onRef } from "../utils.ts";
+import { apiClient$, type ApiClientFactory } from "../api-client.ts";
+import { detach, onRef, Reason } from "../utils.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 
-import {
-  createCardSignalsRegistry,
-  type CardSignalsRegistry,
-} from "./card-signal-map.ts";
+import { createCardSignalsRegistry } from "./card-signal-map.ts";
 import type {
   MailDraftCardSignalsRegistry,
   MailDraftSignals,
 } from "./mail-draft.ts";
-import type { MailDraftBatchDescriptor } from "./mail-draft-batch-url.ts";
+import {
+  mailDraftBatchDescriptor,
+  type MailDraftBatchDescriptor,
+} from "./mail-draft-batch-url.ts";
 
 import {
   createMailBulkSignals,
@@ -102,13 +104,27 @@ export interface MailDraftBatchSignals
   readonly initializeSelection$: Command<Promise<void>, [AbortSignal]>;
 }
 
-export type MailDraftBatchCardSignalsRegistry = CardSignalsRegistry<
-  MailDraftBatchDescriptor,
-  MailDraftBatchSignals
->;
+export interface MailDraftBatchLinkSignals {
+  readonly batch$: Computed<Promise<MailDraftBatchSignals | null> | null>;
+}
+
+export interface MailDraftBatchCardSignalsRegistry {
+  readonly values$: Computed<readonly MailDraftBatchSignals[]>;
+  readonly registerLink$: Command<MailDraftBatchLinkSignals, [string]>;
+  readonly resolve$: Command<
+    Promise<MailDraftBatchSignals | null>,
+    [string, AbortSignal]
+  >;
+  readonly subscribe$: Command<void, [AbortSignal]>;
+}
+
+type ReadStoredBatch = (
+  client: ApiClientFactory,
+) => Promise<StoredMailDraftBatch | null>;
 
 interface BatchRegistration extends MailDraftBatchDescriptor {
   readonly drafts: readonly MailDraftSignals[];
+  readonly readRemote$: State<ReadStoredBatch | null>;
 }
 
 function createMailDraftBatchRows(drafts: readonly MailDraftSignals[]) {
@@ -166,7 +182,10 @@ function createMailDraftBatchRows(drafts: readonly MailDraftSignals[]) {
  * shows at once; any reload of a member (realtime change, connector change or
  * opening the review) re-reads the batch in one request.
  */
-function createMailDraftBatchCardSummary(descriptor: BatchRegistration) {
+function createMailDraftBatchCardSummary(
+  descriptor: BatchRegistration,
+  refreshedRows$: State<Promise<readonly MailDraftBatchRow[]> | null>,
+) {
   const reloads$ = computed((get) => {
     return descriptor.drafts.reduce((total, signals) => {
       return total + get(signals.reloadVersion$);
@@ -177,17 +196,24 @@ function createMailDraftBatchCardSummary(descriptor: BatchRegistration) {
       if (get(reloads$) === 0) {
         return descriptor.members;
       }
-      const response = await accept(
-        get(apiClient$)(mailContract).getBatch({
-          params: { batchId: descriptor.batchId },
-        }),
-        [200, 404],
+      const read = get(descriptor.readRemote$);
+      const refreshedRows = get(refreshedRows$);
+      if (!read) {
+        throw new Error("Mail batch read owner is not initialized");
+      }
+      const client = get(apiClient$);
+      // A review's provider reads can change the stored status. Wait for
+      // those already-started reads before taking the new card snapshot.
+      if (refreshedRows) {
+        await refreshedRows;
+      }
+      const batch = await read(client);
+      return (
+        batch?.drafts ??
+        descriptor.members.map((member) => {
+          return { ...member, provider: null, status: null };
+        })
       );
-      return response.status === 200
-        ? response.body.drafts
-        : descriptor.members.map((member) => {
-            return { ...member, provider: null, status: null };
-          });
     },
   );
   return computed(async (get) => {
@@ -390,10 +416,14 @@ function createMailDraftBatchSignals(
   const initialSelection = new Set<string>();
   const pending$ = state<MailConfirmation<MailDraftBatchRow> | null>(null);
   const result$ = state<MailResult | null>(null);
-  const refresh$ = command(({ set }) => {
+  const refreshedRows$ = state<Promise<readonly MailDraftBatchRow[]> | null>(
+    null,
+  );
+  const refresh$ = command(({ get, set }) => {
     for (const signals of drafts) {
       set(signals.reloadDraft$);
     }
+    set(refreshedRows$, get(list.rows$));
   });
   const selection = createMailSelectionSignals(
     list.rows$,
@@ -457,7 +487,7 @@ function createMailDraftBatchSignals(
     href: descriptor.href,
     threadId,
     drafts,
-    cardSummary$: createMailDraftBatchCardSummary(descriptor),
+    cardSummary$: createMailDraftBatchCardSummary(descriptor, refreshedRows$),
     ...list,
     ...selection,
     selected$: computed((get) => {
@@ -495,19 +525,99 @@ export function createMailDraftBatchCardSignalsRegistry(
       return createMailDraftBatchSignals(descriptor, threadId, registry);
     },
   );
+  const links = createCardSignalsRegistry(
+    (batchId: string) => {
+      return batchId;
+    },
+    (batchId) => {
+      const readRemote$ = state<ReadStoredBatch | null>(null);
+      const pending$ = state<Promise<MailDraftBatchSignals | null> | null>(
+        null,
+      );
+      const load$ = command(
+        async ({ get, set }, read: ReadStoredBatch, signal: AbortSignal) => {
+          const existing = get(batches.values$).find((batch) => {
+            return batch.batchId === batchId;
+          });
+          if (existing) {
+            return existing;
+          }
+          const batch = await read(get(apiClient$));
+          signal.throwIfAborted();
+          if (!batch) {
+            return null;
+          }
+          const url = mailDraftBatchRefUrl(window.location.origin, batchId);
+          const descriptor = mailDraftBatchDescriptor(
+            batchId,
+            batch,
+            url.href,
+            `${url.pathname}${url.search}`,
+          );
+          const drafts = descriptor.mailDraftIds.map((mailDraftId) => {
+            const href = `/mail/drafts/${mailDraftId}`;
+            return set(registry.register$, {
+              mailDraftId,
+              href,
+              originalUrl: new URL(href, window.location.origin).href,
+            });
+          });
+          const signals = set(batches.register$, {
+            ...descriptor,
+            drafts,
+            readRemote$,
+          });
+          set(registry.subscribe$, signal);
+          return signals;
+        },
+      );
+      return {
+        batch$: computed((get) => {
+          return get(pending$);
+        }),
+        subscribe$: command(({ set }, signal: AbortSignal) => {
+          const read: ReadStoredBatch = async (client) => {
+            signal.throwIfAborted();
+            const response = await accept(
+              client(mailContract).getBatch({
+                params: { batchId },
+                fetchOptions: { signal },
+              }),
+              [200, 404],
+              signal,
+            );
+            return response.status === 200 ? response.body : null;
+          };
+          set(readRemote$, () => {
+            return read;
+          });
+          const pending = set(load$, read, signal);
+          set(pending$, pending);
+          detach(pending, Reason.Daemon, "Read stored mail batch");
+        }),
+      };
+    },
+    (link) => {
+      return link.subscribe$;
+    },
+  );
+  const subscribe$ = command(({ set }, signal: AbortSignal) => {
+    set(registry.subscribe$, signal);
+    set(links.subscribe$, signal);
+  });
   return {
     values$: batches.values$,
-    register$: command(({ set }, descriptor: MailDraftBatchDescriptor) => {
-      const drafts = descriptor.mailDraftIds.map((mailDraftId) => {
-        const href = `/mail/drafts/${mailDraftId}`;
-        return set(registry.register$, {
-          mailDraftId,
-          href,
-          originalUrl: new URL(href, window.location.origin).href,
-        });
-      });
-      return set(batches.register$, { ...descriptor, drafts });
-    }),
-    subscribe$: registry.subscribe$,
+    registerLink$: links.register$,
+    resolve$: command(
+      async ({ get, set }, batchId: string, signal: AbortSignal) => {
+        signal.throwIfAborted();
+        const link = set(links.register$, batchId);
+        set(subscribe$, signal);
+        const batch = await get(link.batch$);
+        signal.throwIfAborted();
+        return batch;
+      },
+    ),
+    subscribe$,
   };
 }

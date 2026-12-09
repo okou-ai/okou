@@ -9,19 +9,18 @@ import {
 
 import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
 
-export interface MailDraftBatchDescriptor {
-  /** The stored batch; it, not the link, owns membership and title. */
+export interface MailDraftBatchLink {
   readonly batchId: string;
-  readonly title: string;
-  readonly mailDraftIds: readonly string[];
-  /** Each member's provider and status as of the batch read, in order. */
-  readonly members: readonly MailDraftBatchMember[];
   readonly originalUrl: string;
   readonly href: string;
 }
 
-/** Stored batches a review link may name, keyed by batch ID. */
-export type MailDraftBatchRefs = ReadonlyMap<string, StoredMailDraftBatch>;
+export interface MailDraftBatchDescriptor extends MailDraftBatchLink {
+  readonly title: string;
+  readonly mailDraftIds: readonly string[];
+  /** Each member's provider and status as of the batch read, in order. */
+  readonly members: readonly MailDraftBatchMember[];
+}
 
 export function mailDraftBatchDescriptor(
   batchId: string,
@@ -41,15 +40,9 @@ export function mailDraftBatchDescriptor(
   };
 }
 
-/**
- * A review link names a stored batch. It is a batch only once that batch has
- * been read into `refs`; until then, or when it is unavailable, the link stays
- * ordinary text.
- */
 export function parseMailDraftBatchUrl(
   value: string,
-  refs: MailDraftBatchRefs | undefined,
-): MailDraftBatchDescriptor | null {
+): MailDraftBatchLink | null {
   const url = parseTrustedPlatformUrl(value);
   if (
     !url ||
@@ -60,13 +53,7 @@ export function parseMailDraftBatchUrl(
     return null;
   }
   const batchId = parseMailDraftBatchRefParams(url.searchParams, url.hash);
-  const batch = batchId === null ? undefined : refs?.get(batchId);
-  return batchId !== null && batch
-    ? mailDraftBatchDescriptor(
-        batchId,
-        batch,
-        value,
-        `${url.pathname}${url.search}`,
-      )
-    : null;
+  return batchId === null
+    ? null
+    : { batchId, originalUrl: value, href: `${url.pathname}${url.search}` };
 }

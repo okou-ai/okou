@@ -61,7 +61,11 @@ import {
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { AlertCircle, Coins, Image, Loader2, Play } from "lucide-react";
-import type { MouseEvent as ReactMouseEvent, ReactElement } from "react";
+import type {
+  MouseEvent as ReactMouseEvent,
+  ReactElement,
+  ReactNode,
+} from "react";
 
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
@@ -315,10 +319,17 @@ export function ChatVideoPreviewButton({
 export function MarkdownCardView({
   card,
   label,
+  children,
 }: {
   card: MarkdownCardRef;
   label?: string;
+  children?: ReactNode;
 }) {
+  if (card.kind === "mail-draft-batch") {
+    return (
+      <MailDraftBatchCard signals={card.signals}>{children}</MailDraftBatchCard>
+    );
+  }
   if (card.kind === "artifact") {
     return (
       <ArtifactCardView
@@ -365,7 +376,7 @@ function renderAuthorizationActionCard(
 }
 
 function renderMarkdownActionCard(
-  card: Exclude<MarkdownCardRef, { kind: "artifact" }>,
+  card: Exclude<MarkdownCardRef, { kind: "artifact" | "mail-draft-batch" }>,
 ): ReactElement {
   switch (card.kind) {
     case "subscription-reset": {
@@ -407,9 +418,6 @@ function renderMarkdownActionCard(
     }
     case "plan-upgrade": {
       return <PlanUpgradeCard signals={card.signals} />;
-    }
-    case "mail-draft-batch": {
-      return <MailDraftBatchCard signals={card.signals} />;
     }
     case "mail-draft": {
       return <MailDraftCard signals={card.signals} />;

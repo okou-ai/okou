@@ -6,7 +6,6 @@ import {
   createMailDraftBatchCardSignalsRegistry,
   type MailDraftBatchSignals,
 } from "../chat-page/mail-draft-batch.ts";
-import { readMailDraftBatch$ } from "../chat-page/mail-draft-batch-ref.ts";
 import { createMailDraftCardSignalsRegistry } from "../chat-page/mail-draft.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { hash$, searchParams$ } from "../route.ts";
@@ -48,16 +47,14 @@ export const prepareMailDraftBatchPage$ = command(
     if (!features[FeatureSwitchKey.MailBatchSend]) {
       return null;
     }
-    const descriptor = await set(
-      readMailDraftBatch$,
+    const signals = await set(
+      preparation.batches.resolve$,
       preparation.batchId,
       signal,
     );
-    if (!descriptor) {
+    if (!signals) {
       return null;
     }
-    const signals = set(preparation.batches.register$, descriptor);
-    set(preparation.batches.subscribe$, signal);
     set(internalMailDraftBatchPageSignals$, signals);
     signal.addEventListener(
       "abort",

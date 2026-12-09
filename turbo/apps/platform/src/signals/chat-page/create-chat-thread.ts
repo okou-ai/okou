@@ -226,11 +226,6 @@ import {
   createMailDraftBatchCardSignalsRegistry,
   type MailDraftBatchCardSignalsRegistry,
 } from "./mail-draft-batch.ts";
-import {
-  createMailDraftBatchRefReader,
-  type MailDraftBatchRefReader,
-} from "./mail-draft-batch-ref.ts";
-import type { MailDraftBatchRefs } from "./mail-draft-batch-url.ts";
 import { embedMarkdownArtifacts$ } from "./markdown-artifacts.ts";
 import type { MarkdownCardRef } from "./markdown-card-ref.ts";
 import { embedMarkdownMailDrafts$ } from "./markdown-mail-drafts.ts";
@@ -1388,7 +1383,6 @@ interface EventTreeRegistries {
   >;
   readonly mailDraftCardSignals: MailDraftCardSignalsRegistry;
   readonly mailDraftBatch: MailDraftBatchCardSignalsRegistry;
-  readonly mailDraftBatchRefs: MailDraftBatchRefReader;
   readonly browserSessionSignals: ReturnType<
     typeof createBrowserSessionSignals
   >;
@@ -1474,18 +1468,12 @@ function createHostAuthorizationCardRefRegistrar(cards: EventTreeRegistries) {
 
 type MailDraftCardDescriptorBlock = Extract<
   CardDescriptorBlock,
-  { type: "mail-draft" | "mail-draft-batch" }
+  { type: "mail-draft" }
 >;
 
 function createMailDraftCardRefRegistrar(cards: EventTreeRegistries) {
   return command(
     ({ set }, descriptor: MailDraftCardDescriptorBlock): MarkdownCardRef => {
-      if (descriptor.type === "mail-draft-batch") {
-        return {
-          kind: descriptor.type,
-          signals: set(cards.mailDraftBatch.register$, descriptor.descriptor),
-        };
-      }
       return {
         kind: descriptor.type,
         signals: set(
@@ -1635,7 +1623,6 @@ function createCardRefRegistrar(
             ),
           };
         }
-        case "mail-draft-batch":
         case "mail-draft": {
           return set(registerMailDraftCardRef$, descriptor);
         }
@@ -1670,7 +1657,6 @@ interface RichEventTreePlan {
   readonly descriptors: readonly CardDescriptorBlock[];
   readonly requireUrlTerminator: boolean;
   readonly mailDraftBatchEnabled: boolean;
-  readonly mailDraftBatchRefs: MailDraftBatchRefs | undefined;
 }
 
 function createEventTreeParser(registries: EventTreeRegistries) {
@@ -1690,11 +1676,6 @@ function createEventTreeParser(registries: EventTreeRegistries) {
     ): { tree: Root; diagramCodes: string[] } => {
       const cards = new Map<string, MarkdownCardRef>();
       for (const descriptor of plan.descriptors) {
-        // Batch anchors are resolved per occurrence below: a URL-keyed slot
-        // must not also promote an identical, still-streaming bare tail.
-        if (descriptor.type === "mail-draft-batch") {
-          continue;
-        }
         cards.set(
           markdownCardKey(cardSlotUrl(descriptor)),
           set(registerCardRef$, descriptor),
@@ -1725,7 +1706,6 @@ function createEventTreeParser(registries: EventTreeRegistries) {
           ? markdownMailDraftBatchLinks(
               plan.treeSource,
               plan.requireUrlTerminator && !/\s$/u.test(plan.content),
-              plan.mailDraftBatchRefs,
             )
           : [],
       });
@@ -1742,7 +1722,6 @@ function planEventTreeUpdates(
   current: ReadonlyMap<string, EventTree>,
   chatActionContext: ChatActionContext,
   mailDraftBatchEnabled: boolean,
-  mailDraftBatchRefs: MailDraftBatchRefs | undefined,
 ): {
   readonly next: Map<string, EventTree> | undefined;
   readonly richPlans: RichEventTreePlan[];
@@ -1765,14 +1744,7 @@ function planEventTreeUpdates(
     ) {
       continue;
     }
-    // Short review links name batches read before planning, so a given body
-    // always resolves the same way and the content cache key stays exact.
-    const plan = chatEventTreePlan(
-      event,
-      chatActionContext,
-      eventBatchEnabled,
-      mailDraftBatchRefs,
-    );
+    const plan = chatEventTreePlan(event, chatActionContext, eventBatchEnabled);
     if (plan === null) {
       continue;
     }
@@ -1801,7 +1773,6 @@ function planEventTreeUpdates(
       eventId: event.id,
       ...plan,
       mailDraftBatchEnabled: eventBatchEnabled,
-      mailDraftBatchRefs,
     });
   }
   return { next, richPlans };
@@ -1892,24 +1863,19 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       signal: AbortSignal,
     ): Promise<void> => {
       signal.throwIfAborted();
-      const batchContents = events.flatMap((event) => {
-        const content = chatEventTreeContent(event);
-        return content?.includes("/mail/drafts/batch") ? [content] : [];
+      const hasBatchLinks = events.some((event) => {
+        return chatEventTreeContent(event)?.includes("/mail/drafts/batch");
       });
       const mailDraftBatchEnabled =
-        batchContents.length > 0 &&
+        hasBatchLinks &&
         (await get(featureSwitches$))[FeatureSwitchKey.MailBatchSend];
       signal.throwIfAborted();
-      const mailDraftBatchRefs = mailDraftBatchEnabled
-        ? await set(registries.mailDraftBatchRefs.read$, batchContents, signal)
-        : undefined;
       const current = get(internalEventTrees$);
       const { next, richPlans } = planEventTreeUpdates(
         events,
         current,
         chatActionContext,
         mailDraftBatchEnabled,
-        mailDraftBatchRefs,
       );
       if (next) {
         set(internalEventTrees$, next);
@@ -2036,7 +2002,6 @@ function createPagedEventResources({
     threadId,
     mailDraftCardSignals,
   );
-  const mailDraftBatchRefs = createMailDraftBatchRefReader();
   const browserSessionSignals = createBrowserSessionSignals(
     threadId,
     computed((get) => {
@@ -2101,7 +2066,6 @@ function createPagedEventResources({
       planUpgradeCardSignals,
       mailDraftCardSignals,
       mailDraftBatch,
-      mailDraftBatchRefs,
       browserSessionSignals,
       mermaidDiagrams,
       imageLoads,
@@ -3962,7 +3926,11 @@ function createChatPanelMailSignals(
       signal.throwIfAborted();
       await set(mail.prepareLocation$, signal);
       signal.throwIfAborted();
-      await set(sidebar.prepareMailBatchLocation$, signal);
+      detach(
+        set(sidebar.prepareMailBatchLocation$, signal),
+        Reason.Daemon,
+        "Restore mail batch panel",
+      );
     },
   );
   return { ...mail, prepareLocation$ };

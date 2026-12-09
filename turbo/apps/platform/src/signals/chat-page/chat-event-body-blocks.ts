@@ -13,7 +13,6 @@ import {
 } from "./parse-body-blocks.ts";
 import type { ChatActionContext } from "./chat-action-context.ts";
 import type { ChatEvent } from "./chat-event-types.ts";
-import type { MailDraftBatchRefs } from "./mail-draft-batch-url.ts";
 
 function chatEventBodyContent(event: ChatEvent): string {
   if (chatEventCompatibilityRole(event.eventType) === "assistant") {
@@ -84,7 +83,6 @@ export function chatEventTreePlan(
   event: ChatEvent,
   chatActionContext: ChatActionContext,
   mailDraftBatchEnabled = false,
-  mailDraftBatchRefs?: MailDraftBatchRefs,
 ): ChatEventTreePlan | null {
   const content = chatEventTreeContent(event);
   if (content === null) {
@@ -95,7 +93,6 @@ export function chatEventTreePlan(
     requireUrlTerminator,
     chatActionContext,
     mailDraftBatchEnabled,
-    mailDraftBatchRefs,
   });
   return {
     content,
