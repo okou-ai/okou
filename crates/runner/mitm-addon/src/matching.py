@@ -1460,6 +1460,7 @@ class FirewallBlock(NamedTuple):
     # Resource admission only: a missing body can change the final permission
     # decision. This flag never grants authorization or selects credentials.
     aws_sigv4_body_pending: bool = False
+    source_id: str | None = None
 
 
 ConnectorRouteAmbiguityReason = Literal[
@@ -2505,6 +2506,17 @@ def _match_compiled_firewall_request_with_api_candidates(
         )
     ):
         result = result._replace(aws_sigv4_body_pending=True)
+    if isinstance(result, FirewallBlock):
+        # A policy denial has an account identity only when every matched entry
+        # agrees. An ambiguous destination never borrows a selected account.
+        source_ids = {
+            source if isinstance(source, str) else None
+            for match in _relevant_owner_api_matches(collection, selected_name)
+            if match.firewall.name == result.name and match.api.base.raw == result.base
+            for source in [match.api.raw_api_entry.get("sourceId")]
+        }
+        if len(source_ids) == 1:
+            result = result._replace(source_id=next(iter(source_ids)))
     if isinstance(result, FirewallAllow):
         if is_asterisk_form:
             return _FirewallInterpretation(FirewallPolicyAllow(result), frozenset())

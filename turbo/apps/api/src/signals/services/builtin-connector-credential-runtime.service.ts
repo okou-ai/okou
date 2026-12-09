@@ -1,3 +1,4 @@
+import { connectorAccountAuditSql, auditDetailsSql } from "./audit-event-sql";
 import {
   isFetchNetworkError,
   isTransientOAuthRefreshFailure,
@@ -673,6 +674,9 @@ export const persistConnectorRefresh$ = command(
         id: connectors.id,
         orgId: connectors.orgId,
         userId: connectors.userId,
+        auditEventId: connectorAccountAuditSql(
+          "account.credentials_refreshed",
+        ).as("audit_event_id"),
       });
     const stages = groups.map(connectorRefreshChildSql);
     const { errors, missingBranches, finalOutcome, receipts, childCount } =
@@ -748,7 +752,12 @@ export const markConnectorCredentialNeedsReconnectAfterRefreshFailure$ =
           updatedAt: sql`clock_timestamp()`,
         })
         .where(connectorRefreshRevisionCondition(args))
-        .returning({ id: connectors.id });
+        .returning({
+          id: connectors.id,
+          auditEventId: connectorAccountAuditSql("account.reconnect_required", {
+            details: auditDetailsSql({ reason: args.reconnectReason }),
+          }).as("audit_event_id"),
+        });
       signal.throwIfAborted();
       return row !== undefined;
     },

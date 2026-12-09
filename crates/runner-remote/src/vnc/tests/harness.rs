@@ -525,12 +525,35 @@ impl Harness {
     }
 
     async fn resolve_path(&self, run: Option<RunId>, connection: &str) -> Mock<'_> {
+        self.resolve_metadata(run, connection, None).await
+    }
+
+    pub(super) async fn resolve_with_audit(
+        &self,
+        run: RunId,
+        access_event_id: uuid::Uuid,
+    ) -> Mock<'_> {
+        self.resolve_metadata(Some(run), CONNECTION, Some(access_event_id))
+            .await
+    }
+
+    async fn resolve_metadata(
+        &self,
+        run: Option<RunId>,
+        connection: &str,
+        access_event_id: Option<uuid::Uuid>,
+    ) -> Mock<'_> {
         self.api.mock_async(|when, then| {
             let when = when.method("POST");
             let when = match run { Some(run) => when.path(format!("/api/runners/runs/{run}/vnc/resolve")), None => when.path_matches(r"^/api/runners/runs/[^/]+/vnc/resolve$") };
             when
                 .header("authorization", format!("Bearer {TOKEN}"))
                 .is_true(optional_kerberos_request(json!({"connectionId":connection,"runnerIdentity":{"runnerId":self.identity.runner_id(),"heartbeatGeneration":27},"supportedProfiles":supported_profiles()})));
+            let then = if let Some(access_event_id) = access_event_id {
+                then.header("X-Okou-Access-Audit-Id", access_event_id.to_string())
+            } else {
+                then
+            };
             then.status(200).header("X-VNC-Connection-Created-At", CREATED_AT).json_body(json!({"outcome":"resolved_transport","host":"vnc.example.test","port":5900,"generation":7,
                 "serverName":"vnc.example.test","transport":{"type":"direct"},
                 "authentication":{"method":"vnc_password","password":" secret "},

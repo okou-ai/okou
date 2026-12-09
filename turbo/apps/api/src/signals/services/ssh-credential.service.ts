@@ -1,3 +1,8 @@
+import {
+  auditEventSql,
+  auditDetailsSql,
+  sshConnectionAuditSql,
+} from "./audit-event-sql";
 import type {
   CreateSshCredentialRequest,
   SshAuthentication,
@@ -106,11 +111,41 @@ function response(
   hosts: SshCredentialResponse["hosts"],
 ): SshCredentialResponse {
   return {
-    ...row,
+    id: row.id,
+    name: row.name,
+    username: row.username,
+    authMethod: row.authMethod,
+    revision: row.revision,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     hosts,
   };
+}
+function capturedHostLabels(
+  captures: readonly {
+    readonly host: { readonly id: string; readonly displayName: string } | null;
+  }[],
+) {
+  return captures.flatMap(({ host }) => {
+    return host === null
+      ? []
+      : [{ id: host.id, displayName: host.displayName }];
+  });
+}
+function credentialAudit(
+  action: "credential.created" | "credential.updated" | "credential.deleted",
+) {
+  return auditEventSql({
+    orgId: sshCredentials.orgId,
+    userId: sshCredentials.userId,
+    type: "remote_device",
+    action,
+    connectionKind: "ssh",
+    details: auditDetailsSql({
+      credentialId: sshCredentials.id,
+      displayName: sshCredentials.name,
+    }),
+  }).as("audit_event_id");
 }
 export const listSshCredentials$ = command(
   async (
@@ -236,7 +271,10 @@ export const createSshCredential$ = command(
       db
         .insert(sshCredentials)
         .values({ ...args.owner, ...prepared, id: args.id })
-        .returning(sshCredentialMetadata),
+        .returning({
+          ...sshCredentialMetadata,
+          auditEventId: credentialAudit("credential.created"),
+        }),
     );
     if (!inserted.ok) {
       if (!isUniqueViolation(inserted.error, "ssh_credentials_pkey")) {
@@ -390,7 +428,10 @@ const commitSshCredentialUpdate$ = command(
             ),
           ),
         )
-        .returning({ id: sshConnections.id }),
+        .returning({
+          id: sshConnections.id,
+          auditEventId: sshConnectionAuditSql("connection.updated"),
+        }),
     );
     // A mismatch aborts the whole statement, including any Host writes.
     const complete =
@@ -417,7 +458,10 @@ const commitSshCredentialUpdate$ = command(
             eq(complete, 1),
           ),
         )
-        .returning({ ...sshCredentialMetadata }),
+        .returning({
+          ...sshCredentialMetadata,
+          auditEventId: credentialAudit("credential.updated"),
+        }),
     );
     const committed = await settle(
       db
@@ -463,11 +507,7 @@ const commitSshCredentialUpdate$ = command(
       }
       return sshCredentialFailure("conflict");
     }
-    const hosts = captures.flatMap(({ host }) => {
-      return host === null
-        ? []
-        : [{ id: host.id, displayName: host.displayName }];
-    });
+    const hosts = capturedHostLabels(captures);
     return {
       ok: true as const,
       value: {
@@ -534,7 +574,10 @@ export const deleteSshCredential$ = command(
             eq(sshCredentials.revision, args.expectedRevision),
           ),
         )
-        .returning({ id: sshCredentials.id }),
+        .returning({
+          id: sshCredentials.id,
+          auditEventId: credentialAudit("credential.deleted"),
+        }),
     );
     if (!deletion.ok) {
       if (isSshCredentialReferenceViolation(deletion.error)) {

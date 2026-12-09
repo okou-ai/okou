@@ -279,6 +279,9 @@ def add_firewall_metadata(flow: http.HTTPFlow, log_entry: dict) -> None:
     log_entry["firewall_permission"] = flow_metadata.firewall_permission(meta)
     log_entry["firewall_rule_match"] = flow_metadata.firewall_rule_match(meta)
     log_entry["firewall_billable"] = flow_metadata.is_firewall_billable(meta)
+    source_id = meta.get(metadata_keys.FIREWALL_SOURCE_ID)
+    if isinstance(source_id, str) and source_id:
+        log_entry["firewall_source_id"] = source_id
 
     # Optional fields — only include when present with the network-log schema type.
     for log_key, value in (

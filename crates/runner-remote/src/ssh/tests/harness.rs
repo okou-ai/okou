@@ -440,12 +440,37 @@ impl Harness {
         body: Value,
         created_at: Option<&str>,
     ) -> Mock<'_> {
+        self.resolve_with_metadata(run, body, created_at, None)
+            .await
+    }
+
+    pub(crate) async fn resolve_with_audit(
+        &self,
+        body: Value,
+        access_event_id: uuid::Uuid,
+    ) -> Mock<'_> {
+        self.resolve_with_metadata(self.run, body, Some(CREATED_AT), Some(access_event_id))
+            .await
+    }
+
+    async fn resolve_with_metadata(
+        &self,
+        run: RunId,
+        body: Value,
+        created_at: Option<&str>,
+        access_event_id: Option<uuid::Uuid>,
+    ) -> Mock<'_> {
         self.api.mock_async(|when, then| {
             when.method("POST").path(format!("/api/runners/runs/{run}/ssh/resolve"))
                 .header("authorization", format!("Bearer {TOKEN}"))
                 .json_body(json!({"connectionId": CONNECTION, "runnerIdentity": {"runnerId": self.identity.runner_id(), "heartbeatGeneration": self.identity.heartbeat_generation()}}));
             let then = if let Some(created_at) = created_at {
                 then.header("X-SSH-Connection-Created-At", created_at)
+            } else {
+                then
+            };
+            let then = if let Some(access_event_id) = access_event_id {
+                then.header("X-Okou-Access-Audit-Id", access_event_id.to_string())
             } else {
                 then
             };

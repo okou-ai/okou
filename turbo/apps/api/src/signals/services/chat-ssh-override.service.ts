@@ -4,6 +4,7 @@ import { sshConnections } from "@okouai/db/runtime/ssh-connection";
 import { and, eq, exists, sql } from "drizzle-orm";
 import { command } from "ccstate";
 import { writeDb$ } from "../external/db";
+import { threadRemoteAccessAuditSql } from "./audit-event-sql";
 
 interface ThreadSshOwner {
   readonly orgId: string;
@@ -64,7 +65,14 @@ export const commitThreadSshOverride$ = command(
                 exists(db.select({ id: host.id }).from(host)),
               ),
             )
-            .returning({ id: chatThreadSshAccessOverrides.connectionId })
+            .returning({
+              id: chatThreadSshAccessOverrides.connectionId,
+              auditEventId: threadRemoteAccessAuditSql(
+                owner,
+                "ssh",
+                enabled,
+              ).as("audit_event_id"),
+            })
         : db
             .insert(chatThreadSshAccessOverrides)
             .select(
@@ -87,7 +95,14 @@ export const commitThreadSshOverride$ = command(
               ],
               set: { enabled },
             })
-            .returning({ id: chatThreadSshAccessOverrides.connectionId }),
+            .returning({
+              id: chatThreadSshAccessOverrides.connectionId,
+              auditEventId: threadRemoteAccessAuditSql(
+                owner,
+                "ssh",
+                enabled,
+              ).as("audit_event_id"),
+            }),
     );
     const [authorized] = await db
       .with(host, changed)

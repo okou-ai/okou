@@ -41,14 +41,17 @@ class TestFirewallNetworkPolicyDecisions:
         policies = {
             "github": {"allow": ["repo-read"], "deny": ["repo-write"], "unknownPolicy": "deny"}
         }
+        firewalls = self._firewalls()
+        firewalls[0]["apis"][0]["sourceId"] = "638be66b-e10e-4d24-9429-d85b9afc04fd"
         result = match_request_with_raw_firewalls(
             "https://api.github.com/repos/org/repo",
             "PUT",
-            self._firewalls(),
+            firewalls,
             network_policies=policies,
         )
         assert isinstance(result, matching.FirewallBlock)
         assert result.reason == "permission_denied"
+        assert result.source_id == "638be66b-e10e-4d24-9429-d85b9afc04fd"
 
     def test_denied_permission_blocked_with_case_mixed_static_host(self):
         policies = {

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { computerUseAuditEventsContract } from "@okouai/api-contracts/contracts/computer-use";
+import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -19,6 +20,7 @@ import { mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { computerUseRoutes } from "../computer-use";
+import { auditEventsRoutes } from "../audit-events";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createRouteMocks } from "./helpers/route-test";
 import {
@@ -368,6 +370,41 @@ describe("Computer Use audit events", () => {
 
       const full = await api.listComputerUseAuditEvents(member, { limit: 200 });
       expect(full.auditEvents).toHaveLength(2);
+      createRouteMocks(context).clerk.session(
+        member.userId,
+        member.orgId,
+        member.orgRole,
+      );
+      const unified = await accept(
+        setupApp({ context, routes: auditEventsRoutes })(
+          auditEventsContract,
+        ).list({
+          headers: { authorization: "Bearer clerk-session" },
+          query: {
+            connectionId: memberHost.hostId,
+            action: "operation.completed",
+          },
+        }),
+        [200],
+      );
+      expect(unified.body.events).toHaveLength(2);
+      expect(unified.body.events).toStrictEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            outcome: "failure",
+            details: { operation: "app.open", reason: "app_not_found" },
+          }),
+          expect.objectContaining({
+            outcome: "success",
+            runId: run.runId,
+            threadId: run.threadId,
+          }),
+        ]),
+      );
+      expect(JSON.stringify(unified.body)).not.toContain(privateAppState);
+      expect(JSON.stringify(unified.body)).not.toContain(
+        "Finder is not available",
+      );
       expect(full.auditEvents).toStrictEqual([
         {
           id: expect.any(String),

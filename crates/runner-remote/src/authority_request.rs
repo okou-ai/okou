@@ -48,7 +48,15 @@ pub(super) async fn call<T: DeserializeOwned>(
     route: ResolvedRoute,
     body: &impl Serialize,
     created_at_header: &str,
-) -> Result<(T, Option<chrono::DateTime<chrono::Utc>>, bool), ()> {
+) -> Result<
+    (
+        T,
+        Option<chrono::DateTime<chrono::Utc>>,
+        bool,
+        Option<uuid::Uuid>,
+    ),
+    (),
+> {
     let response = send(http, transport, token, route, body).await?;
     // An older API or a flag-off resolve leaves the existing Run authority in use.
     // Drain those Runs before turning the switch on. Retire this branch with the
@@ -57,6 +65,11 @@ pub(super) async fn call<T: DeserializeOwned>(
         .headers()
         .get(DEVICE_POLICY)
         .is_some_and(|value| value == "1");
+    let access_event_id = response
+        .headers()
+        .get("x-okou-access-audit-id")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| uuid::Uuid::parse_str(value).ok());
     let (body, created_at) = super::authority_response::decode(response, created_at_header).await?;
-    Ok((body, created_at, device_policy))
+    Ok((body, created_at, device_policy, access_event_id))
 }

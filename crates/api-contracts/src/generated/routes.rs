@@ -153,6 +153,39 @@ pub mod runners {
                 }
             }
 
+            /// Generated route bindings under `runners::runs::by_run_id::remote_audit`.
+            pub mod remote_audit {
+                /// Persist a bounded official-Runner remote operation receipt.
+                /// Route contract: `POST /api/runners/runs/:runId/remote-audit`.
+                pub const RECORD: crate::RouteTemplate = crate::RouteTemplate {
+                    method: crate::Method::Post,
+                    path: "/api/runners/runs/:runId/remote-audit",
+                };
+
+                /// Path parameters for `POST /api/runners/runs/:runId/remote-audit`.
+                #[derive(Debug, Clone, Copy)]
+                pub struct Params<'a> {
+                    /// Value for the `:runId` path parameter.
+                    pub run_id: &'a str,
+                }
+
+                /// Build the concrete path for `POST /api/runners/runs/:runId/remote-audit`.
+                /// Percent-encodes each path parameter as a URL path segment.
+                #[must_use]
+                pub fn path(params: Params<'_>) -> String {
+                    format!(
+                        "/api/runners/runs/{}/remote-audit",
+                        crate::route::encode_path_segment(params.run_id),
+                    )
+                }
+
+                /// Build a resolved route for `POST /api/runners/runs/:runId/remote-audit`.
+                #[must_use]
+                pub fn route(params: Params<'_>) -> crate::ResolvedRoute {
+                    crate::ResolvedRoute::new(RECORD.method, path(params))
+                }
+            }
+
             /// Generated route bindings under `runners::runs::by_run_id::ssh`.
             pub mod ssh {
                 /// Generated route bindings under `runners::runs::by_run_id::ssh::check`.
