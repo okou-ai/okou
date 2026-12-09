@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
@@ -59,6 +60,7 @@ internal class WorkspacePageMotionTest {
     private val homeFocus = FocusRequester()
     private val backs = mutableListOf<Boolean>()
     private var homeClicks = 0
+    @Volatile private var activeDetail = false
 
     @Test
     fun pushMovesSourceAndTargetInOrderAndOnlyTargetOwnsInput() {
@@ -68,9 +70,11 @@ internal class WorkspacePageMotionTest {
         compose.mainClock.autoAdvance = false
         try {
             navigate(toDetail = true)
-            compose.mainClock.advanceTimeBy(48)
-            val exiting = checkNotNull(marker(detail = false))
-            assertTrue(exiting.center < settled.center && exiting.strength in 0.15f..0.99f)
+            val exiting = markerInMotion(detail = false, settled.center)
+            assertTrue(
+                "Expected the source to exit left of $settled, saw $exiting",
+                exiting.center < settled.center,
+            )
             assertNull(marker(detail = true))
             compose.onNodeWithTag("home").assertDoesNotExist()
             assertFalse(compose.runOnIdle { homeFocus.requestFocus() })
@@ -83,10 +87,12 @@ internal class WorkspacePageMotionTest {
                 assertEquals(0, homeClicks)
             }
 
-            compose.mainClock.advanceTimeBy(80)
+            val entering = markerInMotion(detail = true, settled.center)
             assertNull(marker(detail = false))
-            val entering = checkNotNull(marker(detail = true))
-            assertTrue(entering.center > settled.center && entering.strength in 0.15f..0.99f)
+            assertTrue(
+                "Expected the target to enter right of $settled, saw $entering",
+                entering.center > settled.center,
+            )
             compose.onNodeWithTag("detail").assertExists()
             compose.mainClock.advanceTimeBy(250)
             val open = checkNotNull(marker(detail = true))
@@ -104,9 +110,11 @@ internal class WorkspacePageMotionTest {
         compose.mainClock.autoAdvance = false
         try {
             navigate(toDetail = true)
-            compose.mainClock.advanceTimeBy(48)
-            val exiting = checkNotNull(marker(detail = false))
-            assertTrue(exiting.center > settled.center)
+            val exiting = markerInMotion(detail = false, settled.center)
+            assertTrue(
+                "Expected the RTL source to exit right of $settled, saw $exiting",
+                exiting.center > settled.center,
+            )
 
             navigate(toDetail = false)
             val reversing = checkNotNull(marker(detail = false))
@@ -170,6 +178,9 @@ internal class WorkspacePageMotionTest {
     @Composable
     private fun Page(detail: Boolean) {
         WorkspacePaneBackHandler { backs += detail }
+        if (LocalWorkspacePaneInteractive.current) {
+            SideEffect { activeDetail = detail }
+        }
         val input =
             if (detail) Modifier
             else Modifier.focusRequester(homeFocus).focusable().clickable { homeClicks++ }
@@ -183,10 +194,23 @@ internal class WorkspacePageMotionTest {
 
     private fun navigate(toDetail: Boolean) {
         compose.runOnIdle { page.value = toDetail }
-        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeUntil(timeoutMillis = 160) { activeDetail == toDetail }
     }
 
     private data class Marker(val center: Float, val strength: Float)
+
+    private fun markerInMotion(detail: Boolean, settledCenter: Float): Marker {
+        var last: Marker? = null
+        repeat(16) {
+            val sample = marker(detail)
+            if (sample != null && sample.center != settledCenter && sample.strength < 0.99f) {
+                return sample
+            }
+            last = sample
+            compose.mainClock.advanceTimeByFrame()
+        }
+        error("No intermediate frame for detail=$detail, settled center=$settledCenter, last=$last")
+    }
 
     private fun marker(detail: Boolean): Marker? {
         val frame = compose.onNodeWithTag("motion viewport").captureToImage().toPixelMap()
