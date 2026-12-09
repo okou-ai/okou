@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.929.1](https://github.com/okou-ai/okou/compare/core-v8.929.0...core-v8.929.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **core:** narrow the quick actions rollout to the pilot account ([#55275](https://github.com/okou-ai/okou/issues/55275)) ([31a7c9d](https://github.com/okou-ai/okou/commit/31a7c9dc133aded697a1e2593c93c24aa2862667))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.4.2
+
 ## [8.929.0](https://github.com/okou-ai/okou/compare/core-v8.928.1...core-v8.929.0) (2026-12-09)
 
 

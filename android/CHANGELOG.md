@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.112.0](https://github.com/okou-ai/okou/compare/android-v0.111.1...android-v0.112.0) (2026-12-09)
+
+
+### Features
+
+* **android:** expand native mermaid diagram support ([#55257](https://github.com/okou-ai/okou/issues/55257)) ([7a1424a](https://github.com/okou-ai/okou/commit/7a1424a28afcee78d7d4c763fc5853cd556cc85b))
+
+
+### Bug Fixes
+
+* **android:** unify conversation and artifact link sharing panels ([#55249](https://github.com/okou-ai/okou/issues/55249)) ([776394c](https://github.com/okou-ai/okou/commit/776394c62f466fa31a399d93fcf7983894fa4599))
+
 ## [0.111.1](https://github.com/okou-ai/okou/compare/android-v0.111.0...android-v0.111.1) (2026-12-09)
 
 
