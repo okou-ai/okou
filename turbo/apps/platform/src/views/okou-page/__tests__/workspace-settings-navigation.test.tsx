@@ -15,7 +15,6 @@ import {
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { personalAccount } from "./personal-account-settings-fixtures.ts";
-import { mockNow } from "../../../lib/time.ts";
 import { defaultBillingStatus } from "../../../mocks/handlers/api-billing.ts";
 
 const context = testContext();
@@ -177,10 +176,6 @@ test.each(["billing", "subscriptions"] as const)(
     const accountRead = context.mocks.deferred<void>();
     const confirmAccount = context.mocks.deferred<void>();
     const member = personalAccount("ChatGPT", 4);
-    let clock = new Date("2026-06-18T10:00:00Z").getTime();
-    mockNow(() => {
-      return clock;
-    }, context.signal);
     let suspend = false;
     context.mocks.api(
       thirdPartySubscriptionsMainContract.list,
@@ -211,7 +206,6 @@ test.each(["billing", "subscriptions"] as const)(
         findAction("button", "Connect account", dialog),
       ).resolves.toBeEnabled();
       click(getAction("button", "Close", dialog));
-      clock += 120_000;
       suspend = true;
       const menu = await accountMenu();
       await accountRead.promise;

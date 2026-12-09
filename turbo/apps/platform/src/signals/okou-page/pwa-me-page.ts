@@ -1,8 +1,5 @@
 import { command, computed } from "ccstate";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { clerk$, currentUserInfo$ } from "../auth.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
-import { refreshThirdPartySubscriptionsIfStale$ } from "../external/third-party-subscriptions.ts";
 import { reloadAccountMenuCreditBalances$ } from "./billing.ts";
 import {
   accountMenuSubscriptionUsageRows,
@@ -27,12 +24,6 @@ export const initializePwaMePage$ = command(
     ]);
     signal.throwIfAborted();
     const cacheKey = clerk.session?.id ?? user?.id ?? null;
-
-    if (
-      (await get(featureSwitches$))[FeatureSwitchKey.SubscriptionLinkingEntry]
-    ) {
-      set(refreshThirdPartySubscriptionsIfStale$);
-    }
 
     await Promise.all([
       set(reloadAccountMenuCreditBalances$, signal),

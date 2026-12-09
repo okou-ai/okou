@@ -186,7 +186,7 @@ test("keeps connected accounts visible without offering to add another", async (
   expect(group.queryByText("Connect account")).toBeNull();
 });
 
-test("the composer shows the Google AI icon and tighter remaining quota for Gemini models", async () => {
+test("the composer shows the Google AI plan group and icon for Gemini models", async () => {
   const account = antigravityAccount({
     subscriptionUsage: {
       fiveHour: {
@@ -237,8 +237,6 @@ test("the composer shows the Google AI icon and tighter remaining quota for Gemi
   const panelEl = await screen.findByRole("dialog", { name: "Chat models" });
   const panel = within(panelEl);
   expect(panel.getByText("Your Google AI plan")).toBeInTheDocument();
-  const quota = await panel.findByText("25% left");
-  expect(quota.parentElement).toHaveTextContent("5h · 25% left");
 
   const geminiRow = queryAllByRoleFast("radio", panelEl).find((row) => {
     return row.textContent?.includes("Gemini 4 Neon");

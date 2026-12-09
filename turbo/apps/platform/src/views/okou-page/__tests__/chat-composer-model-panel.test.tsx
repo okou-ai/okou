@@ -1,4 +1,3 @@
-import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -123,31 +122,22 @@ test("chat-composer-model-panel-010 selecting Ultrafast shows its Codex allowanc
   ).resolves.toBeChecked();
 });
 
-test("chat-composer-model-panel-003 the plan groups and available models remain present while the quota arrives", async () => {
+test("chat-composer-model-panel-003 the plan groups and available models render without subscription quota", async () => {
   const { codex } = accountModels(context, ["gpt-6-astra"], null);
-  const gate = context.mocks.deferred<void>();
-  context.mocks.api(
-    thirdPartySubscriptionsMainContract.list,
-    async ({ respond }) => {
-      await gate.promise;
-      return respond(200, {
-        subscriptions: [
-          {
-            ...codex,
-            subscriptionUsage: {
-              weekly: null,
-              fiveHour: {
-                remainingPercent: 88,
-                usedPercent: 12,
-                resetAt: null,
-                windowSeconds: 18_000,
-              },
-            },
-          },
-        ],
-      });
+  context.mocks.data.personalModelProviders([
+    {
+      ...codex,
+      subscriptionUsage: {
+        weekly: null,
+        fiveHour: {
+          remainingPercent: 88,
+          usedPercent: 12,
+          resetAt: null,
+          windowSeconds: 18_000,
+        },
+      },
     },
-  );
+  ]);
   await setupPage({
     context,
     path: "/",
@@ -155,19 +145,10 @@ test("chat-composer-model-panel-003 the plan groups and available models remain 
   });
   const panel = await openModelPanel("Auto");
   const ui = within(panel);
-  const quota = ui.getAllByLabelText("Loading");
-  const plan = ui.getByText(/ChatGPT plan/i);
+  expect(ui.getByText(/ChatGPT plan/i)).toBeInTheDocument();
   await findModelOption("GPT 6 Astra", panel);
   expect(ui.getByText(/Claude plan/i)).toBeInTheDocument();
   expect(ui.getByText("Connect")).toBeInTheDocument();
   expect(ui.getByText("Manage plans")).toBeInTheDocument();
-  gate.resolve();
-  await ui.findByText("88% left");
-  expect(plan).toBeInTheDocument();
-  await findModelOption("GPT 6 Astra", panel);
-  expect(
-    quota.every((el) => {
-      return !el.isConnected;
-    }),
-  ).toBeTruthy();
+  expect(ui.queryByText(/left/i)).toBeNull();
 });

@@ -68,7 +68,7 @@ import { SidebarSubscriptionUsage } from "./sidebar-subscription-entry.tsx";
 import { AccountHelpMenu } from "./account-help-menu.tsx";
 import { SubscriptionLinkingMenuItem } from "./subscription-linking.tsx";
 import { subscriptionLinkingEnabled$ } from "../../signals/okou-page/subscription-linking.ts";
-import { refreshThirdPartySubscriptionsIfStale$ } from "../../signals/external/third-party-subscriptions.ts";
+import { reloadThirdPartySubscriptions$ } from "../../signals/external/third-party-subscriptions.ts";
 
 interface SessionAccount {
   sessionId: string;
@@ -765,9 +765,7 @@ export function AccountDropdown({
 }) {
   const profile = useAccountProfile();
   const linkingEnabled = useLastResolved(subscriptionLinkingEnabled$) ?? false;
-  const refreshPersonalProviders = useSet(
-    refreshThirdPartySubscriptionsIfStale$,
-  );
+  const reloadPersonalProviders = useSet(reloadThirdPartySubscriptions$);
   const {
     accountDisplay,
     accountVisible,
@@ -803,9 +801,6 @@ export function AccountDropdown({
     if (hidePreferences) {
       return;
     }
-    if (linkingEnabled) {
-      refreshPersonalProviders();
-    }
     // Refresh credit balances every time the menu opens so the displayed
     // remaining credits reflect the latest usage.
     detach(
@@ -814,6 +809,9 @@ export function AccountDropdown({
       "reload account menu credit balances",
     );
     if (showSubscriptionEntry) {
+      if (linkingEnabled) {
+        reloadPersonalProviders();
+      }
       return;
     }
 

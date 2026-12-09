@@ -104,7 +104,7 @@ test("subscription-linking-002 completing Codex returns to Auto without replacin
   ).toBeNull();
   expect(within(await accountMenu()).queryByText("Use more models")).toBeNull();
 });
-test("subscription-linking-003 the ChatGPT five-hour limit is visible before authorizing the other plan", async () => {
+test("subscription-linking-003 linked and unlinked plan groups stay visible before authorizing the other plan", async () => {
   linked();
   serveClaudeLogin(context);
   await home();
@@ -114,8 +114,6 @@ test("subscription-linking-003 the ChatGPT five-hour limit is visible before aut
   );
   expect(panel.getByText("Your ChatGPT plan")).toBeVisible();
   expect(panel.getByText("Your Claude plan")).toBeVisible();
-  const quota = await panel.findByText("0% left");
-  expect(quota.parentElement).toHaveTextContent("5h · 0% left");
   click(panel.getByLabelText("Claude", { selector: "button" }));
   const auth = await screen.findByRole("dialog", { name: "Connect Claude" });
   await expect(
