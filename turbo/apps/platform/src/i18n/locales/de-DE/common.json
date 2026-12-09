@@ -2796,6 +2796,7 @@
             "amount": "+{{amount}} Credits",
             "confirm": "Zurück an die Arbeit",
             "description": "Credits bezahlen die Arbeit selbst: jeden Durchlauf, jedes Artefakt, jeden Workflow, der nach Zeitplan läuft.",
+            "pendingDescription": "Dein Check-in wurde gespeichert. Berechtigte Credits werden in der Regel innerhalb von 10 Minuten gutgeschrieben.",
             "title": "Für heute erledigt"
           },
           "connector": {

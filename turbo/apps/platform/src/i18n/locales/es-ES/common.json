@@ -2832,6 +2832,7 @@
             "amount": "+{{amount}} créditos",
             "confirm": "Volver al trabajo",
             "description": "Los créditos pagan el trabajo en sí: cada ejecución, cada artefacto, cada flujo que corre con un horario.",
+            "pendingDescription": "Tu registro diario se ha guardado. Los créditos que te correspondan suelen llegar en un plazo de 10 minutos.",
             "title": "Lo de hoy está hecho"
           },
           "connector": {

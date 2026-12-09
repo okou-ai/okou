@@ -2832,6 +2832,7 @@
             "amount": "+{{amount}} créditos",
             "confirm": "Voltar ao trabalho",
             "description": "Os créditos pagam o trabalho em si: cada execução, cada artefato, cada fluxo que roda no horário.",
+            "pendingDescription": "Seu check-in foi registrado. Os créditos elegíveis costumam ser adicionados em até 10 minutos.",
             "title": "O de hoje está feito"
           },
           "connector": {

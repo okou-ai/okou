@@ -2787,6 +2787,7 @@
             "amount": "+{{amount}} 積分",
             "confirm": "回去幹活",
             "description": "積分用來支付真正的工作：每一次執行、每一份成果、每一個按時間執行的工作流。",
+            "pendingDescription": "簽到已記錄。符合獎勵條件的積分通常會在 10 分鐘內到帳。",
             "title": "今天這一步完成了"
           },
           "connector": {
