@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.2.0](https://github.com/okou-ai/okou/compare/api-v3.1.0...api-v3.2.0) (2026-12-09)
+
+
+### Features
+
+* **chat:** store workspace in thread meta and retire legacy remote toggles ([#55164](https://github.com/okou-ai/okou/issues/55164)) ([a0aad8b](https://github.com/okou-ai/okou/commit/a0aad8bf2ec24eee4b588f48156ccf78726e13cc))
+
+
+### Bug Fixes
+
+* **api:** diagnose Antigravity Cloud Code 403 responses ([#55171](https://github.com/okou-ai/okou/issues/55171)) ([e35677d](https://github.com/okou-ai/okou/commit/e35677d2172e10a6e59e2a171d62d15e8428e326))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.2.0
+    * @okouai/core bumped to 8.927.0
+    * @okouai/db bumped to 3.1.0
+    * @okouai/pi-agent-runtime bumped to 1.53.26
+
 ## [3.1.0](https://github.com/okou-ai/okou/compare/api-v3.0.1...api-v3.1.0) (2026-12-09)
 
 

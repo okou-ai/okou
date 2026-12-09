@@ -1,5 +1,24 @@
 # Changelog
 
+## [8.927.0](https://github.com/okou-ai/okou/compare/core-v8.926.4...core-v8.927.0) (2026-12-09)
+
+
+### Features
+
+* **chat:** store workspace in thread meta and retire legacy remote toggles ([#55164](https://github.com/okou-ai/okou/issues/55164)) ([a0aad8b](https://github.com/okou-ai/okou/commit/a0aad8bf2ec24eee4b588f48156ccf78726e13cc))
+
+
+### Reverts
+
+* **app:** remove checkbox context from artifact previews ([#55174](https://github.com/okou-ai/okou/issues/55174)) ([d19835e](https://github.com/okou-ai/okou/commit/d19835e526926281d908c7a38baf7935d8c8d12d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.2.0
+
 ## [8.926.4](https://github.com/okou-ai/okou/compare/core-v8.926.3...core-v8.926.4) (2026-12-09)
 
 

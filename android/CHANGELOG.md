@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.107.0](https://github.com/okou-ai/okou/compare/android-v0.106.1...android-v0.107.0) (2026-12-09)
+
+
+### Features
+
+* **chat:** store workspace in thread meta and retire legacy remote toggles ([#55164](https://github.com/okou-ai/okou/issues/55164)) ([a0aad8b](https://github.com/okou-ai/okou/commit/a0aad8bf2ec24eee4b588f48156ccf78726e13cc))
+
 ## [0.106.1](https://github.com/okou-ai/okou/compare/android-v0.106.0...android-v0.106.1) (2026-12-09)
 
 
