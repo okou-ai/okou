@@ -11,12 +11,7 @@ final class WorkspaceStartupModelTests: XCTestCase {
     let deadline = ModelResponseGate()
     let indicatorsDeadline = ModelResponseGate()
     let switchArrival = ModelResponseGate()
-    let restarting = Mutex(false)
-    let fixture = WorkspaceStartupFixture(beforeModelRead: { path in
-      if path == "/api/feature-switches/enabled", restarting.withLock({ $0 }) {
-        await switchArrival.wait()
-      }
-    })
+    let fixture = WorkspaceStartupFixture()
     let workspace = fixture.workspace(
       modelBootstrap: WorkspaceReadBootstrap {
         await deadline.wait()
@@ -50,8 +45,8 @@ final class WorkspaceStartupModelTests: XCTestCase {
       }, 1)
 
     fixture.setRemoteModel("claude-model")
-    restarting.withLock { $0 = true }
-    let switchRequested = fixture.expectFeatureSwitchRequest(in: self)
+    let switchRequested = fixture.expectFeatureSwitchRequest(
+      in: self, beforeRecording: switchArrival)
     let restarted = expectation(description: "The workspace restarts with the switch request held")
     let restart = Task {
       await workspace.start(userID: "startup-user", workspaceID: "startup-workspace")
@@ -206,15 +201,17 @@ final class WorkspaceStartupFixture: Sendable {
         guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
         let path = request.url!.path
         if var response = ModelHTTPFixtures.matchingResponse(request) {
-          try await beforeModelRead?(path)
-          state.requests.withLock { $0[path, default: 0] += 1 }
+          var switchRequest: WorkspaceStartupState.SwitchRequest?
           if path == "/api/feature-switches/enabled" {
-            let requested = state.nextFeatureSwitchRequest.withLock { next in
+            switchRequest = state.nextFeatureSwitchRequest.withLock { next in
               defer { next = nil }
               return next
             }
-            requested?.fulfill()
           }
+          await switchRequest?.beforeRecording?.wait()
+          state.requests.withLock { $0[path, default: 0] += 1 }
+          switchRequest?.recorded.fulfill()
+          try await beforeModelRead?(path)
           if path == "/api/v2/models" {
             response.body = response.body.replacingOccurrences(
               of: "\"selectedModel\":\"codex-model\"",
@@ -256,9 +253,13 @@ final class WorkspaceStartupFixture: Sendable {
 
   // A warm model can publish before the new switch request is recorded.
   @MainActor
-  func expectFeatureSwitchRequest(in owner: XCTestCase) -> XCTestExpectation {
+  func expectFeatureSwitchRequest(
+    in owner: XCTestCase, beforeRecording gate: ModelResponseGate? = nil
+  ) -> XCTestExpectation {
     let requested = owner.expectation(description: "The feature-switch request is recorded")
-    state.nextFeatureSwitchRequest.withLock { $0 = requested }
+    state.nextFeatureSwitchRequest.withLock {
+      $0 = (recorded: requested, beforeRecording: gate)
+    }
     return requested
   }
 
@@ -270,7 +271,9 @@ final class WorkspaceStartupFixture: Sendable {
 }
 
 private final class WorkspaceStartupState: Sendable {
+  typealias SwitchRequest = (recorded: XCTestExpectation, beforeRecording: ModelResponseGate?)
+
   let remoteModel = Mutex("codex-model")
   let requests = Mutex<[String: Int]>([:])
-  let nextFeatureSwitchRequest = Mutex<XCTestExpectation?>(nil)
+  let nextFeatureSwitchRequest = Mutex<SwitchRequest?>(nil)
 }
