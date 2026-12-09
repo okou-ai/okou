@@ -7,14 +7,17 @@ import {
 } from "./chat-thread-pane-state.ts";
 import type { ChatPanelSignals } from "./chat-panel-signals.ts";
 import type { MailDraftSignals } from "./mail-draft.ts";
-import type { MailDraftBatchSignals } from "./mail-draft-batch.ts";
+import type {
+  MailDraftBatchLinkSignals,
+  MailDraftBatchSignals,
+} from "./mail-draft-batch.ts";
 import type {
   ArtifactRefInput,
   ThreadSidebarOpenTarget,
   ThreadSidebarTarget,
 } from "./thread-sidebar.ts";
 import { pageSignal$ } from "../page-signal.ts";
-import { detach, onDomEventFn, onRef, Reason } from "../utils.ts";
+import { detach, onDomEventFn, onRef, Reason, resetSignal } from "../utils.ts";
 import {
   mountWorkspaceLayout$,
   refreshWorkspaceLayout$,
@@ -392,13 +395,28 @@ export const openThreadMailList$ = command(
   },
 );
 
+const resetBatchOpen$ = resetSignal();
+
 /** A batch card opens its exact URL-backed subset, never the whole thread list. */
 export const openThreadMailBatch$ = command(
   async (
     { get, set },
-    { signals }: { readonly signals: MailDraftBatchSignals },
-    signal?: AbortSignal,
+    link: MailDraftBatchLinkSignals,
+    pageSignal: AbortSignal,
   ): Promise<void> => {
+    const signal = set(resetBatchOpen$, pageSignal);
+    const previousSidebar = get(activeThreadSidebar$)?.target;
+    const previousMail = get(threadMailLocation$);
+    const signals = await get(link.batch$);
+    signal.throwIfAborted();
+    // A delayed card click must not replace a newer sidebar destination.
+    if (
+      !signals ||
+      previousSidebar !== get(activeThreadSidebar$)?.target ||
+      previousMail !== get(threadMailLocation$)
+    ) {
+      return;
+    }
     const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
       (candidate) => {
         return candidate?.threadId === signals.threadId;
@@ -409,7 +427,7 @@ export const openThreadMailBatch$ = command(
         navigateThreadMail$,
         thread,
         { view: "batch", batch: signals },
-        signal ?? get(pageSignal$),
+        signal,
       );
     }
   },

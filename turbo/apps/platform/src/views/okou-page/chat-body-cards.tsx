@@ -327,7 +327,9 @@ export function MarkdownCardView({
 }) {
   if (card.kind === "mail-draft-batch") {
     return (
-      <MailDraftBatchCard signals={card.signals}>{children}</MailDraftBatchCard>
+      <MailDraftBatchCard key={card.signals.batchId} signals={card.signals}>
+        {children}
+      </MailDraftBatchCard>
     );
   }
   if (card.kind === "artifact") {
