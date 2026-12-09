@@ -422,6 +422,44 @@ class MailDraftModelTest {
     }
 
     @Test
+    fun batchSendingMemberRestoresDraftStatusAndQueuesRefreshOverInFlightRead() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            val sendingDraft = mailDraft("Outlook", MailDraftProvider.OUTLOOK)
+            fixture.drafts[firstMailId] = sendingDraft.copy(status = MailDraftStatus.SENDING)
+            model.activateBatch(mailBatchId)
+            runCurrent()
+            assertEquals(
+                MailDraftStatus.SENDING,
+                model.batches.value[mailBatchId]?.batch?.drafts?.first()?.draftStatus,
+            )
+
+            // Outlook rolled back the failed send to draft; opening the draft reconciles the batch.
+            fixture.drafts[firstMailId] = sendingDraft
+            model.activate(listOf(firstMailId), reviewing = true)
+            advanceUntilIdle()
+            assertEquals(
+                MailDraftStatus.DRAFT,
+                model.batches.value[mailBatchId]?.batch?.drafts?.first()?.draftStatus,
+            )
+
+            // A newer terminal batch status arriving during an older in-flight read queues a retry.
+            val staleRead = CompletableDeferred<Unit>()
+            fixture.beforeRead = { if (fixture.reads.size == 2) staleRead.await() }
+            model.refresh(firstMailId)
+            runCurrent()
+            fixture.drafts[firstMailId] = sendingDraft.copy(status = MailDraftStatus.SENT)
+            fixture.changes.emit(ChatChanges(mailDraftIds = setOf(secondMailId)))
+            runCurrent()
+            staleRead.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(MailDraftStatus.SENT, model.state.value[firstMailId]?.draft?.status)
+            assertEquals(3, fixture.reads.count { it == firstMailId })
+        }
+    }
+
+    @Test
     fun connectorSignalsRefreshOnlyVisibleDraftsFromTheMatchingProvider() = runTest {
         withFixture { fixture ->
             fixture.drafts[secondMailId] = mailDraft("Outlook", MailDraftProvider.OUTLOOK)
@@ -452,6 +490,7 @@ class MailDraftModelTest {
         val sends = mutableListOf<String>()
         val deletes = mutableListOf<String>()
         var readFailure: ApiFailure? = null
+        var beforeRead: suspend () -> Unit = {}
         var beforeBatch: suspend () -> Unit = {}
         var onSend: suspend (MailDraft) -> MailDraft = { it.copy(status = MailDraftStatus.SENT) }
         var beforeDelete: suspend () -> Unit = {}
@@ -472,8 +511,10 @@ class MailDraftModelTest {
 
         override suspend fun get(id: String): MailDraft {
             reads += id
+            val snapshot = drafts.getValue(id)
+            beforeRead()
             readFailure?.let { throw it }
-            return drafts.getValue(id)
+            return snapshot
         }
 
         override suspend fun getBatch(id: String): MailDraftBatch {

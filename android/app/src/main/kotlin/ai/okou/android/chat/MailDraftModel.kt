@@ -191,7 +191,7 @@ internal constructor(
                     if (batchEntries.value[id] == latest) {
                         acceptBatch(id, batch)
                     } else {
-                        // A member reached a terminal status during this read.
+                        // A member status changed while this batch read was in flight.
                         pendingBatches.add(id)
                     }
                 } catch (error: ApiFailure) {
@@ -221,17 +221,25 @@ internal constructor(
     }
 
     private fun acceptBatch(id: String, batch: MailDraftBatch) {
-        batchEntries.value = batchEntries.value + (id to BatchEntry(batch))
-        batch.commonProvider?.let(::readProviderMark)
-        for (member in batch.drafts) {
+        var reconciled = false
+        val drafts =
+            batch.drafts.map { member ->
+                val known = mutable.value[member.mailDraftId]?.draft?.status
+                val stored = member.draftStatus
+                if (known != null && known.isTerminal() && stored != null && !stored.isTerminal()) {
+                    reconciled = true
+                    member.copy(status = MailDraftBatchDraftsItemStatus.valueOf(known.name))
+                } else {
+                    member
+                }
+            }
+        val accepted = if (reconciled) batch.copy(drafts = drafts) else batch
+        batchEntries.value = batchEntries.value + (id to BatchEntry(accepted))
+        accepted.commonProvider?.let(::readProviderMark)
+        for (member in accepted.drafts) {
             val status = member.draftStatus ?: continue
             val entry = mutable.value[member.mailDraftId] ?: continue
-            if (
-                entry.draft != null &&
-                    entry.draft.status != status &&
-                    !entry.busy &&
-                    member.mailDraftId !in reads
-            ) {
+            if (entry.draft != null && entry.draft.status != status) {
                 refresh(member.mailDraftId)
             }
         }
@@ -301,12 +309,12 @@ internal constructor(
         val survivingOutlookDraft =
             unconfirmedWrites[id] == PendingWrite.OutlookDeleteAcknowledged &&
                 draft.status == MailDraftStatus.DRAFT
-        if (draft.status == MailDraftStatus.SENT || draft.status == MailDraftStatus.DELETED) {
+        if (draft.status.isTerminal()) {
             unconfirmedWrites.remove(id)
-            confirmBatchMember(id, MailDraftBatchDraftsItemStatus.valueOf(draft.status.name))
         } else if (survivingOutlookDraft) {
             unconfirmedWrites.remove(id)
         }
+        syncBatchMember(id, draft.status)
         val existing = mutable.value[id]
         val error =
             if (survivingOutlookDraft && !draft.needsReconnect) Error.WriteRejected
@@ -320,18 +328,27 @@ internal constructor(
         readProviderMark(draft.provider)
     }
 
-    private fun confirmBatchMember(id: String, status: MailDraftBatchDraftsItemStatus) {
+    private fun syncBatchMember(id: String, status: MailDraftStatus) {
+        val target = MailDraftBatchDraftsItemStatus.valueOf(status.name)
         batchEntries.value =
             batchEntries.value.mapValues { (_, entry) ->
                 val batch = entry.batch ?: return@mapValues entry
-                val index =
-                    batch.drafts.indexOfFirst {
-                        it.mailDraftId == id && it.status != null && it.status != status
+                var changed = false
+                val drafts =
+                    batch.drafts.map { item ->
+                        if (
+                            item.mailDraftId == id &&
+                                item.status != null &&
+                                item.status != target &&
+                                (!item.status.isTerminal() || target.isTerminal())
+                        ) {
+                            changed = true
+                            item.copy(status = target)
+                        } else {
+                            item
+                        }
                     }
-                if (index < 0) return@mapValues entry
-                val drafts = batch.drafts.toMutableList()
-                drafts[index] = drafts[index].copy(status = status)
-                entry.copy(batch = batch.copy(drafts = drafts))
+                if (changed) entry.copy(batch = batch.copy(drafts = drafts)) else entry
             }
     }
 
@@ -458,6 +475,12 @@ internal constructor(
         if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
     }
 }
+
+private fun MailDraftStatus.isTerminal(): Boolean =
+    this == MailDraftStatus.SENT || this == MailDraftStatus.DELETED
+
+private fun MailDraftBatchDraftsItemStatus.isTerminal(): Boolean =
+    this == MailDraftBatchDraftsItemStatus.SENT || this == MailDraftBatchDraftsItemStatus.DELETED
 
 private fun ApiFailure.isMailRateLimited(): Boolean =
     this is ApiFailure.Http && code == "MAIL_RATE_LIMITED" && (status == 400 || status == 409)

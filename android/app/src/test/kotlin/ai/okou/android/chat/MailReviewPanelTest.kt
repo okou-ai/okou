@@ -238,6 +238,33 @@ class MailReviewPanelTest {
         }
     }
 
+    @Test
+    fun batchMemberTurningUnavailableKeepsLoadedSiblingWithoutRefetching() {
+        val fixture = Fixture(batchEnabled = true)
+        try {
+            content(fixture)
+            compose.waitUntilNodeCount(hasTestTag("mail-review-card"), 2, 10_000)
+            compose.waitUntilAtLeastOneExists(hasText("Release campaign"), 10_000)
+            compose.onNodeWithText("Release campaign").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Quarterly follow-up"), 10_000)
+            compose.onNodeWithText("Quarterly follow-up").performClick()
+            compose.onNodeWithText("Review this email before sending.").assertIsDisplayed()
+            compose.runOnIdle {
+                assertEquals(listOf(firstMailId, secondMailId), fixture.reads)
+                fixture.makeFirstBatchMemberUnavailable()
+            }
+            compose.waitUntil(10_000) {
+                fixture.model.batches.value[mailBatchId]?.batch?.drafts?.first()?.status == null
+            }
+            compose.onNodeWithText("Review this email before sending.").assertIsDisplayed()
+            compose.runOnIdle {
+                assertEquals(1, fixture.reads.count { it == secondMailId })
+            }
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
     private fun content(fixture: Fixture) {
         compose.setContent {
             OkouTheme(dark = false) {
@@ -293,8 +320,10 @@ class MailReviewPanelTest {
         private val batchFailure: ApiFailure? = null,
     ) : MailDraftService, AutoCloseable {
         private val owners = ViewModelStore()
+        private val changes =
+            kotlinx.coroutines.flow.MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         private val drafts =
-            mutableMapOf(
+            mutableMapOf<String, MailDraft?>(
                 firstMailId to draft,
                 secondMailId to mailDraft("Quarterly follow-up"),
             )
@@ -303,10 +332,14 @@ class MailReviewPanelTest {
         val reads = mutableListOf<String>()
         val batchReads = mutableListOf<String>()
         val model =
-            MailDraftModel(this, { batchEnabled }, { throw AssertionError(it) }, authorization)
-                .also {
-                    owners.put("mail", it)
-                }
+            MailDraftModel(
+                    this,
+                    { batchEnabled },
+                    { throw AssertionError(it) },
+                    authorization,
+                    changes = changes,
+                )
+                .also { owners.put("mail", it) }
 
         init {
             authorization?.let { owners.put("authorization", it) }
@@ -317,10 +350,15 @@ class MailReviewPanelTest {
             model.refresh(firstMailId)
         }
 
+        fun makeFirstBatchMemberUnavailable() {
+            drafts[firstMailId] = null
+            changes.tryEmit(ChatChanges(mailDraftIds = setOf(firstMailId)))
+        }
+
         override suspend fun get(id: String): MailDraft {
             reads += id
             readFailure?.let { throw it }
-            return drafts.getValue(id)
+            return drafts[id] ?: throw ApiFailure.Http(404, null, null, null)
         }
 
         override suspend fun getBatch(id: String): MailDraftBatch {
@@ -333,8 +371,8 @@ class MailReviewPanelTest {
 
         override suspend fun delete(id: String) {
             deletes++
-            drafts[id] =
-                drafts.getValue(id).copy(status = MailDraftStatus.DELETED, detailAvailable = false)
+            val current = checkNotNull(drafts[id])
+            drafts[id] = current.copy(status = MailDraftStatus.DELETED, detailAvailable = false)
         }
 
         override suspend fun part(id: String, partId: String, maxBytes: Long) =

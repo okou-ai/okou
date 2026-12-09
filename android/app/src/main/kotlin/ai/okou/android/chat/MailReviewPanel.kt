@@ -56,8 +56,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
 internal val LocalMailDrafts = staticCompositionLocalOf<MailDraftModel?> { null }
 
@@ -67,17 +65,38 @@ private fun observeMailDrafts(
     ids: List<String>,
     reviewing: Boolean = false,
 ): Map<String, Entry> {
-    if (ids.isEmpty()) return emptyMap()
-    DisposableEffect(model, ids, reviewing) {
-        model.activate(ids, reviewing)
-        onDispose { model.deactivate(ids) }
-    }
-    val entries =
-        remember(model, ids) {
-            val visible = ids.toSet()
-            model.state.map { state -> state.filterKeys { it in visible } }.distinctUntilChanged()
+    val active = remember(model) { linkedSetOf<String>() }
+    DisposableEffect(model) {
+        onDispose {
+            if (active.isNotEmpty()) {
+                model.deactivate(active.toList())
+                active.clear()
+            }
         }
-    return entries.collectAsStateWithLifecycle(emptyMap()).value
+    }
+    DisposableEffect(model, ids, reviewing) {
+        val target = ids.toSet()
+        val removed = active.filter { it !in target }
+        if (removed.isNotEmpty()) {
+            active.removeAll(removed.toSet())
+            model.deactivate(removed)
+        }
+        val added = ids.filter { active.add(it) }
+        if (added.isNotEmpty()) {
+            model.activate(added, reviewing)
+        }
+        onDispose {}
+    }
+    val state = model.state.collectAsStateWithLifecycle()
+    if (ids.isEmpty()) return emptyMap()
+    val visible = remember(ids) { ids.toSet() }
+    val entries by
+        remember(state, visible) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                state.value.filterKeys { it in visible }
+            }
+        }
+    return entries
 }
 
 @Composable
@@ -251,7 +270,8 @@ internal fun MailReviewPanel(
     val id = selected
     val member = batch?.drafts?.firstOrNull { it.mailDraftId == id }
     val storedStatus = member?.draftStatus
-    val batchAllowsWrite = storedStatus == null || storedStatus == MailDraftStatus.DRAFT
+    val batchAllowsWrite =
+        storedStatus != MailDraftStatus.SENT && storedStatus != MailDraftStatus.DELETED
     val entry = id?.let { if (it in ids) entries[it] else Entry(unavailable = true) }
     val draft = entry?.draft
     var deleteConfirmation by remember(id) { mutableStateOf<MailDraft?>(null) }
@@ -505,9 +525,9 @@ private fun MailDraftStatusText(entry: Entry?, member: MailDraftBatchDraftsItem?
     val draft = entry?.draft
     val storedStatus = member?.draftStatus
     val status =
-        if (storedStatus == null || storedStatus == MailDraftStatus.DRAFT)
-            draft?.status ?: storedStatus
-        else storedStatus
+        storedStatus?.takeIf { it == MailDraftStatus.SENT || it == MailDraftStatus.DELETED }
+            ?: draft?.status
+            ?: storedStatus
     val label =
         when {
             entry?.unavailable == true || member?.available == false ->
