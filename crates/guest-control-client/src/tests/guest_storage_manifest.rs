@@ -4,19 +4,20 @@ use std::time::Duration;
 
 use guest_contracts::storage_files::{self, StorageFile};
 use guest_control_proto::{
-    ExecCapturedOutput, ExecTermination, FileWriteStage, FileWriteStatus, MSG_FILE_WRITE_STATUS,
-    MSG_FILE_WRITE_STATUS_RESULT, MSG_GUEST_STORAGE_MANIFEST, MSG_GUEST_STORAGE_MANIFEST_RESULT,
+    ExecCapturedOutput, ExecTermination, FileWriteStage, FileWriteStatus, MSG_ERROR,
+    MSG_FILE_WRITE_STATUS, MSG_FILE_WRITE_STATUS_RESULT, MSG_GUEST_STORAGE_MANIFEST,
+    MSG_GUEST_STORAGE_MANIFEST_NEXT, MSG_GUEST_STORAGE_MANIFEST_RESULT,
 };
 use nix::sys::socket::{setsockopt, sockopt};
 use sandbox::{StorageManifestPayload, StorageManifestRequestTiming};
 use tokio::io::AsyncReadExt;
 use tokio::sync::oneshot;
 
-use crate::GuestControlClient;
 use crate::operation_tracker::NormalOperationReadiness;
 use crate::tests::support::{
     MockGuest, host_from_stream, make_pair, normal_operation_readiness, pending_request_count,
 };
+use crate::{GuestControlClient, GuestStorageManifestPipelineRequest};
 
 const LARGE_STORAGE_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -793,6 +794,346 @@ async fn dropping_guest_storage_manifest_after_write_abandons_connection_for_par
     assert_eq!(
         normal_operation_readiness(&host),
         NormalOperationReadiness::NotParkable
+    );
+    release_tx.send(()).unwrap();
+    guest.await.unwrap();
+}
+
+fn exit_payload(exit_code: i32, stdout: &[u8]) -> Vec<u8> {
+    guest_control_proto::encode_guest_storage_manifest_result(
+        guest_control_proto::DecodedExecResult {
+            termination: ExecTermination::Exited { exit_code },
+            duration_ms: 5,
+            stdout: ExecCapturedOutput::Captured {
+                bytes: stdout,
+                truncated: false,
+            },
+            stderr: ExecCapturedOutput::Captured {
+                bytes: b"",
+                truncated: false,
+            },
+            diagnostic: "",
+        },
+        &[],
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn storage_manifest_pipeline_writes_next_before_predecessor_completes_and_records_timing() {
+    let (host_stream, guest_stream) = make_pair();
+    let (release_tx, release_rx) = oneshot::channel();
+    let files = [StorageFile {
+        path: "a.txt".into(),
+        content: b"pipelined-binary".to_vec(),
+        mode: 0o644,
+        mtime: 1,
+    }];
+    let vectored =
+        storage_files::encode_vectored_input(br#"{"storageMounts":[]}"#, &[("/m", &files)])
+            .unwrap();
+    let expected_binary = vectored.to_vec();
+    let guest = tokio::spawn(async move {
+        let mut guest = MockGuest::new(guest_stream);
+        guest.complete_handshake().await;
+
+        // Read BOTH batch 0 (0x18) AND batch 1 (0x2A) BEFORE replying to batch 0,
+        // proving host overlapped batch 1's write with batch 0's response wait.
+        let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+        let dec0 =
+            guest_control_proto::decode_guest_storage_manifest_request(&req0.payload).unwrap();
+        assert_eq!(dec0.run_id, "run-0");
+        assert_eq!(dec0.manifest_json, b"{\"b\":0}");
+
+        let req1 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST_NEXT).await;
+        let dec1 =
+            guest_control_proto::decode_guest_storage_manifest_next_request(&req1.payload).unwrap();
+        assert_eq!(dec1.after_seq, req0.seq);
+        assert_eq!(dec1.request.run_id, "run-1");
+        assert_eq!(dec1.request.manifest_json, expected_binary);
+
+        guest
+            .send_response(
+                MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                req0.seq,
+                &exit_payload(0, b"out-0"),
+            )
+            .await;
+
+        // Read batch 2 (0x2A with after_seq = req1.seq) BEFORE replying to batch 1.
+        let req2 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST_NEXT).await;
+        let dec2 =
+            guest_control_proto::decode_guest_storage_manifest_next_request(&req2.payload).unwrap();
+        assert_eq!(dec2.after_seq, req1.seq);
+        assert_eq!(dec2.request.run_id, "run-2");
+        assert_eq!(dec2.request.manifest_json, b"{\"b\":2}");
+
+        guest
+            .send_response(
+                MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                req1.seq,
+                &exit_payload(0, b"out-1"),
+            )
+            .await;
+        guest
+            .send_response(
+                MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                req2.seq,
+                &exit_payload(0, b"out-2"),
+            )
+            .await;
+        release_rx.await.unwrap();
+    });
+    let host = host_from_stream(host_stream).await.unwrap();
+
+    let requests = [
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Json(b"{\"b\":0}"),
+            run_id: "run-0",
+            runtime_dir: "/run",
+            process_timeout_ms: 1_000,
+            request_timeout: Duration::from_secs(2),
+        },
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Binary(&vectored),
+            run_id: "run-1",
+            runtime_dir: "/run",
+            process_timeout_ms: 1_000,
+            request_timeout: Duration::from_secs(2),
+        },
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Json(b"{\"b\":2}"),
+            run_id: "run-2",
+            runtime_dir: "/run",
+            process_timeout_ms: 1_000,
+            request_timeout: Duration::from_secs(2),
+        },
+    ];
+    let mut timings = [StorageManifestRequestTiming::default(); 3];
+    let outcomes = host
+        .guest_storage_manifest_pipeline(&requests, &mut timings)
+        .await;
+
+    assert_eq!(outcomes.len(), 3);
+    for (idx, (outcome, timing)) in outcomes.into_iter().zip(timings.iter()).enumerate() {
+        let result = outcome.result.unwrap();
+        assert_eq!(result.termination, ExecTermination::Exited { exit_code: 0 });
+        assert_eq!(result.stdout, format!("out-{idx}").into_bytes());
+        assert!(timing.host.setup.is_some());
+        assert!(timing.host.frame_encode.is_some());
+        assert!(timing.host.frame_write.is_some());
+        assert!(timing.host.response_wait.is_some());
+        assert!(timing.host.result_decode.is_some());
+    }
+    assert_eq!(pending_request_count(&host), 0);
+    assert_eq!(
+        normal_operation_readiness(&host),
+        NormalOperationReadiness::Idle
+    );
+    release_tx.send(()).unwrap();
+    guest.await.unwrap();
+}
+
+#[tokio::test]
+async fn storage_manifest_pipeline_drains_queued_error_after_predecessor_failure_keeping_idle() {
+    for guest_wire_error in [false, true] {
+        let (host_stream, guest_stream) = make_pair();
+        let (release_tx, release_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut guest = MockGuest::new(guest_stream);
+            guest.complete_handshake().await;
+            let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+            let req1 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST_NEXT).await;
+            if guest_wire_error {
+                guest
+                    .send_response(
+                        MSG_ERROR,
+                        req0.seq,
+                        &guest_control_proto::encode_error("storage busy"),
+                    )
+                    .await;
+            } else {
+                guest
+                    .send_response(
+                        MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                        req0.seq,
+                        &exit_payload(7, b"boom"),
+                    )
+                    .await;
+            }
+            guest
+                .send_response(
+                    MSG_ERROR,
+                    req1.seq,
+                    &guest_control_proto::encode_error("predecessor storage manifest failed"),
+                )
+                .await;
+            release_rx.await.unwrap();
+        });
+        let host = host_from_stream(host_stream).await.unwrap();
+
+        let requests = [
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{}"),
+                run_id: "run-0",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+            },
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{}"),
+                run_id: "run-1",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+            },
+        ];
+        let mut timings = [StorageManifestRequestTiming::default(); 2];
+        let outcomes = host
+            .guest_storage_manifest_pipeline(&requests, &mut timings)
+            .await;
+
+        assert_eq!(outcomes.len(), 1);
+        if guest_wire_error {
+            assert!(
+                outcomes[0]
+                    .result
+                    .as_ref()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("storage busy")
+            );
+        } else {
+            assert_eq!(
+                outcomes[0].result.as_ref().unwrap().termination,
+                ExecTermination::Exited { exit_code: 7 }
+            );
+        }
+        assert_eq!(pending_request_count(&host), 0);
+        assert_eq!(
+            normal_operation_readiness(&host),
+            NormalOperationReadiness::Idle
+        );
+        release_tx.send(()).unwrap();
+        guest.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn storage_manifest_pipeline_awaits_active_batch_when_successor_fails_before_write() {
+    let (host_stream, guest_stream) = make_pair();
+    let (release_tx, release_rx) = oneshot::channel();
+    let guest = tokio::spawn(async move {
+        let mut guest = MockGuest::new(guest_stream);
+        guest.complete_handshake().await;
+        let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+        // Brief delay ensures batch 1's invalid-input failure happens before batch 0 replies.
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        guest
+            .send_response(
+                MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                req0.seq,
+                &exit_payload(0, b"first-ok"),
+            )
+            .await;
+        release_rx.await.unwrap();
+    });
+    let host = host_from_stream(host_stream).await.unwrap();
+
+    let requests = [
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Json(b"{}"),
+            run_id: "run-0",
+            runtime_dir: "/run",
+            process_timeout_ms: 1_000,
+            request_timeout: Duration::from_secs(2),
+        },
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Json(b"{}"),
+            run_id: "", // invalid before frame write
+            runtime_dir: "/run",
+            process_timeout_ms: 1_000,
+            request_timeout: Duration::from_secs(2),
+        },
+    ];
+    let mut timings = [StorageManifestRequestTiming::default(); 2];
+    let outcomes = host
+        .guest_storage_manifest_pipeline(&requests, &mut timings)
+        .await;
+
+    assert_eq!(outcomes.len(), 2);
+    assert_eq!(outcomes[0].result.as_ref().unwrap().stdout, b"first-ok");
+    assert_eq!(
+        outcomes[1].result.as_ref().unwrap_err().kind(),
+        io::ErrorKind::InvalidInput
+    );
+    assert_eq!(pending_request_count(&host), 0);
+    assert_eq!(
+        normal_operation_readiness(&host),
+        NormalOperationReadiness::Idle
+    );
+    release_tx.send(()).unwrap();
+    guest.await.unwrap();
+}
+
+#[tokio::test]
+async fn storage_manifest_pipeline_gives_promoted_batch_full_timeout_budget() {
+    let (host_stream, guest_stream) = make_pair();
+    let (release_tx, release_rx) = oneshot::channel();
+    let guest = tokio::spawn(async move {
+        let mut guest = MockGuest::new(guest_stream);
+        guest.complete_handshake().await;
+        let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+        let req1 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST_NEXT).await;
+        // Each batch takes 80ms, exceeding one 120ms budget if summed, while each
+        // individually fits 120ms once promoted to active.
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        guest
+            .send_response(
+                MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                req0.seq,
+                &exit_payload(0, b"slow-0"),
+            )
+            .await;
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        guest
+            .send_response(
+                MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                req1.seq,
+                &exit_payload(0, b"slow-1"),
+            )
+            .await;
+        release_rx.await.unwrap();
+    });
+    let host = host_from_stream(host_stream).await.unwrap();
+
+    let requests = [
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Json(b"{}"),
+            run_id: "run-0",
+            runtime_dir: "/run",
+            process_timeout_ms: 100,
+            request_timeout: Duration::from_millis(150),
+        },
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Json(b"{}"),
+            run_id: "run-1",
+            runtime_dir: "/run",
+            process_timeout_ms: 100,
+            request_timeout: Duration::from_millis(150),
+        },
+    ];
+    let mut timings = [StorageManifestRequestTiming::default(); 2];
+    let outcomes = host
+        .guest_storage_manifest_pipeline(&requests, &mut timings)
+        .await;
+
+    assert_eq!(outcomes.len(), 2);
+    assert_eq!(outcomes[0].result.as_ref().unwrap().stdout, b"slow-0");
+    assert_eq!(outcomes[1].result.as_ref().unwrap().stdout, b"slow-1");
+    assert_eq!(
+        normal_operation_readiness(&host),
+        NormalOperationReadiness::Idle
     );
     release_tx.send(()).unwrap();
     guest.await.unwrap();

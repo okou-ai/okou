@@ -14,6 +14,7 @@ use guest_control_proto::{
 
 use super::support::*;
 
+mod pipeline;
 mod resources;
 
 fn create_program(body: &str) -> (tempfile::TempDir, PathBuf) {

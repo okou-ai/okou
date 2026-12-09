@@ -462,6 +462,34 @@ async fn apply_partitioned_with_archives<'a>(
         // 2. Try single-batch archive head + remaining decoded batches.
         if let Some(vectored) = pending_archives.inline_input(&ordinary_json) {
             let total_batches = 1 + decoded.len();
+            if !policy.has_cleanup && cancel.is_none() && !decoded.is_empty() {
+                let (result, succeeded_batches) = {
+                    let mut target = StorageApplyTarget {
+                        sandbox,
+                        context,
+                        telemetry,
+                        cancel,
+                    };
+                    let mut batches = Vec::with_capacity(total_batches);
+                    batches.push(PlannedBatch {
+                        input: binary_storage_input(vectored),
+                        ordered_pair_encoding: None,
+                    });
+                    batches.extend(decoded.into_iter().map(|decoded_batch| PlannedBatch {
+                        input: binary_storage_input(decoded_batch.into_vectored()),
+                        ordered_pair_encoding: None,
+                    }));
+                    apply_batch_sequence(&mut target, batches, (0, total_batches)).await
+                };
+                let source_count = pending_archives.source_count();
+                let fresh_count = pending_archives.fresh_source_count();
+                pending_archives.finish_without_staging(telemetry);
+                if succeeded_batches >= 1 {
+                    record_inline_archive_telemetry(telemetry, source_count, fresh_count);
+                }
+                record_storage_batch_count(telemetry, total_batches);
+                return result;
+            }
             let batch_started = Instant::now();
             let input = binary_storage_input(vectored);
             let result = apply_storage_batch(
@@ -497,13 +525,26 @@ async fn apply_partitioned_with_archives<'a>(
             }
             record_storage_batch_count(telemetry, total_batches);
             result?;
+            let mut target = StorageApplyTarget {
+                sandbox,
+                context,
+                telemetry,
+                cancel,
+            };
+            if decoded.len() >= 2 && cancel.is_none() {
+                let batches = decoded
+                    .into_iter()
+                    .map(|decoded_batch| PlannedBatch {
+                        input: binary_storage_input(decoded_batch.into_vectored()),
+                        ordered_pair_encoding: None,
+                    })
+                    .collect();
+                return apply_batch_sequence(&mut target, batches, (1, total_batches))
+                    .await
+                    .0;
+            }
             return apply_prepared_batches(
-                StorageApplyTarget {
-                    sandbox,
-                    context,
-                    telemetry,
-                    cancel,
-                },
+                target,
                 decoded.into_iter().map(PreparedStorageInput::Files),
                 (1, total_batches),
             )
@@ -579,7 +620,7 @@ async fn stage_and_replay_partitioned<'a>(
 }
 
 async fn apply_multi_batch_archives<'a>(
-    target: StorageApplyTarget<'_>,
+    mut target: StorageApplyTarget<'_>,
     archive_batches: Vec<PlannedArchiveBatch>,
     ordinary_json: Vec<u8>,
     mut decoded: Vec<storage_files::PreparedInput<'a>>,
@@ -601,90 +642,179 @@ async fn apply_multi_batch_archives<'a>(
         };
     let total_batches = archive_batches.len() + decoded.len() - usize::from(fold_last_ordered);
     let mut archive_iter = archive_batches.into_iter();
-    let Some(first_vectored) = archive_iter.next().and_then(|first_batch| {
-        let first_paths = first_batch.source_path_refs();
-        pending_archives.inline_input_for_sources(&first_batch.manifest_json, &first_paths)
-    }) else {
-        pending_archives.finish_without_staging(target.telemetry);
-        return Err(RunnerError::Internal(
-            "planned archive batch exceeded binary limit".into(),
-        ));
-    };
+    let start_index = if has_cleanup {
+        let Some(first_vectored) = archive_iter.next().and_then(|first_batch| {
+            let first_paths = first_batch.source_path_refs();
+            pending_archives.inline_input_for_sources(&first_batch.manifest_json, &first_paths)
+        }) else {
+            pending_archives.finish_without_staging(target.telemetry);
+            return Err(RunnerError::Internal(
+                "planned archive batch exceeded binary limit".into(),
+            ));
+        };
 
-    let batch_started = Instant::now();
-    let first_input = binary_storage_input(first_vectored);
-    let first_result = apply_storage_batch(
-        target.sandbox,
-        target.context,
-        first_input,
-        target.telemetry,
-        (0, total_batches),
-        batch_started,
-        has_cleanup,
-    )
-    .await;
-    if matches!(first_result, Ok(StorageApplyOutcome::StageArchives)) {
-        return stage_and_replay_partitioned(
-            target,
-            pending_archives,
-            ordinary_json,
-            decoded,
+        let batch_started = Instant::now();
+        let first_input = binary_storage_input(first_vectored);
+        let first_result = apply_storage_batch(
+            target.sandbox,
+            target.context,
+            first_input,
+            target.telemetry,
+            (0, total_batches),
             batch_started,
+            true,
         )
         .await;
-    }
-    if let Err(error) = first_result {
-        pending_archives.finish_without_staging(target.telemetry);
+        if matches!(first_result, Ok(StorageApplyOutcome::StageArchives)) {
+            return stage_and_replay_partitioned(
+                target,
+                pending_archives,
+                ordinary_json,
+                decoded,
+                batch_started,
+            )
+            .await;
+        }
+        if let Err(error) = first_result {
+            pending_archives.finish_without_staging(target.telemetry);
+            record_storage_batch_count(target.telemetry, total_batches);
+            return Err(error);
+        }
         record_storage_batch_count(target.telemetry, total_batches);
-        return Err(error);
-    }
-    record_storage_batch_count(target.telemetry, total_batches);
+        1
+    } else {
+        0
+    };
 
     let remaining_archive_count = archive_iter.len();
-    let mut next_index = 1;
-    let remaining_result: RunnerResult<()> = async {
+    let build_and_apply: RunnerResult<(RunnerResult<()>, usize)> = {
+        let mut planned_batches = Vec::with_capacity(remaining_archive_count + decoded.len());
+        let mut build_error: Option<RunnerError> = None;
         for (offset, batch) in archive_iter.enumerate() {
             let is_last_archive = offset + 1 == remaining_archive_count;
             let paths = batch.source_path_refs();
-            let (input, ordered_encoding) = if is_last_archive && fold_last_ordered {
-                let decoded_batch = decoded.pop().ok_or_else(|| {
-                    RunnerError::Internal(
-                        "ordered decoded batch missing during multi-batch apply".into(),
-                    )
-                })?;
-                let encode_started = Instant::now();
-                let vectored = pending_archives
-                    .inline_ordered_input_for_sources(&batch.manifest_json, &paths, &decoded_batch)
+            let built = if is_last_archive && fold_last_ordered {
+                decoded
+                    .pop()
                     .ok_or_else(|| {
                         RunnerError::Internal(
-                            "planned ordered archive batch exceeded binary limit".into(),
+                            "ordered decoded batch missing during multi-batch apply".into(),
                         )
-                    })?;
-                (
-                    binary_storage_input(vectored),
-                    Some(encode_started.elapsed()),
-                )
+                    })
+                    .and_then(|decoded_batch| {
+                        let encode_started = Instant::now();
+                        pending_archives
+                            .inline_ordered_input_for_sources(
+                                &batch.manifest_json,
+                                &paths,
+                                &decoded_batch,
+                            )
+                            .map(|vectored| PlannedBatch {
+                                input: binary_storage_input(vectored),
+                                ordered_pair_encoding: Some(encode_started.elapsed()),
+                            })
+                            .ok_or_else(|| {
+                                RunnerError::Internal(
+                                    "planned ordered archive batch exceeded binary limit".into(),
+                                )
+                            })
+                    })
             } else {
-                let vectored = pending_archives
+                pending_archives
                     .inline_input_for_sources(&batch.manifest_json, &paths)
+                    .map(|vectored| PlannedBatch {
+                        input: binary_storage_input(vectored),
+                        ordered_pair_encoding: None,
+                    })
                     .ok_or_else(|| {
                         RunnerError::Internal("planned archive batch exceeded binary limit".into())
-                    })?;
-                (binary_storage_input(vectored), None)
+                    })
             };
+            match built {
+                Ok(planned) => planned_batches.push(planned),
+                Err(error) => {
+                    build_error = Some(error);
+                    break;
+                }
+            }
+        }
+        if let Some(error) = build_error {
+            Err(error)
+        } else {
+            if !has_cleanup {
+                record_storage_batch_count(target.telemetry, total_batches);
+            }
+            planned_batches.extend(decoded.into_iter().map(|decoded_batch| PlannedBatch {
+                input: binary_storage_input(decoded_batch.into_vectored()),
+                ordered_pair_encoding: None,
+            }));
+            Ok(
+                apply_batch_sequence(&mut target, planned_batches, (start_index, total_batches))
+                    .await,
+            )
+        }
+    };
+
+    let source_count = pending_archives.source_count();
+    pending_archives.finish_without_staging(target.telemetry);
+    let (apply_result, succeeded_batches) = build_and_apply?;
+    if succeeded_batches >= remaining_archive_count {
+        record_inline_archive_telemetry(target.telemetry, source_count, 0);
+    }
+    apply_result
+}
+
+struct PlannedBatch<'a> {
+    input: StorageInput<'a>,
+    ordered_pair_encoding: Option<Duration>,
+}
+
+async fn apply_batch_sequence<'a>(
+    target: &mut StorageApplyTarget<'_>,
+    batches: Vec<PlannedBatch<'a>>,
+    (start_index, total_batches): (usize, usize),
+) -> (RunnerResult<()>, usize) {
+    if batches.is_empty() {
+        return (Ok(()), 0);
+    }
+    if target
+        .cancel
+        .is_some_and(tokio_util::sync::CancellationToken::is_cancelled)
+    {
+        return (Err(RunnerError::Cancelled), 0);
+    }
+
+    let can_pipeline = batches.len() >= 2
+        && target.cancel.is_none()
+        && batches
+            .iter()
+            .all(|batch| batch.input.uses_dedicated_transport());
+
+    if !can_pipeline {
+        let mut succeeded_batches = 0;
+        for (offset, batch) in batches.into_iter().enumerate() {
+            if target
+                .cancel
+                .is_some_and(tokio_util::sync::CancellationToken::is_cancelled)
+            {
+                return (Err(RunnerError::Cancelled), succeeded_batches);
+            }
             let started = Instant::now();
-            let batch_result = apply_storage_batch(
+            if let Err(error) = apply_storage_batch(
                 target.sandbox,
                 target.context,
-                input,
+                batch.input,
                 target.telemetry,
-                (next_index, total_batches),
+                (start_index + offset, total_batches),
                 started,
                 false,
             )
-            .await;
-            batch_result?;
-            if let Some(encoding_duration) = ordered_encoding {
+            .await
+            {
+                return (Err(error), succeeded_batches);
+            }
+            succeeded_batches += 1;
+            if let Some(encoding_duration) = batch.ordered_pair_encoding {
                 target.telemetry.record(
                     "runner_storage_manifest_ordered_pair",
                     encoding_duration,
@@ -692,21 +822,119 @@ async fn apply_multi_batch_archives<'a>(
                     None,
                 );
             }
-            next_index += 1;
         }
-        Ok(())
+        return (Ok(()), succeeded_batches);
     }
-    .await;
-    let source_count = pending_archives.source_count();
-    pending_archives.finish_without_staging(target.telemetry);
-    remaining_result?;
-    record_inline_archive_telemetry(target.telemetry, source_count, 0);
-    apply_prepared_batches(
-        target,
-        decoded.into_iter().map(PreparedStorageInput::Files),
-        (next_index, total_batches),
-    )
-    .await
+
+    let run_id = target.context.run_id.to_string();
+    let runtime_dir = match guest_runtime_dir(target.context.run_id) {
+        Ok(dir) => dir,
+        Err(error) => return (Err(error), 0),
+    };
+    let r2_sources = r2_storage_sources(target.context.storage_manifest.as_ref());
+    let Some(requests): Option<Vec<StorageManifestRequest<'_>>> = batches
+        .iter()
+        .map(|batch| match batch.input.transport() {
+            StorageTransport::Dedicated(payload) => Some(StorageManifestRequest {
+                payload,
+                run_id: &run_id,
+                runtime_dir: &runtime_dir,
+                timeout: DEFAULT_EXEC_TIMEOUT,
+            }),
+            StorageTransport::FallbackJson(_) => None,
+        })
+        .collect()
+    else {
+        return (
+            Err(RunnerError::Internal(
+                "non-dedicated storage input reached pipeline transport".into(),
+            )),
+            0,
+        );
+    };
+    let mut timings = vec![StorageManifestTiming::default(); requests.len()];
+    info!(
+        run_id = %target.context.run_id,
+        transport = "dedicated",
+        batches = requests.len(),
+        r2_storage_sources = %r2_sources,
+        "downloading storages"
+    );
+    let outcomes = target
+        .sandbox
+        .apply_storage_manifest_pipeline_with_timing(&requests, &mut timings)
+        .await;
+
+    let completed = outcomes.len();
+    let mut succeeded_batches = 0;
+    let mut first_error: Option<RunnerError> = None;
+    for (offset, (outcome, (batch, timing))) in outcomes
+        .into_iter()
+        .zip(batches.iter().zip(timings.iter()))
+        .enumerate()
+    {
+        let index = start_index + offset;
+        let mut guest_duration_ms = None;
+        let batch_result: RunnerResult<()> = match outcome.result {
+            Ok(exec) => {
+                guest_duration_ms = exec.guest_duration_ms;
+                if helper_exec_succeeded(&exec) {
+                    Ok(())
+                } else {
+                    Err(storage_helper_failure(
+                        format_guest_storage_apply_failure(&exec),
+                        &exec,
+                    ))
+                }
+            }
+            Err(error) => Err(error.into()),
+        };
+
+        if index < MAX_RECORDED_STORAGE_BATCHES
+            || index + 1 == total_batches
+            || batch_result.is_err()
+        {
+            target.telemetry.record_storage_apply_batch(
+                outcome.duration,
+                batch_result.is_ok(),
+                guest_duration_ms,
+                timing,
+                StorageBatchDimensions {
+                    transport_position: batch_outcome(&batch.input, index, total_batches),
+                    manifest_size_bucket: manifest_size_bucket(batch.input.manifest_bytes()),
+                    payload_size_bucket: batch.input.payload_size_bucket(),
+                },
+            );
+        }
+
+        if let Err(error) = batch_result {
+            first_error = Some(error);
+            break;
+        }
+        succeeded_batches += 1;
+        if let Some(encoding_duration) = batch.ordered_pair_encoding {
+            target.telemetry.record(
+                "runner_storage_manifest_ordered_pair",
+                encoding_duration,
+                true,
+                None,
+            );
+        }
+    }
+
+    if let Some(error) = first_error {
+        return (Err(error), succeeded_batches);
+    }
+    if completed != batches.len() {
+        return (
+            Err(RunnerError::Internal(format!(
+                "storage manifest pipeline returned {completed} outcomes for {} batches",
+                batches.len()
+            ))),
+            succeeded_batches,
+        );
+    }
+    (Ok(()), succeeded_batches)
 }
 
 fn binary_storage_input(input: storage_files::VectoredStorageInput<'_>) -> StorageInput<'_> {
@@ -735,17 +963,30 @@ async fn apply_ordinary_batches(
 ) -> RunnerResult<()> {
     let batch_count = inputs.len();
     record_storage_batch_count(telemetry, batch_count);
-    apply_prepared_batches(
-        StorageApplyTarget {
-            sandbox,
-            context,
-            telemetry,
-            cancel,
-        },
-        inputs.into_iter(),
-        (0, batch_count),
-    )
-    .await
+    let mut target = StorageApplyTarget {
+        sandbox,
+        context,
+        telemetry,
+        cancel,
+    };
+    if batch_count >= 2
+        && cancel.is_none()
+        && inputs
+            .iter()
+            .all(PreparedStorageInput::uses_dedicated_transport)
+    {
+        let batches = inputs
+            .into_iter()
+            .map(|prepared| PlannedBatch {
+                input: prepared.into_input(),
+                ordered_pair_encoding: None,
+            })
+            .collect();
+        return apply_batch_sequence(&mut target, batches, (0, batch_count))
+            .await
+            .0;
+    }
+    apply_prepared_batches(target, inputs.into_iter(), (0, batch_count)).await
 }
 
 async fn apply_prepared_batches<'a>(
@@ -833,6 +1074,13 @@ enum PreparedStorageInput<'a> {
 }
 
 impl<'a> PreparedStorageInput<'a> {
+    fn uses_dedicated_transport(&self) -> bool {
+        match self {
+            Self::Files(_) => true,
+            Self::Json(bytes) => bytes.len() <= guest_control_proto::MAX_EXEC_STDIN_BYTES,
+        }
+    }
+
     fn into_input(self) -> StorageInput<'a> {
         match self {
             Self::Json(bytes) => StorageInput::Json(bytes),

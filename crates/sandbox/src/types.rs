@@ -116,6 +116,16 @@ pub struct StorageManifestRequest<'a> {
     pub timeout: Duration,
 }
 
+/// Terminal outcome and host-measured duration for one batch in
+/// [`crate::Sandbox::apply_storage_manifest_pipeline_with_timing`].
+pub struct StorageManifestPipelineOutcome {
+    /// Helper execution result or provider error for this batch.
+    pub result: crate::Result<ExecResult>,
+    /// Host-observed wall time covering this batch's request write through
+    /// result decode (always at least `guest_duration_ms` when available).
+    pub duration: Duration,
+}
+
 /// Execute one fixed instruction action with bounded opaque metadata.
 pub struct AgentInstructionsRequest<'a> {
     /// Check or publish; no arbitrary executable, arguments or identity.

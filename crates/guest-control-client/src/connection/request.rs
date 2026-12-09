@@ -24,18 +24,24 @@ use crate::{FrameWriteObserver, GuestControlClient, RequestTimeoutError, Request
 
 use super::{ConnectionState, FrameWriteDecision, OutboundFrame, PendingResponse, RouteId, Shared};
 
-struct PendingRequestGuard {
+pub(crate) struct PendingRequestGuard {
     shared: Arc<Shared>,
     route_id: RouteId,
 }
 
-struct RequestBudget {
+impl PendingRequestGuard {
+    pub(crate) fn route_id(&self) -> RouteId {
+        self.route_id
+    }
+}
+
+pub(crate) struct RequestBudget {
     deadline: Instant,
     timeout: Duration,
 }
 
 impl RequestBudget {
-    fn new(timeout: Duration) -> io::Result<Self> {
+    pub(crate) fn new(timeout: Duration) -> io::Result<Self> {
         if timeout.is_zero() {
             return Err(request_timeout_error(
                 RequestTimeoutStage::BeforeFrameWrite,
@@ -46,6 +52,14 @@ impl RequestBudget {
             deadline: deadline_after(timeout, "request timeout overflowed")?,
             timeout,
         })
+    }
+
+    pub(crate) fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
+    pub(crate) fn timeout(&self) -> Duration {
+        self.timeout
     }
 
     fn is_expired(&self) -> bool {
@@ -229,7 +243,7 @@ pub(crate) async fn write_request_frame_with_builder(
     .await
 }
 
-async fn write_request_frame_with_builder_and_progress<'a>(
+pub(crate) async fn write_request_frame_with_builder_and_progress<'a>(
     shared: &Arc<Shared>,
     seq: u32,
     build_frame: impl FnOnce(u32) -> io::Result<OutboundFrame<'a>>,
@@ -268,6 +282,21 @@ fn contiguous_frame_builder(
 
 fn encode_request_frame(msg_type: u8, seq: u32, payload: &[u8]) -> io::Result<Vec<u8>> {
     guest_control_proto::encode(msg_type, seq, payload).map_err(protocol_error::invalid_input)
+}
+
+pub(crate) fn register_pending_normal_response(
+    shared: &Arc<Shared>,
+    terminal_msg_types: &'static [u8],
+) -> io::Result<(oneshot::Receiver<RawMessage>, PendingRequestGuard)> {
+    let normal_operation = shared.reserve_normal_operation()?;
+    register_pending_response(shared, |route_id, tx| {
+        Ok(PendingResponse {
+            route_id,
+            response_tx: tx,
+            normal_operation: Some(PendingNormalOperation::Owned(normal_operation)),
+            normal_terminal_msg_types: terminal_msg_types,
+        })
+    })
 }
 
 fn register_pending_response(
@@ -360,7 +389,7 @@ async fn write_registered_request_and_wait_with_frame_builder<'a>(
     .await
 }
 
-async fn await_pending_response(
+pub(crate) async fn await_pending_response(
     rx: oneshot::Receiver<RawMessage>,
     budget: &RequestBudget,
 ) -> io::Result<RawMessage> {
@@ -384,7 +413,7 @@ async fn await_pending_response(
     }
 }
 
-fn request_timeout_error(stage: RequestTimeoutStage, timeout: Duration) -> io::Error {
+pub(crate) fn request_timeout_error(stage: RequestTimeoutStage, timeout: Duration) -> io::Error {
     io::Error::new(
         io::ErrorKind::TimedOut,
         RequestTimeoutError::new(stage, timeout),
@@ -420,17 +449,7 @@ pub(crate) async fn normal_request_on_shared_with_timing_frame_builder<'a>(
 ) -> io::Result<RawMessage> {
     let budget = RequestBudget::new(timeout)?;
     let setup_started = timing.as_ref().map(|_| Instant::now());
-    let registration = (|| {
-        let normal_operation = shared.reserve_normal_operation()?;
-        register_pending_response(shared, |route_id, tx| {
-            Ok(PendingResponse {
-                route_id,
-                response_tx: tx,
-                normal_operation: Some(PendingNormalOperation::Owned(normal_operation)),
-                normal_terminal_msg_types: terminal_msg_types,
-            })
-        })
-    })();
+    let registration = register_pending_normal_response(shared, terminal_msg_types);
     if let (Some(timing), Some(started)) = (timing.as_deref_mut(), setup_started) {
         timing.setup = Some(started.elapsed());
     }
@@ -479,7 +498,7 @@ pub(crate) async fn request_on_shared_with_composite_operation_and_observer_fram
     .await
 }
 
-fn mark_pending_normal_operation_possible_guest_write(
+pub(crate) fn mark_pending_normal_operation_possible_guest_write(
     shared: &Arc<Shared>,
     route_id: RouteId,
 ) -> io::Result<()> {

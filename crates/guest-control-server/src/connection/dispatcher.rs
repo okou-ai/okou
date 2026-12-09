@@ -14,11 +14,11 @@ use bytes::Bytes;
 use guest_control_proto::{
     self, BorrowedRawMessage, MSG_EXEC_CANCEL, MSG_EXEC_CONTROL, MSG_EXEC_START,
     MSG_FILE_WRITE_STATUS, MSG_FILE_WRITE_STATUS_RESULT, MSG_GUEST_DNS_READINESS,
-    MSG_GUEST_STATE_RESTORE, MSG_GUEST_STORAGE_MANIFEST, MSG_HOME_DRIVE_MOUNT, MSG_MEMORY_SNAPSHOT,
-    MSG_MEMORY_SNAPSHOT_RESULT, MSG_OPERATIONS_QUIESCED, MSG_OPERATIONS_RESUMED,
-    MSG_QUIESCE_OPERATIONS, MSG_RESUME_OPERATIONS, MSG_RUN_ACTIVITY_SNAPSHOT,
-    MSG_RUN_ACTIVITY_SNAPSHOT_RESULT, MSG_WRITE_FILE, MSG_WRITE_FILES, MSG_WRITE_PRIVATE_FILES,
-    RUN_ACTIVITY_SNAPSHOT_MAX_JSON_BYTES,
+    MSG_GUEST_STATE_RESTORE, MSG_GUEST_STORAGE_MANIFEST, MSG_GUEST_STORAGE_MANIFEST_NEXT,
+    MSG_HOME_DRIVE_MOUNT, MSG_MEMORY_SNAPSHOT, MSG_MEMORY_SNAPSHOT_RESULT, MSG_OPERATIONS_QUIESCED,
+    MSG_OPERATIONS_RESUMED, MSG_QUIESCE_OPERATIONS, MSG_RESUME_OPERATIONS,
+    MSG_RUN_ACTIVITY_SNAPSHOT, MSG_RUN_ACTIVITY_SNAPSHOT_RESULT, MSG_WRITE_FILE, MSG_WRITE_FILES,
+    MSG_WRITE_PRIVATE_FILES, RUN_ACTIVITY_SNAPSHOT_MAX_JSON_BYTES,
 };
 
 use super::ConnectionPrograms;
@@ -38,7 +38,7 @@ use crate::guest_state_restore::{
 };
 use crate::guest_storage_manifest::{
     GuestStorageManifestSubmission, GuestStorageManifestSubmitError, GuestStorageManifestWorker,
-    StorageInput,
+    PREDECESSOR_STORAGE_MANIFEST_FAILED, StorageInput,
 };
 use crate::handlers::{MessageOutcome, handle_basic_message};
 use crate::home_drive_mount::{HomeDriveMountSubmitError, HomeDriveMountWorker};
@@ -52,6 +52,8 @@ use crate::writer::GuestWriter;
 const FILE_WRITE_BUSY: &str = "guest file write already active";
 const DNS_READINESS_BUSY: &str = "guest DNS readiness operation already active";
 const STORAGE_MANIFEST_BUSY: &str = "guest storage manifest operation already active";
+const STORAGE_MANIFEST_INVALID_PREDECESSOR: &str =
+    "guest storage manifest predecessor does not match active or last completed batch";
 const STATE_RESTORE_BUSY: &str = "guest state restore operation already active";
 const HOME_DRIVE_MOUNT_BUSY: &str = "home drive mount operation already active";
 
@@ -296,6 +298,10 @@ impl ConnectionDispatcher {
             MSG_GUEST_STATE_RESTORE => self.handle_guest_state_restore(msg)?,
             MSG_GUEST_STORAGE_MANIFEST | guest_control_proto::MSG_GUEST_AGENT_INSTRUCTIONS => self
                 .handle_guest_storage_manifest(msg, |manifest| {
+                    StorageInput::Bytes(Bytes::copy_from_slice(manifest))
+                })?,
+            MSG_GUEST_STORAGE_MANIFEST_NEXT => self
+                .handle_guest_storage_manifest_next(msg, |manifest| {
                     StorageInput::Bytes(Bytes::copy_from_slice(manifest))
                 })?,
             MSG_HOME_DRIVE_MOUNT => self.handle_home_drive_mount(msg)?,
@@ -610,21 +616,30 @@ impl ConnectionDispatcher {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) fn dispatch_owned_storage(&self, seq: u32, payload: Bytes) -> io::Result<()> {
+    pub(super) fn dispatch_owned_storage(
+        &self,
+        msg_type: u8,
+        seq: u32,
+        payload: Bytes,
+    ) -> io::Result<()> {
         let msg = BorrowedRawMessage {
-            msg_type: MSG_GUEST_STORAGE_MANIFEST,
+            msg_type,
             seq,
             payload: &payload,
         };
         // The decoded manifest input is a subslice of this same payload.
-        self.handle_guest_storage_manifest(msg, |manifest| {
-            StorageInput::Bytes(payload.slice_ref(manifest))
-        })
+        let retain = |manifest: &[u8]| StorageInput::Bytes(payload.slice_ref(manifest));
+        if msg_type == MSG_GUEST_STORAGE_MANIFEST_NEXT {
+            self.handle_guest_storage_manifest_next(msg, retain)
+        } else {
+            self.handle_guest_storage_manifest(msg, retain)
+        }
     }
 
     #[cfg(target_os = "linux")]
     pub(super) fn dispatch_streamed_storage(
         &self,
+        msg_type: u8,
         seq: u32,
         mut file: std::fs::File,
         mapping: guest_contracts::sealed_input::SealedInput,
@@ -633,13 +648,13 @@ impl ConnectionDispatcher {
 
         let payload = mapping.as_bytes();
         let msg = BorrowedRawMessage {
-            msg_type: MSG_GUEST_STORAGE_MANIFEST,
+            msg_type,
             seq,
             payload,
         };
         // The decoded input is a subslice of the sealed frame. The valid
         // JSON limit is below the streamed frame window.
-        self.handle_guest_storage_manifest(msg, |manifest| {
+        let retain = |manifest: &[u8]| {
             let offset = manifest.as_ptr().addr() - payload.as_ptr().addr();
             match file.seek(SeekFrom::Start(offset as u64)) {
                 Ok(_) => StorageInput::Sealed(file),
@@ -651,7 +666,12 @@ impl ConnectionDispatcher {
                     StorageInput::Bytes(Bytes::copy_from_slice(manifest))
                 }
             }
-        })
+        };
+        if msg_type == MSG_GUEST_STORAGE_MANIFEST_NEXT {
+            self.handle_guest_storage_manifest_next(msg, retain)
+        } else {
+            self.handle_guest_storage_manifest(msg, retain)
+        }
     }
 
     fn handle_guest_storage_manifest(
@@ -659,48 +679,103 @@ impl ConnectionDispatcher {
         msg: BorrowedRawMessage<'_>,
         retain_manifest: impl FnOnce(&[u8]) -> StorageInput,
     ) -> io::Result<()> {
-        let Some((operation_guard, admission, (decoded, instruction_operation))) = self
-            .admit_single_active_operation(
-                msg.seq,
-                "guest storage manifest",
-                STORAGE_MANIFEST_BUSY,
-                || {
-                    if msg.msg_type == guest_control_proto::MSG_GUEST_AGENT_INSTRUCTIONS {
-                        guest_control_proto::decode_guest_agent_instructions_request(msg.payload)
-                            .map(|decoded| (decoded.input, Some(decoded.operation)))
-                    } else {
-                        guest_control_proto::decode_guest_storage_manifest_request(msg.payload)
-                            .map(|decoded| (decoded, None))
-                    }
-                },
-                || self.guest_storage_manifest_worker.try_admit(),
-            )?
-        else {
+        if !require_non_zero_sequence(msg.seq, "guest storage manifest", &self.writer)?
+            || reject_operation_if_quiescing(&self.operation_state, msg.seq, &self.writer)?
+        {
             return Ok(());
-        };
-        match self.guest_storage_manifest_worker.submit(
-            GuestStorageManifestSubmission {
-                instruction_operation,
-                seq: msg.seq,
-                timeout_ms: decoded.timeout_ms,
-                run_id: decoded.run_id,
-                runtime_dir: decoded.runtime_dir,
-                manifest_json: decoded.manifest_json,
-            },
-            retain_manifest,
-            operation_guard,
-            admission,
-        ) {
+        }
+        let (decoded, instruction_operation) =
+            match if msg.msg_type == guest_control_proto::MSG_GUEST_AGENT_INSTRUCTIONS {
+                guest_control_proto::decode_guest_agent_instructions_request(msg.payload)
+                    .map(|decoded| (decoded.input, Some(decoded.operation)))
+            } else {
+                guest_control_proto::decode_guest_storage_manifest_request(msg.payload)
+                    .map(|decoded| (decoded, None))
+            } {
+                Ok(decoded) => decoded,
+                Err(error) => {
+                    send_error_response(msg.seq, &error.to_string(), &self.writer)?;
+                    return Ok(());
+                }
+            };
+        self.finish_storage_manifest_submit(
+            msg.seq,
+            self.guest_storage_manifest_worker.submit_primary(
+                GuestStorageManifestSubmission {
+                    instruction_operation,
+                    seq: msg.seq,
+                    timeout_ms: decoded.timeout_ms,
+                    run_id: decoded.run_id,
+                    runtime_dir: decoded.runtime_dir,
+                    manifest_json: decoded.manifest_json,
+                },
+                retain_manifest,
+                &self.operation_state,
+            ),
+        )
+    }
+
+    fn handle_guest_storage_manifest_next(
+        &self,
+        msg: BorrowedRawMessage<'_>,
+        retain_manifest: impl FnOnce(&[u8]) -> StorageInput,
+    ) -> io::Result<()> {
+        if !require_non_zero_sequence(msg.seq, "guest storage manifest next", &self.writer)?
+            || reject_operation_if_quiescing(&self.operation_state, msg.seq, &self.writer)?
+        {
+            return Ok(());
+        }
+        let decoded =
+            match guest_control_proto::decode_guest_storage_manifest_next_request(msg.payload) {
+                Ok(decoded) => decoded,
+                Err(error) => {
+                    send_error_response(msg.seq, &error.to_string(), &self.writer)?;
+                    return Ok(());
+                }
+            };
+        self.finish_storage_manifest_submit(
+            msg.seq,
+            self.guest_storage_manifest_worker.submit_next(
+                decoded.after_seq,
+                GuestStorageManifestSubmission {
+                    instruction_operation: None,
+                    seq: msg.seq,
+                    timeout_ms: decoded.request.timeout_ms,
+                    run_id: decoded.request.run_id,
+                    runtime_dir: decoded.request.runtime_dir,
+                    manifest_json: decoded.request.manifest_json,
+                },
+                retain_manifest,
+                &self.operation_state,
+            ),
+        )
+    }
+
+    fn finish_storage_manifest_submit(
+        &self,
+        seq: u32,
+        result: Result<(), GuestStorageManifestSubmitError>,
+    ) -> io::Result<()> {
+        match result {
             Ok(()) => Ok(()),
+            Err(GuestStorageManifestSubmitError::Quiescing) => {
+                send_error_response(seq, "guest operations are quiescing", &self.writer)
+            }
             Err(GuestStorageManifestSubmitError::Busy) => {
-                send_error_response(msg.seq, STORAGE_MANIFEST_BUSY, &self.writer)
+                send_error_response(seq, STORAGE_MANIFEST_BUSY, &self.writer)
+            }
+            Err(GuestStorageManifestSubmitError::PredecessorFailed) => {
+                send_error_response(seq, PREDECESSOR_STORAGE_MANIFEST_FAILED, &self.writer)
+            }
+            Err(GuestStorageManifestSubmitError::InvalidPredecessor) => {
+                send_error_response(seq, STORAGE_MANIFEST_INVALID_PREDECESSOR, &self.writer)
             }
             Err(GuestStorageManifestSubmitError::Disconnected) => Err(io::Error::new(
                 io::ErrorKind::BrokenPipe,
                 "guest storage manifest worker stopped",
             )),
             Err(GuestStorageManifestSubmitError::Start(error)) => send_error_response(
-                msg.seq,
+                seq,
                 &format!("failed to start guest storage manifest worker: {error}"),
                 &self.writer,
             ),

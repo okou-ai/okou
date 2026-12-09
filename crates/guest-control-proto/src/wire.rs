@@ -134,6 +134,9 @@ pub const MSG_RUN_ACTIVITY_SNAPSHOT: u8 = 0x28;
 /// Guest-to-host bounded JSON activity snapshot response.
 pub const MSG_RUN_ACTIVITY_SNAPSHOT_RESULT: u8 = 0x29;
 
+/// Host-to-guest pipelined follow-up storage manifest request (`[4B after_seq][storage_manifest]`).
+pub const MSG_GUEST_STORAGE_MANIFEST_NEXT: u8 = 0x2A;
+
 /// Guest-to-host protocol error response.
 pub const MSG_ERROR: u8 = 0xFF;
 

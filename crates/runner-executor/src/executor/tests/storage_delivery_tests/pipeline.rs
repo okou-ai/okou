@@ -1,0 +1,455 @@
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use guest_contracts::storage_files::inline_archives;
+use runner_types::storage_fingerprints::StorageFingerprints;
+use sandbox::{
+    AgentInstructionsRequest, CopyFileOptions, CopyFileResult, ExecRequest, ExecResult,
+    ExecTermination, GuestAgentProcessHandle, GuestProcessHandle, GuestStateRestoreRequest,
+    ProcessExit, Sandbox, StartAgentProcessRequest, StartProcessRequest,
+    StorageManifestPipelineOutcome, StorageManifestRequest, StorageManifestTiming, WriteFileEntry,
+};
+
+use super::super::super::storage::{
+    download_storages_sequential, download_storages_with_files_until_cancelled,
+};
+use super::*;
+use crate::storage_cache::populate_cache_retaining_warm_archives;
+
+struct PipelineRecordingSandbox {
+    inner: MockSandbox,
+    single_calls: Mutex<Vec<usize>>,
+    pipeline_calls: Mutex<Vec<usize>>,
+}
+
+impl PipelineRecordingSandbox {
+    fn new(inner: MockSandbox) -> Self {
+        Self {
+            inner,
+            single_calls: Mutex::new(Vec::new()),
+            pipeline_calls: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn single_calls(&self) -> Vec<usize> {
+        self.single_calls.lock().unwrap().clone()
+    }
+
+    fn pipeline_calls(&self) -> Vec<usize> {
+        self.pipeline_calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl Sandbox for PipelineRecordingSandbox {
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+
+    fn source_ip(&self) -> &str {
+        self.inner.source_ip()
+    }
+
+    async fn start(&mut self) -> sandbox::Result<()> {
+        self.inner.start().await
+    }
+
+    async fn stop(&mut self) -> sandbox::Result<()> {
+        self.inner.stop().await
+    }
+
+    async fn kill(&mut self) -> sandbox::Result<()> {
+        self.inner.kill().await
+    }
+
+    async fn exec(&self, request: &ExecRequest<'_>) -> sandbox::Result<ExecResult> {
+        self.inner.exec(request).await
+    }
+
+    async fn apply_storage_manifest(
+        &self,
+        request: &StorageManifestRequest<'_>,
+    ) -> sandbox::Result<ExecResult> {
+        self.inner.apply_storage_manifest(request).await
+    }
+
+    async fn apply_storage_manifest_with_timing(
+        &self,
+        request: &StorageManifestRequest<'_>,
+        timing: &mut StorageManifestTiming,
+    ) -> sandbox::Result<ExecResult> {
+        *timing = StorageManifestTiming::default();
+        self.single_calls.lock().unwrap().push(1);
+        let mut result = self.inner.apply_storage_manifest(request).await?;
+        result.guest_duration_ms = Some(0);
+        Ok(result)
+    }
+
+    async fn apply_storage_manifest_pipeline_with_timing(
+        &self,
+        requests: &[StorageManifestRequest<'_>],
+        timings: &mut [StorageManifestTiming],
+    ) -> Vec<StorageManifestPipelineOutcome> {
+        self.pipeline_calls.lock().unwrap().push(requests.len());
+        let mut outcomes = Vec::with_capacity(requests.len());
+        for (idx, request) in requests.iter().enumerate() {
+            if let Some(timing) = timings.get_mut(idx) {
+                *timing = StorageManifestTiming::default();
+                timing.request.guest.request_ownership_us = Some(25);
+                timing.request.guest.worker_wait_us = Some(if idx == 0 { 40 } else { 4_200 });
+                timing.request.guest.response_prepare_us = Some(30);
+            }
+            let result = self
+                .inner
+                .apply_storage_manifest(request)
+                .await
+                .map(|mut exec| {
+                    exec.guest_duration_ms = Some(12);
+                    exec
+                });
+            let keep_going = matches!(
+                &result,
+                Ok(exec) if exec.termination == ExecTermination::Exited { exit_code: 0 }
+            );
+            outcomes.push(StorageManifestPipelineOutcome {
+                result,
+                duration: Duration::from_millis(20),
+            });
+            if !keep_going {
+                break;
+            }
+        }
+        outcomes
+    }
+
+    async fn run_agent_instructions(
+        &self,
+        request: &AgentInstructionsRequest<'_>,
+    ) -> sandbox::Result<ExecResult> {
+        self.inner.run_agent_instructions(request).await
+    }
+
+    async fn restore_guest_state(
+        &self,
+        request: &GuestStateRestoreRequest<'_>,
+    ) -> sandbox::Result<ExecResult> {
+        self.inner.restore_guest_state(request).await
+    }
+
+    async fn read_file(&self, path: &str, max_bytes: u64) -> sandbox::Result<Option<Vec<u8>>> {
+        self.inner.read_file(path, max_bytes).await
+    }
+
+    async fn copy_file(
+        &self,
+        path: &str,
+        host_path: &Path,
+        options: CopyFileOptions,
+    ) -> sandbox::Result<CopyFileResult> {
+        self.inner.copy_file(path, host_path, options).await
+    }
+
+    async fn write_file(&self, path: &str, content: &[u8]) -> sandbox::Result<()> {
+        self.inner.write_file(path, content).await
+    }
+
+    async fn write_files(&self, files: &[WriteFileEntry<'_>]) -> sandbox::Result<()> {
+        self.inner.write_files(files).await
+    }
+
+    async fn write_private_file(&self, path: &str, content: &[u8]) -> sandbox::Result<()> {
+        self.inner.write_private_file(path, content).await
+    }
+
+    async fn start_process(
+        &self,
+        request: &StartProcessRequest<'_>,
+    ) -> sandbox::Result<GuestProcessHandle> {
+        self.inner.start_process(request).await
+    }
+
+    async fn start_agent_process(
+        &self,
+        request: &StartAgentProcessRequest<'_>,
+    ) -> sandbox::Result<GuestAgentProcessHandle> {
+        self.inner.start_agent_process(request).await
+    }
+
+    async fn wait_process(
+        &self,
+        handle: GuestProcessHandle,
+        timeout: Duration,
+    ) -> sandbox::Result<ProcessExit> {
+        self.inner.wait_process(handle, timeout).await
+    }
+}
+
+#[tokio::test]
+async fn ordinary_multi_batch_pipelines_while_single_cancel_and_fallback_stay_sequential() {
+    // 1. Multi-batch decoded without cancel -> uses pipeline and preserves paired telemetry.
+    {
+        let fixture = DeliveryFixture::new(3, 3, 604).await;
+        let sandbox = PipelineRecordingSandbox::new(MockSandbox::new("pipe-ordinary-multi"));
+        let (mut manifest, files) = fixture.prepare(&sandbox.inner).await;
+        pad_versions_for_split(&mut manifest);
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+
+        download_storages_with_files(&sandbox, &context, manifest, &files, &mut telemetry)
+            .await
+            .unwrap();
+
+        assert_eq!(sandbox.pipeline_calls(), vec![3]);
+        assert!(sandbox.single_calls().is_empty());
+        let batches = telemetry.pending_storage_batch_payloads();
+        assert_eq!(batches.len(), 3);
+        for batch in &batches {
+            assert_eq!(batch["storage_batch_timing"], "paired");
+            assert_eq!(batch["storage_batch_guest_duration_ms"], 12);
+            assert_eq!(batch["storage_batch_outer_residual_ms"], 8);
+        }
+        assert_eq!(batches[0]["storage_batch_guest_worker_wait_us"], 40);
+        assert_eq!(batches[1]["storage_batch_guest_worker_wait_us"], 4_200);
+        assert_eq!(batches[2]["storage_batch_guest_worker_wait_us"], 4_200);
+        fixture.shutdown().await;
+    }
+
+    // 2. Single-batch decoded -> bypasses pipeline completely.
+    {
+        let fixture = DeliveryFixture::new(1, 1, 604).await;
+        let sandbox = PipelineRecordingSandbox::new(MockSandbox::new("pipe-ordinary-single"));
+        let (manifest, files) = fixture.prepare(&sandbox.inner).await;
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+
+        download_storages_with_files(&sandbox, &context, manifest, &files, &mut telemetry)
+            .await
+            .unwrap();
+
+        assert!(sandbox.pipeline_calls().is_empty());
+        assert_eq!(sandbox.single_calls(), vec![1]);
+        fixture.shutdown().await;
+    }
+
+    // 3. Multi-batch with cancel token -> stays sequential (no prefetch across cancel checks).
+    {
+        let fixture = DeliveryFixture::new(3, 3, 604).await;
+        let sandbox = PipelineRecordingSandbox::new(MockSandbox::new("pipe-ordinary-cancel"));
+        let (mut manifest, files) = fixture.prepare(&sandbox.inner).await;
+        pad_versions_for_split(&mut manifest);
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        let cancel = tokio_util::sync::CancellationToken::new();
+
+        download_storages_with_files_until_cancelled(
+            &sandbox,
+            &context,
+            manifest,
+            &files,
+            &mut telemetry,
+            &cancel,
+            crate::storage_cache::PendingGuestArchives::default(),
+        )
+        .await
+        .unwrap();
+
+        assert!(sandbox.pipeline_calls().is_empty());
+        assert_eq!(sandbox.single_calls(), vec![1, 1, 1]);
+        fixture.shutdown().await;
+    }
+
+    // 4. Oversized fallback JSON (> MAX_EXEC_STDIN_BYTES) + decoded -> stays sequential.
+    {
+        let fixture = DeliveryFixture::new(2, 1, 604).await;
+        let sandbox = PipelineRecordingSandbox::new(MockSandbox::new("pipe-ordinary-fallback"));
+        let (mut manifest, files) = fixture.prepare(&sandbox.inner).await;
+        // Pad the ordinary mount past MAX_EXEC_STDIN_BYTES so batch 0 uses fallback JSON.
+        let ordinary_entry = manifest
+            .storages
+            .iter_mut()
+            .find(|entry| !files.iter().any(|(mount, _)| mount == &entry.mount_path))
+            .unwrap();
+        ordinary_entry.vas_version_id =
+            Some("v".repeat(guest_control_proto::MAX_EXEC_STDIN_BYTES + 128));
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+
+        download_storages_with_files(&sandbox, &context, manifest, &files, &mut telemetry)
+            .await
+            .unwrap();
+
+        assert!(sandbox.pipeline_calls().is_empty());
+        assert_eq!(sandbox.single_calls(), vec![1]);
+        assert!(!sandbox.inner.exec_calls().is_empty());
+        fixture.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn partitioned_archive_head_and_decoded_pipelines_and_respects_cleanup_decline() {
+    for (has_cleanup, head_exit) in [
+        (false, 0),
+        (true, 0),
+        (true, inline_archives::STAGING_REQUIRED_EXIT_CODE),
+    ] {
+        // 1 warm archive + 2 decoded mounts whose manifests split into 2 decoded batches
+        // (total 3 batches: 1 inline archive head + 2 decoded batches).
+        let mut fixture = DeliveryFixture::new(3, 2, 604).await;
+        for (index, entry) in fixture.manifest.storages.iter_mut().enumerate() {
+            entry.mount_path = format!("/home/user/part-{index}");
+        }
+        let warm_entry = &fixture.manifest.storages[2];
+        let warm_dir = fixture
+            .config
+            .home
+            .storage_cache_dir(&warm_entry.vas_storage_name, &warm_entry.vas_version_id);
+        std::fs::create_dir_all(&warm_dir).unwrap();
+        std::fs::write(warm_dir.join("archive.tar.gz"), vec![0x33u8; 64 * 1024]).unwrap();
+
+        let previous = has_cleanup.then(StorageFingerprints::default);
+        let mut plan = build_storage_plan(&fixture.manifest, previous.as_ref()).unwrap();
+        let overrides = Arc::new(MockSandboxOverrides::new());
+        overrides.push_storage_manifest_result(Ok(ExecResult::new(
+            head_exit,
+            Vec::new(),
+            Vec::new(),
+        )));
+        let sandbox =
+            PipelineRecordingSandbox::new(MockSandbox::with_overrides("part-pipe", overrides));
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        let (deferred, pending) = populate_cache_retaining_warm_archives(
+            &mut plan,
+            &sandbox,
+            &fixture.config.home,
+            &mut telemetry,
+            None,
+            &fixture.config.decoded_cache,
+        )
+        .await
+        .unwrap();
+        drop(deferred);
+        assert_eq!(pending.source_count(), 1);
+
+        let files = plan.take_decoded();
+        assert_eq!(files.len(), 2);
+        let mut manifest = plan.into_guest_manifest();
+        for entry in &mut manifest.storages {
+            if files.iter().any(|(mount, _)| mount == &entry.mount_path) {
+                entry.vas_version_id = Some("v".repeat(35_000));
+            }
+        }
+
+        download_storages_sequential(
+            &sandbox,
+            &context,
+            manifest,
+            &files,
+            &mut telemetry,
+            pending,
+        )
+        .await
+        .unwrap();
+
+        let ops = telemetry.pending_ops_snapshot();
+        let count_op = |target: &str| {
+            ops.iter()
+                .filter(|(action, success, _)| action == target && *success)
+                .count()
+        };
+        if !has_cleanup {
+            // Blank startup: pipelines [archive_head, decoded_0, decoded_1] as one 3-batch pipeline.
+            assert_eq!(sandbox.pipeline_calls(), vec![3]);
+            assert!(sandbox.single_calls().is_empty());
+            assert_eq!(count_op("storage_cache_warm_archives_inlined"), 1);
+        } else if head_exit == 0 {
+            // Reused Home without decline: head runs sequentially, then 2 decoded batches pipeline.
+            assert_eq!(sandbox.single_calls(), vec![1]);
+            assert_eq!(sandbox.pipeline_calls(), vec![2]);
+            assert_eq!(count_op("storage_cache_warm_archives_inlined"), 1);
+        } else {
+            // Reused Home with decline on head: head declined sequentially before staging,
+            // then replayed [ordinary_json, decoded_0, decoded_1] pipelines as 3 batches.
+            assert_eq!(sandbox.single_calls(), vec![1]);
+            assert_eq!(sandbox.pipeline_calls(), vec![3]);
+            assert_eq!(count_op("runner_storage_mixed_inline_declined"), 1);
+            assert_eq!(count_op("storage_cache_warm_archives_inlined"), 0);
+        }
+        fixture.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn multi_batch_warm_archives_pipelines_full_blank_and_tail_after_cleanup_head() {
+    for has_cleanup in [false, true] {
+        // 3 warm archives x 8 MiB = 24 MiB (<= 30 MiB retention cap; 8 + 8 > 15 MiB so
+        // each archive forms its own <= 15 MiB batch) + 1 decoded mount folded into the
+        // 3rd archive batch -> 3 batches total.
+        let mut fixture = DeliveryFixture::new(4, 1, 604).await;
+        for (index, entry) in fixture.manifest.storages.iter_mut().enumerate() {
+            entry.mount_path = format!("/home/user/multi-pipe-{index}");
+        }
+        let archive_len = 8 * 1024 * 1024;
+        for (offset, ordinary) in fixture.manifest.storages[1..].iter().enumerate() {
+            let dir = fixture
+                .config
+                .home
+                .storage_cache_dir(&ordinary.vas_storage_name, &ordinary.vas_version_id);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("archive.tar.gz"),
+                vec![(offset + 1) as u8; archive_len],
+            )
+            .unwrap();
+        }
+        let previous = has_cleanup.then(StorageFingerprints::default);
+        let mut plan = build_storage_plan(&fixture.manifest, previous.as_ref()).unwrap();
+        let sandbox = PipelineRecordingSandbox::new(MockSandbox::new("multi-archive-pipe"));
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        let (deferred, pending) = populate_cache_retaining_warm_archives(
+            &mut plan,
+            &sandbox,
+            &fixture.config.home,
+            &mut telemetry,
+            None,
+            &fixture.config.decoded_cache,
+        )
+        .await
+        .unwrap();
+        drop(deferred);
+        assert_eq!(pending.source_count(), 3);
+
+        let files = plan.take_decoded();
+        assert_eq!(files.len(), 1);
+        download_storages_sequential(
+            &sandbox,
+            &context,
+            plan.into_guest_manifest(),
+            &files,
+            &mut telemetry,
+            pending,
+        )
+        .await
+        .unwrap();
+
+        let ops = telemetry.pending_ops_snapshot();
+        let count_op = |target: &str| {
+            ops.iter()
+                .filter(|(action, success, _)| action == target && *success)
+                .count()
+        };
+        assert_eq!(count_op("runner_storage_manifest_ordered_pair"), 1);
+        assert_eq!(count_op("storage_cache_warm_archives_inlined"), 1);
+        if has_cleanup {
+            assert_eq!(sandbox.single_calls(), vec![1]);
+            assert_eq!(sandbox.pipeline_calls(), vec![2]);
+        } else {
+            assert!(sandbox.single_calls().is_empty());
+            assert_eq!(sandbox.pipeline_calls(), vec![3]);
+        }
+        fixture.shutdown().await;
+    }
+}

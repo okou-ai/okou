@@ -34,6 +34,11 @@ pub(super) use request::{
     request_on_shared_with_composite_operation_and_observer_frame_builder,
     validate_fixed_helper_response,
 };
+pub(crate) use request::{
+    PendingRequestGuard, RequestBudget, await_pending_response,
+    mark_pending_normal_operation_possible_guest_write, register_pending_normal_response,
+    request_timeout_error, write_request_frame_with_builder_and_progress,
+};
 #[cfg(test)]
 pub(super) use request::{request_on_shared, write_request_frame_with_builder};
 
@@ -120,7 +125,7 @@ pub(super) struct RouteReservation {
 pub(super) struct RouteId(u64);
 
 impl RouteId {
-    pub(super) fn wire_seq(self) -> u32 {
+    pub(crate) fn wire_seq(self) -> u32 {
         self.0 as u32
     }
 

@@ -123,3 +123,138 @@ async fn storage_resources_cross_the_real_client_server_boundary() {
     drop(host);
     join_raw_guest_connection(guest);
 }
+
+#[tokio::test]
+async fn pipelined_storage_manifests_cross_real_client_server_boundary() {
+    use guest_contracts::storage_files::{self, StorageFile};
+    use guest_control_client::GuestStorageManifestPipelineRequest;
+    use sandbox::{StorageManifestPayload, StorageManifestRequestTiming};
+
+    let directory = tempfile::tempdir().unwrap();
+    let order_log = directory.path().join("order.log");
+    let b0_started = directory.path().join("b0.started");
+    let b0_release = directory.path().join("b0.release");
+    let program = directory.path().join("helper");
+    fs::write(
+        &program,
+        format!(
+            r#"#!/bin/sh
+set -eu
+printf '%s\n' "$OKOU_RUN_ID" >> '{order_log}'
+cat >/dev/null
+if [ "$OKOU_RUN_ID" = "pipe-0" ]; then
+  touch '{b0_started}'
+  while [ ! -f '{b0_release}' ]; do sleep 0.01; done
+fi
+printf 'done-%s' "$OKOU_RUN_ID"
+"#,
+            order_log = order_log.display(),
+            b0_started = b0_started.display(),
+            b0_release = b0_release.display(),
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let vsock = directory.path().join("vsock");
+    let listener = format!("{}_{VSOCK_PORT}", vsock.display());
+    let resources = directory.path().to_owned();
+    let host =
+        GuestControlClient::wait_for_connection(vsock.to_str().unwrap(), Duration::from_secs(5));
+    let guest = async {
+        wait_for_path(std::path::Path::new(&listener), Duration::from_secs(5)).await;
+        std::thread::spawn(move || {
+            let stream = guest_control_server::connect_unix(&listener)?;
+            guest_control_server::handle_connection_with_test_storage_resources(
+                stream, program, resources,
+            )
+        })
+    };
+    let (host, guest) = tokio::join!(host, guest);
+    let host = host.unwrap();
+
+    let files_1: Vec<_> = (0..5)
+        .map(|index| StorageFile {
+            path: format!("f-{index}"),
+            mode: 0o644,
+            mtime: 1,
+            content: vec![index; storage_files::MAX_FILE_BYTES],
+        })
+        .collect();
+    let vectored_1 =
+        storage_files::encode_vectored_input(br#"{"storageMounts":[]}"#, &[("/m1", &files_1)])
+            .unwrap();
+    let files_2 = [StorageFile {
+        path: "tail".into(),
+        mode: 0o644,
+        mtime: 2,
+        content: b"tail-bytes".to_vec(),
+    }];
+    let vectored_2 =
+        storage_files::encode_vectored_input(br#"{"storageMounts":[]}"#, &[("/m2", &files_2)])
+            .unwrap();
+
+    let release_task = tokio::spawn(async move {
+        wait_for_path(&b0_started, Duration::from_secs(5)).await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        fs::write(&b0_release, b"go").unwrap();
+    });
+
+    let requests = [
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Json(b"{}"),
+            run_id: "pipe-0",
+            runtime_dir: "/run",
+            process_timeout_ms: 5_000,
+            request_timeout: Duration::from_secs(10),
+        },
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Binary(&vectored_1),
+            run_id: "pipe-1",
+            runtime_dir: "/run",
+            process_timeout_ms: 5_000,
+            request_timeout: Duration::from_secs(10),
+        },
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Binary(&vectored_2),
+            run_id: "pipe-2",
+            runtime_dir: "/run",
+            process_timeout_ms: 5_000,
+            request_timeout: Duration::from_secs(10),
+        },
+    ];
+    let mut timings = [StorageManifestRequestTiming::default(); 3];
+    let outcomes = host
+        .guest_storage_manifest_pipeline(&requests, &mut timings)
+        .await;
+    release_task.await.unwrap();
+
+    assert_eq!(outcomes.len(), 3);
+    for (idx, (outcome, timing)) in outcomes.into_iter().zip(timings.iter()).enumerate() {
+        let res = outcome.result.unwrap();
+        assert_eq!(res.termination, ExecTermination::Exited { exit_code: 0 });
+        assert_eq!(res.stdout, format!("done-pipe-{idx}").into_bytes());
+        assert!(
+            outcome.duration >= Duration::from_millis(u64::from(res.duration_ms)),
+            "batch {idx} host duration {:?} must cover guest duration {}ms",
+            outcome.duration,
+            res.duration_ms
+        );
+        assert!(timing.host.frame_write.is_some());
+        assert!(timing.host.response_wait.is_some());
+        assert!(timing.guest.worker_wait_us.is_some());
+    }
+    assert!(
+        timings[1].guest.worker_wait_us.unwrap() > 0,
+        "batch 1 must have overlapped batch 0 on the real server"
+    );
+    assert_eq!(
+        fs::read_to_string(&order_log).unwrap(),
+        "pipe-0\npipe-1\npipe-2\n"
+    );
+    host.quiesce_operations(Duration::from_secs(5))
+        .await
+        .unwrap();
+    drop(host);
+    join_raw_guest_connection(guest);
+}

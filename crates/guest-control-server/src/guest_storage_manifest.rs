@@ -5,12 +5,13 @@ use guest_contracts::storage_resources::StorageResourceUsage;
 use serde::{Serialize, Serializer};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use guest_control_proto::{ExecTermination, GUEST_STORAGE_MANIFEST_OUTPUT_LIMIT_BYTES};
+use guest_control_proto::{ExecTermination, GUEST_STORAGE_MANIFEST_OUTPUT_LIMIT_BYTES, MSG_ERROR};
 
 use crate::contained_command::{
     CommandStdio, ContainedChild as Child, ContainedCommand as Command, ContainedCommandExt,
@@ -26,11 +27,21 @@ use crate::process_containment::{
     ExecProcessContainment, ProcessContainmentCleanupMode, ProcessContainmentError,
     ProcessContainmentMode,
 };
-use crate::quiesce::OperationGuard;
+use crate::quiesce::{AcquireOperationError, OperationGuard, OperationState};
 use crate::wait::{WaitOutcome, collect_bounded_output, wait_for_helper_with_group_cleanup};
-pub(crate) use crate::worker_ownership::LazyConnectionWorkerSubmitError as GuestStorageManifestSubmitError;
-use crate::worker_ownership::{LazyConnectionWorker, SingleActivePermit};
+use crate::worker_ownership::ShutdownConnectionOnDrop;
 use crate::writer::GuestWriter;
+
+pub(crate) const PREDECESSOR_STORAGE_MANIFEST_FAILED: &str = "predecessor storage manifest failed";
+
+pub(crate) enum GuestStorageManifestSubmitError {
+    Quiescing,
+    Busy,
+    PredecessorFailed,
+    InvalidPredecessor,
+    Disconnected,
+    Start(io::Error),
+}
 
 const THREAD_WORKER: &str = "gctl-store";
 const THREAD_STDIN: &str = "gctl-store-in";
@@ -140,7 +151,99 @@ struct GuestStorageManifestRequest {
     request_ownership_us: Option<u64>,
     enqueue_ready: Instant,
     operation_guard: OperationGuard,
-    admission: SingleActivePermit,
+}
+
+impl GuestStorageManifestRequest {
+    fn allow_pipeline(&self) -> bool {
+        self.instruction_operation.is_none()
+    }
+}
+
+enum ActiveState {
+    Pending(GuestStorageManifestRequest),
+    Running { seq: u32, allow_pipeline: bool },
+}
+
+impl ActiveState {
+    fn seq(&self) -> u32 {
+        match self {
+            Self::Pending(request) => request.seq,
+            Self::Running { seq, .. } => *seq,
+        }
+    }
+
+    fn allow_pipeline(&self) -> bool {
+        match self {
+            Self::Pending(request) => request.allow_pipeline(),
+            Self::Running { allow_pipeline, .. } => *allow_pipeline,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CompletedSlot {
+    seq: u32,
+    succeeded: bool,
+}
+
+#[derive(Default)]
+struct StoragePipelineState {
+    active: Option<ActiveState>,
+    queued: Option<GuestStorageManifestRequest>,
+    last_completed: Option<CompletedSlot>,
+    closed: bool,
+}
+
+#[derive(Default)]
+struct StoragePipelineShared {
+    state: Mutex<StoragePipelineState>,
+    condvar: Condvar,
+}
+
+impl StoragePipelineShared {
+    fn take_pending_request(&self) -> Option<GuestStorageManifestRequest> {
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        loop {
+            if state.closed {
+                return None;
+            }
+            if let Some(active) = state.active.take() {
+                match active {
+                    ActiveState::Pending(request) => {
+                        state.active = Some(ActiveState::Running {
+                            seq: request.seq,
+                            allow_pipeline: request.allow_pipeline(),
+                        });
+                        return Some(request);
+                    }
+                    other => {
+                        state.active = Some(other);
+                    }
+                }
+            }
+            state = self
+                .condvar
+                .wait(state)
+                .unwrap_or_else(|error| error.into_inner());
+        }
+    }
+
+    fn close_and_clear(&self) {
+        let (pending_active, pending_queued) = {
+            let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+            state.closed = true;
+            state.last_completed = None;
+            let pending_active = match state.active.take() {
+                Some(ActiveState::Pending(request)) => Some(request),
+                Some(ActiveState::Running { .. }) | None => None,
+            };
+            let pending_queued = state.queued.take();
+            self.condvar.notify_all();
+            (pending_active, pending_queued)
+        };
+        drop(pending_active);
+        drop(pending_queued);
+    }
 }
 
 #[derive(Clone)]
@@ -150,8 +253,16 @@ struct GuestStorageManifestWorkerContext {
     drain_deadline: Duration,
 }
 
+/// Bounded 1-deep storage manifest worker.
+///
+/// Lock order is strictly acyclic:
+/// `worker_thread > writer.stream > pipeline.state > operation_state.inner`.
 pub(crate) struct GuestStorageManifestWorker {
-    inner: LazyConnectionWorker<GuestStorageManifestRequest, GuestStorageManifestWorkerContext>,
+    shared: Arc<StoragePipelineShared>,
+    worker_thread: Mutex<Option<JoinHandle<()>>>,
+    writer: GuestWriter,
+    connection_cancel: Arc<AtomicBool>,
+    context: GuestStorageManifestWorkerContext,
 }
 
 impl GuestStorageManifestWorker {
@@ -163,54 +274,238 @@ impl GuestStorageManifestWorker {
         drain_deadline: Duration,
     ) -> Self {
         Self {
-            inner: LazyConnectionWorker::new(
-                writer,
-                connection_cancel,
-                GuestStorageManifestWorkerContext {
-                    program,
-                    process_containment_mode,
-                    drain_deadline,
-                },
-                handle_worker_request,
-                THREAD_WORKER,
-                "guest storage manifest worker",
-            ),
+            shared: Arc::new(StoragePipelineShared::default()),
+            worker_thread: Mutex::new(None),
+            writer,
+            connection_cancel,
+            context: GuestStorageManifestWorkerContext {
+                program,
+                process_containment_mode,
+                drain_deadline,
+            },
         }
     }
 
-    pub(crate) fn try_admit(&self) -> Option<SingleActivePermit> {
-        self.inner.try_admit()
-    }
-
-    pub(crate) fn submit(
+    pub(crate) fn submit_primary(
         &self,
         submission: GuestStorageManifestSubmission<'_>,
         retain_manifest: impl FnOnce(&[u8]) -> StorageInput,
-        operation_guard: OperationGuard,
-        admission: SingleActivePermit,
+        operation_state: &OperationState,
     ) -> Result<(), GuestStorageManifestSubmitError> {
+        {
+            let state = self
+                .shared
+                .state
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            if state.closed {
+                return Err(GuestStorageManifestSubmitError::Disconnected);
+            }
+            if state.active.is_some() || state.queued.is_some() {
+                return Err(GuestStorageManifestSubmitError::Busy);
+            }
+        }
+
         let ownership_started = Instant::now();
-        self.inner.try_submit_with(move || {
-            let mut request = GuestStorageManifestRequest {
-                instruction_operation: submission.instruction_operation,
-                seq: submission.seq,
-                timeout_ms: submission.timeout_ms,
-                run_id: submission.run_id.to_owned(),
-                runtime_dir: submission.runtime_dir.to_owned(),
-                input: retain_manifest(submission.manifest_json),
-                operation_guard,
-                admission,
-                request_ownership_us: None,
-                enqueue_ready: ownership_started,
-            };
-            // Install both observations before enqueue: the worker can run
-            // before try_send returns. Lazy sender acquisition is included;
-            // receive/decoding and try_send itself are not ownership work.
-            let enqueue_ready = Instant::now();
-            request.request_ownership_us = microseconds(enqueue_ready - ownership_started);
-            request.enqueue_ready = enqueue_ready;
-            request
-        })
+        self.ensure_worker_started()?;
+        let prepared = prepare_request_fields(submission, retain_manifest, ownership_started);
+
+        let mut state = self
+            .shared
+            .state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if state.closed {
+            return Err(GuestStorageManifestSubmitError::Disconnected);
+        }
+        if state.active.is_some() || state.queued.is_some() {
+            return Err(GuestStorageManifestSubmitError::Busy);
+        }
+        let operation_guard =
+            operation_state
+                .acquire()
+                .map_err(|AcquireOperationError::Quiescing| {
+                    GuestStorageManifestSubmitError::Quiescing
+                })?;
+        state.last_completed = None;
+        state.active = Some(ActiveState::Pending(prepared.into_request(operation_guard)));
+        self.shared.condvar.notify_one();
+        Ok(())
+    }
+
+    pub(crate) fn submit_next(
+        &self,
+        after_seq: u32,
+        submission: GuestStorageManifestSubmission<'_>,
+        retain_manifest: impl FnOnce(&[u8]) -> StorageInput,
+        operation_state: &OperationState,
+    ) -> Result<(), GuestStorageManifestSubmitError> {
+        if submission.seq == after_seq {
+            return Err(GuestStorageManifestSubmitError::InvalidPredecessor);
+        }
+        {
+            let state = self
+                .shared
+                .state
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            check_next_admission(&state, after_seq)?;
+        }
+
+        let ownership_started = Instant::now();
+        self.ensure_worker_started()?;
+        let prepared = prepare_request_fields(submission, retain_manifest, ownership_started);
+
+        let mut state = self
+            .shared
+            .state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let placement = check_next_admission(&state, after_seq)?;
+        let operation_guard =
+            operation_state
+                .acquire()
+                .map_err(|AcquireOperationError::Quiescing| {
+                    GuestStorageManifestSubmitError::Quiescing
+                })?;
+        let request = prepared.into_request(operation_guard);
+        match placement {
+            NextPlacement::QueueBehindActive => {
+                state.queued = Some(request);
+            }
+            NextPlacement::StartAfterCompleted => {
+                state.last_completed = None;
+                state.active = Some(ActiveState::Pending(request));
+                self.shared.condvar.notify_one();
+            }
+        }
+        Ok(())
+    }
+
+    fn ensure_worker_started(&self) -> Result<(), GuestStorageManifestSubmitError> {
+        let mut worker_slot = self
+            .worker_thread
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if worker_slot.is_some() {
+            return Ok(());
+        }
+        let shared = Arc::clone(&self.shared);
+        let writer = self.writer.clone();
+        let connection_cancel = Arc::clone(&self.connection_cancel);
+        let context = self.context.clone();
+        let handle = thread::Builder::new()
+            .name(THREAD_WORKER.to_string())
+            .spawn(move || worker_loop(shared, writer, connection_cancel, context))
+            .map_err(GuestStorageManifestSubmitError::Start)?;
+        *worker_slot = Some(handle);
+        Ok(())
+    }
+}
+
+impl Drop for GuestStorageManifestWorker {
+    fn drop(&mut self) {
+        // Signal first so active helper waits can stop before closing the
+        // pipeline and joining the connection-owned worker thread.
+        self.connection_cancel.store(true, Ordering::Release);
+        self.shared.close_and_clear();
+        let worker_thread = self
+            .worker_thread
+            .get_mut()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(handle) = worker_thread.take()
+            && handle.join().is_err()
+        {
+            log("ERROR", "guest storage manifest worker panicked");
+        }
+    }
+}
+
+enum NextPlacement {
+    QueueBehindActive,
+    StartAfterCompleted,
+}
+
+fn check_next_admission(
+    state: &StoragePipelineState,
+    after_seq: u32,
+) -> Result<NextPlacement, GuestStorageManifestSubmitError> {
+    if state.closed {
+        return Err(GuestStorageManifestSubmitError::Disconnected);
+    }
+    if state.queued.is_some() {
+        return Err(GuestStorageManifestSubmitError::Busy);
+    }
+    match &state.active {
+        Some(active) => {
+            if active.allow_pipeline() && active.seq() == after_seq {
+                Ok(NextPlacement::QueueBehindActive)
+            } else {
+                Err(GuestStorageManifestSubmitError::InvalidPredecessor)
+            }
+        }
+        None => match state.last_completed {
+            Some(CompletedSlot {
+                seq,
+                succeeded: true,
+            }) if seq == after_seq => Ok(NextPlacement::StartAfterCompleted),
+            Some(CompletedSlot {
+                seq,
+                succeeded: false,
+            }) if seq == after_seq => Err(GuestStorageManifestSubmitError::PredecessorFailed),
+            _ => Err(GuestStorageManifestSubmitError::InvalidPredecessor),
+        },
+    }
+}
+
+struct PreparedRequestFields {
+    instruction_operation: Option<InstructionOperation>,
+    seq: u32,
+    timeout_ms: u32,
+    run_id: String,
+    runtime_dir: String,
+    input: StorageInput,
+    request_ownership_us: Option<u64>,
+    enqueue_ready: Instant,
+}
+
+impl PreparedRequestFields {
+    fn into_request(self, operation_guard: OperationGuard) -> GuestStorageManifestRequest {
+        GuestStorageManifestRequest {
+            instruction_operation: self.instruction_operation,
+            seq: self.seq,
+            timeout_ms: self.timeout_ms,
+            run_id: self.run_id,
+            runtime_dir: self.runtime_dir,
+            input: self.input,
+            request_ownership_us: self.request_ownership_us,
+            enqueue_ready: self.enqueue_ready,
+            operation_guard,
+        }
+    }
+}
+
+fn prepare_request_fields(
+    submission: GuestStorageManifestSubmission<'_>,
+    retain_manifest: impl FnOnce(&[u8]) -> StorageInput,
+    ownership_started: Instant,
+) -> PreparedRequestFields {
+    let run_id = submission.run_id.to_owned();
+    let runtime_dir = submission.runtime_dir.to_owned();
+    let input = retain_manifest(submission.manifest_json);
+    // Install both observations before enqueue: the worker can run immediately
+    // after the lock is released. Lazy thread acquisition is included;
+    // receive/decoding and lock handoff itself are not ownership work.
+    let enqueue_ready = Instant::now();
+    PreparedRequestFields {
+        instruction_operation: submission.instruction_operation,
+        seq: submission.seq,
+        timeout_ms: submission.timeout_ms,
+        run_id,
+        runtime_dir,
+        input,
+        request_ownership_us: microseconds(enqueue_ready - ownership_started),
+        enqueue_ready,
     }
 }
 
@@ -223,30 +518,46 @@ pub(crate) struct GuestStorageManifestSubmission<'a> {
     pub(crate) manifest_json: &'a [u8],
 }
 
-fn handle_worker_request(
+fn worker_loop(
+    shared: Arc<StoragePipelineShared>,
+    writer: GuestWriter,
+    connection_cancel: Arc<AtomicBool>,
+    context: GuestStorageManifestWorkerContext,
+) {
+    // Each lazy worker belongs to one connection. Any thread exit closes it so
+    // no host request can lose its response producer.
+    let _shutdown_on_exit = ShutdownConnectionOnDrop::new(writer.clone());
+    let mut current: Option<GuestStorageManifestRequest> = None;
+
+    loop {
+        let request = match current.take() {
+            Some(request) => request,
+            None => match shared.take_pending_request() {
+                Some(request) => request,
+                None => break,
+            },
+        };
+        match execute_and_handoff(request, &shared, &writer, &connection_cancel, &context) {
+            Ok(next) => current = next,
+            Err(error) => {
+                log(
+                    "ERROR",
+                    &format!("guest storage manifest worker failed: {error}"),
+                );
+                shared.close_and_clear();
+                break;
+            }
+        }
+    }
+}
+
+fn execute_and_handoff(
     request: GuestStorageManifestRequest,
+    shared: &StoragePipelineShared,
     writer: &GuestWriter,
     connection_cancel: &AtomicBool,
     context: &GuestStorageManifestWorkerContext,
-) -> io::Result<()> {
-    handle_request(
-        request,
-        writer,
-        connection_cancel,
-        &context.program,
-        context.process_containment_mode,
-        context.drain_deadline,
-    )
-}
-
-fn handle_request(
-    request: GuestStorageManifestRequest,
-    writer: &GuestWriter,
-    connection_cancel: &AtomicBool,
-    program: &GuestStorageManifestProgram,
-    process_containment_mode: ProcessContainmentMode,
-    drain_deadline: Duration,
-) -> io::Result<()> {
+) -> io::Result<Option<GuestStorageManifestRequest>> {
     let worker_wait_us = microseconds(request.enqueue_ready.elapsed());
     let GuestStorageManifestRequest {
         instruction_operation,
@@ -256,28 +567,29 @@ fn handle_request(
         runtime_dir,
         input,
         operation_guard,
-        admission,
         request_ownership_us,
         enqueue_ready: _,
     } = request;
+    let allow_pipeline = instruction_operation.is_none();
     let mut resources = None;
     let output = run_manifest(RunManifestInput {
         instruction_operation,
         seq,
-        program,
+        program: &context.program,
         timeout_ms,
         run_id: &run_id,
         runtime_dir: &runtime_dir,
         input,
         connection_cancel,
-        process_containment_mode,
-        drain_deadline,
+        process_containment_mode: context.process_containment_mode,
+        drain_deadline: context.drain_deadline,
         resources: &mut resources,
     });
+    let succeeded = matches!(output.termination, ExecTermination::Exited { exit_code: 0 });
     let response_prepare_started = Instant::now();
     let stdout = captured_or_empty(&output.stdout);
     let stderr = captured_or_empty(&output.stderr);
-    let resource_summary = if instruction_operation.is_none() {
+    let resource_summary = if allow_pipeline {
         serde_json::to_vec(&TerminalEvidence {
             resources: resources.as_ref(),
             storage_resource_available: resources.is_some(),
@@ -317,7 +629,95 @@ fn handle_request(
     }
     .map_err(to_io_error)?;
 
-    admission.write_terminal_frame(writer, &frame, connection_cancel, &operation_guard)
+    let mut next_to_run: Option<GuestStorageManifestRequest> = None;
+    let mut aborted_next: Option<GuestStorageManifestRequest> = None;
+    let written =
+        writer.write_frame_after_lock_unless_cancelled(&frame, connection_cancel, || {
+            let mut state = shared
+                .state
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            operation_guard.release();
+            let effective_succeeded =
+                succeeded && !state.closed && !connection_cancel.load(Ordering::Acquire);
+            if let Some(queued) = state.queued.take() {
+                state.last_completed = None;
+                if effective_succeeded {
+                    state.active = Some(ActiveState::Running {
+                        seq: queued.seq,
+                        allow_pipeline: true,
+                    });
+                    next_to_run = Some(queued);
+                } else {
+                    // Keep the aborted successor represented in `active` (non-pipelineable)
+                    // until its terminal MSG_ERROR is serialized under the writer lock.
+                    state.active = Some(ActiveState::Running {
+                        seq: queued.seq,
+                        allow_pipeline: false,
+                    });
+                    aborted_next = Some(queued);
+                }
+            } else {
+                state.last_completed = if allow_pipeline {
+                    Some(CompletedSlot {
+                        seq,
+                        succeeded: effective_succeeded,
+                    })
+                } else {
+                    None
+                };
+                state.active = None;
+            }
+        })?;
+
+    if !written {
+        drop(next_to_run);
+        drop(aborted_next);
+        shared.close_and_clear();
+        return Ok(None);
+    }
+
+    if let Some(aborted) = aborted_next {
+        abort_queued_request(aborted, shared, writer, connection_cancel)?;
+        return Ok(None);
+    }
+
+    Ok(next_to_run)
+}
+
+fn abort_queued_request(
+    aborted: GuestStorageManifestRequest,
+    shared: &StoragePipelineShared,
+    writer: &GuestWriter,
+    connection_cancel: &AtomicBool,
+) -> io::Result<()> {
+    let GuestStorageManifestRequest {
+        seq,
+        input,
+        operation_guard,
+        ..
+    } = aborted;
+    // Drop the queued payload / sealed memfd immediately before writing the error reply.
+    drop(input);
+    let payload = guest_control_proto::encode_error(PREDECESSOR_STORAGE_MANIFEST_FAILED);
+    let frame = guest_control_proto::encode(MSG_ERROR, seq, &payload).map_err(to_io_error)?;
+    let written =
+        writer.write_frame_after_lock_unless_cancelled(&frame, connection_cancel, || {
+            let mut state = shared
+                .state
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            operation_guard.release();
+            state.active = None;
+            state.last_completed = Some(CompletedSlot {
+                seq,
+                succeeded: false,
+            });
+        })?;
+    if !written {
+        shared.close_and_clear();
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]
