@@ -90,8 +90,10 @@ class SettingsChoiceListTest {
 
         val choiceRow = compose.onNodeWithTag("choice")
         val settingsRow = compose.onNodeWithTag("setting")
-        assertEquals(56.dp, choiceRow.getUnclippedBoundsInRoot().height)
-        assertEquals(72.dp, settingsRow.getUnclippedBoundsInRoot().height)
+        val baselineChoice = choiceRow.getUnclippedBoundsInRoot()
+        val baselineSettings = settingsRow.getUnclippedBoundsInRoot()
+        assertEquals(56.dp, baselineChoice.bottom - baselineChoice.top)
+        assertEquals(72.dp, baselineSettings.bottom - baselineSettings.top)
 
         compose.runOnIdle { fontScale.floatValue = 2f }
         val choiceBounds = choiceRow.getUnclippedBoundsInRoot()
@@ -100,8 +102,8 @@ class SettingsChoiceListTest {
             compose.onNodeWithText(choice, useUnmergedTree = true).getUnclippedBoundsInRoot()
         val title = compose.onNodeWithText(setting).getUnclippedBoundsInRoot()
         val description = compose.onNodeWithText(supporting).getUnclippedBoundsInRoot()
-        assertTrue(choiceBounds.height > 56.dp)
-        assertTrue(settingsBounds.height > 72.dp)
+        assertTrue(choiceBounds.bottom - choiceBounds.top > 56.dp)
+        assertTrue(settingsBounds.bottom - settingsBounds.top > 72.dp)
         assertEquals(16.dp, choiceLabel.left - choiceBounds.left)
         assertEquals(10.dp, choiceLabel.top - choiceBounds.top)
         assertEquals(10.dp, choiceBounds.bottom - choiceLabel.bottom)

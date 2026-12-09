@@ -365,16 +365,16 @@ class WorkspaceChromeAndSkeletonTest {
 
         val columnLeft = (900.dp - 720.dp) / 2
         val connectorBounds = compose.onNodeWithTag("connector_cap").getUnclippedBoundsInRoot()
-        assertEquals(720.dp - 40.dp, connectorBounds.width)
+        assertEquals(720.dp - 40.dp, connectorBounds.right - connectorBounds.left)
         assertEquals(columnLeft + 20.dp, connectorBounds.left)
 
         val artifactBounds = compose.onNodeWithTag("artifact_cap").getUnclippedBoundsInRoot()
-        assertEquals(720.dp - 32.dp, artifactBounds.width)
+        assertEquals(720.dp - 32.dp, artifactBounds.right - artifactBounds.left)
         assertEquals(columnLeft + 16.dp, artifactBounds.left)
 
         val workflowBounds = compose.onNodeWithTag("workflow_cap").getUnclippedBoundsInRoot()
         val actionBounds = compose.onNodeWithTag("workflow_actions").getUnclippedBoundsInRoot()
-        assertEquals(720.dp, workflowBounds.width)
+        assertEquals(720.dp, workflowBounds.right - workflowBounds.left)
         assertEquals(columnLeft, workflowBounds.left)
         assertEquals(workflowBounds.left, actionBounds.left)
         assertEquals(workflowBounds.right, actionBounds.right)
