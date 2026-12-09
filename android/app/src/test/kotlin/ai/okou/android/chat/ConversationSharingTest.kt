@@ -85,6 +85,41 @@ class ConversationSharingTest {
     }
 
     @Test
+    fun missingHistoryBeforeCreateLocksSingleReplyShareWithUnavailable() = runTest {
+        val question = message(1, HistoryRole.User)
+        val answer = message(2, HistoryRole.Assistant)
+        var history: HistoryTranscript? = transcript(question, answer)
+        val service = ShareService()
+        val visit =
+            ConversationShareVisit(
+                "chat",
+                service,
+                this,
+                { history },
+                { true },
+                {},
+                {},
+                replyId = answer.id,
+            )
+        visit.prepare()
+        assertTrue(visit.settled().canSelectAudience)
+
+        history = null
+        visit.create()
+        val unavailable = visit.settled()
+        assertEquals(ConversationSharePanel.Review, unavailable.panel)
+        assertEquals(ConversationShareProblem.Unavailable, unavailable.problem)
+        assertTrue(unavailable.selected.isEmpty())
+        assertTrue(unavailable.rows.isEmpty())
+        assertFalse(unavailable.canCreate)
+        assertFalse(unavailable.canSelectAudience)
+
+        visit.selectAudience(ConversationShareVisibilityAudience.PUBLIC)
+        assertEquals(ConversationShareVisibilityAudience.PRIVATE, visit.state.value.audience)
+        assertEquals(ConversationShareProblem.Unavailable, visit.state.value.problem)
+    }
+
+    @Test
     fun onlyVisibleSettledEventsEnterTheSelectionAndNewRowsDoNotJoinIt() = runTest {
         val question = message(1, HistoryRole.User)
         val work = message(2, HistoryRole.Assistant)

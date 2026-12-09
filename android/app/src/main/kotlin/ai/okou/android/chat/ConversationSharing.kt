@@ -234,10 +234,8 @@ internal class ConversationShareVisit(
             }
             val latest = history()
             if (latest == null) {
-                fail(
-                    if (previous == null) ConversationShareProblem.Unavailable
-                    else ConversationShareProblem.Unconfirmed,
-                )
+                if (previous == null) unavailable(editingAccess = false)
+                else fail(ConversationShareProblem.Unconfirmed)
                 return@launch
             }
             val stillAvailable =
@@ -390,6 +388,22 @@ internal class ConversationShareVisit(
         mutable.value = mutable.value.copy(problem = problem)
     }
 
+    private fun unavailable(editingAccess: Boolean) {
+        mutable.value =
+            mutable.value.copy(
+                link = null,
+                selected = emptySet(),
+                rows = emptyList(),
+                panel =
+                    when {
+                        editingAccess -> ConversationSharePanel.Link
+                        replyId != null -> ConversationSharePanel.Review
+                        else -> null
+                    },
+                problem = ConversationShareProblem.Unavailable,
+            )
+    }
+
     private fun launch(progress: ConversationShareProgress, work: suspend () -> Unit) {
         if (!active() || job?.isActive == true) return
         setProgress(progress)
@@ -416,21 +430,8 @@ internal class ConversationShareVisit(
                         checking -> ConversationShareProblem.Unconfirmed
                         else -> ConversationShareProblem.CreateFailed
                     }
-                if (problem == ConversationShareProblem.Unavailable) {
-                    mutable.value =
-                        mutable.value.copy(
-                            link = null,
-                            selected = emptySet(),
-                            rows = emptyList(),
-                            panel =
-                                when {
-                                    editingAccess -> ConversationSharePanel.Link
-                                    replyId != null -> ConversationSharePanel.Review
-                                    else -> null
-                                },
-                        )
-                }
-                fail(problem)
+                if (problem == ConversationShareProblem.Unavailable) unavailable(editingAccess)
+                else fail(problem)
             } finally {
                 if (active()) mutable.value = mutable.value.copy(progress = null)
             }
