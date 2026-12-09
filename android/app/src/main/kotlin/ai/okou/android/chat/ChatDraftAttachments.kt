@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import java.io.File
 import java.io.IOException
@@ -545,9 +546,10 @@ internal fun ChatAttachmentFilePreview(
     val snackbar = remember { SnackbarHostState() }
     val savedMessage = stringResource(R.string.artifact_saved)
     val mediaType =
-        contentType.substringBefore(';').trim().lowercase(Locale.ROOT).ifBlank {
-            "application/octet-stream"
-        }
+        contentType.substringBefore(';').trim().lowercase(Locale.ROOT).takeIf { '/' in it }
+            ?: "application/octet-stream"
+    val safeFilename =
+        filename.substringAfterLast('/').substringAfterLast('\\').ifBlank { "attachment" }
     var unavailable by remember(cached) { mutableStateOf(!cached) }
     val text by
         produceState<String?>(null, file, cached, mediaType) {
@@ -610,7 +612,7 @@ internal fun ChatAttachmentFilePreview(
                         onClick = {
                             snackbar.currentSnackbarData?.dismiss()
                             try {
-                                save.launch(filename)
+                                save.launch(safeFilename)
                             } catch (_: ActivityNotFoundException) {
                                 unavailable = true
                             }
@@ -626,7 +628,7 @@ internal fun ChatAttachmentFilePreview(
                                         context,
                                         "${context.packageName}.chat-attachments",
                                         file,
-                                        filename,
+                                        safeFilename,
                                     )
                                 try {
                                     context.startActivity(
@@ -646,14 +648,23 @@ internal fun ChatAttachmentFilePreview(
             }
         },
     ) {
-        if (mediaType.isAttachmentImage && !unavailable)
+        if (mediaType.isAttachmentImage && !unavailable) {
+            val imageRequest =
+                remember(file, context) {
+                    ImageRequest.Builder(context)
+                        .data(file)
+                        .memoryCachePolicy(CachePolicy.DISABLED)
+                        .diskCachePolicy(CachePolicy.DISABLED)
+                        .build()
+                }
             AsyncImage(
-                model = file,
+                model = imageRequest,
                 contentDescription = filename,
                 modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f),
                 contentScale = ContentScale.Fit,
                 onError = { unavailable = true },
             )
+        }
         Text(
             attachmentSummary(mediaType, size),
             color = MaterialTheme.colorScheme.onSurfaceVariant,

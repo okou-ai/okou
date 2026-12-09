@@ -49,6 +49,31 @@ import kotlinx.coroutines.withContext
 
 private const val MaxInlineMailPartBytes = 25L * 1024 * 1024
 
+private val mailPreviewCacheLock = Any()
+private var cleanedMailPreviewDir: File? = null
+private val activeMailPreviewFiles = mutableSetOf<File>()
+
+private fun createMailPreviewFile(cacheDir: File): File =
+    synchronized(mailPreviewCacheLock) {
+        val directory = cacheDir.resolve("chat-attachments/mail")
+        if (cleanedMailPreviewDir != directory) {
+            directory.listFiles()?.forEach { if (it !in activeMailPreviewFiles) it.delete() }
+            cleanedMailPreviewDir = directory
+        }
+        if (!directory.isDirectory && !directory.mkdirs()) {
+            throw IOException("Mail preview cache is unavailable")
+        }
+        File.createTempFile("mail-", ".part", directory).also { activeMailPreviewFiles += it }
+    }
+
+private fun deleteMailPreviewFile(file: File?) {
+    if (file == null) return
+    synchronized(mailPreviewCacheLock) {
+        activeMailPreviewFiles.remove(file)
+        file.delete()
+    }
+}
+
 internal data class NativeMailBody(
     val text: AnnotatedString,
     val images: Map<String, MailDraftImage>,
@@ -203,13 +228,7 @@ internal fun MailPartPreview(
             }
             var file: File? = null
             try {
-                withContext(Dispatchers.IO) {
-                    val directory = context.cacheDir.resolve("chat-attachments/mail")
-                    if (!directory.isDirectory && !directory.mkdirs()) {
-                        throw IOException("Mail preview cache is unavailable")
-                    }
-                    file = File.createTempFile("mail-", ".part", directory)
-                }
+                file = withContext(Dispatchers.IO) { createMailPreviewFile(context.cacheDir) }
                 val target = checkNotNull(file)
                 model.downloadPart(id, part.partId, target, MaxChatAttachmentBytes)
                 value = MailPartFile.Ready(target)
@@ -219,7 +238,7 @@ internal fun MailPartPreview(
             } catch (_: IOException) {
                 value = MailPartFile.Failed
             } finally {
-                withContext(NonCancellable + Dispatchers.IO) { file?.delete() }
+                withContext(NonCancellable + Dispatchers.IO) { deleteMailPreviewFile(file) }
             }
         }
     val file = (preview as? MailPartFile.Ready)?.file

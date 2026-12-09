@@ -312,7 +312,9 @@ class MailReviewPanelTest {
     }
 
     @Test
-    fun parameterizedJsonAttachmentContentTypePreviewsText() {
+    fun parameterizedJsonAttachmentContentTypePreviewsTextAndCleansStaleTempFiles() {
+        val mailDir = compose.activity.cacheDir.resolve("chat-attachments/mail").apply { mkdirs() }
+        val orphaned = File(mailDir, "mail-orphaned.part").apply { writeText("stale") }
         val draft =
             mailDraft()
                 .copy(
@@ -337,6 +339,9 @@ class MailReviewPanelTest {
                 .assertIsDisplayed()
                 .performClick()
             compose.waitUntilAtLeastOneExists(hasText("""{"ok":true}"""), 10_000)
+            assertTrue(!orphaned.exists())
+            compose.onNodeWithText("Close").performClick()
+            compose.waitUntil(10_000) { mailDir.listFiles().orEmpty().isEmpty() }
         } finally {
             compose.runOnIdle { fixture.close() }
         }
