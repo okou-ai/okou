@@ -115,6 +115,26 @@ const mailDraftPathParamsSchema = object({
   mailDraftId: uuid(),
 });
 
+/** Order and duplicates are normalized by the shared batch schema. */
+const createMailDraftBatchInputSchema = object({
+  threadId: uuid(),
+  mailDraftIds: array(uuid()).min(1),
+  title: string(),
+});
+
+/** Provider and status are null when the member no longer exists or is not yours. */
+const mailDraftBatchMemberSchema = object({
+  mailDraftId: uuid(),
+  provider: mailProviderSchema.nullable(),
+  status: mailDraftStatusSchema.nullable(),
+});
+
+/** Members keep the order the batch was created with. */
+const mailDraftBatchSchema = object({
+  title: string(),
+  drafts: array(mailDraftBatchMemberSchema).min(1),
+});
+
 const mailDraftAttachmentPathParamsSchema = mailDraftPathParamsSchema.extend({
   partId: string().min(1),
 });
@@ -202,6 +222,34 @@ export const mailContract = c.router({
     },
     summary: "Delete an email draft",
   },
+  createBatch: {
+    method: "POST",
+    path: "/api/mail/batches",
+    headers: authHeadersSchema,
+    body: createMailDraftBatchInputSchema,
+    responses: {
+      200: object({ batchId: uuid(), batchUrl: url() }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Store an ordered email review batch and return its short link",
+  },
+  getBatch: {
+    method: "GET",
+    path: "/api/mail/batches/:batchId",
+    headers: authHeadersSchema,
+    pathParams: object({ batchId: uuid() }),
+    responses: {
+      200: mailDraftBatchSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary:
+      "Get an email review batch's title and its drafts' current statuses, in order",
+  },
   sendDraft: {
     method: "POST",
     path: "/api/mail/drafts/:mailDraftId/send",
@@ -229,3 +277,8 @@ export type ThreadMailSummary = zInfer<typeof threadMailSummarySchema>;
 export type MailContract = typeof mailContract;
 
 export type LinkMailDraftInput = zInfer<typeof linkMailDraftInputSchema>;
+export type CreateMailDraftBatchInput = zInfer<
+  typeof createMailDraftBatchInputSchema
+>;
+export type MailDraftBatchMember = zInfer<typeof mailDraftBatchMemberSchema>;
+export type StoredMailDraftBatch = zInfer<typeof mailDraftBatchSchema>;

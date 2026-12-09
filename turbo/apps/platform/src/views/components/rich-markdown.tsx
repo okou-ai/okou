@@ -291,6 +291,33 @@ function ArtifactLinkIcon({
   );
 }
 
+function MailDraftBatchLink({
+  card,
+  ...props
+}: MarkdownAnchorProps & {
+  readonly card: Extract<MarkdownCardRef, { kind: "mail-draft-batch" }>;
+}) {
+  const batch = useLoadable(card.signals.batch$);
+  const pageSignal = useGet(pageSignal$);
+  const open = useSet(openThreadMailBatch$);
+  return (
+    <PlainLink
+      {...props}
+      onClick={(event) => {
+        if (
+          batch.state !== "hasData" ||
+          !batch.data ||
+          shouldUseNativeAnchorNavigation(event)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        detach(open({ signals: batch.data }, pageSignal), Reason.DomCallback);
+      }}
+    />
+  );
+}
+
 function MediaLink({
   href,
   children,
@@ -300,8 +327,14 @@ function MediaLink({
   const pageSignal = useGet(pageSignal$);
   const openArtifact = useSet(openMarkdownArtifact$);
   const openMailDraft = useSet(openThreadMailDraft$);
-  const openMailBatch = useSet(openThreadMailBatch$);
   const card = rest.node?.data?.card;
+  if (card?.kind === "mail-draft-batch") {
+    return (
+      <MailDraftBatchLink card={card} href={href} {...rest}>
+        {children}
+      </MailDraftBatchLink>
+    );
+  }
   const link = (
     <PlainLink
       href={href}
@@ -318,12 +351,6 @@ function MediaLink({
         if (card?.kind === "mail-draft") {
           event.preventDefault();
           openMailDraft(card.signals);
-        } else if (card?.kind === "mail-draft-batch") {
-          event.preventDefault();
-          detach(
-            openMailBatch({ signals: card.signals }, pageSignal),
-            Reason.DomCallback,
-          );
         } else if (card?.kind === "artifact") {
           event.preventDefault();
           detach(openArtifact(card, pageSignal), Reason.DomCallback);
@@ -866,7 +893,7 @@ function MarkdownDivRenderer(props: MarkdownDivProps) {
         data-markdown-ui
         className="@container my-1.5"
       >
-        <MarkdownCardView card={data.card} />
+        <MarkdownCardView card={data.card}>{children}</MarkdownCardView>
       </div>
     );
   }

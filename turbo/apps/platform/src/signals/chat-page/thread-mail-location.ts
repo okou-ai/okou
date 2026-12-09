@@ -1,16 +1,10 @@
 import { command, computed } from "ccstate";
-import {
-  MAIL_DRAFT_BATCH_IDS_HASH,
-  writeMailDraftBatchIds,
-} from "@okouai/core/mail-draft-batch";
+import { uuid } from "zod";
 
 import { activeRoute$ } from "../active-route.ts";
 import { hash$, searchParams$, updateSearchParams$ } from "../route.ts";
 import { parseMailDraftUrl } from "./mail-draft.ts";
-import {
-  parseMailDraftBatchUrl,
-  type MailDraftBatchDescriptor,
-} from "./mail-draft-batch-url.ts";
+import type { MailDraftBatchDescriptor } from "./mail-draft-batch-url.ts";
 
 export type ThreadMailDestination =
   | { readonly view: "list" }
@@ -22,6 +16,18 @@ export type ThreadMailDestination =
       readonly fromBatch?: MailDraftBatchDescriptor;
     };
 
+/** The URL names a stored batch by ID; its members are read before it opens. */
+type ThreadMailLocation = { readonly threadId: string } & (
+  | { readonly view: "list" }
+  | { readonly view: "batch"; readonly batchId: string }
+  | {
+      readonly view: "detail";
+      readonly mailDraftId: string;
+      readonly fromList?: true;
+      readonly fromBatchId?: string;
+    }
+);
+
 export const THREAD_MAIL_SEARCH_PARAMS = [
   "mailThread",
   "mailView",
@@ -29,8 +35,7 @@ export const THREAD_MAIL_SEARCH_PARAMS = [
   "mailFrom",
   "mailFilter",
   "mailQuery",
-  "mailBatchIds",
-  "mailBatchTitle",
+  "mailBatch",
 ] as const;
 
 export function withoutThreadMailParams(params: URLSearchParams) {
@@ -41,19 +46,13 @@ export function withoutThreadMailParams(params: URLSearchParams) {
   return next;
 }
 
-// A chat may already be anchored to a particular event when the panel opens.
-export function threadMailAnchor(hash: string): string {
-  const start = hash.indexOf(MAIL_DRAFT_BATCH_IDS_HASH);
-  return start === -1 ? hash : hash.slice(0, start);
-}
-
+/** A chat may already be anchored to a particular event; the hash keeps it. */
 export function threadMailRoute(
   params: URLSearchParams,
-  currentHash: string,
+  hash: string,
   threadId: string,
   destination: ThreadMailDestination,
 ) {
-  let hash = threadMailAnchor(currentHash);
   const next =
     params.get("mailThread") === threadId
       ? new URLSearchParams(params)
@@ -72,13 +71,11 @@ export function threadMailRoute(
         ? destination.fromBatch
         : undefined;
   if (batch) {
-    hash += writeMailDraftBatchIds(next, "mailBatchIds", batch.mailDraftIds);
-    next.set("mailBatchTitle", batch.title);
+    next.set("mailBatch", batch.batchId);
     next.delete("mailFilter");
     next.delete("mailQuery");
   } else {
-    next.delete("mailBatchIds");
-    next.delete("mailBatchTitle");
+    next.delete("mailBatch");
   }
   if (destination.view === "detail" && destination.fromBatch) {
     next.set("mailFrom", "batch");
@@ -90,25 +87,14 @@ export function threadMailRoute(
   return { params: next, hash };
 }
 
-function batchFromThreadMailParams(
-  params: URLSearchParams,
-  hash: string,
-): MailDraftBatchDescriptor | null {
-  const batchParams = new URLSearchParams();
-  for (const value of params.getAll("mailBatchIds")) {
-    batchParams.append("ids", value);
-  }
-  for (const value of params.getAll("mailBatchTitle")) {
-    batchParams.append("title", value);
-  }
-  const membershipHash = hash.slice(threadMailAnchor(hash).length);
-  return parseMailDraftBatchUrl(
-    `/mail/drafts/batch?${batchParams.toString()}${membershipHash}`,
-  );
+function batchIdFromThreadMailParams(params: URLSearchParams): string | null {
+  const values = params.getAll("mailBatch");
+  const batchId = uuid().safeParse(values.length === 1 ? values[0] : undefined);
+  return batchId.success ? batchId.data.toLowerCase() : null;
 }
 
 export const threadMailLocation$ = computed(
-  (get): (ThreadMailDestination & { readonly threadId: string }) | null => {
+  (get): ThreadMailLocation | null => {
     if (get(activeRoute$) !== "chat") {
       return null;
     }
@@ -121,8 +107,8 @@ export const threadMailLocation$ = computed(
       return { threadId, view: "list" };
     }
     if (params.get("mailView") === "batch") {
-      const batch = batchFromThreadMailParams(params, get(hash$));
-      return batch ? { threadId, view: "batch", batch } : null;
+      const batchId = batchIdFromThreadMailParams(params);
+      return batchId ? { threadId, view: "batch", batchId } : null;
     }
     if (params.get("mailView") !== "detail") {
       return null;
@@ -134,13 +120,14 @@ export const threadMailLocation$ = computed(
       return null;
     }
     if (params.get("mailFrom") === "batch") {
-      const batch = batchFromThreadMailParams(params, get(hash$));
-      return batch?.mailDraftIds.includes(descriptor.mailDraftId)
+      // Membership is checked once the batch is read, not from the URL.
+      const batchId = batchIdFromThreadMailParams(params);
+      return batchId
         ? {
             threadId,
             view: "detail",
             mailDraftId: descriptor.mailDraftId,
-            fromBatch: batch,
+            fromBatchId: batchId,
           }
         : null;
     }
@@ -163,7 +150,7 @@ export const closeThreadMailLocation$ = command(
       updateSearchParams$,
       withoutThreadMailParams(get(searchParams$)),
       {},
-      threadMailAnchor(get(hash$)),
+      get(hash$),
     );
   },
 );

@@ -4,8 +4,12 @@ import { cn } from "@okouai/ui";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { ChevronRight, Mail } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import type { ReactNode } from "react";
 
-import type { MailDraftBatchSignals } from "../../signals/chat-page/mail-draft-batch.ts";
+import type {
+  MailDraftBatchLinkSignals,
+  MailDraftBatchSignals,
+} from "../../signals/chat-page/mail-draft-batch.ts";
 import {
   activeSidebarMailDraftBatch$,
   openThreadMailBatch$,
@@ -27,21 +31,25 @@ interface BatchProps {
   readonly signals: MailDraftBatchSignals;
 }
 
-export function MailDraftBatchCard({ signals }: BatchProps) {
+export function MailDraftBatchCard({
+  signals,
+  children,
+}: {
+  readonly signals: MailDraftBatchLinkSignals;
+  readonly children: ReactNode;
+}) {
   const switches = useLoadable(featureSwitches$);
+  const batch = useLoadable(signals.batch$);
   const enabled =
     switches.state === "hasData" &&
     switches.data[FeatureSwitchKey.MailBatchSend];
+  const resolved = enabled && batch.state === "hasData" ? batch.data : null;
   return (
     <div
-      data-testid="mail-draft-batch-card-shell"
+      data-testid={resolved ? "mail-draft-batch-card-shell" : undefined}
       className="h-[76px] w-full max-w-xl"
     >
-      {enabled ? (
-        <MailDraftBatchCardContent signals={signals} />
-      ) : (
-        <a href={signals.originalUrl}>{signals.originalUrl}</a>
-      )}
+      {resolved ? <MailDraftBatchCardContent signals={resolved} /> : children}
     </div>
   );
 }
@@ -53,21 +61,21 @@ function BatchProviderIcon({ provider }: { readonly provider: MailProvider }) {
 
 function MailDraftBatchCardContent({ signals }: BatchProps) {
   const { t } = useTranslation();
-  const rows = useLastLoadable(signals.rows$);
+  const summary = useLastLoadable(signals.cardSummary$);
   const open = useSet(openThreadMailBatch$);
   const signal = useGet(pageSignal$);
   const selected = useGet(activeSidebarMailDraftBatch$) === signals;
   // The title, count and action are known up front, so the card stays
-  // actionable while every draft loads. Only the provider mark and status wait,
+  // actionable while statuses load. Only the provider mark and status wait,
   // so neither swaps in after a placeholder glyph.
-  const loading = rows.state === "loading";
-  const values = rows.state === "hasData" ? rows.data : [];
+  const loading = summary.state === "loading";
+  const values = summary.state === "hasData" ? summary.data : [];
   const count = signals.mailDraftIds.length;
-  const provider = values[0]?.draft?.provider;
+  const provider = values[0]?.provider;
   const sharedProvider =
     provider &&
     values.every((row) => {
-      return row.draft?.provider === provider;
+      return row.provider === provider;
     })
       ? provider
       : undefined;
@@ -94,7 +102,7 @@ function MailDraftBatchCardContent({ signals }: BatchProps) {
             { count: drafts },
           )
         : null;
-  const summary = [
+  const description = [
     t(
       ($) => {
         return $.chat.mail.batch.emailCount;
@@ -118,7 +126,7 @@ function MailDraftBatchCardContent({ signals }: BatchProps) {
       aria-label={t(($) => {
         return $.chat.mail.batch.review;
       })}
-      aria-description={[signals.title, summary, badge]
+      aria-description={[signals.title, description, badge]
         .filter(Boolean)
         .join(" · ")}
       onClick={() => {
@@ -149,7 +157,7 @@ function MailDraftBatchCardContent({ signals }: BatchProps) {
           {signals.title}
         </span>
         <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-          {summary}
+          {description}
         </span>
       </span>
       <span className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1.5 self-center">

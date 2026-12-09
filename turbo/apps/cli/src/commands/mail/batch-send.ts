@@ -7,16 +7,17 @@ import {
   MAIL_DRAFT_BATCH_DEFAULT_TITLE,
   MAIL_DRAFT_BATCH_TITLE_LIMIT,
   mailDraftBatchSchema,
-  mailDraftBatchUrl,
 } from "@okouai/core/mail-draft-batch";
 
 import {
   getClientConfig,
   handleError,
 } from "../../lib/api/core/client-factory";
-import { linkMailDraft } from "../../lib/api/domains/mail";
+import {
+  createMailDraftBatch,
+  linkMailDraft,
+} from "../../lib/api/domains/mail";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
-import { getPlatformOrigin } from "../../lib/platform-url";
 import { currentChatThreadId, parseMailProvider } from "./shared";
 
 interface BatchSendOptions {
@@ -106,7 +107,6 @@ Notes:
         );
       }
       const resolvedIds: string[] = [];
-      let origin: string | undefined;
       for (const draftId of new Set(input.data)) {
         if (provider === undefined) {
           resolvedIds.push(draftId);
@@ -118,19 +118,20 @@ Notes:
             ? { provider, outlookMessageId: draftId }
             : { gmailDraftId: draftId }),
         });
-        origin ??= new URL(result.mailDraftUrl).origin;
         resolvedIds.push(result.mailDraftId);
       }
       const batch = mailDraftBatchSchema.parse({
         mailDraftIds: resolvedIds,
         title: title.data,
       });
-      const batchUrl = mailDraftBatchUrl(
-        origin ?? (await getPlatformOrigin()),
-        batch,
-      ).href;
+      // The stored batch keeps the URL short: an agent repeating every member
+      // ID in its reply can corrupt one and silently drop that email.
+      const { batchId, batchUrl } = await createMailDraftBatch({
+        threadId,
+        ...batch,
+      });
       if (opts.json) {
-        console.log(JSON.stringify({ batchUrl, ...batch }, null, 2));
+        console.log(JSON.stringify({ batchUrl, batchId, ...batch }, null, 2));
         return;
       }
       console.log(

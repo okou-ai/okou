@@ -594,7 +594,7 @@ export function createThreadMailSignals(
       if (location?.threadId !== threadId || location.view !== "detail") {
         return;
       }
-      if (location.fromBatch) {
+      if (location.fromBatchId !== undefined) {
         const features = await get(featureSwitches$);
         signal.throwIfAborted();
         if (!features[FeatureSwitchKey.MailBatchSend]) {

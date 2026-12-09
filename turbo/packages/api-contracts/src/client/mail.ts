@@ -60,6 +60,27 @@ export const mailContract: ClientDescriptor<typeof OriginalMailContract> = {
       409: true,
     },
   },
+  createBatch: {
+    method: "POST",
+    path: "/api/mail/batches",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
+  getBatch: {
+    method: "GET",
+    path: "/api/mail/batches/:batchId",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
   sendDraft: {
     method: "POST",
     path: "/api/mail/drafts/:mailDraftId/send",

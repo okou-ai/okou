@@ -436,30 +436,42 @@ function createOpenCatalogArtifactCommand(
   );
 }
 
+function registeredBatch(
+  batches: readonly MailDraftBatchSignals[],
+  batchId: string,
+): MailDraftBatchSignals | undefined {
+  return batches.find((candidate) => {
+    return candidate.batchId === batchId;
+  });
+}
+
 function createThreadSidebarTargetSignals(
   threadId: string,
   mailRegistry: MailDraftCardSignalsRegistry,
   internalTarget$: State<NonMailThreadSidebarTarget | null>,
   mailBatchRegistry?: MailDraftBatchCardSignalsRegistry,
 ) {
+  const batches$ = computed((get) => {
+    return mailBatchRegistry ? get(mailBatchRegistry.values$) : [];
+  });
   const target$ = computed((get): ThreadSidebarTarget | null => {
     const location = get(threadMailLocation$);
     if (location?.threadId === threadId && location.view === "batch") {
-      const batch = location.batch;
-      const signals = mailBatchRegistry
-        ? get(mailBatchRegistry.values$).find((candidate) => {
-            return (
-              candidate.title === batch.title &&
-              candidate.mailDraftIds.length === batch.mailDraftIds.length &&
-              candidate.mailDraftIds.every((id, index) => {
-                return id === batch.mailDraftIds[index];
-              })
-            );
-          })
-        : undefined;
+      const signals = registeredBatch(get(batches$), location.batchId);
       return signals ? { type: "email-batch", signals } : null;
     }
     if (location?.threadId === threadId && location.view === "detail") {
+      const fromBatch =
+        location.fromBatchId === undefined
+          ? undefined
+          : registeredBatch(get(batches$), location.fromBatchId);
+      // Wait for the batch read; a draft outside the batch never opens from it.
+      if (
+        location.fromBatchId !== undefined &&
+        !fromBatch?.mailDraftIds.includes(location.mailDraftId)
+      ) {
+        return null;
+      }
       const signals = get(mailRegistry.values$).find((candidate) => {
         return candidate.mailDraftId === location.mailDraftId;
       });
@@ -468,9 +480,7 @@ function createThreadSidebarTargetSignals(
             type: "email-draft",
             signals,
             ...(location.fromList ? { fromMailList: true } : {}),
-            ...(location.fromBatch
-              ? { fromMailBatch: location.fromBatch }
-              : {}),
+            ...(fromBatch ? { fromMailBatch: fromBatch } : {}),
           }
         : null;
     }
@@ -491,13 +501,13 @@ function createThreadSidebarTargetSignals(
         if (!mailBatchRegistry || location?.threadId !== threadId) {
           return;
         }
-        const batch =
+        const batchId =
           location.view === "batch"
-            ? location.batch
+            ? location.batchId
             : location.view === "detail"
-              ? location.fromBatch
+              ? location.fromBatchId
               : undefined;
-        if (!batch) {
+        if (!batchId) {
           return;
         }
         const features = await get(featureSwitches$);
@@ -505,9 +515,8 @@ function createThreadSidebarTargetSignals(
         if (!features[FeatureSwitchKey.MailBatchSend]) {
           return;
         }
-        const signals = set(mailBatchRegistry.register$, batch);
-        set(mailBatchRegistry.subscribe$, signal);
-        if (location.view === "batch") {
+        const signals = await set(mailBatchRegistry.resolve$, batchId, signal);
+        if (signals && location.view === "batch") {
           await set(signals.initializeSelection$, signal);
           signal.throwIfAborted();
         }

@@ -40,7 +40,9 @@ test("Closing a batch retires row confirmation preparation suspended on a provid
     return respond(200, mailResponse(id, mailbox.drafts.get(id)!));
   });
   installCapabilityChat({
-    events: completedConversation(batchMailUrl([id], "Refresh review")),
+    events: completedConversation(
+      batchMailUrl(context, [id], "Refresh review"),
+    ),
   });
   await setupPage({
     context,

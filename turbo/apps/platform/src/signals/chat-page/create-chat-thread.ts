@@ -1468,18 +1468,12 @@ function createHostAuthorizationCardRefRegistrar(cards: EventTreeRegistries) {
 
 type MailDraftCardDescriptorBlock = Extract<
   CardDescriptorBlock,
-  { type: "mail-draft" | "mail-draft-batch" }
+  { type: "mail-draft" }
 >;
 
 function createMailDraftCardRefRegistrar(cards: EventTreeRegistries) {
   return command(
     ({ set }, descriptor: MailDraftCardDescriptorBlock): MarkdownCardRef => {
-      if (descriptor.type === "mail-draft-batch") {
-        return {
-          kind: descriptor.type,
-          signals: set(cards.mailDraftBatch.register$, descriptor.descriptor),
-        };
-      }
       return {
         kind: descriptor.type,
         signals: set(
@@ -1629,7 +1623,6 @@ function createCardRefRegistrar(
             ),
           };
         }
-        case "mail-draft-batch":
         case "mail-draft": {
           return set(registerMailDraftCardRef$, descriptor);
         }
@@ -1683,11 +1676,6 @@ function createEventTreeParser(registries: EventTreeRegistries) {
     ): { tree: Root; diagramCodes: string[] } => {
       const cards = new Map<string, MarkdownCardRef>();
       for (const descriptor of plan.descriptors) {
-        // Batch anchors are resolved per occurrence below: a URL-keyed slot
-        // must not also promote an identical, still-streaming bare tail.
-        if (descriptor.type === "mail-draft-batch") {
-          continue;
-        }
         cards.set(
           markdownCardKey(cardSlotUrl(descriptor)),
           set(registerCardRef$, descriptor),
@@ -3938,7 +3926,11 @@ function createChatPanelMailSignals(
       signal.throwIfAborted();
       await set(mail.prepareLocation$, signal);
       signal.throwIfAborted();
-      await set(sidebar.prepareMailBatchLocation$, signal);
+      detach(
+        set(sidebar.prepareMailBatchLocation$, signal),
+        Reason.Daemon,
+        "Restore mail batch panel",
+      );
     },
   );
   return { ...mail, prepareLocation$ };
