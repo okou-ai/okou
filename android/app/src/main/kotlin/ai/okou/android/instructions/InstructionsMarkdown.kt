@@ -56,16 +56,18 @@ internal fun styleInstructionsMarkdown(source: String): AnnotatedString = buildA
         .parse(source)
         .accept(
             object : AbstractVisitor() {
-                override fun visit(node: Heading) =
+                override fun visit(node: Heading) {
+                    val typography =
+                        if (node.level == 1) OkouTypography.titleLarge
+                        else OkouTypography.titleMedium
                     style(
                         node,
-                        if (node.level == 1)
-                            bold.copy(
-                                fontSize = OkouTypography.titleLarge.fontSize,
-                                letterSpacing = OkouTypography.titleLarge.letterSpacing,
-                            )
-                        else bold,
+                        bold.copy(
+                            fontSize = typography.fontSize,
+                            letterSpacing = typography.letterSpacing,
+                        ),
                     )
+                }
 
                 override fun visit(node: StrongEmphasis) = style(node, bold)
 

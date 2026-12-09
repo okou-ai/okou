@@ -163,10 +163,11 @@ on final failure. Expiry while editing preserves the open content.
 Use a state-based multiline Material 3 `OutlinedTextField` with
 `TextFieldState`. Its minimum height is the larger of 112dp and two
 scaled lines of 24sp body height plus frame, outline and padding.
-Style H1 headings in `titleLarge` (22sp) bold and H2–H6 headings in `bodyLarge`
-(16sp) bold and apply emphasis,
-quote, monospace code and underlined links over the original text
-through `OutputTransformation`. Preserve all characters, line breaks,
+Use the [shared Markdown heading roles](../shared/components.md#type-shape-and-accessibility).
+Style H1 in `titleLarge` (22sp) bold and H2–H6 in `titleMedium` (16/24sp,
+weight 700, 0.15sp letter spacing). Apply heading styles, emphasis, quote,
+monospace code and underlined links over the original text through
+`OutputTransformation`. Preserve all characters, line breaks,
 spaces and offsets. Image syntax remains editable text without media
 fetch. Keep original draft, selection, composition, cursor and scroll
 together during save and readback.
@@ -505,9 +506,13 @@ Use the shared ten-minute catalog memory cache on entry. Fresh reads refresh
 silently; expired reentry uses first-read feedback. Foreground return retains
 current content, showing refresh progress only when stale. Do not load
 the catalog during startup. Each toggle submits
-only its target key and value and immediately shows pending feedback. Serialize
-management mutations. Server-confirmed effective states own feature behavior;
-never persist a pending choice as confirmed. Keep search, scroll and Back usable.
+only its target key and value and immediately shows pending feedback. During
+a toggle or `Reset all` write, disable all management switches and the
+`Reset all` action until the write settles. This serialization is the internal
+`_debug` page's exception to the
+[ordinary optimistic settings rules](#synchronization-and-feedback).
+Server-confirmed effective states own feature behavior. Keep pending choices
+out of confirmed state. Keep search, scroll and Back usable.
 Use the shared bounded retry budget for a write known to have been refused
 before execution, including a failed connection or throttled request. On
 rejection, exhaustion or an unknown outcome, keep the last confirmed values,
@@ -569,14 +574,18 @@ account changes or cross-device immediate propagation.
   a due refresh. Verify pause, invalidation, pending write settlement,
   and return to current focus and scroll. Fail an ordinary save and an
   appearance save and check their different documented outcomes.
-- Lose the response to a feature switch toggle or Reset all. Verify the
-  last confirmed values and enabled controls with one save failure Snackbar.
+- Hold a feature switch toggle or `Reset all` write. Verify all management
+  switches and `Reset all` are disabled while search, scroll and Back stay
+  usable. Lose the response and verify that the last confirmed values return,
+  the controls re-enable and one save failure Snackbar appears.
   Return to the foreground and verify that the ordinary catalog read presents
   the server's current values. Fail a refresh after a confirmed toggle and
   check that the confirmed switch remains visible.
 - Edit Instructions with IME composition and selection, then apply
   background readback, reject save and recover. Verify text offsets,
-  supporting area and short-window actions.
+  supporting area and short-window actions. Enter Markdown H1 through H6
+  and verify that H2–H6 use bold `titleMedium` while the original Markdown
+  stays editable.
 - Use models with one, two, and several effort values, and capability
   loss while Fast Mode is focused. Verify the native default slider,
   pending and refused changes, and continued draft/scroll.
