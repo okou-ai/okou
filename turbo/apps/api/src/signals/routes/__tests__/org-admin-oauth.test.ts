@@ -46,7 +46,7 @@ async function workspace() {
     id: identity.orgId,
     name: "Admin MCP workspace",
     slug: "test-admin",
-    createdAt: 1767225600000,
+    createdAt: 1_767_225_600_000,
     maxAllowedMemberships: 3,
   };
   context.mocks.clerk.organizations.getOrganization.mockResolvedValue(
@@ -207,10 +207,11 @@ describe("organization-admin MCP OAuth admission", () => {
       [200],
     );
     await store.set(deleteOrgMembership$, identity, context.signal);
-    await accept(
-      members().members({ headers: auth, query: { view: "members" } }),
-      [401],
-    );
+    const response = await members().members({
+      headers: auth,
+      query: { view: "members" },
+    });
+    expect(response.status).toBe(401);
   });
 
   it.each([
@@ -221,13 +222,11 @@ describe("organization-admin MCP OAuth admission", () => {
     "org-admin-oauth-006 requires the exact audience and current membership",
     async (claims) => {
       const identity = await workspace();
-      await accept(
-        members().members({
-          headers: headers(token(identity, claims)),
-          query: { view: "members" },
-        }),
-        [401],
-      );
+      const response = await members().members({
+        headers: headers(token(identity, claims)),
+        query: { view: "members" },
+      });
+      expect(response.status).toBe(401);
     },
   );
 
@@ -236,9 +235,9 @@ describe("organization-admin MCP OAuth admission", () => {
     const organizations = setupApp({ context, routes: orgReadRoutes })(
       orgContract,
     );
-    await accept(
-      organizations.get({ headers: headers(token(identity)) }),
-      [401],
-    );
+    const response = await organizations.get({
+      headers: headers(token(identity)),
+    });
+    expect(response.status).toBe(401);
   });
 });
