@@ -269,7 +269,7 @@ describe("CHAT-01 thread detail, create, and delete cascades", () => {
       [400],
     );
     expect(rejected.body.error.message).toContain(
-      "Select Auto or a model from your connected personal subscription",
+      "Select Okou or a model from your connected personal subscription",
     );
     await accept(
       app(member)(chatThreadByIdContract).get({
@@ -284,7 +284,7 @@ describe("CHAT-01 thread detail, create, and delete cascades", () => {
       [400],
     );
     expect(update.body.error.message).toContain(
-      "Select Auto or a model from your connected personal subscription",
+      "Select Okou or a model from your connected personal subscription",
     );
   });
 

@@ -183,7 +183,7 @@ export function listV2Models(identity$: Computed<MemberModelRouteIdentity>) {
 
       const auto: V2ModelItem = {
         id: AUTO_SELECTED_MODEL,
-        name: "Auto",
+        name: "Okou",
         provider: "built-in",
       };
       const { updatedAt, ...memberPreference } = preference;

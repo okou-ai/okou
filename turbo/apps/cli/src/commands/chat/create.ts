@@ -27,7 +27,7 @@ export const createCommand = new Command()
 
   .option(
     "--model <id>",
-    "Model id for the thread, or auto for Auto (defaults to your model preference, then Auto)",
+    "Model id for the thread, or auto for Okou (defaults to your model preference, then Okou)",
   )
   .option("--effort <level>", "Set reasoning effort for the selected model")
   .option(

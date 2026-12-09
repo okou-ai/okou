@@ -159,7 +159,7 @@ class SettingsChoiceListTest {
         compose.runOnIdle { assertEquals(emptyList<String?>(), submissions) }
 
         firstRow.performKeyInput { pressKey(Key.DirectionUp) }
-        val auto = compose.onNode(hasText("Auto") and isSelectable()).assertIsFocused()
+        val auto = compose.onNode(hasText("Okou") and isSelectable()).assertIsFocused()
         auto.assertIsNotSelected().performKeyInput { pressKey(Key.Enter) }
         compose.runOnIdle { assertEquals(listOf<String?>(null), submissions) }
     }

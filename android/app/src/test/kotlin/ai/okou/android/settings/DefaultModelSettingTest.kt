@@ -115,7 +115,7 @@ class DefaultModelSettingTest {
                 compose.onNodeWithText("Default model").performClick()
                 val gpt = compose.onNode(hasText("GPT 6.2 Sol") and isSelectable())
                 val claude = compose.onNode(hasText("Claude Sonnet 5") and isSelectable())
-                val auto = compose.onNode(hasText("Auto") and isSelectable())
+                val auto = compose.onNode(hasText("Okou") and isSelectable())
                 val fast = compose.onNodeWithText("Fast mode")
                 gpt.assertIsSelected()
                 fast.assertDoesNotExist()
@@ -437,7 +437,7 @@ class DefaultModelSettingTest {
                 entry.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
                 entry.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
 
-                val auto = compose.onNode(hasText("Auto") and isSelectable())
+                val auto = compose.onNode(hasText("Okou") and isSelectable())
                 auto.assertIsNotSelected().assertIsFocused().performClick().assertIsSelected()
                 compose.waitUntil("Auto preference is confirmed", 10_000) {
                     compose.runOnIdle {
@@ -519,7 +519,7 @@ class DefaultModelSettingTest {
                 val row = compose.onNodeWithText("Default model")
                 row.assertIsDisplayed().assertHasNoClickAction()
                 compose.waitUntil(10_000) { model.state.value.record != null }
-                compose.onNodeWithText("Auto").assertIsDisplayed()
+                compose.onNodeWithText("Okou").assertIsDisplayed()
                 initialCatalog.complete(Unit)
                 compose.waitUntil(10_000) {
                     compose.runOnIdle { model.state.value.options != null }
@@ -548,7 +548,7 @@ class DefaultModelSettingTest {
                 )
                 gpt.assertIsFocused()
 
-                val auto = compose.onNode(hasText("Auto") and isSelectable())
+                val auto = compose.onNode(hasText("Okou") and isSelectable())
                 val listTop = auto.getUnclippedBoundsInRoot().top
                 compose.runOnIdle {
                     model.foreground(false)

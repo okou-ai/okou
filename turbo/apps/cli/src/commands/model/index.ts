@@ -24,7 +24,7 @@ import {
 const listCommand = new Command()
   .name("list")
   .alias("ls")
-  .description("List Auto and your connected personal subscription models")
+  .description("List Okou and your connected personal subscription models")
   .action(
     withErrorHandler(async () => {
       const { models } = await listV2Models();
@@ -39,7 +39,7 @@ const listCommand = new Command()
       }
       console.log(
         chalk.dim(
-          "Select your default: okou model select <model>, or okou model select auto for Auto. For one chat: okou chat model <model>.",
+          "Select your default: okou model select <model>, or okou model select auto for Okou. For one chat: okou chat model <model>.",
         ),
       );
     }),
@@ -61,7 +61,7 @@ function resolveServiceTier(
 ): "priority" | null {
   if (isAutoSelectedModel(selected.id)) {
     if (priority === true) {
-      throw new Error("Fast mode is unavailable for Auto");
+      throw new Error("Fast mode is unavailable for Okou");
     }
     return null;
   }
@@ -81,7 +81,7 @@ const selectCommand = new Command()
   .name("select")
   .argument(
     "<model>",
-    "auto for Auto, or a connected personal subscription model id",
+    "auto for Okou, or a connected personal subscription model id",
   )
   .description("Select your default model for new chats")
   .option("--priority", "Enable priority (Fast) for new chats on this model")
@@ -120,13 +120,13 @@ export const switchCommand = new Command()
   .description("Show how to switch models in the current environment")
   .action(() => {
     console.log(
-      "Use okou model select <model> for new chats, or okou chat model <model> for the current chat; pass auto for Auto. You can also use the model selector next to the input box at https://app.okou.ai.",
+      "Use okou model select <model> for new chats, or okou chat model <model> for the current chat; pass auto for Okou. You can also use the model selector next to the input box at https://app.okou.ai.",
     );
   });
 
 export const modelCommand = new Command()
   .name("model")
-  .description("List and select Auto or personal subscription models")
+  .description("List and select Okou or personal subscription models")
   .addCommand(listCommand)
   .addCommand(selectCommand)
   .addCommand(switchCommand);

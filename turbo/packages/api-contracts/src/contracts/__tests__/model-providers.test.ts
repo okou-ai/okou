@@ -83,7 +83,7 @@ describe("built-in provider discriminator contract", () => {
   const availableModelResponse = {
     id: "22222222-2222-4222-8222-222222222222",
     model: "okou-1.0",
-    modelLabel: "Auto",
+    modelLabel: "Okou",
     modelProviderId: null,
     memberEffective: {
       providerType: "built-in",

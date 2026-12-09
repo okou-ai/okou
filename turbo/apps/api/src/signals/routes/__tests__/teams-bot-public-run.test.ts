@@ -1853,7 +1853,7 @@ test(
         model: "auto",
       }),
     );
-    expect(ownerResult.task.value).toContain("Switched to Auto");
+    expect(ownerResult.task.value).toContain("Switched to Okou");
     await flushWaitUntilForTest();
     const continuedRun = await fixture.next();
     expect(threadOf(continuedRun)).toBe(threadId);

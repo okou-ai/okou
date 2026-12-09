@@ -24,7 +24,7 @@ const MODEL_ROWS: readonly (readonly [
   sortOrder: number,
   replacedBy: string | null,
 ])[] = [
-  ["okou-1.0", "Auto", 10, null],
+  ["okou-1.0", "Okou", 10, null],
   ["claude-fable-5-1", "Claude Fable 5.1", 20, null],
   ["claude-fable-5", "Claude Fable 5", 30, "claude-fable-5-1"],
   ["claude-opus-5-5", "Claude Opus 5.5", 40, null],

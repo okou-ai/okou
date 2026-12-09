@@ -101,7 +101,7 @@ async function printModelHelp(command: Command): Promise<void> {
   console.log(
     "Effort levels depend on the model; Claude uses extra where Codex uses xhigh.",
   );
-  console.log("Use the model id in parentheses, or auto for Auto:");
+  console.log("Use the model id in parentheses, or auto for Okou:");
   console.log(
     chalk.cyan(
       "  okou chat model [--thread <thread-id>] <model> [--effort <level>]",
@@ -203,7 +203,7 @@ async function updateCurrentEffort(
 export const modelCommand = new Command()
   .name("model")
   .description("Show or switch the current web chat thread model")
-  .argument("[model]", "Model id to use for this chat thread, or auto for Auto")
+  .argument("[model]", "Model id to use for this chat thread, or auto for Okou")
   .helpOption(false)
   .option("--thread <id>", "Chat thread ID (defaults to OKOU_CHAT_THREAD_ID)")
   .option("--effort <level>", "Set reasoning effort for the selected model")
@@ -215,7 +215,7 @@ Examples:
   Show this chat model:     okou chat model
   Show another chat model:  okou chat model --thread <thread-id>
   Switch this model:        okou chat model claude-sonnet-5
-  Switch to Auto:           okou chat model auto
+  Switch to Okou:           okou chat model auto
   Switch another model:     okou chat model --thread <thread-id> claude-sonnet-5
   Switch with effort:       okou chat model claude-opus-5-5 --effort extra
   Change only effort:      okou chat model --effort max

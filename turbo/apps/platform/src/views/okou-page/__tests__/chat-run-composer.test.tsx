@@ -64,7 +64,7 @@ test("chat-run-composer-004 submits the full launch board with the Auto message"
         modelSettings: {},
         selectedImageModel: null,
       },
-      models: [{ id: AUTO_SELECTED_MODEL, name: "Auto", provider: "built-in" }],
+      models: [{ id: AUTO_SELECTED_MODEL, name: "Okou", provider: "built-in" }],
     });
   });
   const file = new File([new Uint8Array(12_000_000)], "launch-board.png", {

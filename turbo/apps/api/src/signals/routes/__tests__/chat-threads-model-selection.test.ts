@@ -112,7 +112,7 @@ describe("POST /api/chat-threads/:id/model-selection", () => {
       }),
       [400],
     );
-    expect(rejected.body.error.message).toMatch(/Auto/);
+    expect(rejected.body.error.message).toMatch(/Okou/);
     expect(rejected.body.error.message).toMatch(/connect/i);
 
     expect((await readMetadata(member, threadId)).selectedModel).toBe(

@@ -8,7 +8,7 @@ import { modelCommand } from "../index";
 const baseModels: V2ModelsResponse["models"] = [
   {
     id: "auto",
-    name: "Auto",
+    name: "Okou",
     provider: "built-in",
   },
   {
@@ -62,7 +62,7 @@ describe("okou model command", () => {
   it("lists Auto and connected personal subscription models", async () => {
     await modelCommand.parseAsync(["node", "cli", "ls"]);
     const output = log.mock.calls.flat().join("\n");
-    expect(output).toContain("Auto (auto) (default)");
+    expect(output).toContain("Okou (auto) (default)");
     expect(output).toContain("GPT 6 Sol (gpt-6-sol)");
     expect(output).toContain("Claude Sonnet 5 (claude-sonnet-5)");
     expect(output).toContain("provider: subscription");
@@ -121,7 +121,7 @@ describe("okou model command", () => {
     });
     const output = await select("auto");
     expect(request.saved).toEqual({ selectedModel: null, serviceTier: null });
-    expect(output).toContain("Default model selected: Auto");
+    expect(output).toContain("Default model selected: Okou");
   });
 
   it("selects a subscription model as the default for new chats", async () => {

@@ -202,7 +202,7 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
   },
   {
     name: "model",
-    description: "List and select Auto or personal subscription models",
+    description: "List and select Okou or personal subscription models",
     load: async () => {
       return (await import("./commands/model")).modelCommand;
     },

@@ -651,7 +651,7 @@ class OkouAppTest {
                     compose.mainClock.advanceTimeByFrame()
                     compose.waitForIdle()
                     compose.mainClock.advanceTimeBy(450)
-                    compose.onNode(hasText("Auto") and isSelectable()).assertIsDisplayed()
+                    compose.onNode(hasText("Okou") and isSelectable()).assertIsDisplayed()
                     notice.assertIsDisplayed()
 
                     compose.mainClock.advanceTimeBy(2_100)

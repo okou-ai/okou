@@ -181,11 +181,11 @@ test("credit-usage-display-011 an ambiguous route stays identifiable and retired
 test("credit-usage-display-010 the English receipt rolls historical provider aliases into their user-facing charges", async () => {
   const models = usageLine(
     "model",
-    ["auto", 1, "Auto"],
-    ["okou-1.0", 2, "Auto"],
-    ["@preset/okou-1-0", 3, "Auto"],
-    ["@preset/okou-1-0-dsf", 4, "Auto"],
-    ["@preset/closed-research", 5, "Auto"],
+    ["auto", 1, "Okou"],
+    ["okou-1.0", 2, "Okou"],
+    ["@preset/okou-1-0", 3, "Okou"],
+    ["@preset/okou-1-0-dsf", 4, "Okou"],
+    ["@preset/closed-research", 5, "Okou"],
     ["openai/gpt-6-luna", 6, "GPT 6 Luna"],
     ["gpt-6-luna", 7, "GPT 6 Luna"],
     ["anthropic/claude-sonnet-4.6", 8, "Claude Sonnet 4.6"],
@@ -205,7 +205,7 @@ test("credit-usage-display-010 the English receipt rolls historical provider ali
   );
   const { amount, details } = await inspectCredits(99);
   for (const [label, charge] of [
-    ["Auto", 15],
+    ["Okou", 15],
     ["GPT 6 Luna", 13],
     ["Claude Sonnet 4.6", 27],
     ["Data Search", 21],

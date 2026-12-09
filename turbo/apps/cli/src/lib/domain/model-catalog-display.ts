@@ -15,9 +15,9 @@ function findModel(
   });
 }
 
-/** The CLI argument for Auto, which the API represents as a null selection. */
+/** The CLI argument for Okou, which the API represents as a null selection. */
 const AUTO_MODEL_ARGUMENT = "auto";
-export const AUTO_MODEL_LABEL = "Auto";
+export const AUTO_MODEL_LABEL = "Okou";
 
 /** Auto aliases send nullable intent to both API releases; other IDs pass through. */
 export function parseModelSelectionArgument(value: string): string | null {

@@ -12,7 +12,7 @@ public enum ModelHTTPFixtures {
     """
   public static let userModels = """
     {"preference":\(preference),"models":[
-    {"id":"auto","name":"Auto","provider":"built-in"},
+    {"id":"auto","name":"Okou","provider":"built-in"},
     {"id":"codex-model","name":"Codex Example","provider":"codex","efforts":["low","medium","high","xhigh","max"],"defaultEffort":"medium","tiers":["priority"],"fastMultiplier":3.75},
     {"id":"claude-model","name":"Claude Example","provider":"claude","efforts":["low","medium","high","extra","max"],"defaultEffort":"high"}]}
     """

@@ -52,7 +52,7 @@ export function listAvailableRunModels(
       // Selection is canonical; admission captures the execution independently.
       const auto: AvailableRunModel = {
         model: AUTO_SELECTED_MODEL,
-        modelLabel: "Auto",
+        modelLabel: "Okou",
         modelProviderId: null,
         memberEffective: {
           providerType: "built-in",

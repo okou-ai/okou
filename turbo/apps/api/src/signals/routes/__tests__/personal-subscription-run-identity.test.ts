@@ -98,7 +98,7 @@ describe("member-effective model contract", () => {
       return entry.model === "auto";
     });
     expect(ownerAuto).toBeDefined();
-    expect(ownerAuto?.modelLabel).toBe("Auto");
+    expect(ownerAuto?.modelLabel).toBe("Okou");
     expect(memberAuto).toStrictEqual(ownerAuto);
 
     const ownerClaude = ownerInitial.find((entry) => {

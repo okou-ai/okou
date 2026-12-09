@@ -47,7 +47,7 @@ test("chat-composer-model-resolution-003 an unavailable saved model is repaired 
     },
   });
   await setupPage({ context, path: RUN_PATH });
-  const panel = await openModelPanel("Auto");
+  const panel = await openModelPanel("Okou");
   await findModelOption("GPT 6 Sol", panel);
   expect(queryModelOption(/DeepSeek/i, panel)).toBeNull();
   await closeModelPanel();
@@ -74,7 +74,7 @@ test.each([
       },
     });
     await setupPage({ context, path: RUN_PATH });
-    await composerModelTrigger("Auto");
+    await composerModelTrigger("Okou");
     await fill(await findComposerEditor(), "Sort these notes");
     click(await findFastControl("button", "Send"));
     await expect(

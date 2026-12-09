@@ -6529,7 +6529,7 @@
         "useAccount": "उपयोग करें"
       },
       "picker": {
-        "auto": "Auto",
+        "auto": "Okou",
         "chatModels": "चैट मॉडल",
         "effort": "प्रयास",
         "effortScale": {
@@ -6550,7 +6550,7 @@
           "lowest": "प्रति जनरेशन सबसे कम लागत",
           "typical": "प्रति जनरेशन सामान्य लागत"
         },
-        "inheritDefault": "डिफ़ॉल्ट (Auto)",
+        "inheritDefault": "डिफ़ॉल्ट (Okou)",
         "loadError": "मॉडल लोड करने में असमर्थ.",
         "loading": "मॉडल लोड हो रहे हैं...",
         "models": "मॉडल",

@@ -6500,7 +6500,7 @@
         "useAccount": "사용"
       },
       "picker": {
-        "auto": "Auto",
+        "auto": "Okou",
         "chatModels": "채팅 모델",
         "effort": "강도",
         "effortScale": {
@@ -6521,7 +6521,7 @@
           "lowest": "생성당 비용 가장 낮음",
           "typical": "생성당 일반적인 비용"
         },
-        "inheritDefault": "기본값 (Auto)",
+        "inheritDefault": "기본값 (Okou)",
         "loadError": "모델을 불러올 수 없습니다.",
         "loading": "모델 불러오는 중...",
         "models": "모델",

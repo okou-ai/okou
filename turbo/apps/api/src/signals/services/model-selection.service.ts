@@ -285,7 +285,7 @@ export const resolveModelSelectionPin$ = command(
     return (
       unavailable ??
       badRequestMessage(
-        "Select Auto or a model from your connected personal subscription",
+        "Select Okou or a model from your connected personal subscription",
       )
     );
   },
@@ -388,7 +388,7 @@ export function resolveQueuedModelSelectionPinFromSnapshot(params: {
   );
   if (!unavailable) {
     return badRequestMessage(
-      "Select Auto or a model from your connected personal subscription",
+      "Select Okou or a model from your connected personal subscription",
     );
   }
   // A replaced input of a member without any account of the successor's

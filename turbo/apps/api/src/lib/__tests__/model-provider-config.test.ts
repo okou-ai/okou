@@ -76,7 +76,7 @@ describe("model provider backend configuration", () => {
     {
       model: "okou-1.0",
       preset: "@preset/okou-1-0",
-      displayName: "Auto",
+      displayName: "Okou",
       sourceModel: "GPT-6 Luna",
       sourceModelId: "openai/gpt-6-luna",
       reasoningEffort: "max",

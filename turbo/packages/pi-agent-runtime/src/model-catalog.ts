@@ -103,7 +103,7 @@ function catalogSourceModel(
     // Display estimates are not settlement authority; usage settlement uses the Run capture.
     return {
       id: model,
-      name: model === AUTO_SELECTED_MODEL ? "Auto" : "Memory",
+      name: model === AUTO_SELECTED_MODEL ? "Okou" : "Memory",
       provider,
       api: "openai-completions",
       baseUrl: "https://openrouter.ai/api/v1",

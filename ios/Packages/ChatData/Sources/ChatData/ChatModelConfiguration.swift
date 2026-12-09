@@ -97,7 +97,7 @@ public struct ChatModelConfiguration: Sendable {
   }
 
   public func name(_ model: String?) -> String {
-    guard let model = ChatModelSelection.normalized(model) else { return "Auto" }
+    guard let model = ChatModelSelection.normalized(model) else { return "Okou" }
     return models.first(where: { $0.selectedModel == model })?.name ?? model
   }
 

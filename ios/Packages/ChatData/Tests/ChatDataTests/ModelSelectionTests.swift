@@ -26,7 +26,7 @@ final class ModelSelectionTests: XCTestCase {
 
   func testAutoHasNoSubscriptionServiceTier() throws {
     let auto = try decodeModel(
-      availability: nil, id: "auto", name: "Auto", provider: "built-in")
+      availability: nil, id: "auto", name: "Okou", provider: "built-in")
     XCTAssertNil(auto.selectedModel)
     XCTAssertTrue(auto.hasUsableRoute())
     XCTAssertFalse(auto.supportsServiceTier("priority"))

@@ -25,7 +25,7 @@ const context = testContext();
 
 async function newChatChoices() {
   await setupPage({ context, path: "/" });
-  const panel = await openModelPanel("Auto");
+  const panel = await openModelPanel("Okou");
   await within(panel).findByText("GPT 6 Luna");
   return queryAllByRoleFast("radio", panel).map((option) => {
     return option.textContent?.trim();
@@ -42,7 +42,7 @@ test("chat-composer-model-catalog-001 orders eligible choices by their catalog e
   );
   context.mocks.data.availableRunModels(available);
   await expect(newChatChoices()).resolves.toStrictEqual([
-    "Auto",
+    "Okou",
     "Claude Sonnet 5",
     "GPT 6 Luna",
   ]);
@@ -59,14 +59,14 @@ test("chat-composer-model-catalog-002 shows the canonical Auto preference beside
         selectedImageModel: null,
       },
       models: [
-        { id: AUTO_SELECTED_MODEL, name: "Auto", provider: "built-in" },
+        { id: AUTO_SELECTED_MODEL, name: "Okou", provider: "built-in" },
         { id: luna, name: "GPT 6 Luna", provider: "codex" },
       ],
     });
   });
   createChatRunFixtures(context).installRunChat();
   installConnectedPersonalSubscriptions(context);
-  await expect(newChatChoices()).resolves.toStrictEqual(["Auto", "GPT 6 Luna"]);
+  await expect(newChatChoices()).resolves.toStrictEqual(["Okou", "GPT 6 Luna"]);
 });
 
 const account = buildProvider({

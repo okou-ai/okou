@@ -46,7 +46,7 @@ describe("GET /api/v2/models", () => {
       models: [
         {
           id: "auto",
-          name: "Auto",
+          name: "Okou",
           provider: "built-in",
         },
       ],

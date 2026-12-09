@@ -6,8 +6,8 @@ import { IMAGE_MODEL_CONFIGS, resolveImageModel } from "./image-model-catalog";
  */
 const MODEL_DISPLAY_NAMES = Object.freeze<Record<string, string>>({
   // Okou built-in aliases
-  "okou-1.0": "Auto",
-  auto: "Auto",
+  "okou-1.0": "Okou",
+  auto: "Okou",
   // Anthropic direct (claude-code-oauth-token, built-in)
   "claude-fable-5-1": "Claude Fable 5.1",
   "claude-fable-5": "Claude Fable 5",

@@ -198,7 +198,7 @@ test("the composer shows the Google AI plan group and icon for Gemini models", a
         selectedImageModel: null,
       },
       models: [
-        { id: "auto", name: "Auto", provider: "built-in" },
+        { id: "auto", name: "Okou", provider: "built-in" },
         { id: "gemini-4-neon", name: "Gemini 4 Neon", provider: "antigravity" },
       ],
     });
@@ -218,7 +218,7 @@ test("the composer shows the Google AI plan group and icon for Gemini models", a
       },
     },
   });
-  click(await composerModelTrigger("Auto"));
+  click(await composerModelTrigger("Okou"));
   const panelEl = await screen.findByRole("dialog", { name: "Chat models" });
   const panel = within(panelEl);
   expect(panel.getByText("Your Google AI plan")).toBeInTheDocument();
@@ -302,7 +302,7 @@ test("reconnecting a Google AI model from the composer opens the Google AI sign-
         selectedImageModel: null,
       },
       models: [
-        { id: "auto", name: "Auto", provider: "built-in" },
+        { id: "auto", name: "Okou", provider: "built-in" },
         {
           id: "gemini-4-neon",
           name: "Gemini 4 Neon",

@@ -22,7 +22,7 @@ const CODEX_EFFORTS: ReasoningEffort[] = [
 ];
 
 const FIXTURE_MODELS: V2ModelItem[] = [
-  { id: "auto", name: "Auto", provider: "built-in" },
+  { id: "auto", name: "Okou", provider: "built-in" },
   {
     id: "claude-fable-5-1",
     name: "Claude Fable 5.1",

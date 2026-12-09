@@ -256,7 +256,7 @@ public func userModelsResponse(
     #"{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null}"#,
   subscriptions: [SubscriptionRunModel] = []
 ) -> ChatHTTPResponse {
-  let auto = #"{"id":"auto","name":"Auto","provider":"built-in"}"#
+  let auto = #"{"id":"auto","name":"Okou","provider":"built-in"}"#
   let rows = subscriptions.map { row -> String in
     let provider: String
     switch row.providerType {
