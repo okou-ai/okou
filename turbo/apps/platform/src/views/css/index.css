@@ -283,7 +283,9 @@
   --animate-capability-tray-in: capability-tray-in 520ms
     cubic-bezier(0.32, 0.72, 0, 1) both;
 
-  --duration-card-fly-out: 520ms;
+  /* A handled card leaves quickly and fades early, so the card that rises in
+     its place is not hidden behind it for most of the throw. */
+  --duration-card-fly-out: 400ms;
   --animate-card-fly-out: card-fly-out var(--duration-card-fly-out)
     cubic-bezier(0.4, 0, 0.2, 1) forwards;
   --duration-completion-in: 320ms;
@@ -292,20 +294,17 @@
   --duration-firework-rise: 420ms;
   --duration-firework-burst: 1200ms;
   --duration-firework-twinkle: 1000ms;
-  --animate-card-page-next-in: card-page-next-in 220ms ease-out both;
-  --animate-card-page-next-out: card-page-next-out 220ms ease-out both;
-  --animate-card-page-previous-in: card-page-previous-in 220ms ease-out both;
-  --animate-card-page-previous-out: card-page-previous-out 220ms ease-out both;
-  /* A suggestion's custom direction opens as its trigger's pill and grows to
-     the composer's height on a fast-start curve, since the row holds the
-     trigger's height until the composer's fraction of its own height passes
-     it. The composer fades in over the pill's fading fill. No fill mode: the
-     pill is clipped and filled only while it grows, so the composer's focus
-     veil and inline popovers are never cut afterwards. */
-  --animate-suggestion-direction-expand: suggestion-direction-expand 360ms
-    cubic-bezier(0.32, 0.72, 0, 1);
-  --animate-suggestion-direction-content-in: suggestion-direction-content-in
-    360ms ease-out;
+  /* The next card rises from the first stack layer's pose as a handled card
+     flies off; after Undo the handled card comes back down onto the deck. */
+  --animate-card-rise: card-rise 360ms cubic-bezier(0.32, 0.72, 0, 1);
+  --animate-card-return: card-return 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  /* The direction trigger keeps its label while the composer is prepared; the
+     pen gives way to a spinner only once the wait is noticeable. */
+  --animate-suggestion-direction-pen-out: suggestion-direction-pen-out 150ms
+    ease-out 300ms forwards;
+  --animate-suggestion-direction-spinner-in:
+    spin 1s linear infinite,
+    suggestion-direction-spinner-in 150ms ease-out 300ms forwards;
 
   /* Illustration strokes. These are drawn artwork inside a scaled canvas, not
      product chrome, so they are a different decision from `--border-width-surface`
@@ -764,71 +763,26 @@ body {
   }
 }
 
-@keyframes card-page-next-in {
+@keyframes card-rise {
   from {
-    transform: translateX(8%) rotate(2deg);
-  }
-  to {
-    transform: translateX(0) rotate(0deg);
+    transform: translateY(0.5rem) scaleX(0.98);
   }
 }
 
-@keyframes card-page-next-out {
+@keyframes card-return {
   from {
-    transform: translateX(0) rotate(0deg);
-    opacity: 1;
-  }
-  to {
-    transform: translateX(-12%) rotate(-3deg);
+    transform: translate(28%, -36px) rotate(4deg);
     opacity: 0;
   }
 }
 
-@keyframes card-page-previous-in {
-  from {
-    transform: translateX(-8%) rotate(-2deg);
-  }
+@keyframes suggestion-direction-pen-out {
   to {
-    transform: translateX(0) rotate(0deg);
-  }
-}
-
-@keyframes card-page-previous-out {
-  from {
-    transform: translateX(0) rotate(0deg);
-    opacity: 1;
-  }
-  to {
-    transform: translateX(12%) rotate(3deg);
     opacity: 0;
   }
 }
 
-/* The pill keeps the trigger's fill while its grid row grows to the composer,
-   so the card and the stack centred around it follow every frame, then hands
-   over to the composer fading in. `clip`, unlike `hidden`, is not a scroll
-   container: focusing the composer mid-way cannot scroll it. */
-@keyframes suggestion-direction-expand {
-  from {
-    grid-template-rows: 0fr;
-    overflow: clip;
-    background-color: var(--color-muted);
-  }
-  45% {
-    background-color: var(--color-muted);
-  }
-  to {
-    grid-template-rows: 1fr;
-    overflow: clip;
-    background-color: transparent;
-  }
-}
-
-@keyframes suggestion-direction-content-in {
-  from,
-  35% {
-    opacity: 0;
-  }
+@keyframes suggestion-direction-spinner-in {
   to {
     opacity: 1;
   }
@@ -839,11 +793,11 @@ body {
     transform: translate(0, 0) rotate(0deg);
     opacity: 1;
   }
-  72% {
+  35% {
     opacity: 1;
   }
   to {
-    transform: translate(80%, -110px) rotate(16deg);
+    transform: translate(56%, -72px) rotate(8deg);
     opacity: 0;
     visibility: hidden;
   }

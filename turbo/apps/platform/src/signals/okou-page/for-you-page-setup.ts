@@ -10,12 +10,12 @@ import { updatePage$ } from "../react-router.ts";
 import { detach, Reason } from "../utils.ts";
 import { setupForYouPageKeyboardShortcuts$ } from "./chat-keyboard.ts";
 import { enterSuggestionSession$ } from "./agent-suggestion-session.ts";
-import { setupForYouPagination$ } from "./for-you.ts";
+import { setupForYouCards$ } from "./for-you.ts";
 
 export const setupForYouPage$ = command(
   async ({ set }, signal: AbortSignal) => {
     signal.throwIfAborted();
-    set(setupForYouPagination$, signal);
+    set(setupForYouCards$, signal);
     set(setupForYouPageKeyboardShortcuts$, signal);
     set(resetProjectUi$);
     const loading = set(enterSuggestionSession$, signal);

@@ -57,7 +57,7 @@ export function PlatformFeedEvent({
               content={content}
             />
           </ForYouCardBody>
-          <footer className="-mx-4 grid shrink-0 pt-5">
+          <footer className="grid shrink-0 pt-5">
             <ForYouCardAction icon={CircleCheck} {...dismissProps}>
               {t(($) => {
                 return $.feedEvents.creditExpiry.acknowledge;
@@ -74,7 +74,7 @@ export function PlatformFeedEvent({
               content={content}
             />
           </ForYouCardBody>
-          <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border pt-4">
+          <footer className="flex shrink-0 items-center justify-between gap-3 pt-5">
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="default"
@@ -221,7 +221,7 @@ function PausedAutomationDetails({
           </Link>
         }
       />
-      <div className="-mx-4 mt-5 mb-6 space-y-3 rounded-xl bg-muted p-4">
+      <div className="mt-5 mb-6 space-y-3 rounded-surface-compact bg-muted p-4">
         <p className="text-sm text-muted-foreground">
           {t(($) => {
             return $.feedEvents.automationDisabled.systemSource;

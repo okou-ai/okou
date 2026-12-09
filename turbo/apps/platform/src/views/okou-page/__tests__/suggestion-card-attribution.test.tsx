@@ -705,15 +705,18 @@ test("A hidden For you page leaves its card unread until the member sees it", as
     },
   ]);
 });
-test("Paging between For you cards records an impression for each newly active card", async () => {
+test("Handling a For you card records an impression for the card that follows", async () => {
   const items = numberedSuggestions(2);
   mockPool(items);
+  context.mocks.api(feedContract.feedback, ({ body, respond }) => {
+    return respond(200, { restored: body.kind === "undo" });
+  });
   await openForYou();
-  await activeForYouCard(items[0].content.title);
+  const first = await activeForYouCard(items[0].content.title);
   const initial = cardEvents("suggestion_card_shown");
   expect(initial).toHaveLength(1);
   expect(initial[0]?.suggestion_id).toBe(items[0].id);
-  await userEvent.keyboard("{ArrowRight}");
+  click(button("Done", "button", first));
   await activeForYouCard(items[1].content.title);
   const afterNext = cardEvents("suggestion_card_shown");
   expect(afterNext).toHaveLength(2);

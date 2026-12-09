@@ -4021,8 +4021,9 @@ function ComposerCard({
       className={cn(
         "z-10",
         "[@media(display-mode:standalone)]:[[data-chat-composer]_&]:scroll-mb-4",
+        // In a card the composer is an in-card surface and takes its radius.
         layout === "card" &&
-          "[&_.ProseMirror_p]:pl-0 [&_[data-feedback-item]]:min-h-0",
+          "rounded-surface-compact [&_.ProseMirror_p]:pl-0 [&_[data-feedback-item]]:min-h-0",
         dragOver && "outline outline-2 outline-blue-400/60",
       )}
       onDrop={(event) => {
