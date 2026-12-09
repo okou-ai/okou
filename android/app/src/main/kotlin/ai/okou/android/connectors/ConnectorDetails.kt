@@ -60,6 +60,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+private val ConnectorDetailMaxContentWidth = 720.dp
+
 private enum class ConnectorPanel {
     Account,
     Authorize,
@@ -89,7 +91,7 @@ internal fun ConnectorDetails(
             startupRecovery == null &&
             rememberContentPresentationSkeleton(state.detail.startedAt, preparing = model == null)
     if (model == null || entry == null && (detailFailure != null || startupRecovery != null)) {
-        val pane = Modifier.widthIn(max = 730.dp)
+        val pane = Modifier.widthIn(max = ConnectorDetailMaxContentWidth)
         Box(
             Modifier.fillMaxSize().testTag("connector-detail"),
             contentAlignment = Alignment.TopCenter,
@@ -273,7 +275,7 @@ internal fun ConnectorDetails(
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
-            Modifier.widthIn(max = 730.dp)
+            Modifier.widthIn(max = ConnectorDetailMaxContentWidth)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = inset)

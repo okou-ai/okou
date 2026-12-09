@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.IntState
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -27,14 +29,17 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -53,6 +58,57 @@ class SettingsChoiceListTest {
     private val restoration = StateRestorationTester(compose)
     private val windowWidth = mutableIntStateOf(360)
     private val windowHeight = mutableIntStateOf(480)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
+    fun customRowsKeepBaselineHeightAndUseListItemPaddingWhenTextWraps() {
+        val fontScale = mutableFloatStateOf(1f)
+        val choice = "Follow the system appearance"
+        val setting = "Notifications"
+        val supporting = "Follow device notification rules"
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale.floatValue)) {
+                OkouTheme(false) {
+                    Column {
+                        SettingsChoiceRow(
+                            choice,
+                            selected = true,
+                            enabled = true,
+                            onClick = {},
+                            modifier = Modifier.testTag("choice"),
+                        )
+                        SettingsRow(
+                            setting,
+                            leading = {},
+                            modifier = Modifier.testTag("setting"),
+                            supportingText = supporting,
+                        )
+                    }
+                }
+            }
+        }
+
+        val choiceRow = compose.onNodeWithTag("choice")
+        val settingsRow = compose.onNodeWithTag("setting")
+        assertEquals(56.dp, choiceRow.getUnclippedBoundsInRoot().height)
+        assertEquals(72.dp, settingsRow.getUnclippedBoundsInRoot().height)
+
+        compose.runOnIdle { fontScale.floatValue = 2f }
+        val choiceBounds = choiceRow.getUnclippedBoundsInRoot()
+        val settingsBounds = settingsRow.getUnclippedBoundsInRoot()
+        val choiceLabel =
+            compose.onNodeWithText(choice, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val title = compose.onNodeWithText(setting).getUnclippedBoundsInRoot()
+        val description = compose.onNodeWithText(supporting).getUnclippedBoundsInRoot()
+        assertTrue(choiceBounds.height > 56.dp)
+        assertTrue(settingsBounds.height > 72.dp)
+        assertEquals(16.dp, choiceLabel.left - choiceBounds.left)
+        assertEquals(10.dp, choiceLabel.top - choiceBounds.top)
+        assertEquals(10.dp, choiceBounds.bottom - choiceLabel.bottom)
+        assertEquals(16.dp, title.left - settingsBounds.left)
+        assertEquals(10.dp, title.top - settingsBounds.top)
+        assertEquals(10.dp, settingsBounds.bottom - description.bottom)
+    }
 
     @Test
     fun opensAtTheSelectionAndOnlySavesWhenTheFocusedChoiceIsActivated() = keyboard {

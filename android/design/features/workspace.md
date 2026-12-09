@@ -46,7 +46,7 @@ The full-screen picker uses the default Settings group container
 (`SurfaceContainerLow`, 16dp outer radius, 1dp `OutlineVariant` border and
 row separators), scrollable contents, and left-aligned workspace names.
 Whole-row targets share the workspace list-row specification: at least 56dp
-high, 8dp vertical and 16dp horizontal padding, a 40dp circular avatar,
+high, [ListItem padding](../shared/components.md#list-rows), a 40dp circular avatar,
 12dp spacing, `bodyLarge` (16/24sp) wrapping names, and a default 24dp
 trailing chevron. Keep the initiating control and focus while an access or
 membership check runs. Place failure and recovery copy in the same feedback slot.
@@ -100,8 +100,8 @@ font scales). Announce the switch action and the full current workspace name.
 The toolbar Logo is circular and has the same visible and touch diameter as
 the [search bar](../shared/components.md#search-bars-and-filters). Use a 2dp
 focus outline offset 2dp outwards. The switcher uses the shared workspace
-list-row presentation (40dp circular avatars, 56dp minimum height, 16dp
-horizontal and 8dp vertical padding, 12dp spacing, `bodyLarge` wrapping
+list-row presentation (40dp circular avatars, 56dp minimum height, shared
+[ListItem padding](../shared/components.md#list-rows), 12dp spacing, `bodyLarge` wrapping
 names, and a 24dp trailing selection mark or centered 20dp switching
 progress slot) in the shared `ModalBottomSheet` on phone or centered panel
 on wide windows. It opens on release with the default ripple clipped to the

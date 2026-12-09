@@ -15,7 +15,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-internal val WorkflowPaneMaxContentWidth = 730.dp
+internal val WorkflowPaneMaxContentWidth = 720.dp
 
 internal fun workflowPaneHorizontalInset(wide: Boolean) = if (wide) 32.dp else 20.dp
 

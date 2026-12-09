@@ -156,6 +156,9 @@ reference). Default minimum heights for one, two and three lines are 56, 72 and
 88dp. Let actual text and system size expand the row. The heading uses
 `bodyLarge`, supporting copy uses `bodyMedium`.
 
+Custom Settings rows and adaptive panel option and action rows use the same
+touch-mode padding from `ListItemDefaults.ContentPadding`.
+
 Use `ListItemDefaults.shapes()` (default theme references are 4dp at rest,
 12dp on hover, and 28dp on selected, pressed, and focused states). The
 [chat row](../features/inbox.md#chat-and-project-rows) uses its specified
@@ -227,12 +230,22 @@ Unheaded segmented lists and skeletons start 8dp below the filter strip. “View
 all” and “Search all types” use `TextButton` defaults, offsetting a trailing
 “View all” button by 4dp from the pane edge so its label aligns with the 16dp
 outer edge. “Search all types”
-returns focus to All. Horizontal scope and type filters use Material 3
-`FilterChip` without a leading check icon so selection changes color while
-preserving geometry. Chips use their default 32dp visual height, 48 × 48dp
-minimum touch target, 8dp corners, `labelLarge` text, `SecondaryContainer` /
-`OnSecondaryContainer` selected roles, `OutlineVariant` unselected border, and
-8dp horizontal gaps. Standalone filter strips span the full content column and
+returns focus to All.
+
+Use Material 3 `FilterChip` with its default 32dp visual height, 48 × 48dp
+minimum touch target, 8dp corners, `labelLarge` text and `OutlineVariant`
+unselected border. Use `SecondaryContainer` and `OnSecondaryContainer` for
+the selected state.
+
+- Single-select filters and categories, including the omnibox and the Feature
+  switches maintainer filter, omit the leading check icon. The selected colors
+  convey selection without changing chip width.
+- Multi-select chips, including the workflow schedule's `Run days`, always
+  reserve a leading slot sized to `FilterChipDefaults.IconSize` (18dp). Show
+  `check` when selected so selection has a cue beyond color and chip widths
+  stay stable when options are toggled.
+
+Use 8dp horizontal gaps. Standalone filter strips span the full content column and
 scroll edge-to-edge with 16dp internal start and end content padding and a 16dp
 fade on any side that has more options. Bring the chosen or keyboard-focused
 filter into view outside the edge fade.
@@ -268,8 +281,10 @@ use 12dp horizontally, with 16dp at the end when leading with an icon.
 uses a standard outlined `SuggestionChip` with 4dp top and bottom inner
 padding to fit single-line and two-line labels.
 
-Workflow and connector details use a 730dp maximum body and action container
-with the same insets, 20dp per side in one pane and 32dp per side in two.
+Workflow and connector detail bodies and action containers share the 720dp
+cap used by directories, search, Inbox, and Settings. Inset detail content
+20dp per side in one pane and 32dp per side in two. Conversation, composer,
+conversation resources, and standard artifact previews use a 768dp cap.
 Detail titles are 24/32sp. Section headings and prose are 16/24sp. Anchor
 bottom actions to the page surface with a 1dp divider. Use full content width
 in one pane and end alignment in two. An editor places Save and Cancel in its
@@ -303,7 +318,7 @@ uses `Surface`. Off track uses 12% of its track color, outline 12%
 Text-only single-choice settings use the shared adaptive panel with its
 16dp side padding and 28dp grouped shape. Use `titleLarge` and leave
 8dp below the header. At least 56dp row height (72dp with supporting text),
-12dp corner radius, 16dp horizontal and 8dp vertical padding, 12dp element
+12dp corner radius, shared [ListItem padding](#list-rows), and 12dp element
 spacing, with `bodyLarge` (16/24sp) wrapping label and `bodyMedium` (14/20sp)
 supporting text. Reserve a 24dp trailing selection mark slot (or centered
 20dp progress indicator while switching). Use the shared
@@ -344,8 +359,8 @@ for its two-line variant.
   the safe width. The body and footer have their own 16dp side padding.
   Use `titleLarge` (22/28sp) for panel titles.
   Panel option and action rows align with Material 3 `ListItem` geometry:
-  56dp one-line or 72dp two-line minimum height, 12dp corners, 16dp
-  horizontal padding, 12dp element spacing, `bodyLarge` (16/24sp) titles,
+  56dp one-line or 72dp two-line minimum height, 12dp corners, shared
+  [ListItem padding](#list-rows), 12dp element spacing, `bodyLarge` (16/24sp) titles,
   `bodyMedium` (14/20sp) supporting text, and 24dp standard leading icons
   and trailing selection mark slots. Panel explanations use `bodyMedium`
   (14/20sp) supporting text unless specified.

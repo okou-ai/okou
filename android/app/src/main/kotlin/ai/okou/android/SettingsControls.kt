@@ -59,6 +59,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.LocalRippleThemeConfiguration
@@ -245,7 +246,7 @@ internal fun SettingsRow(
             .fillMaxWidth()
             .then(action)
             .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(ListItemDefaults.ContentPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -345,7 +346,7 @@ internal fun SettingsSwitchRow(
             .fillMaxWidth()
             .then(action)
             .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(ListItemDefaults.ContentPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -1753,7 +1754,7 @@ internal fun SettingsRadioRow(
                     role = Role.RadioButton,
                     onClick = onClick,
                 )
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(ListItemDefaults.ContentPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1848,7 +1849,7 @@ internal fun SettingsChoiceRow(
                 .updateFocusOutline(shape, baseForeground, keyboardOnly = true)
                 .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
                 .then(interaction)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(ListItemDefaults.ContentPadding),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
