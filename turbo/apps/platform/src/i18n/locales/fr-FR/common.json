@@ -2550,7 +2550,7 @@
         "slideCountAuto": "Automatique",
         "slideCountRange": "{{range}} diapositives"
       },
-      "emptyPrompt": "Donne une tâche à Okou. Saisis / pour les actions et @ pour le contexte.",
+      "emptyPrompt": "Demande-moi ce que tu veux. Saisis / pour les actions et @ pour le contexte.",
       "emptyPromptCompact": "Comment puis-je t’aider ?",
       "followupAcceptLabel": "Accepter",
       "followupTabLabel": "Tab",
