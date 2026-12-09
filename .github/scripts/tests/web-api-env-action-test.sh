@@ -707,6 +707,12 @@ assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_PRO "price_fix
 assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_TEAM "price_fixture_grant_team"
 assert_env_value "$production_api_env_file" OKOU_PRICE_CREDIT_SINGLE "price_fixture_credit_single"
 assert_env_value "$production_api_env_file" OKOU_TASK_INVOICE_OFFERS_ONLY "true"
+capped_api_dir="$(mktemp -d)"
+TEMP_DIRS+=("$capped_api_dir")
+capped_vars="$(jq -c '.OKOU_TASK_INVOICE_OFFERS_ONLY = "capped-tasks"' <<< "$production_api_vars")"
+run_action "$production_api_doppler_json" "$capped_api_dir" api production "$capped_vars" '{"PREVIEW_KMS_KEY_ID":null,"PREVIEW_KMS_ACCESS_KEY_ID":null,"PREVIEW_KMS_SECRET_ACCESS_KEY":null}' > /dev/null
+capped_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${capped_api_dir}/github-output")"
+assert_env_value "$capped_env_file" OKOU_TASK_INVOICE_OFFERS_ONLY "capped-tasks"
 for web_file in "$preview_web_env_file" "$production_web_env_file"; do
   for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE OKOU_TASK_INVOICE_OFFERS_ONLY; do
     assert_env_key_absent "$web_file" "$key"

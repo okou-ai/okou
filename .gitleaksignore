@@ -1,0 +1,2 @@
+# Never-issued fixture for the preview listener's mock SSH host in this commit.
+a936c6f1955e83125051dfdb5d307c585e3d84ba:.github/scripts/tests/cleanup-metal-test.py:stripe-access-token:1732

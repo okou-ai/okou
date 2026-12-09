@@ -1715,6 +1715,37 @@ class CleanupTests(unittest.TestCase):
             args[0] for args in map(json.loads, lines) if self.stripe_unit.name in args
         ]
 
+    def test_stripe_preview_rejects_live_credentials_before_contacting_host(self):
+        self.stripe_fixture()
+        for key_type in ("sk", "rk"):
+            with self.subTest(key_type=key_type):
+                live_key = f"{key_type}_live_fixture"
+                with self.stripe_controller(STRIPE_SECRET_KEY=live_key) as process:
+                    output, errors = process.communicate(timeout=15)
+                    self.assertNotEqual(process.returncode, 0)
+                self.assertIn("test-mode Stripe API key required", errors)
+                self.assertNotIn(live_key, output + errors)
+                self.assertFalse((self.stripe_host / "stripe-ssh.log").exists())
+
+    def test_stripe_preview_subscribes_to_the_task_invoice_lifecycle(self):
+        self.stripe_fixture()
+        with self.stripe_controller(STRIPE_SECRET_KEY="rk_test_fixture") as process:
+            output, errors = process.communicate(timeout=20)
+            self.assertEqual(process.returncode, 0, output + errors)
+        command = next(
+            line for line in self.stripe_unit.read_text().splitlines()
+            if line.startswith("ExecStart=")
+        ).split()
+        self.assertEqual(
+            set(command[command.index("--events") + 1].split(",")),
+            {
+                "checkout.session.completed", "customer.subscription.updated",
+                "customer.subscription.deleted", "invoice.created", "invoice.updated",
+                "invoice.finalized", "invoice.deleted", "invoice.voided",
+                "invoice.marked_uncollectible", "invoice.paid",
+            },
+        )
+
     def test_stripe_recovers_original_listener_after_both_reply_losses(self):
         self.stripe_fixture()
         with self.stripe_lock.open("r+") as lock:

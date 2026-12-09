@@ -9,6 +9,7 @@ export const invoiceGrantMetadata = object({
   creditsExpiresAt: iso.datetime({ offset: true }).optional(),
   taskKey: getStartedQuestKeySchema.optional(),
   taskInstance: string().min(1).optional(),
+  taskCompletionKey: string().min(1).max(500).optional(),
   taskSourceEventId: uuid().optional(),
 });
 

@@ -30,7 +30,7 @@ A bundle uses separate plan and member-credit invoices with the same expiry. Sto
 
 ## Task offers
 
-The task instance comprises the workspace, optional member, `taskKey` and optional `taskInstance`. App supports `connector`, `slack`, `imessage`, `workflow`, `invite` and `checkin`. An optional UUID in `taskSourceEventId` correlates the receipt with a product event. Issuers can keep a separate operation identifier for their own recovery.
+The task instance comprises the workspace, optional member, `taskKey` and optional `taskInstance`. App supports `connector`, `slack`, `imessage`, `workflow`, `invite` and `checkin`. An advance offer keeps the same `taskInstance` from draft to payment. At settlement the issuer sets `taskCompletionKey` to the original financial key for that completion, including the same key used by any earlier issuer. App accepts the completion once across both forms. An optional UUID in `taskSourceEventId` correlates the receipt with a product event. Issuers can keep a separate operation identifier for their own recovery.
 
 | Stripe event                                                        | App behavior                                                                                                                                                                                                                                       |
 | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -39,7 +39,7 @@ The task instance comprises the workspace, optional member, `taskKey` and option
 | `invoice.deleted`, `invoice.voided`, `invoice.marked_uncollectible` | Withdraw that invoice. Keep its tombstone so delayed events cannot revive it.                                                                                                                                                                      |
 | `invoice.paid`                                                      | The paid reward is terminal for the instance, including a payment observed before the draft. Replay of either the invoice or the same task instance cannot pay twice.                                                                              |
 
-Product events count task completions. The task menu reads advertised amounts from outstanding invoices and earned amounts from committed wallet receipts. An active offer by itself neither completes a task nor puts it into review. During migration, tasks with no invoice history retain their previous advertised amount. After issuers have pre-created offers for the active campaign, set `OKOU_TASK_INVOICE_OFFERS_ONLY=true` to show an amount only when an actual offer exists. A previously withdrawn invoice never falls back to an old amount.
+Product events count task completions. The task menu reads advertised amounts from outstanding invoices and earned amounts from committed wallet receipts. An active offer by itself neither completes a task nor puts it into review. During migration, tasks with no invoice history retain their previous advertised amount. After issuers have verified advance coverage for all capped tasks, set `OKOU_TASK_INVOICE_OFFERS_ONLY=capped-tasks` to require a real offer for connector, Slack, iMessage, workflow and invitation rewards. Daily check-ins retain their existing display until they have invoice history. Set `true` once every task, including daily check-ins, has advance coverage. Deploy support for the selected mode first and reset the variable to `false` before rolling back to a binary that accepts only booleans. A previously withdrawn invoice never falls back to an old amount.
 
 ## Deployment and compatibility
 
@@ -70,6 +70,7 @@ The App contract check reads these examples. Event tests additionally exercise s
     "creditsExpiresAt",
     "taskKey",
     "taskInstance",
+    "taskCompletionKey",
     "taskSourceEventId"
   ],
   "examples": [
@@ -102,7 +103,8 @@ The App contract check reads these examples. Event tests additionally exercise s
         "orgId": "org_contract",
         "userId": "user_contract",
         "taskKey": "connector",
-        "taskInstance": "builtin:example"
+        "taskInstance": "next-connector-offer",
+        "taskCompletionKey": "connector:user_contract:builtin:example"
       },
       "expected": { "kind": "usagePackCredits", "credits": 137 }
     },
@@ -128,6 +130,18 @@ The App contract check reads these examples. Event tests additionally exercise s
         "type": "credit_purchase",
         "orgId": "org_contract",
         "taskInstance": "orphan"
+      },
+      "expected": null
+    },
+    {
+      "name": "completion without its original offer instance",
+      "priceRole": "OKOU_PRICE_CREDIT_SINGLE",
+      "quantity": 100,
+      "metadata": {
+        "type": "credit_purchase",
+        "orgId": "org_contract",
+        "taskKey": "connector",
+        "taskCompletionKey": "unbound"
       },
       "expected": null
     }

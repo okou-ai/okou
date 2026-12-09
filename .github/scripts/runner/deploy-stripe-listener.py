@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Deploy a PR's Stripe listener and observe the original host operation.
 
-CI invokes this without arguments, with METAL_HOSTS (one host), METAL_USER,
+CI can run check-test-key with STRIPE_SECRET_KEY before calling Stripe.
+Deployment uses no arguments and requires METAL_HOSTS (one host), METAL_USER,
 JOB_REF, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, STRIPE_WORKFLOW_CREATED_AT,
 API_PREVIEW_URL, STRIPE_SECRET_KEY, and optional VERCEL_AUTOMATION_BYPASS_SECRET.
 Use the guarded Cloudflare SSH setup. The selected host needs sudo, Python,
@@ -29,7 +30,18 @@ SOURCE = ".github/scripts/runner/deploy-stripe-listener.py"
 RESOURCES = ".github/scripts/runner/cleanup-metal-resources.py"
 INSTALLER = "e2e/scripts/ensure-stripe-cli.sh"
 BUNDLE = (SOURCE, RESOURCES, INSTALLER, ".github/scripts/download-verified.sh")
-EVENTS = "checkout.session.completed,invoice.paid,customer.subscription.updated,customer.subscription.deleted"
+EVENTS = ",".join((
+    "checkout.session.completed",
+    "customer.subscription.updated",
+    "customer.subscription.deleted",
+    "invoice.created",
+    "invoice.updated",
+    "invoice.finalized",
+    "invoice.deleted",
+    "invoice.voided",
+    "invoice.marked_uncollectible",
+    "invoice.paid",
+))
 LOCK_SECONDS = 480
 DEPLOY_SECONDS = 300
 OBSERVE_SECONDS = 825
@@ -90,6 +102,11 @@ def read_record(path):
         return None
 
 
+def require_test_key(key):
+    if not re.fullmatch(r"(sk|rk)_test_[A-Za-z0-9_]+", key):
+        raise ValueError("test-mode Stripe API key required for PR previews")
+
+
 def validate_request(request):
     if not re.fullmatch(r"pr-[1-9][0-9]*", request["ref"]):
         raise ValueError("invalid Stripe PR namespace")
@@ -106,8 +123,7 @@ def validate_request(request):
     if set(request["files"]) != set(BUNDLE):
         raise ValueError("invalid Stripe deployment bundle")
     settings = request["settings"]
-    if not re.fullmatch(r"[A-Za-z0-9_]+", settings["apiKey"]):
-        raise ValueError("invalid Stripe API key format")
+    require_test_key(settings["apiKey"])
     if not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]+)?", settings["preview"]):
         raise ValueError("invalid Stripe preview origin")
 
@@ -465,7 +481,10 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["worker"]:
         sys.exit(worker(*sys.argv[2:]))
     try:
-        deploy()
+        if sys.argv[1:] == ["check-test-key"]:
+            require_test_key(os.environ.get("STRIPE_SECRET_KEY", ""))
+        else:
+            deploy()
     except (
         KeyError,
         OSError,

@@ -1,4 +1,7 @@
-import { priorTaskReward } from "./invoice-task-receipt";
+import {
+  priorTaskReward,
+  type TaskInvoicePayment,
+} from "./invoice-task-receipt";
 import { getStartedTaskPayments } from "@okouai/db/schema/get-started-task";
 import { creditExpiresRecord } from "@okouai/db/schema/credit-expires-record";
 import { orgMetadataCanonicalWrites } from "@okouai/db/operations/org-metadata-canonical-write";
@@ -25,9 +28,8 @@ interface OrgCreditGrant {
   readonly amount: number;
   readonly expiresAt: Date;
   readonly clearAutoRechargePending?: boolean;
-  readonly alternateRewardKey?: string | undefined;
   readonly expectedCustomerId?: string | undefined;
-  readonly taskPayment?: typeof getStartedTaskPayments.$inferInsert;
+  readonly taskPayment?: TaskInvoicePayment | undefined;
 }
 
 /**
@@ -81,11 +83,7 @@ export const grantPurchasedOrgCredits$ = command(
       }
       if (
         grant.taskPayment &&
-        (
-          await tx.execute(
-            priorTaskReward(grant.taskPayment, grant.alternateRewardKey),
-          )
-        ).rowCount
+        (await tx.execute(priorTaskReward(grant.taskPayment))).rowCount
       ) {
         return;
       }
@@ -103,7 +101,7 @@ export const grantPurchasedOrgCredits$ = command(
         if (grant.taskPayment) {
           await tx
             .insert(getStartedTaskPayments)
-            .values(grant.taskPayment)
+            .values(grant.taskPayment.receipt)
             .onConflictDoNothing({ target: getStartedTaskPayments.invoiceId });
         }
         return;
@@ -141,7 +139,7 @@ export const grantPurchasedOrgCredits$ = command(
       if (grant.taskPayment) {
         await tx
           .insert(getStartedTaskPayments)
-          .values(grant.taskPayment)
+          .values(grant.taskPayment.receipt)
           .onConflictDoNothing({ target: getStartedTaskPayments.invoiceId });
       }
       await tx
