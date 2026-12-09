@@ -280,8 +280,11 @@ function SuggestionDirection({
       aria-label={placeholder}
       aria-busy={preparing || undefined}
       data-open={unfolded}
-      // The panel clips its contents only while it folds or unfolds, so the
-      // open composer's focus veil and inline menus are never cut.
+      // The input row's height is padding, and the composer reaches back over
+      // it, so only the height the composer adds is interpolated: the panel
+      // grows from the first frame and folds all the way. It clips its
+      // contents only while it moves, so the open composer's focus veil and
+      // inline menus are never cut.
       onTransitionRun={(event) => {
         if (event.target === event.currentTarget) {
           delete event.currentTarget.dataset.settled;
@@ -296,7 +299,7 @@ function SuggestionDirection({
         }
       }}
       className={cn(
-        "group/direction relative grid min-h-14 min-w-0 transition-[grid-template-rows,background-color] duration-[420ms] ease-capability motion-reduce:transition-none",
+        "group/direction relative grid min-w-0 pt-14 transition-[grid-template-rows,background-color] duration-[420ms] ease-capability motion-reduce:transition-none",
         SUGGESTION_ROW_RADIUS,
         unfolded
           ? "grid-rows-[1fr] bg-transparent"
@@ -305,7 +308,7 @@ function SuggestionDirection({
     >
       <div
         inert={!unfolded}
-        className="min-h-0 min-w-0 overflow-clip group-data-[open=true]/direction:group-data-settled/direction:overflow-visible motion-reduce:group-data-[open=true]/direction:overflow-visible"
+        className="-mt-14 min-h-0 min-w-0 overflow-clip group-data-[open=true]/direction:group-data-settled/direction:overflow-visible motion-reduce:group-data-[open=true]/direction:overflow-visible"
       >
         <div
           className={cn(
