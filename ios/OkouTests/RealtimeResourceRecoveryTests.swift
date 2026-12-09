@@ -411,8 +411,13 @@ private final class RealtimeResourceHarness {
     self.attachRequests = attachRequests
     let count = Mutex(0)
     let presence = presence
-    server = try RealtimeHTTPFixture(clientID: userID) { action, channel in
-      if action == 14, channel.hasPrefix("user-org-foreground:") { presence.observe() }
+    let foregroundChannel = "user-org-foreground:\(userID):\(workspaceID)"
+    server = try RealtimeHTTPFixture(
+      clientID: userID,
+      onPresenceEnter: { channel in
+        if channel == foregroundChannel { presence.observe() }
+      }
+    ) { action, channel in
       guard action == 10, !channel.hasPrefix("user-org-foreground:") else { return }
       let total = count.withLock {
         $0 += 1
