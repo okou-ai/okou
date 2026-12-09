@@ -285,4 +285,135 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
       Set(selectedIDs.map { Fixture.path($0) }))
     XCTAssertFalse(requests.contains { $0.url?.path.contains(Fixture.outsideID) == true })
   }
+
+  func testStandaloneCardsShareTheConversationReadBudgetOfEight() async throws {
+    typealias Fixture = MailDraftBatchHTTPFixture
+    let budgetFilled = expectation(description: "Eight draft reads are in flight")
+    budgetFilled.expectedFulfillmentCount = 8
+    let backfilled = expectation(description: "A finished read admits one waiting card")
+    let gates = Dictionary(
+      uniqueKeysWithValues: Fixture.readBudgetIDs.map { id in (id, ModelResponseGate()) })
+    let reads = Mutex((inFlight: 0, peak: 0, began: [String]()))
+    let fixture = Fixture { request, _ in
+      guard request.httpMethod == "GET", let id = request.url?.lastPathComponent,
+        let gate = gates[id]
+      else { return }
+      let began = reads.withLock { value in
+        value.inFlight += 1
+        value.peak = max(value.peak, value.inFlight)
+        value.began.append(id)
+        return value.began.count
+      }
+      if began <= 8 {
+        budgetFilled.fulfill()
+      } else if began == 9 {
+        backfilled.fulfill()
+      }
+      await gate.wait()
+      reads.withLock { $0.inFlight -= 1 }
+    }
+    let registry = activeRegistry(fixture)
+    let cards = Fixture.readBudgetIDs.map { registry.mailDraft($0) }
+    let loads = loadTogether(cards)
+    addTeardownBlock { @MainActor in
+      loads.cancel()
+      for gate in gates.values { gate.open() }
+      await loads.value
+    }
+    await fulfillment(of: [budgetFilled], timeout: 3)
+    let first = try XCTUnwrap(reads.withLock { $0.began.first })
+    gates[first]?.open()
+    await fulfillment(of: [backfilled], timeout: 3)
+    XCTAssertEqual(reads.withLock { $0.peak }, 8)
+    for gate in gates.values { gate.open() }
+    await loads.value
+    XCTAssertEqual(reads.withLock { $0.peak }, 8)
+    XCTAssertEqual(
+      Fixture.readBudgetIDs.map(fixture.readCount),
+      Array(repeating: 1, count: Fixture.readBudgetIDs.count))
+    for card in cards {
+      XCTAssertEqual(try registry.stateStore.get(card.review).draft?.status, .draft)
+    }
+  }
+
+  func testLeavingTheConversationDropsQueuedReadsAndReturnsTheWholeBudget() async throws {
+    typealias Fixture = MailDraftBatchHTTPFixture
+    let firstVisit = expectation(description: "The first visit fills the read budget")
+    firstVisit.expectedFulfillmentCount = 8
+    let secondVisit = expectation(description: "Re-entry fills the whole read budget again")
+    secondVisit.expectedFulfillmentCount = 8
+    let firstGates = Dictionary(
+      uniqueKeysWithValues: Fixture.readBudgetIDs.map { id in (id, ModelResponseGate()) })
+    let secondGates = Dictionary(
+      uniqueKeysWithValues: Fixture.readBudgetIDs.map { id in (id, ModelResponseGate()) })
+    let began = Mutex(0)
+    let fixture = Fixture { request, _ in
+      guard request.httpMethod == "GET", let id = request.url?.lastPathComponent else { return }
+      let count = began.withLock { value in
+        value += 1
+        return value
+      }
+      if count <= 8 {
+        firstVisit.fulfill()
+        await firstGates[id]?.wait()
+      } else if count <= 16 {
+        secondVisit.fulfill()
+        await secondGates[id]?.wait()
+      }
+    }
+    let registry = activeRegistry(fixture)
+    let cards = Fixture.readBudgetIDs.map { registry.mailDraft($0) }
+    let firstLoads = loadTogether(cards)
+    addTeardownBlock { @MainActor in
+      firstLoads.cancel()
+      for gate in firstGates.values { gate.open() }
+      await firstLoads.value
+    }
+    await fulfillment(of: [firstVisit], timeout: 3)
+    registry.deactivate()
+    await firstLoads.value
+    XCTAssertEqual(
+      fixture.state.withLock { $0.requests.count }, 8,
+      "Cards still waiting for the budget must not read after the conversation is left")
+
+    registry.activate()
+    let secondLoads = loadTogether(cards)
+    addTeardownBlock { @MainActor in
+      secondLoads.cancel()
+      for gate in secondGates.values { gate.open() }
+      await secondLoads.value
+    }
+    await fulfillment(of: [secondVisit], timeout: 3)
+    for gate in secondGates.values { gate.open() }
+    await secondLoads.value
+    XCTAssertEqual(fixture.state.withLock { $0.requests.count }, 28)
+    for card in cards {
+      XCTAssertEqual(try registry.stateStore.get(card.review).draft?.status, .draft)
+    }
+  }
+
+  private func activeRegistry(_ fixture: MailDraftBatchHTTPFixture) -> ApprovalCardRegistry {
+    let sync = ChatSync(client: fixture.http.client)
+    let registry = ApprovalCardRegistry(
+      thread: ChatThread(
+        id: MailDraftBatchHTTPFixture.threadID, title: "Mail draft read budget",
+        createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil),
+      commands: ChatCommands(client: fixture.http.client, sync: sync), sync: sync,
+      graph: makeTestWorkspaceGraph(), didFail: { _ in }, didContinue: {})
+    addTeardownBlock { @MainActor in
+      registry.close()
+      fixture.http.session.invalidateAndCancel()
+    }
+    registry.activate()
+    return registry
+  }
+
+  /// Loads every card at once, as the transcript's rows do when the conversation appears.
+  private func loadTogether(_ cards: [MailDraftCardStore]) -> Task<Void, Never> {
+    Task {
+      await withTaskGroup(of: Void.self) { group in
+        for card in cards { group.addTask { await card.load() } }
+      }
+    }
+  }
 }

@@ -12,7 +12,11 @@ final class MailDraftBatchHTTPFixture: Sendable {
     "63010000-0000-4000-8000-0000000000f1", "63010000-0000-4000-8000-0000000000f2"
   ]
   static let outsideID = "63010000-0000-4000-8000-0000000000ee"
-  private static let allIDs = ids + extraIDs + [outsideID]
+  /// More standalone drafts than one conversation may read at once.
+  static let readBudgetIDs = (1...20).map {
+    "63010000-0000-4000-8000-" + String(format: "%012x", 0x100 + $0)
+  }
+  private static let allIDs = ids + extraIDs + [outsideID] + readBudgetIDs
 
   struct Draft: Sendable {
     var subject: String
