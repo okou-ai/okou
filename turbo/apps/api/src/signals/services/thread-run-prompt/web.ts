@@ -17,6 +17,10 @@ import {
   createArtifactMentionPrompt,
   type ArtifactMentionInput,
 } from "../artifact-mention.service";
+import {
+  createWorkspaceMentionPrompt,
+  type WorkspaceMentionInput,
+} from "../workspace-mention.service";
 
 const CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT =
   "If you use the built-in image generation tool and it saves generated output image file(s) to local paths, upload each output file you intend to show with `okou web upload-file -f <path>` before telling the web chat user the image is available. Quote the path when needed. Do not provide only sandbox-local paths, because users cannot open local files.";
@@ -42,6 +46,21 @@ export function createWebThreadPrompt(
     },
   );
   const artifactPrompt$ = createArtifactMentionPrompt(artifactInput$);
+  const workspaceMentionInput$ = computed(
+    async (get): Promise<WorkspaceMentionInput | null> => {
+      const picked = await get(pickedEvent$);
+      return picked?.userMessage &&
+        (picked.contextType === "web" || picked.contextType === "agent_run")
+        ? {
+            ...actor,
+            document: picked.userMessage,
+          }
+        : null;
+    },
+  );
+  const workspaceMentionPrompt$ = createWorkspaceMentionPrompt(
+    workspaceMentionInput$,
+  );
   return computed(async (get) => {
     const pickedEvent = await get(pickedEvent$);
     if (
@@ -58,19 +77,29 @@ export function createWebThreadPrompt(
     if (!message) {
       throw new Error("Queued input event is missing userMessage");
     }
-    const [framework, featureSwitchContext, projectContext, artifactPrompt] =
-      await Promise.all([
-        get(framework$),
-        get(featureSwitches$),
-        get(projectContext$),
-        get(artifactPrompt$),
-      ]);
+    const [
+      framework,
+      featureSwitchContext,
+      projectContext,
+      artifactPrompt,
+      workspaceMentionPrompt,
+    ] = await Promise.all([
+      get(framework$),
+      get(featureSwitches$),
+      get(projectContext$),
+      get(artifactPrompt$),
+      get(workspaceMentionPrompt$),
+    ]);
     const triggerSource =
       pickedEvent.contextType === "agent_run" ? "agent" : "web";
     const projection = projectUserMessage(message);
     return {
       userPromptVariables: {
-        message: [projection.agentPrompt, artifactPrompt]
+        message: [
+          projection.agentPrompt,
+          artifactPrompt,
+          workspaceMentionPrompt,
+        ]
           .filter(Boolean)
           .join("\n\n"),
       },

@@ -8,6 +8,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
 import { computerUseHosts } from "../schema/computer-use-host";
+import { workspaces } from "../schema/workspace";
 import type { ModelSettings } from "@okouai/db/jsonb-contracts/chat-model-settings";
 import type { ChatThreadWorkspaceColumn } from "@okouai/db/jsonb-contracts/chat-thread";
 
@@ -76,6 +77,12 @@ export function chatThreadColumns() {
      * access authorization.
      */
     workspace: jsonb("workspace").$type<ChatThreadWorkspaceColumn>(),
+    workspaceId: uuid("workspace_id").references(
+      () => {
+        return workspaces.id;
+      },
+      { onDelete: "set null" },
+    ),
     /** Retired columns retained until post-release API drain contraction. */
     workspaceConnectionId: uuid("workspace_connection_id").references(
       () => {

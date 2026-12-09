@@ -6,13 +6,20 @@ import {
 } from "./storage-upload-error.ts";
 import { monotonicNow } from "./time.ts";
 
+export type FetchResourceOptions = Omit<
+  RequestInit,
+  "credentials" | "signal"
+> & {
+  readonly targetAddressSpace?: "loopback" | "local" | "public";
+};
+
 /**
  * Read public assets and transfer presigned objects without application auth.
  * API requests belong to apiClient$, which owns auth and response contracts.
  */
 export function fetchResource(
   url: string | URL,
-  options: Omit<RequestInit, "credentials" | "signal">,
+  options: FetchResourceOptions,
   signal?: AbortSignal,
 ): Promise<Response> {
   signal?.throwIfAborted();

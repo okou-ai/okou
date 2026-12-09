@@ -27,6 +27,16 @@ AGENT_DESKTOP_SHA256 = (
     "39f611c44c6e1b3619356bc081f535030b3e096df7e8a39994eb9667417a6fb2"
 )
 AGENT_DESKTOP_BINARIES = ("agent-desktop", "agent-desktop-macos-helper")
+RIPGREP_VERSION = "14.1.1"
+RIPGREP_ARCHIVE = f"ripgrep-{RIPGREP_VERSION}-aarch64-apple-darwin.tar.gz"
+RIPGREP_URL = (
+    "https://github.com/BurntSushi/ripgrep/releases/download/"
+    f"{RIPGREP_VERSION}/{RIPGREP_ARCHIVE}"
+)
+RIPGREP_SHA256 = (
+    "24ad76777745fbff131c8fbc466742b011f925bfa4fffa2ded6def23b5b937be"
+)
+BUNDLED_HELPER_BINARIES = (*AGENT_DESKTOP_BINARIES, "rg")
 
 
 def run(*args, **kwargs):
@@ -106,6 +116,70 @@ def stage_agent_desktop(app):
         raise ValueError(f"Missing binaries in {archive_path.name}: {sorted(missing)}")
 
 
+def resolve_ripgrep_archive():
+    override = os.environ.get("OKOU_RIPGREP_ARCHIVE")
+    if override:
+        archive = Path(override)
+        verify_sha256(archive, RIPGREP_SHA256)
+        return archive
+    cache_dir = ROOT / ".cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    archive = cache_dir / RIPGREP_ARCHIVE
+    if archive.is_file():
+        try:
+            verify_sha256(archive, RIPGREP_SHA256)
+            return archive
+        except ValueError:
+            archive.unlink()
+    temp = cache_dir / f"{RIPGREP_ARCHIVE}.tmp.{os.getpid()}"
+    try:
+        run(
+            "curl",
+            "-fsSL",
+            "--retry",
+            "3",
+            "--max-time",
+            "120",
+            "-A",
+            "okou-desktop-build",
+            "-o",
+            temp,
+            RIPGREP_URL,
+        )
+        verify_sha256(temp, RIPGREP_SHA256)
+        temp.replace(archive)
+    finally:
+        temp.unlink(missing_ok=True)
+    return archive
+
+
+def stage_ripgrep(app):
+    archive_path = resolve_ripgrep_archive()
+    helpers_dir = app / "Contents/Helpers"
+    helpers_dir.mkdir(parents=True, exist_ok=True)
+    run("chmod", "755", helpers_dir)
+    expected_member = f"ripgrep-{RIPGREP_VERSION}-aarch64-apple-darwin/rg"
+    extracted = False
+    with tarfile.open(archive_path, "r:gz") as archive:
+        for member in archive.getmembers():
+            if member.name != expected_member:
+                continue
+            if not member.isfile():
+                raise ValueError(f"Expected regular file in {archive_path.name}: {member.name}")
+            source = archive.extractfile(member)
+            if source is None:
+                raise ValueError(f"Unable to read {member.name} from {archive_path.name}")
+            destination = helpers_dir / "rg"
+            destination.unlink(missing_ok=True)
+            with source, destination.open("wb") as target:
+                shutil.copyfileobj(source, target)
+            run("chmod", "755", destination)
+            extracted = True
+            break
+    if not extracted:
+        raise ValueError(f"Missing binary {expected_member} in {archive_path.name}")
+
+
 def build(version, development, output):
     key = os.environ.get("CLERK_PUBLISHABLE_KEY", "")
     platform = os.environ.get("OKOU_DESKTOP_PLATFORM_URL", "https://app.okou.ai")
@@ -154,6 +228,7 @@ def build(version, development, output):
     # Executables in Contents/MacOS adopt the app's Info.plist, so bundled CLI
     # helpers live in Contents/Helpers and do not register as foreground apps.
     stage_agent_desktop(app)
+    stage_ripgrep(app)
     symbols = app.parent / "dSYMs"
     if symbols.exists():
         shutil.rmtree(symbols)
@@ -230,7 +305,7 @@ def verify(app, version, development):
         assert config["platformUrl"] == "https://app.okou.ai"
         assert info.get("OkouSentryDSN"), "Production Desktop requires its Sentry DSN"
     assert [p.name for p in (app / "Contents/MacOS").iterdir()] == [name]
-    for helper_name in AGENT_DESKTOP_BINARIES:
+    for helper_name in BUNDLED_HELPER_BINARIES:
         helper_path = app / "Contents/Helpers" / helper_name
         assert helper_path.is_file() and not helper_path.is_symlink(), helper_path
         mode = stat.S_IMODE(helper_path.stat().st_mode)
@@ -238,7 +313,7 @@ def verify(app, version, development):
         assert (mode & 0o022) == 0, f"Helper must not be group/world writable: {helper_path}"
     for executable in (
         app / "Contents/MacOS" / name,
-        *(app / "Contents/Helpers" / helper_name for helper_name in AGENT_DESKTOP_BINARIES),
+        *(app / "Contents/Helpers" / helper_name for helper_name in BUNDLED_HELPER_BINARIES),
     ):
         run("lipo", executable, "-verify_arch", "arm64")
     run(app / "Contents/MacOS" / info["CFBundleExecutable"], "--smoke-test", timeout=30)

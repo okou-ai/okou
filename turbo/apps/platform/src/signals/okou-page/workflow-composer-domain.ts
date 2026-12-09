@@ -1,4 +1,5 @@
 import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows";
+import type { WorkspaceSkill } from "@okouai/api-contracts/contracts/workspaces";
 import { SUGGESTIONS_PER_SOURCE } from "./chat-thread-suggestion-domain.ts";
 
 /**
@@ -98,12 +99,20 @@ export interface SlashWorkflowRange {
   readonly query: string;
 }
 
+export interface ComposerSlashWorkspaceSkill {
+  readonly workspaceId: string;
+  readonly path: string;
+  readonly scope: "workspace" | "personal";
+  readonly argumentHint: string | null;
+}
+
 export interface ComposerSlashWorkflow {
   readonly id: string;
   readonly name: string;
   readonly displayName: string | null;
   readonly description: string | null;
   readonly token: string;
+  readonly workspaceSkill?: ComposerSlashWorkspaceSkill;
 }
 
 interface WorkflowMatchRange {
@@ -152,8 +161,12 @@ export function workflowTokenPattern(
 
 export function buildComposerSlashWorkflows(
   workflows: readonly ComposerWorkflow[],
+  workspaceContext?: {
+    readonly workspaceId: string;
+    readonly skills: readonly WorkspaceSkill[];
+  } | null,
 ): readonly ComposerSlashWorkflow[] {
-  return workflows.map((workflow) => {
+  const workflowRows: ComposerSlashWorkflow[] = workflows.map((workflow) => {
     const name = workflow.name;
     return {
       id: workflow.id,
@@ -163,4 +176,25 @@ export function buildComposerSlashWorkflows(
       token: `/${name}`,
     };
   });
+  if (!workspaceContext || workspaceContext.skills.length === 0) {
+    return workflowRows;
+  }
+  const skillRows: ComposerSlashWorkflow[] = workspaceContext.skills.map(
+    (skill) => {
+      return {
+        id: `workspace-skill:${workspaceContext.workspaceId}:${skill.scope}:${skill.name}:${skill.path}`,
+        name: skill.name,
+        displayName: skill.name,
+        description: skill.description,
+        token: `/${skill.name}`,
+        workspaceSkill: {
+          workspaceId: workspaceContext.workspaceId,
+          path: skill.path,
+          scope: skill.scope,
+          argumentHint: skill.argumentHint,
+        },
+      };
+    },
+  );
+  return [...skillRows, ...workflowRows];
 }

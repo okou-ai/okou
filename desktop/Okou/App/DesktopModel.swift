@@ -124,6 +124,8 @@ final class DesktopModel: ObservableObject {
       api: api, executor: executor, installationId: installationId, hostName: deviceName,
       version: version,
       notifications: AblyCommandNotifications(),
+      enableWorkspaceIndexing: true,
+      helpersDirectory: Self.helpersDirectoryURL,
       tokenProvider: { [weak self] forceRefresh in
         guard let self else { throw CancellationError() }
         return try await self.sessionToken(forceRefresh: forceRefresh)

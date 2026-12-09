@@ -32,6 +32,7 @@ interface NewChatThreadArgs {
   readonly modelSettings?: ModelSettings;
   readonly codexServiceTier: CodexServiceTier | null;
   readonly workspace?: ChatThreadWorkspace | null;
+  readonly workspaceId?: string | null;
   readonly lastReadAt?: Date | SQL;
   readonly lastMessageAt?: Date;
   readonly createdAt?: Date;
@@ -92,6 +93,7 @@ export function prepareChatThreadInsert(args: NewChatThreadArgs) {
           ? sql`COALESCE((SELECT ${defaults.modelSettings} FROM ${defaults}), '{}'::jsonb)`
           : explicitModelSettings(args.modelSettings),
       workspace: args.workspace ?? null,
+      workspaceId: args.workspaceId ?? null,
     },
   };
 }
@@ -133,6 +135,7 @@ export function createdChatThreadFromRow(
   row: Omit<CreatedThread, "hidden" | "workspace"> & {
     readonly hidden?: boolean;
     readonly workspace?: ChatThreadWorkspace | null;
+    readonly workspaceId?: string | null;
   },
 ): CreatedThread {
   return {

@@ -261,6 +261,47 @@ export const computerUseSessionHostsContract: ClientDescriptor<
       503: true,
     },
   },
+  workspaces: {
+    method: "GET",
+    path: "/api/computer-use/hosts/:hostId/workspaces",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      429: true,
+      503: true,
+    },
+  },
+  syncPersonalSkills: {
+    method: "PUT",
+    path: "/api/computer-use/hosts/:hostId/personal-skills",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      429: true,
+      503: true,
+    },
+  },
+  syncWorkspaceSkills: {
+    method: "PUT",
+    path: "/api/computer-use/hosts/:hostId/workspaces/:workspaceId/skills",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      429: true,
+      503: true,
+    },
+  },
 };
 
 export const computerUseWriteCommandContract: ClientDescriptor<

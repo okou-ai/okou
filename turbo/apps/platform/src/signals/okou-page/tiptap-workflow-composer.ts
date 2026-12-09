@@ -7,6 +7,14 @@ import {
   projectMentionText,
 } from "./composer-project-mention-node.ts";
 import {
+  createWorkspaceFileMentionNode,
+  workspaceFileMentionText,
+} from "./composer-workspace-file-mention-node.ts";
+import {
+  createWorkspaceSkillMentionNode,
+  workspaceSkillMentionText,
+} from "./composer-workspace-skill-mention-node.ts";
+import {
   suggestionContextSchema,
   type SuggestionContext,
 } from "@okouai/api-contracts/contracts/suggestion-context";
@@ -89,6 +97,8 @@ import {
 import {
   ARTIFACT_MENTION_NODE_NAME,
   PROJECT_MENTION_NODE_NAME,
+  WORKSPACE_FILE_MENTION_NODE_NAME,
+  WORKSPACE_SKILL_MENTION_NODE_NAME,
   CHAT_THREAD_MENTION_NODE_NAME,
   createEditorDocumentSnapshot,
   draftToEditorDoc,
@@ -1403,6 +1413,12 @@ function composerLeafText(node: ProseMirrorNode): string {
   if (node.type.name === PROJECT_MENTION_NODE_NAME) {
     return projectMentionText(node);
   }
+  if (node.type.name === WORKSPACE_FILE_MENTION_NODE_NAME) {
+    return workspaceFileMentionText(node);
+  }
+  if (node.type.name === WORKSPACE_SKILL_MENTION_NODE_NAME) {
+    return workspaceSkillMentionText(node);
+  }
   if (node.type.name === CHAT_THREAD_MENTION_NODE_NAME) {
     return chatThreadMentionText(node);
   }
@@ -1848,6 +1864,8 @@ function createWorkflowEditor(runtime: WorkflowComposerRuntime): Editor {
       createFeedbackItemNode(runtime),
       createComposerArtifactMentionNode(),
       createComposerProjectMentionNode(),
+      createWorkspaceFileMentionNode(),
+      createWorkspaceSkillMentionNode(),
       ChatThreadMentionNode,
       WorkflowHighlight,
       UrlHighlight,
@@ -2647,10 +2665,32 @@ function createInsertWorkflowCommand(
     }
     const head = editor.state.selection.head;
     const from = head - (slashRange.end - slashRange.start);
+    const needsSpace = !textblock.value.slice(slashRange.end).startsWith(" ");
+    if (workflow.workspaceSkill) {
+      const content: JSONContent[] = [
+        {
+          type: WORKSPACE_SKILL_MENTION_NODE_NAME,
+          attrs: {
+            workspaceId: workflow.workspaceSkill.workspaceId,
+            name: workflow.name,
+            path: workflow.workspaceSkill.path,
+            scope: workflow.workspaceSkill.scope,
+          },
+        },
+      ];
+      if (needsSpace) {
+        content.push({ type: "text", text: " " });
+      }
+      editor
+        .chain()
+        .focus()
+        .insertContentAt({ from, to: head }, content)
+        .setTextSelection(from + 2)
+        .run();
+      return;
+    }
     const token = `/${workflow.name}`;
-    const suffix = textblock.value.slice(slashRange.end).startsWith(" ")
-      ? ""
-      : " ";
+    const suffix = needsSpace ? " " : "";
     editor
       .chain()
       .focus()
@@ -2703,20 +2743,29 @@ function createInsertChatThreadCommand(
     const head = editor.state.selection.head;
     const from = head - (range.end - range.start);
     const content: JSONContent[] = [
-      {
-        type:
-          chatThread.kind === "artifact"
-            ? ARTIFACT_MENTION_NODE_NAME
-            : chatThread.project
-              ? PROJECT_MENTION_NODE_NAME
-              : CHAT_THREAD_MENTION_NODE_NAME,
-        attrs:
-          chatThread.kind === "artifact"
-            ? { artifactId: chatThread.id, title: chatThread.title }
-            : chatThread.project
-              ? { projectId: chatThread.id, name: chatThread.title }
-              : { threadId: chatThread.id, title: chatThread.title },
-      },
+      chatThread.kind === "workspace_file"
+        ? {
+            type: WORKSPACE_FILE_MENTION_NODE_NAME,
+            attrs: {
+              workspaceId: chatThread.workspaceId,
+              path: chatThread.path,
+              entryKind: chatThread.entryKind,
+            },
+          }
+        : {
+            type:
+              chatThread.kind === "artifact"
+                ? ARTIFACT_MENTION_NODE_NAME
+                : chatThread.project
+                  ? PROJECT_MENTION_NODE_NAME
+                  : CHAT_THREAD_MENTION_NODE_NAME,
+            attrs:
+              chatThread.kind === "artifact"
+                ? { artifactId: chatThread.id, title: chatThread.title }
+                : chatThread.project
+                  ? { projectId: chatThread.id, name: chatThread.title }
+                  : { threadId: chatThread.id, title: chatThread.title },
+          },
     ];
     if (!textblock.value.slice(range.end).startsWith(" ")) {
       content.push({ type: "text", text: " " });
@@ -2755,6 +2804,12 @@ function createInsertTextCommands(editor: Editor) {
     const leafText = (node: ProseMirrorNode): string => {
       if (node.type.name === ARTIFACT_MENTION_NODE_NAME) {
         return artifactMentionText(node);
+      }
+      if (node.type.name === WORKSPACE_FILE_MENTION_NODE_NAME) {
+        return workspaceFileMentionText(node);
+      }
+      if (node.type.name === WORKSPACE_SKILL_MENTION_NODE_NAME) {
+        return workspaceSkillMentionText(node);
       }
       if (node.type.name === CHAT_THREAD_MENTION_NODE_NAME) {
         return `@${chatThreadMentionAttributes(node).title}`;
@@ -2987,6 +3042,8 @@ function createInsertUserMessageCommand(editor: Editor, draft: DraftSignals) {
         part.type === "text" ||
         part.type === "chat_thread" ||
         part.type === "artifact" ||
+        part.type === "workspace_file" ||
+        part.type === "workspace_skill" ||
         part.type === "feedback" ||
         part.type === "template"
       );

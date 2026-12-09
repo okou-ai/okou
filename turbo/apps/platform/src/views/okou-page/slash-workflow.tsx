@@ -77,6 +77,18 @@ export function SlashWorkflowName({
         ];
       })}
       {workflow.name.slice(workflow.matchRanges.at(-1)?.end ?? 0)}
+      {workflow.workspaceSkill?.argumentHint && (
+        <span className="ml-1.5 font-sans text-xs font-normal text-muted-foreground">
+          {workflow.workspaceSkill.argumentHint}
+        </span>
+      )}
+      {workflow.workspaceSkill && (
+        <span className="ml-1.5 inline-flex items-center rounded bg-muted px-1 py-0.5 font-sans text-[10px] font-medium text-muted-foreground">
+          {workflow.workspaceSkill.scope === "workspace"
+            ? "Workspace"
+            : "Local"}
+        </span>
+      )}
     </span>
   );
 }

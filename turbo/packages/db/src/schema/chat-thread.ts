@@ -69,6 +69,9 @@ export const chatThreads = pgTable(
       index("chat_threads_user_workspace_jsonb_idx")
         .on(table.userId, table.orgId, table.updatedAt.desc())
         .where(sql`${table.workspace} IS NOT NULL`),
+      index("idx_chat_threads_workspace_id")
+        .on(table.workspaceId)
+        .where(sql`${table.workspaceId} IS NOT NULL`),
       index("chat_threads_user_workspace_idx")
         .on(table.userId, table.orgId, table.updatedAt.desc())
         .where(

@@ -19,6 +19,7 @@ import {
   chatThreadEventsContract,
   chatThreadUsageContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { workspacesContract } from "@okouai/api-contracts/contracts/workspaces";
 import { mockApi } from "../msw-contract.ts";
 
 export const chatThreadHandlers = [
@@ -185,6 +186,43 @@ export const chatThreadHandlers = [
   // POST /api/chat-threads/:id/computer-use-host
   mockApi(chatThreadComputerUseHostContract.update, ({ respond }) => {
     return respond(204);
+  }),
+
+  // GET /api/workspaces
+  mockApi(workspacesContract.list, ({ respond }) => {
+    return respond(200, { workspaces: [] });
+  }),
+
+  // GET /api/workspaces/local-connections
+  mockApi(workspacesContract.localConnections, ({ respond }) => {
+    return respond(200, { connections: [] });
+  }),
+
+  // POST /api/workspaces
+  mockApi(workspacesContract.upsert, ({ body, respond }) => {
+    const now = "2026-12-09T00:00:00.000Z";
+    const segments = body.path.replace(/\/+$/, "").split("/").filter(Boolean);
+    return respond(200, {
+      workspace: {
+        id: "w0000000-0000-4000-a000-000000000001",
+        connectionId: body.connectionId,
+        path: body.path,
+        name: body.name ?? segments[segments.length - 1] ?? body.path,
+        skillsRevision: 0,
+        skillsCount: 0,
+        lastUsedAt: now,
+        archivedAt: null,
+      },
+    });
+  }),
+
+  // GET /api/workspaces/:id/skills
+  mockApi(workspacesContract.skills, ({ params, respond }) => {
+    return respond(200, {
+      workspaceId: params.id,
+      revision: "0:0",
+      skills: [],
+    });
   }),
 
   // GET /api/chat-threads/recent-workspaces

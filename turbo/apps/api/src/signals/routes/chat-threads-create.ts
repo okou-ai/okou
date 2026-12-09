@@ -1,5 +1,5 @@
 import { personalProjectAccess$ } from "./projects";
-import { workspaceDesktopConnectionExists$ } from "./chat-threads-workspace";
+import { upsertWorkspace$ } from "../services/workspace.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { clerk$ } from "../external/clerk";
 import { db$ } from "../external/db";
@@ -200,126 +200,129 @@ const initialThreadModel$ = command(
   },
 );
 
-const createInner$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  const body = await get(createBody$);
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
+const createInner$ = command(
+  async ({ get, set }, workspaceId: string | null, signal: AbortSignal) => {
+    const auth = get(organizationAuthContext$);
+    const body = await get(createBody$);
+    signal.throwIfAborted();
+    if (!body.ok) {
+      return body.response;
+    }
 
-  const initialRemoteAccessOverrides =
-    body.data.initialRemoteAccessOverrides ?? [];
-  const remoteAccessError = await set(
-    validateInitialRemoteAccess$,
-    {
-      owner: auth,
-      tokenType: auth.tokenType,
-      overrides: initialRemoteAccessOverrides,
-    },
-    signal,
-  );
-  if (remoteAccessError) {
-    return remoteAccessError;
-  }
+    const initialRemoteAccessOverrides =
+      body.data.initialRemoteAccessOverrides ?? [];
+    const remoteAccessError = await set(
+      validateInitialRemoteAccess$,
+      {
+        owner: auth,
+        tokenType: auth.tokenType,
+        overrides: initialRemoteAccessOverrides,
+      },
+      signal,
+    );
+    if (remoteAccessError) {
+      return remoteAccessError;
+    }
 
-  const catalog = await get(modelCatalog$);
-  signal.throwIfAborted();
-  const { selectedModel, codexServiceTier } = await set(
-    initialThreadModel$,
-    auth,
-    body.data,
-    catalog,
-    signal,
-  );
-  signal.throwIfAborted();
-  const pin =
-    selectedModel === null
-      ? autoSelectionPin()
-      : await set(
-          resolveModelSelectionPin$,
-          {
-            purpose: "configure",
-            orgId: auth.orgId,
-            userId: auth.userId,
-            modelSelection: modelFirstSelection(selectedModel),
-            catalog,
-          },
-          signal,
-        );
-  signal.throwIfAborted();
-  if ("status" in pin) {
-    return pin;
-  }
-  const codexServiceTierError = validateCodexServiceTier({
-    catalog,
-    pin,
-    codexServiceTier,
-  });
-  if (codexServiceTierError) {
-    return codexServiceTierError;
-  }
-
-  const defaults = await set(
-    loadNewChatThreadDefaults$,
-    {
-      orgId: auth.orgId,
-      userId: auth.userId,
-    },
-    signal,
-  );
-  signal.throwIfAborted();
-  const effort = resolveChatReasoningEffort({
-    catalog,
-    selectedModel: pin.selectedModel,
-    modelProviderType: pin.modelProviderType,
-    modelSettings: defaults.modelSettings,
-    requested: body.data.reasoningEffort,
-  });
-  if ("status" in effort) {
-    return effort;
-  }
-
-  const thread = await set(
-    createChatThread$,
-    {
-      ...(auth.tokenType === "agent" ? { sourceRunId: auth.runId } : {}),
-      userId: auth.userId,
-      orgId: auth.orgId,
-      title: body.data.title,
-      projectId: body.data.projectId,
-      clientThreadId: body.data.clientThreadId,
-      eventId: body.data.eventId,
-      selectedModel: pin.selectedModel,
-      modelSettings: effort.modelSettings,
-      workspace: body.data.workspace,
+    const catalog = await get(modelCatalog$);
+    signal.throwIfAborted();
+    const { selectedModel, codexServiceTier } = await set(
+      initialThreadModel$,
+      auth,
+      body.data,
+      catalog,
+      signal,
+    );
+    signal.throwIfAborted();
+    const pin =
+      selectedModel === null
+        ? autoSelectionPin()
+        : await set(
+            resolveModelSelectionPin$,
+            {
+              purpose: "configure",
+              orgId: auth.orgId,
+              userId: auth.userId,
+              modelSelection: modelFirstSelection(selectedModel),
+              catalog,
+            },
+            signal,
+          );
+    signal.throwIfAborted();
+    if ("status" in pin) {
+      return pin;
+    }
+    const codexServiceTierError = validateCodexServiceTier({
+      catalog,
+      pin,
       codexServiceTier,
-      committedThread: await get(committedClientThread$),
-      initialRemoteAccessOverrides,
-    },
-    signal,
-  );
-  signal.throwIfAborted();
-  if (thread.kind === "invalid_remote_access_selection") {
-    return badRequestMessage(thread.message);
-  }
-  // The id already belongs to another member, org, or agent. Answer exactly
-  // like a thread that does not exist so a collision discloses no ownership.
-  if (thread.kind === "client_thread_conflict") {
-    return notFound("Chat thread not found");
-  }
+    });
+    if (codexServiceTierError) {
+      return codexServiceTierError;
+    }
 
-  // The thread list invalidation is idempotent, so a replay also repairs a
-  // realtime notification the original delivery may have lost.
-  await publishThreadListChanged({ userId: auth.userId, orgId: auth.orgId });
-  signal.throwIfAborted();
+    const defaults = await set(
+      loadNewChatThreadDefaults$,
+      {
+        orgId: auth.orgId,
+        userId: auth.userId,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    const effort = resolveChatReasoningEffort({
+      catalog,
+      selectedModel: pin.selectedModel,
+      modelProviderType: pin.modelProviderType,
+      modelSettings: defaults.modelSettings,
+      requested: body.data.reasoningEffort,
+    });
+    if ("status" in effort) {
+      return effort;
+    }
 
-  return chatThreadCreateResponse(thread, {
-    title: body.data.title ?? null,
-    selectedModel: pin.selectedModel,
-    codexServiceTier,
-  });
-});
+    const thread = await set(
+      createChatThread$,
+      {
+        ...(auth.tokenType === "agent" ? { sourceRunId: auth.runId } : {}),
+        userId: auth.userId,
+        orgId: auth.orgId,
+        title: body.data.title,
+        projectId: body.data.projectId,
+        clientThreadId: body.data.clientThreadId,
+        eventId: body.data.eventId,
+        selectedModel: pin.selectedModel,
+        modelSettings: effort.modelSettings,
+        workspace: body.data.workspace,
+        workspaceId,
+        codexServiceTier,
+        committedThread: await get(committedClientThread$),
+        initialRemoteAccessOverrides,
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (thread.kind === "invalid_remote_access_selection") {
+      return badRequestMessage(thread.message);
+    }
+    // The id already belongs to another member, org, or agent. Answer exactly
+    // like a thread that does not exist so a collision discloses no ownership.
+    if (thread.kind === "client_thread_conflict") {
+      return notFound("Chat thread not found");
+    }
+
+    // The thread list invalidation is idempotent, so a replay also repairs a
+    // realtime notification the original delivery may have lost.
+    await publishThreadListChanged({ userId: auth.userId, orgId: auth.orgId });
+    signal.throwIfAborted();
+
+    return chatThreadCreateResponse(thread, {
+      title: body.data.title ?? null,
+      selectedModel: pin.selectedModel,
+      codexServiceTier,
+    });
+  },
+);
 
 const createWithProject$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -336,22 +339,25 @@ const createWithProject$ = command(
     ) {
       return notFound("Project not found");
     }
-    if (
-      body.data.workspace !== undefined &&
-      !(await set(
-        workspaceDesktopConnectionExists$,
+    let workspaceId: string | null = null;
+    if (body.data.workspace !== undefined) {
+      const upserted = await set(
+        upsertWorkspace$,
         {
           orgId: auth.orgId,
           userId: auth.userId,
           connectionId: body.data.workspace.connectionId,
+          path: body.data.workspace.path,
         },
         signal,
-      ))
-    ) {
-      return notFound("Desktop connection not found");
+      );
+      if (upserted.status === "connection_not_found") {
+        return notFound("Desktop connection not found");
+      }
+      workspaceId = upserted.workspace.id;
     }
 
-    const result = await settle(set(createInner$, signal), signal);
+    const result = await settle(set(createInner$, workspaceId, signal), signal);
     if (result.ok) {
       return result.value;
     }

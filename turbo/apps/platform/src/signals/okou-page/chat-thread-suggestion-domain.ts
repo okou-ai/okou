@@ -20,6 +20,15 @@ export type ComposerChatThreadSuggestion =
         readonly id: string;
         readonly title: string | null;
       };
+    }
+  | {
+      readonly kind: "workspace_file";
+      readonly id: string;
+      readonly title: string;
+      readonly project?: false;
+      readonly workspaceId: string;
+      readonly path: string;
+      readonly entryKind: "file" | "directory";
     };
 
 /**

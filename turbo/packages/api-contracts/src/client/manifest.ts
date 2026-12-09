@@ -910,4 +910,8 @@ export const clientDescriptorManifest = [
       "workflowsDetailContract",
     ],
   },
+  {
+    module: "workspaces",
+    contracts: ["workspacesContract"],
+  },
 ] as const;

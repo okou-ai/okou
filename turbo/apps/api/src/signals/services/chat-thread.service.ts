@@ -433,6 +433,7 @@ interface CreateChatThreadArgs {
   readonly selectedModel: string | null;
   readonly modelSettings?: ModelSettings;
   readonly workspace?: ChatThreadWorkspace;
+  readonly workspaceId?: string | null;
   readonly codexServiceTier: CodexServiceTier | null;
   readonly committedThread?: ExistingChatThread;
   readonly initialRemoteAccessOverrides?: readonly InitialRemoteAccessOverride[];
@@ -459,6 +460,7 @@ function ordinaryChatThreadInsertPlan(args: CreateChatThreadArgs) {
     selectedModel: args.selectedModel,
     modelSettings: args.modelSettings,
     workspace: args.workspace ?? null,
+    workspaceId: args.workspaceId ?? null,
     codexServiceTier: args.codexServiceTier,
   });
 }

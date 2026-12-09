@@ -2340,4 +2340,55 @@ export const clientContractImportManifest = [
       },
     ],
   },
+  {
+    module: "workspaces",
+    contracts: ["workspacesContract"],
+    bindings: [
+      {
+        name: "hostWorkspaceTargetSchema",
+        source: "validators/workspaces",
+        imported: "hostWorkspaceTargetSchema",
+      },
+      {
+        name: "workspaceFileEntryKindSchema",
+        source: "validators/workspaces",
+        imported: "workspaceFileEntryKindSchema",
+      },
+      {
+        name: "workspaceFileSearchItemSchema",
+        source: "validators/workspaces",
+        imported: "workspaceFileSearchItemSchema",
+      },
+      {
+        name: "workspaceFileSearchResponseSchema",
+        source: "validators/workspaces",
+        imported: "workspaceFileSearchResponseSchema",
+      },
+      {
+        name: "workspaceLocalConnectionSchema",
+        source: "validators/workspaces",
+        imported: "workspaceLocalConnectionSchema",
+      },
+      {
+        name: "workspaceNameSchema",
+        source: "validators/workspaces",
+        imported: "workspaceNameSchema",
+      },
+      {
+        name: "workspaceSkillSchema",
+        source: "validators/workspaces",
+        imported: "workspaceSkillSchema",
+      },
+      {
+        name: "workspaceSkillScopeSchema",
+        source: "validators/workspaces",
+        imported: "workspaceSkillScopeSchema",
+      },
+      {
+        name: "workspaceSummarySchema",
+        source: "validators/workspaces",
+        imported: "workspaceSummarySchema",
+      },
+    ],
+  },
 ] as const;

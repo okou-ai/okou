@@ -1,7 +1,7 @@
 import type { ComponentProps, Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { cn, PopoverContent, Skeleton } from "@okouai/ui";
-import { Folder, MessageCircle, Package } from "lucide-react";
+import { FileText, Folder, MessageCircle, Package } from "lucide-react";
 import type { ComposerChatThreadSuggestion } from "../../signals/okou-page/chat-thread-suggestion-domain.ts";
 import { SLASH_ROW_MARKED } from "./slash-template-panel.tsx";
 
@@ -19,16 +19,20 @@ function scrollSelectedSuggestionIntoView(
 }
 
 function suggestionKind(suggestion: ComposerChatThreadSuggestion) {
-  return suggestion.kind === "artifact"
-    ? "artifact"
-    : suggestion.project
-      ? "project"
-      : "chat";
+  if (suggestion.kind === "artifact") {
+    return "artifact";
+  }
+  if (suggestion.kind === "workspace_file") {
+    return suggestion.entryKind === "directory" ? "directory" : "file";
+  }
+  return suggestion.project ? "project" : "chat";
 }
 
 // Ranked rows interleave sources, so each row carries its own type icon.
 const SUGGESTION_ICONS = {
   artifact: Package,
+  directory: Folder,
+  file: FileText,
   project: Folder,
   chat: MessageCircle,
 } as const;
@@ -95,7 +99,12 @@ function ComposerMentionSuggestionItem({
         className="shrink-0 text-muted-foreground"
         aria-hidden="true"
       />
-      <span className="min-w-0 flex-1 truncate text-sm text-popover-foreground">
+      <span
+        className={cn(
+          "min-w-0 flex-1 truncate text-sm text-popover-foreground",
+          suggestion.kind === "workspace_file" && "font-mono text-xs",
+        )}
+      >
         {suggestion.title}
       </span>
       <ArtifactSource suggestion={suggestion} />

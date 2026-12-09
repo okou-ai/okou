@@ -117,6 +117,19 @@ export function chatRunSourceAnnotation(
   return null;
 }
 
+export interface WorkspaceFileReference {
+  readonly workspaceId: string;
+  readonly path: string;
+  readonly entryKind: "file" | "directory";
+}
+
+export interface WorkspaceSkillReference {
+  readonly workspaceId: string;
+  readonly name: string;
+  readonly path: string;
+  readonly scope: "workspace" | "personal";
+}
+
 export interface UserMessageReferences {
   readonly artifacts: readonly {
     readonly artifactId: string;
@@ -130,6 +143,8 @@ export interface UserMessageReferences {
     readonly threadId: string;
     readonly titleSnapshot: string;
   }[];
+  readonly workspaceFiles: readonly WorkspaceFileReference[];
+  readonly workspaceSkills: readonly WorkspaceSkillReference[];
 }
 
 /**
@@ -142,6 +157,8 @@ export function userMessageReferences(
   const chatThreads = new Map<string, string>();
   const projects = new Map<string, string>();
   const artifacts = new Map<string, string>();
+  const workspaceFiles = new Map<string, WorkspaceFileReference>();
+  const workspaceSkills = new Map<string, WorkspaceSkillReference>();
   const collect = (part: UserMessagePart | FeedbackNotePart) => {
     if (part.type === "project") {
       projects.set(part.projectId, part.nameSnapshot);
@@ -158,6 +175,27 @@ export function userMessageReferences(
       !chatThreads.has(part.threadId)
     ) {
       chatThreads.set(part.threadId, part.titleSnapshot);
+    }
+    if (part.type === "workspace_file") {
+      const key = `${part.workspaceId}\0${part.path}`;
+      if (!workspaceFiles.has(key)) {
+        workspaceFiles.set(key, {
+          workspaceId: part.workspaceId,
+          path: part.path,
+          entryKind: part.entryKind,
+        });
+      }
+    }
+    if (part.type === "workspace_skill") {
+      const key = `${part.workspaceId}\0${part.name.toLowerCase()}\0${part.path}`;
+      if (!workspaceSkills.has(key)) {
+        workspaceSkills.set(key, {
+          workspaceId: part.workspaceId,
+          name: part.name,
+          path: part.path,
+          scope: part.scope,
+        });
+      }
     }
   };
   for (const part of document.parts) {
@@ -179,6 +217,8 @@ export function userMessageReferences(
     chatThreads: [...chatThreads].map(([threadId, titleSnapshot]) => {
       return { threadId, titleSnapshot };
     }),
+    workspaceFiles: [...workspaceFiles.values()],
+    workspaceSkills: [...workspaceSkills.values()],
   };
 }
 
@@ -305,7 +345,14 @@ function serializeChatThreadMention(threadId: string, title: string): string {
 function projectInlineReference(
   part: Extract<
     UserMessagePart,
-    { type: "chat_thread" | "project" | "artifact" }
+    {
+      type:
+        | "chat_thread"
+        | "project"
+        | "artifact"
+        | "workspace_file"
+        | "workspace_skill";
+    }
   >,
 ): { readonly prompt: string; readonly displayText: string } {
   if (part.type === "chat_thread") {
@@ -319,6 +366,14 @@ function projectInlineReference(
       prompt: `[${part.nameSnapshot}](/projects/${part.projectId})`,
       displayText: `[Project: ${part.nameSnapshot}]`,
     };
+  }
+  if (part.type === "workspace_file") {
+    const label = `@${part.path}`;
+    return { prompt: label, displayText: label };
+  }
+  if (part.type === "workspace_skill") {
+    const label = `/${part.name}`;
+    return { prompt: label, displayText: label };
   }
   const marker = `[Artifact: ${part.titleSnapshot}]`;
   return { prompt: marker, displayText: marker };
@@ -338,7 +393,9 @@ export function serializeFeedbackNote(
       if (
         part.type === "chat_thread" ||
         part.type === "project" ||
-        part.type === "artifact"
+        part.type === "artifact" ||
+        part.type === "workspace_file" ||
+        part.type === "workspace_skill"
       ) {
         return projectInlineReference(part).prompt;
       }
@@ -758,7 +815,9 @@ export function projectUserMessage(
     if (
       part.type === "chat_thread" ||
       part.type === "project" ||
-      part.type === "artifact"
+      part.type === "artifact" ||
+      part.type === "workspace_file" ||
+      part.type === "workspace_skill"
     ) {
       const reference = projectInlineReference(part);
       inlinePrompt += reference.prompt;
@@ -810,6 +869,12 @@ export function projectUserMessageForPublicShare(
         if (part.type === "artifact") {
           return { type: "text", text: `[Artifact: ${part.titleSnapshot}]` };
         }
+        if (part.type === "workspace_file") {
+          return { type: "text", text: `@${part.path}` };
+        }
+        if (part.type === "workspace_skill") {
+          return { type: "text", text: `/${part.name}` };
+        }
         if (part.type !== "feedback") {
           return part;
         }
@@ -827,6 +892,18 @@ export function projectUserMessageForPublicShare(
               return {
                 type: "text",
                 text: `[Artifact: ${notePart.titleSnapshot}]`,
+              };
+            }
+            if (notePart.type === "workspace_file") {
+              return {
+                type: "text",
+                text: `@${notePart.path}`,
+              };
+            }
+            if (notePart.type === "workspace_skill") {
+              return {
+                type: "text",
+                text: `/${notePart.name}`,
               };
             }
             if (notePart.type === "chat_thread") {
