@@ -24,6 +24,7 @@ import { nowDate } from "../../lib/time";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { command } from "ccstate";
 import { writeDb$ } from "../external/db";
+import { publishRemoteDevicesChangedSafely } from "../external/realtime";
 import { bestEffort, settle } from "../utils";
 import { publishCloudflareAccessClientInvalidation } from "./cloudflare-access-client-invalidation.service";
 import { publishTailscaleClientInvalidation } from "./tailscale-client-invalidation.service";
@@ -74,6 +75,8 @@ const notifyVncConnectionChange$ = command(
     );
     signal.throwIfAborted();
     await publishVncNetworkReferenceChange(args.owner);
+    signal.throwIfAborted();
+    await publishRemoteDevicesChangedSafely(args.owner);
     signal.throwIfAborted();
   },
 );
@@ -784,7 +787,10 @@ export const createVncConnection$ = command(
       );
     }
     if (written.value.ok && written.value.value !== undefined) {
-      await publishVncNetworkReferenceChange(args.owner);
+      await Promise.all([
+        publishVncNetworkReferenceChange(args.owner),
+        publishRemoteDevicesChangedSafely(args.owner),
+      ]);
     }
     return written.value;
   },

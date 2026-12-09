@@ -57,6 +57,7 @@ import {
 } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
+import { publishRemoteDevicesChangedSafely } from "../external/realtime";
 import { settle } from "../utils";
 import { publishSshRuntimeInvalidation$ } from "./ssh-runtime-wakeup.service";
 import { sshCreationResult, resourceIdConflict } from "./ssh-creation.service";
@@ -734,6 +735,10 @@ export const createSshConnection$ = command(
         userId: args.userId,
         connectionId: result.value.id,
       });
+      await publishRemoteDevicesChangedSafely({
+        orgId: args.orgId,
+        userId: args.userId,
+      });
       if (result.createdAccess) {
         await publishCloudflareAccessClientInvalidation(args);
       }
@@ -1130,6 +1135,10 @@ export const updateSshConnection$ = command(
         userId: args.userId,
         connectionId: args.connectionId,
       });
+      await publishRemoteDevicesChangedSafely({
+        orgId: args.orgId,
+        userId: args.userId,
+      });
       if (result.createdAccess) {
         await publishCloudflareAccessClientInvalidation(args);
       }
@@ -1179,6 +1188,10 @@ export const deleteSshConnection$ = command(
       orgId: args.orgId,
       userId: args.userId,
       connectionId: args.connectionId,
+    });
+    await publishRemoteDevicesChangedSafely({
+      orgId: args.orgId,
+      userId: args.userId,
     });
     return { ok: true, value: undefined };
   },

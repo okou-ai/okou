@@ -514,7 +514,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
         "Second active SSH Run",
       );
 
-      const expectedPublications = sortPublications([
+      const expectedResetPublications = sortPublications([
         {
           channel: `user:${ownerIdentity.userId}`,
           topic: "ssh:changed",
@@ -529,6 +529,14 @@ describe("runner-ssh authority, invalidation and observations", () => {
           channel: `runner-group:${runnerGroup}`,
           topic: "ssh-authority-invalidated",
           payload: { runId: activeRun2.runId, connectionId: host.id },
+        },
+      ]);
+      const expectedMutationPublications = sortPublications([
+        ...expectedResetPublications,
+        {
+          channel: `user-org:${ownerIdentity.userId}:${ownerIdentity.orgId}`,
+          topic: "remoteDevicesChanged",
+          payload: null,
         },
       ]);
 
@@ -547,7 +555,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
       expect(editedHost.body.generation).toBe(2);
       await flushWaitUntilForTest();
       expect(sortedRealtimePublications(context)).toStrictEqual(
-        expectedPublications,
+        expectedMutationPublications,
       );
 
       clearRealtimePublications(context);
@@ -565,7 +573,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
       expect(rotated.body.generation).toBe(3);
       await flushWaitUntilForTest();
       expect(sortedRealtimePublications(context)).toStrictEqual(
-        expectedPublications,
+        expectedMutationPublications,
       );
 
       clearRealtimePublications(context);
@@ -580,7 +588,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
       expect(reset.body.generation).toBe(4);
       await flushWaitUntilForTest();
       expect(sortedRealtimePublications(context)).toStrictEqual(
-        expectedPublications,
+        expectedResetPublications,
       );
 
       clearRealtimePublications(context);
@@ -594,7 +602,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
       );
       await flushWaitUntilForTest();
       expect(sortedRealtimePublications(context)).toStrictEqual(
-        expectedPublications,
+        expectedMutationPublications,
       );
 
       const finalList = await accept(
@@ -645,7 +653,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
       );
       await launchChatRun(tracker, ownerB, runnerGroup, "Owner B active Run");
 
-      const expectedPublications = sortPublications([
+      const expectedResetPublications = sortPublications([
         {
           channel: `user:${identityA.userId}`,
           topic: "ssh:changed",
@@ -655,6 +663,14 @@ describe("runner-ssh authority, invalidation and observations", () => {
           channel: `runner-group:${runnerGroup}`,
           topic: "ssh-authority-invalidated",
           payload: { runId: runA.runId, connectionId: hostA.id },
+        },
+      ]);
+      const expectedMutationPublications = sortPublications([
+        ...expectedResetPublications,
+        {
+          channel: `user-org:${identityA.userId}:${identityA.orgId}`,
+          topic: "remoteDevicesChanged",
+          payload: null,
         },
       ]);
 
@@ -672,7 +688,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
       );
       await flushWaitUntilForTest();
       expect(sortedRealtimePublications(context)).toStrictEqual(
-        expectedPublications,
+        expectedMutationPublications,
       );
 
       clearRealtimePublications(context);
@@ -689,7 +705,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
       );
       await flushWaitUntilForTest();
       expect(sortedRealtimePublications(context)).toStrictEqual(
-        expectedPublications,
+        expectedMutationPublications,
       );
 
       clearRealtimePublications(context);
@@ -703,7 +719,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
       );
       await flushWaitUntilForTest();
       expect(sortedRealtimePublications(context)).toStrictEqual(
-        expectedPublications,
+        expectedResetPublications,
       );
 
       clearRealtimePublications(context);
@@ -717,7 +733,7 @@ describe("runner-ssh authority, invalidation and observations", () => {
       );
       await flushWaitUntilForTest();
       expect(sortedRealtimePublications(context)).toStrictEqual(
-        expectedPublications,
+        expectedMutationPublications,
       );
 
       const listA = await accept(
