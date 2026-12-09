@@ -45,6 +45,7 @@ data class MailDraftBatchDraftsItem(
     val `mailDraftId`: String,
     val `provider`: MailDraftBatchDraftsItemProvider?,
     val `status`: MailDraftBatchDraftsItemStatus?,
+    val `bounced`: Boolean? = null,
 )
 
 @Serializable

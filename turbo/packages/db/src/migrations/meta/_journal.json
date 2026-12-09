@@ -4509,6 +4509,13 @@
       "when": 1796819833454,
       "tag": "1722_add_gmail_send_queue",
       "breakpoints": true
+    },
+    {
+      "idx": 1723,
+      "version": "7",
+      "when": 1796823496180,
+      "tag": "1723_add_mail_draft_bounces",
+      "breakpoints": true
     }
   ]
 }

@@ -254,6 +254,7 @@ export const clientDescriptorManifest = [
     module: "cron",
     contracts: [
       "cronBrowserReconcileContract",
+      "cronCheckMailBouncesContract",
       "cronCleanupBackgroundJobsContract",
       "cronCleanupSandboxesContract",
       "cronCleanupSuggestionsContract",

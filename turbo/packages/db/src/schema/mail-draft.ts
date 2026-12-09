@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   index,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -10,6 +12,7 @@ import type {
   MailDraftStatus,
   MailProvider,
 } from "@okouai/api-contracts/contracts/mail";
+import type { MailDraftBounces } from "../jsonb-contracts/mail-draft";
 import { chatThreads } from "./chat-thread";
 import { connectors } from "./connector";
 
@@ -44,6 +47,9 @@ export const mailDrafts = pgTable(
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
     sentAt: timestamp("sent_at"),
+    bounces: jsonb("bounces").$type<MailDraftBounces>(),
+    /** Next time the minute cron reads the sent thread for bounces. */
+    bounceCheckAt: timestamp("bounce_check_at"),
   },
   (table) => {
     return [
@@ -56,6 +62,9 @@ export const mailDrafts = pgTable(
         table.connectorId,
         table.gmailDraftId,
       ),
+      index("idx_mail_drafts_bounce_check_at")
+        .on(table.bounceCheckAt)
+        .where(sql`bounce_check_at IS NOT NULL`),
     ];
   },
 );

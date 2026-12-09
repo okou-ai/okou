@@ -233,6 +233,7 @@ import { cronCleanupXResourceReadsContract as OriginalCronCleanupXResourceReadsC
 import { cronCleanupXResourceReadsContract } from "./cron-cleanup-x-resource-reads";
 import {
   cronBrowserReconcileContract as OriginalCronBrowserReconcileContract,
+  cronCheckMailBouncesContract as OriginalCronCheckMailBouncesContract,
   cronCleanupBackgroundJobsContract as OriginalCronCleanupBackgroundJobsContract,
   cronCleanupSandboxesContract as OriginalCronCleanupSandboxesContract,
   cronCleanupSuggestionsContract as OriginalCronCleanupSuggestionsContract,
@@ -267,6 +268,7 @@ import {
 } from "../contracts/cron";
 import {
   cronBrowserReconcileContract,
+  cronCheckMailBouncesContract,
   cronCleanupBackgroundJobsContract,
   cronCleanupSandboxesContract,
   cronCleanupSuggestionsContract,
@@ -974,6 +976,7 @@ export const clientDescriptorContracts: readonly (readonly [
     OriginalCronCleanupXResourceReadsContract,
   ],
   [cronBrowserReconcileContract, OriginalCronBrowserReconcileContract],
+  [cronCheckMailBouncesContract, OriginalCronCheckMailBouncesContract],
   [
     cronCleanupBackgroundJobsContract,
     OriginalCronCleanupBackgroundJobsContract,
