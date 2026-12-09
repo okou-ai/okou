@@ -357,9 +357,6 @@ open class TestOkouApplication : OkouApplication() {
                                 theme =
                                     update.theme?.let { UserPreferencesTheme.valueOf(it.name) }
                                         ?: stored().theme,
-                                cloudBrowserEnabledByDefault =
-                                    update.cloudBrowserEnabledByDefault
-                                        ?: stored().cloudBrowserEnabledByDefault,
                             )
                     preferences[key] = updated
                     updated
@@ -459,4 +456,4 @@ fun testOrganization(workspace: String = "org-a") =
 fun testPreferences() = Json.decodeFromString<UserPreferences>(TEST_PREFERENCES)
 
 const val TEST_PREFERENCES =
-    """{"timezone":"UTC","locale":"en-US","supportedLocales":["en-US","pt-BR","ja-JP","ko-KR","id-ID","de-DE","es-ES","it-IT","fr-FR","hi-IN","zh-Hans","zh-Hant"],"sendMode":"enter","cloudBrowserEnabledByDefault":false,"chatResourcesEnabledByDefault":false,"theme":"system","colorTheme":"default","forYouCoverId":null,"captureNetworkBodiesRemaining":0,"memoryInitialized":true}"""
+    """{"timezone":"UTC","locale":"en-US","supportedLocales":["en-US","pt-BR","ja-JP","ko-KR","id-ID","de-DE","es-ES","it-IT","fr-FR","hi-IN","zh-Hans","zh-Hant"],"sendMode":"enter","cloudBrowserEnabledByDefault":true,"chatResourcesEnabledByDefault":false,"theme":"system","colorTheme":"default","forYouCoverId":null,"captureNetworkBodiesRemaining":0,"memoryInitialized":true}"""

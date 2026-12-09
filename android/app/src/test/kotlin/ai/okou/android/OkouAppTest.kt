@@ -301,7 +301,6 @@ class OkouAppTest {
                                                     },
                                                 )
                                         },
-                                        tools = {},
                                         myOkou = {},
                                         workspacePreferences = {
                                             MemberPreferencesSettings(models.second)

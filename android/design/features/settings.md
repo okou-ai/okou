@@ -13,7 +13,7 @@ workspace page, draft or conversation.
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Workspace   | Workspace logo and name open the shared switcher. Credits opens scoped balance. Successful switching goes to the new workspace list.        |
 | Model       | Default Model and Model Accounts for the current member and workspace.                                                                      |
-| Tools       | Cloud Browser default and Built-in Tools, including image generation model.                                                                 |
+| Tools       | Built-in tools, including the image generation model. Omit this group when Built-in tools is unavailable.                                   |
 | My Okou     | Personal Instructions, Morning Brief and eligible suggestions controls.                                                                     |
 | Appearance  | Display mode and palette.                                                                                                                   |
 | Region      | Language and time zone.                                                                                                                     |
@@ -59,7 +59,6 @@ interactive controls; individual technical details do not repeat decorative icon
 | Language                            | Supported device language or English. Apply immediately without losing route, focus or input. Preserve already produced content. Server uses confirmed language for later tasks that need it.                                                                                                                                           |
 | Time zone                           | Device zone, or server default if unusable. Prefill a new automation with it, while allowing override. Saved rules retain server scheduling. If the zone save succeeds but Morning Brief repair fails, keep the zone and show `Time zone saved. Couldn’t update the Morning Brief schedule.`.                                           |
 | Default model and advanced settings | Auto, model's default effort and standard mode. New chat uses saved default where there is no explicit draft choice. A current conversation and active run keep their own settings.                                                                                                                                                     |
-| Cloud Browser                       | On. The server uses the saved member default when Android creates a new chat.                                                                                                                                                                                                                                                           |
 | Built-in tools and image model      | Available tools without a saved off value are on. Use the directory default after the server confirms the image preference is unset. Save separately for this member's future tasks.                                                                                                                                                    |
 | Morning Brief and suggestions       | Available features are off without a local record. Follow confirmed eligibility and schedule. Morning Brief needs a saved zone. Suggestions couples periodic checks, profile updates and new card delivery. Show `Partially enabled` when check and delivery differ and apply the next toggle to both. Existing content stays readable. |
 
@@ -472,6 +471,10 @@ account changes or cross-device immediate propagation.
 
 ## Acceptance scenarios
 
+- Open Built-in tools from Settings and return with Back. Verify that the
+  Tools group has one row and restores the source scroll and focus. Check
+  light and dark themes and 320dp at 200% font scale. When Built-in tools
+  is unavailable, verify that the group is absent.
 - Change setting scope, switch workspace, and visit Settings across
   a due refresh. Verify pause, invalidation, pending write settlement,
   and return to current focus and scroll. Fail an ordinary save and an

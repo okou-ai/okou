@@ -50,8 +50,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -496,8 +494,6 @@ class PendingWorkspaceRootTest {
         preparing.assertIsDisplayed()
         compose.onNodeWithText("Workspace A").assertDoesNotExist()
         compose.onNodeWithText("Model accounts").assertIsEnabled()
-        val cloudBrowser = compose.onNodeWithText("Cloud Browser")
-        cloudBrowser.assertIsNotEnabled().assertIsOn()
         compose.onNodeWithText("Language").assertIsNotEnabled()
         compose.onNodeWithText("English").assertExists()
         compose.onNodeWithText("Time zone").assertIsNotEnabled()
@@ -550,7 +546,8 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithText("Display mode").assertIsEnabled()
         creditBalance.assertIsEnabled()
         compose.onNodeWithText("Model accounts").assertIsEnabled()
-        cloudBrowser.assertIsEnabled().assertIsOff()
+        compose.onNodeWithText(app.getString(R.string.settings_tools)).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.settings_built_in_tools)).assertDoesNotExist()
         compose.onNodeWithText("Follow system").assertExists()
     }
 

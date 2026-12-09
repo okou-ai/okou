@@ -243,9 +243,7 @@ across filter and readback.
 ### Per-chat settings
 
 For new chats use the member's model and advanced defaults. Carry explicit
-draft model overrides at creation. For computer access, member Settings
-exposes the [Cloud Browser default](settings.md#preference-defaults-and-scope)
-for new chats.
+draft model overrides at creation.
 
 In an existing chat, display changes to model, reasoning effort and fast
 mode immediately and save them silently in order in the background. Keep Send
@@ -253,9 +251,8 @@ available during these saves when the message is otherwise ready. The
 server takes the model, reasoning effort and fast mode from the chat
 settings saved when it processes the Android submission. The next turn
 can use the previous setting even when the composer shows the new
-selection. For computer access chosen on another client, the server uses
-the chat setting saved when it prepares a new run. An already running task
-and its delivered follow-ups keep the task's launch settings.
+selection. An already running task and its delivered follow-ups keep the
+task's launch settings.
 
 The [transcript model notices](conversation.md#model-changes) distinguish the
 current task's captured model from the optimistic choice for its next Run.
@@ -595,9 +592,7 @@ position throughout.
   save restores the confirmed value with one Snackbar. Compare submissions
   that start new runs before and after the save reaches the server.
   Verify each uses the setting saved when the server processes the
-  submission. Check that an active task keeps its launch settings. For a
-  computer-access change made on another client, compare new runs prepared
-  before and after that change is saved.
+  submission. Check that an active task keeps its launch settings.
 - Hold a send receipt, deliver queue status first, and then release
   receipt and history. Verify one transcript bubble and a Queue count
   scoped to automation. Skip a trigger successfully and exercise failure

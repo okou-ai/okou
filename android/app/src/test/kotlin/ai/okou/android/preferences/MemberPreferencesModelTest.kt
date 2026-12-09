@@ -119,8 +119,6 @@ class MemberPreferencesModelTest {
                         request.locale?.let { UserPreferencesLocale.valueOf(it.name) }
                             ?: stored.locale,
                     timezone = request.timezone ?: stored.timezone,
-                    cloudBrowserEnabledByDefault =
-                        request.cloudBrowserEnabledByDefault ?: stored.cloudBrowserEnabledByDefault,
                 )
             stored
         }
@@ -316,13 +314,10 @@ class MemberPreferencesModelTest {
             assertEquals(UserPreferencesLocale.EN_US, model.uiState.value.confirmed.locale)
             model.refresh()
             model.selectColorTheme(UserPreferencesColorTheme.BERRY_BLUSH)
-            val cloudBrowser = !api.stored.cloudBrowserEnabledByDefault
-            model.setCloudBrowser(cloudBrowser)
             model.selectLocale(UserPreferencesLocale.JA_JP)
             model.selectLocale(UserPreferencesLocale.ZH_HANS)
             assertEquals(PreferenceStatus.Saving, model.uiState.value.status)
             assertEquals(UserPreferencesLocale.ZH_HANS, model.uiState.value.locale)
-            assertEquals(cloudBrowser, model.uiState.value.cloudBrowser)
             assertEquals(1, api.requests.size)
             gate.complete(Unit)
             runCurrent()
@@ -333,8 +328,6 @@ class MemberPreferencesModelTest {
                 model.uiState.value.confirmed.colorTheme,
             )
             assertEquals(2, api.requests.size)
-            assertEquals(cloudBrowser, model.uiState.value.confirmed.cloudBrowserEnabledByDefault)
-            assertEquals(cloudBrowser, api.requests.last().cloudBrowserEnabledByDefault)
             assertNull(api.requests.first().colorTheme)
             assertNull(api.requests.last().theme)
             assertNull(api.requests.last().timezone)
@@ -819,16 +812,13 @@ class MemberPreferencesRefreshTest {
         }
 
     @Test
-    fun aNewerSwitchChoiceFollowsTheAmbiguousAttemptWithoutAnotherRead() =
+    fun aNewerLanguageChoiceFollowsTheAmbiguousAttemptWithoutAnotherRead() =
         check { model, service, _ ->
-            service.stored = service.stored.copy(cloudBrowserEnabledByDefault = false)
-            model.refresh()
-            runCurrent()
             val firstWrite = CompletableDeferred<Unit>()
             val commit = service.write
             var reads = 0
             service.write = { request ->
-                if (request.cloudBrowserEnabledByDefault == true) {
+                if (request.locale == UpdatePreferencesRequestLocale.JA_JP) {
                     firstWrite.await()
                     commit(request)
                     throw IOException("response lost")
@@ -837,22 +827,22 @@ class MemberPreferencesRefreshTest {
             }
             service.load = { service.stored.also { reads++ } }
 
-            model.setCloudBrowser(true)
+            model.selectLocale(UserPreferencesLocale.JA_JP)
             runCurrent()
             assertNull(model.pendingForWorkspaceRestore())
-            model.setCloudBrowser(false)
-            assertEquals(false, model.pendingForWorkspaceRestore()?.cloudBrowser)
-            assertFalse(model.uiState.value.cloudBrowser)
+            model.selectLocale(UserPreferencesLocale.EN_US)
+            assertEquals(UserPreferencesLocale.EN_US, model.pendingForWorkspaceRestore()?.locale)
+            assertEquals(UserPreferencesLocale.EN_US, model.uiState.value.locale)
             firstWrite.complete(Unit)
             runCurrent()
             assertEquals(0, reads)
 
             assertEquals(
-                listOf(true, false),
-                service.requests.map { it.cloudBrowserEnabledByDefault },
+                listOf(UpdatePreferencesRequestLocale.JA_JP, UpdatePreferencesRequestLocale.EN_US),
+                service.requests.map { it.locale },
             )
-            assertFalse(service.stored.cloudBrowserEnabledByDefault)
-            assertFalse(model.uiState.value.confirmed.cloudBrowserEnabledByDefault)
+            assertEquals(UserPreferencesLocale.EN_US, service.stored.locale)
+            assertEquals(UserPreferencesLocale.EN_US, model.uiState.value.confirmed.locale)
             assertNull(model.uiState.value.pending)
         }
 
@@ -913,20 +903,20 @@ class MemberPreferencesRefreshTest {
         assertEquals(1, reads)
 
         model.showSettings(true)
-        model.setCloudBrowser(true)
+        model.selectLocale(UserPreferencesLocale.ZH_HANT)
         model.showSettings(false)
         runCurrent()
-        assertTrue(model.uiState.value.cloudBrowser)
+        assertEquals(UserPreferencesLocale.ZH_HANT, model.uiState.value.locale)
         assertTrue(service.requests.isEmpty())
         readGate.complete(Unit)
         runCurrent()
-        assertEquals(UserPreferencesLocale.EN_US, model.uiState.value.locale)
+        assertEquals(UserPreferencesLocale.EN_US, model.uiState.value.confirmed.locale)
         assertEquals(1, service.requests.size)
         assertEquals(1, reads)
         writeGate.complete(Unit)
         runCurrent()
         assertEquals(2, reads)
-        assertTrue(model.uiState.value.confirmed.cloudBrowserEnabledByDefault)
+        assertEquals(UserPreferencesLocale.ZH_HANT, model.uiState.value.confirmed.locale)
     }
 
     @Test
@@ -975,9 +965,9 @@ class MemberPreferencesRefreshTest {
         assertEquals(listOf(600_000L), attempts)
 
         model.showSettings(true)
-        model.setCloudBrowser(true)
+        model.selectLocale(UserPreferencesLocale.JA_JP)
         runCurrent()
-        assertTrue(model.uiState.value.confirmed.cloudBrowserEnabledByDefault)
+        assertEquals(UserPreferencesLocale.JA_JP, model.uiState.value.confirmed.locale)
         advanceTimeBy(1_000)
         model.showSettings(false)
         runCurrent()
@@ -1009,7 +999,7 @@ class MemberPreferencesRefreshTest {
     }
 
     @Test
-    fun foregroundRefreshAppliesAnAmbiguousSwitchWriteAfterSettingsCloses() =
+    fun foregroundRefreshAppliesAnAmbiguousLanguageWriteAfterSettingsCloses() =
         check { model, service, _ ->
             val save = service.write
             service.write = {
@@ -1020,10 +1010,10 @@ class MemberPreferencesRefreshTest {
             service.load = { service.stored.also { reads++ } }
             model.foreground(true)
             model.showSettings(true)
-            model.setCloudBrowser(true)
+            model.selectLocale(UserPreferencesLocale.JA_JP)
             runCurrent()
             assertEquals(PreferenceStatus.Ready, model.uiState.value.status)
-            assertFalse(model.uiState.value.cloudBrowser)
+            assertEquals(UserPreferencesLocale.EN_US, model.uiState.value.locale)
             assertTrue(model.notices.value.single().rolledBack)
             assertNull(model.pendingForWorkspaceRestore())
             assertEquals(0, reads)
@@ -1036,7 +1026,7 @@ class MemberPreferencesRefreshTest {
             runCurrent()
             assertEquals(1, reads)
             assertEquals(1, service.requests.size)
-            assertTrue(model.uiState.value.confirmed.cloudBrowserEnabledByDefault)
+            assertEquals(UserPreferencesLocale.JA_JP, model.uiState.value.confirmed.locale)
             assertNull(model.uiState.value.pending)
         }
 
@@ -1063,10 +1053,10 @@ class MemberPreferencesRefreshTest {
             assertEquals(1, service.requests.size)
 
             service.load = { service.stored }
-            service.stored = service.stored.copy(cloudBrowserEnabledByDefault = true)
+            service.stored = service.stored.copy(locale = UserPreferencesLocale.JA_JP)
             advanceTimeBy(600_000)
             runCurrent()
-            assertTrue(model.uiState.value.confirmed.cloudBrowserEnabledByDefault)
+            assertEquals(UserPreferencesLocale.JA_JP, model.uiState.value.confirmed.locale)
             assertTrue(model.uiState.value.timezoneScheduleUpdatePending)
             assertEquals(PreferenceStatus.SaveFailed, model.uiState.value.status)
             assertEquals(1, service.requests.size)
@@ -1097,7 +1087,7 @@ class MemberPreferencesRefreshTest {
         runCurrent()
 
         val verifyTimezone = CompletableDeferred<Unit>()
-        api.stored = api.stored.copy(cloudBrowserEnabledByDefault = true)
+        api.stored = api.stored.copy(locale = UserPreferencesLocale.JA_JP)
         api.load = {
             verifyTimezone.await()
             api.stored
@@ -1112,7 +1102,7 @@ class MemberPreferencesRefreshTest {
         assertEquals(3, api.requests.size)
         assertEquals(UpdatePreferencesRequest(timezone = "Asia/Tokyo"), api.requests.last())
         assertEquals(UserPreferencesTheme.DARK, model.uiState.value.localSnapshot.theme)
-        assertFalse(model.uiState.value.cloudBrowser)
+        assertEquals(UserPreferencesLocale.EN_US, model.uiState.value.locale)
         assertFalse(model.uiState.value.timezoneScheduleUpdatePending)
     }
 
