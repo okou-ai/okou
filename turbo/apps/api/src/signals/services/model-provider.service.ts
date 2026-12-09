@@ -175,6 +175,7 @@ export function prepareSubscriptionModelEnvironment(
   });
   return {
     id: sourceId,
+    subscriptionAccountId: accountId,
     type,
     credentialOwner: "member",
     environment,
