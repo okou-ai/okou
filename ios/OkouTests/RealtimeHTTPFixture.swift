@@ -9,6 +9,7 @@ final class RealtimeHTTPFixture: Sendable {
   private let clientID: String
   private let queue = DispatchQueue(label: "ai.okou.tests.realtime-http")
   private let onProtocol: @Sendable (Int, String) -> Void
+  private let onPresenceEnter: @Sendable (String) -> Void
   /// How the fixture answers a transport once its WebSocket upgrade completes.
   private enum Admission: Equatable {
     case accept
@@ -31,9 +32,13 @@ final class RealtimeHTTPFixture: Sendable {
   private let state = Mutex(State())
   var errors: [String] { state.withLock { $0.errors } }
 
-  init(clientID: String, onProtocol: @escaping @Sendable (Int, String) -> Void) throws {
+  init(
+    clientID: String, onPresenceEnter: @escaping @Sendable (String) -> Void = { _ in },
+    onProtocol: @escaping @Sendable (Int, String) -> Void
+  ) throws {
     self.clientID = clientID
     self.onProtocol = onProtocol
+    self.onPresenceEnter = onPresenceEnter
     let parameters = NWParameters.tcp
     parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
     listener = try NWListener(using: parameters)
@@ -315,6 +320,15 @@ final class RealtimeHTTPFixture: Sendable {
       } else if action == 14 {
         try send(
           ["action": 1, "msgSerial": message["msgSerial"] ?? 0, "count": 1], connection: connection)
+        if let members = message["presence"] as? [[String: Any]],
+          members.contains(where: { member in
+            // ENTER is 2 on the Ably wire. An omitted clientId uses the authenticated identity.
+            (member["action"] as? Int) == 2
+              && (member["clientId"] == nil || member["clientId"] as? String == clientID)
+          })
+        {
+          onPresenceEnter(channel)
+        }
         onProtocol(action, channel)
       }
     }
