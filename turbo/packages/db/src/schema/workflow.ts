@@ -28,6 +28,7 @@ export type { WorkflowAutomationEventConfig } from "@okouai/db/jsonb-contracts/w
  * only to their owner.
  */
 export type WorkflowVisibility = "public" | "private";
+export type WorkflowOrganizationRole = "viewer" | "editor";
 /** The local tool a skill-imported workflow came from. */
 export type WorkflowImportSource = "claudeCode" | "codex";
 export type OfficialWorkflowReconciliationStatus =
@@ -42,6 +43,10 @@ function workflowRecordColumns() {
       .$type<WorkflowVisibility>()
       .notNull()
       .default("private"),
+    organizationRole: varchar("organization_role", { length: 8 })
+      .$type<WorkflowOrganizationRole>()
+      .notNull()
+      .default("viewer"),
     // Publication builds SKILL.md from the name, description and instruction.
     instruction: text("instruction"),
     // An empty attachment set has an explicit descriptor distinct from SQL NULL.
@@ -108,6 +113,10 @@ export const workflows = pgTable(
       ownerIdx: index("idx_workflows_org_owner").on(
         table.orgId,
         table.ownerUserId,
+      ),
+      organizationRoleCheck: check(
+        "workflows_organization_role_check",
+        sql`${table.organizationRole} IN ('viewer', 'editor')`,
       ),
       officialInstallationCheck: check(
         "workflows_official_installation_check",

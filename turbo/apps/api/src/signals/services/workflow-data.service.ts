@@ -24,6 +24,7 @@ export interface WorkflowRow {
   readonly orgId: string;
   readonly name: string;
   readonly visibility: "public" | "private";
+  readonly organizationRole: "viewer" | "editor";
   readonly instruction: string | null;
   readonly attachments: WorkflowAttachments | null;
   readonly contentBundle: (typeof workflows.$inferSelect)["contentBundle"];
@@ -64,8 +65,7 @@ function canManageWorkflow(
 ): boolean {
   return (
     workflow.officialDefinitionName === null &&
-    (workflow.ownerUserId === member.userId ||
-      (workflow.visibility === "public" && member.role === "admin"))
+    workflow.ownerUserId === member.userId
   );
 }
 
@@ -76,8 +76,7 @@ function canPublishWorkflow(
   return (
     workflow.officialDefinitionName === null &&
     workflow.visibility === "private" &&
-    workflow.ownerUserId === member.userId &&
-    member.role === "admin"
+    workflow.ownerUserId === member.userId
   );
 }
 
@@ -89,19 +88,24 @@ export function requireWorkflowPermission(
   if (canManageWorkflow(workflow, member)) {
     return null;
   }
-  const ownerLabel =
-    workflow.visibility === "private"
-      ? "the private workflow owner"
-      : "the workflow owner or workspace admin";
   return {
     status: 403 as const,
     body: {
       error: {
-        message: `Only ${ownerLabel} can ${action}`,
+        message: `Only the workflow owner can ${action}`,
         code: "FORBIDDEN" as const,
       },
     },
   };
+}
+
+export function canEditWorkflow(workflow: WorkflowRow, member: WorkflowMember) {
+  return (
+    workflow.officialDefinitionName === null &&
+    (workflow.ownerUserId === member.userId ||
+      (workflow.visibility === "public" &&
+        workflow.organizationRole === "editor"))
+  );
 }
 
 export interface VisibleWorkflow {

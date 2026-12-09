@@ -138,6 +138,28 @@ export const workflowAutomationsContract: ClientDescriptor<
 export const workflowVisibilityContract: ClientDescriptor<
   typeof OriginalWorkflowVisibilityContract
 > = {
+  getAccess: {
+    method: "GET",
+    path: "/api/workflows/:workflowId/access",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
+  updateAccess: {
+    method: "PATCH",
+    path: "/api/workflows/:workflowId/access",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+    },
+  },
   publish: {
     method: "POST",
     path: "/api/workflows/:workflowId/publish",
