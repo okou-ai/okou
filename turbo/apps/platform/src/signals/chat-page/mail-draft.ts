@@ -36,7 +36,12 @@ import { isConnectorChangedPayloadFor } from "../connector-change.ts";
 import { setAblyInvalidationLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
 
 const MAX_CONCURRENT_DRAFT_READS = 8;
-type MailDraftSummary = Pick<MailDraftBatchMember, "provider" | "status">;
+interface MailDraftSummary extends Pick<
+  MailDraftBatchMember,
+  "provider" | "status"
+> {
+  readonly ready: boolean;
+}
 
 export interface MailDraftDescriptor {
   readonly mailDraftId: string;
@@ -379,6 +384,7 @@ function createMailDraftResourceSignals(
           set(readSummary$, {
             provider: draft?.provider ?? null,
             status: draft?.status ?? null,
+            ready: isMailDraftReady(draft),
           });
         }
         return draft;
@@ -422,6 +428,7 @@ function createMailDraftResourceSignals(
       return {
         provider: written?.provider ?? null,
         status: written?.status ?? "deleted",
+        ready: isMailDraftReady(written),
       };
     }),
     reloadVersion$: computed((get) => {

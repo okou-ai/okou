@@ -1,3 +1,4 @@
+import { auditEventSql, auditDetailsSql } from "./audit-event-sql";
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import type { ApplyConnectorPermissions } from "@okouai/api-contracts/contracts/connector-permissions";
 import { connectors } from "@okouai/db/runtime/connector";
@@ -78,6 +79,26 @@ export function connectorPermissionMutationSql(
       ? [grant.permission]
       : [];
   });
+  const auditPermission = (
+    action: "allow" | "deny" | "default" | undefined,
+  ) => {
+    const storedAction =
+      action === undefined
+        ? sql`${connectorPermissionGrants.action}`
+        : sql`${sql.param(action)}::text`;
+    return auditEventSql({
+      ...owner,
+      type: "connector",
+      action: "permission.changed",
+      connectorSlug: slug,
+      customConnectorId: customId,
+      details: auditDetailsSql({
+        permissions: sql`jsonb_build_array(jsonb_build_object('permission', ${connectorPermissionGrants.permission},
+      'action', ${storedAction}::text,
+      'expiresAt', ${action === "default" ? sql`NULL::text` : sql`to_char(${connectorPermissionGrants.expiresAt}, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`}))`,
+      }),
+    });
+  };
   const saved =
     values.length === 0
       ? sql`SELECT ${count()} FROM removed_connector_grants`
@@ -92,14 +113,14 @@ export function connectorPermissionMutationSql(
           AND ${eq(connectorPermissionGrants.action, "allow")}
           AND ${gt(connectorPermissionGrants.expiresAt, timestamp)}
           THEN ${connectorPermissionGrants.expiresAt} ELSE excluded.expires_at END
-      RETURNING id`;
+      RETURNING id, ${auditPermission(undefined)} AS audit_event_id`;
   return sql`WITH owned_connector AS MATERIALIZED (
     SELECT ${connectors.id} FROM ${connectors} WHERE ${connectorAccessAccountOwner(owner)} LIMIT 1
   ), removed_connector_grants AS (
     DELETE FROM ${connectorPermissionGrants} WHERE ${connectorPermissionGrantOwner(owner)}
       AND ${apply.mode === "replace"}
       AND ${notInArray(connectorPermissionGrants.permission, requested)}
-      AND EXISTS (SELECT 1 FROM owned_connector) RETURNING id
+      AND EXISTS (SELECT 1 FROM owned_connector) RETURNING id, ${auditPermission("default")} AS audit_event_id
   ), saved_connector_grants AS (${saved})
     SELECT id FROM owned_connector WHERE (SELECT ${count()} FROM saved_connector_grants) >= 0`;
 }

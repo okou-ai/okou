@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isNoBody } from "../contracts/trpc-contract";
 import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "../contracts/chat-event-schema-version";
+import { CHAT_THREAD_USAGE_RUN_LIMIT } from "../contracts/chat-threads";
 import { DATA_ROUTER_PROTOCOL_VERSION } from "../contracts/data-router-tools";
 import {
   DEFAULT_IMAGE_MODEL,
@@ -226,7 +227,7 @@ export function renderKotlinFiles(
         })
         .join(
           "\n",
-        )}\n    const val CHAT_EVENT_SCHEMA_VERSION = ${CURRENT_CHAT_EVENT_SCHEMA_VERSION}\n}\n`,
+        )}\n    const val CHAT_EVENT_SCHEMA_VERSION = ${CURRENT_CHAT_EVENT_SCHEMA_VERSION}\n    const val CHAT_THREAD_USAGE_RUN_LIMIT = ${CHAT_THREAD_USAGE_RUN_LIMIT}\n}\n`,
     ],
   ]);
 }

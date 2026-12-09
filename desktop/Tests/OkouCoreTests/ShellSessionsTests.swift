@@ -25,11 +25,13 @@ final class ShellSessionsTests: XCTestCase {
     }
   }
   private func fixture(
-    now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
+    now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
+    maximumLiveSessions: Int = ShellSessions.defaultMaximumLiveSessions
   ) async throws -> (ShellSessions, URL) {
     let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-    let owner = ShellSessions(home: home, now: now)
+    let owner = ShellSessions(
+      home: home, now: now, maximumLiveSessions: maximumLiveSessions)
     await owner.configure(permissionId: permission, revision: 0)
     return (owner, home)
   }
@@ -321,6 +323,63 @@ final class ShellSessionsTests: XCTestCase {
     XCTAssertEqual(closedHome?.path, exportedPath)
     XCTAssertTrue(events.contains(.activity(shellSessionId: id)))
     if let closedHome { try? FileManager.default.removeItem(at: closedHome) }
+  }
+
+  func testRaiseOpenFileLimitMeetsOpenMaxCap() throws {
+    let raised = try XCTUnwrap(ShellSessions.raiseOpenFileLimit())
+    var rl = rlimit()
+    XCTAssertEqual(getrlimit(RLIMIT_NOFILE, &rl), 0)
+    let expected = min(rl.rlim_max, rlim_t(10_240))
+    XCTAssertGreaterThanOrEqual(rlim_t(raised), expected)
+    XCTAssertEqual(rl.rlim_cur, rlim_t(raised))
+  }
+
+  func testSessionLimitEvictsLeastRecentlyUsedIdleSessionAndProtectsBusySessions() async throws {
+    let (owner, home) = try await fixture(maximumLiveSessions: 2)
+    defer { try? FileManager.default.removeItem(at: home) }
+
+    let first = await finish(
+      owner, await request(owner, "shell.cmd", ["command": .string("echo first"), "newSession": .bool(true)]))
+    let firstId = try XCTUnwrap(first["result"]["session"]["id"].string)
+    let second = await finish(
+      owner, await request(owner, "shell.cmd", ["command": .string("echo second"), "newSession": .bool(true)]))
+    let secondId = try XCTUnwrap(second["result"]["session"]["id"].string)
+
+    // Invalid cwd at capacity must fail without evicting any idle session.
+    let badCwd = await request(
+      owner, "shell.cmd",
+      ["command": .string("echo nope"), "newSession": .bool(true), "cwd": .string("/nonexistent-okou-dir")])
+    XCTAssertEqual(badCwd["error"]["code"].string, "invalid_arguments")
+    let countAfterBadCwd = await owner.count()
+    XCTAssertEqual(countAfterBadCwd, 2)
+
+    // Interact with the first session so the second becomes least recently used.
+    _ = await finish(
+      owner,
+      await request(owner, "shell.cmd", ["sessionId": .string(firstId), "command": .string("echo touch")]))
+
+    // Creating a third session evicts the least recently used idle session (second).
+    let third = await finish(
+      owner, await request(owner, "shell.cmd", ["command": .string("echo third"), "newSession": .bool(true)]))
+    XCTAssertEqual(third["status"].string, "succeeded")
+    let thirdId = try XCTUnwrap(third["result"]["session"]["id"].string)
+
+    let secondStatus = await request(owner, "shell.status", ["sessionId": .string(secondId)])
+    XCTAssertEqual(secondStatus["result"]["session"]["state"].string, "closed")
+    XCTAssertEqual(secondStatus["result"]["session"]["closeReason"].string, "evicted")
+
+    let firstStatus = await request(owner, "shell.status", ["sessionId": .string(firstId)])
+    XCTAssertEqual(firstStatus["result"]["session"]["state"].string, "open")
+
+    // When all live sessions have active foreground commands, none may be evicted.
+    _ = await request(owner, "shell.cmd", ["sessionId": .string(firstId), "command": .string("sleep 60")])
+    _ = await request(owner, "shell.cmd", ["sessionId": .string(thirdId), "command": .string("sleep 60")])
+    let blocked = await request(
+      owner, "shell.cmd", ["command": .string("echo fourth"), "newSession": .bool(true)])
+    XCTAssertEqual(blocked["error"]["code"].string, "shell_unavailable")
+    let countWhileBusy = await owner.count()
+    XCTAssertEqual(countWhileBusy, 2)
+    await owner.stop()
   }
 }
 

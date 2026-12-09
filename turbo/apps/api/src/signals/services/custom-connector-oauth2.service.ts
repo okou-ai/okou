@@ -1,3 +1,4 @@
+import { connectorAccountAuditSql } from "./audit-event-sql";
 import {
   connectorHttpsReturnState,
   connectorHttpsCallbackUrl,
@@ -1749,7 +1750,12 @@ const replaceConnectionTokens$ = command(
             ),
           ),
         )
-        .returning({ id: connectors.id }),
+        .returning({
+          id: connectors.id,
+          auditEventId: connectorAccountAuditSql(
+            "account.credentials_refreshed",
+          ).as("audit_event_id"),
+        }),
     );
     const removed = db.$with("removed_custom_oauth_secrets").as(
       db
@@ -2320,7 +2326,12 @@ const markCustomOAuthRefreshReconnect$ = command(
             reconnectObservedToken,
             CUSTOM_CONNECTOR_OAUTH_REFRESH_TOKEN_SECRET_NAME,
           ),
-        );
+        )
+        .returning({
+          auditEventId: connectorAccountAuditSql(
+            "account.reconnect_required",
+          ).as("audit_event_id"),
+        });
     })();
     return { kind: "reconnect-required" };
   },
@@ -2487,7 +2498,12 @@ const handleAutomaticOAuthRefreshFailure$ = command(
               reconnectObservedToken,
               CUSTOM_CONNECTOR_OAUTH_REFRESH_TOKEN_SECRET_NAME,
             ),
-          );
+          )
+          .returning({
+            auditEventId: connectorAccountAuditSql(
+              "account.reconnect_required",
+            ).as("audit_event_id"),
+          });
       })();
       return { kind: "reconnect-required" };
     }

@@ -5,6 +5,7 @@ import {
   object,
   record,
   string,
+  uuid,
   enum as zEnum,
 } from "zod";
 import { orgTierSchema } from "../contracts/orgs";
@@ -131,6 +132,8 @@ export const networkLogEntrySchema = object({
   dns_serial: string().optional(),
   firewall_base: string().optional(),
   firewall_name: string().optional(),
+  audit_event_id: uuid().optional(),
+  firewall_source_id: uuid().optional(),
   firewall_permission: string().optional(),
   firewall_rule_match: string().optional(),
   firewall_params: record(string(), string()).optional(),

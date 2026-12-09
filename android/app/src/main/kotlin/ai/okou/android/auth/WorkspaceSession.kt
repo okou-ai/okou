@@ -52,6 +52,7 @@ import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.ComposerWorkflowService
 import ai.okou.android.chat.ConversationFollowup
 import ai.okou.android.chat.ConversationFollowupKind
+import ai.okou.android.chat.ConversationRunUsageService
 import ai.okou.android.chat.ConversationShareService
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.HistoryBatch
@@ -120,6 +121,9 @@ interface WorkspaceSession :
     AssistantRecoveryService {
     val artifacts: ArtifactService
     val conversationSharing: ConversationShareService?
+        get() = null
+
+    val conversationRunUsage: ConversationRunUsageService?
         get() = null
 
     val forYou: ai.okou.android.foryou.ForYouService?
@@ -207,6 +211,10 @@ class CanonicalWorkspaceSession(
 
     override val conversationSharing: ConversationShareService
         get() = this
+
+    override val conversationRunUsage = ConversationRunUsageService { threadId, runIds ->
+        api.chatThreadUsage(threadId, runIds).runs.associate { it.runId to it.usage }
+    }
 
     override val workflowService: WorkflowService
         get() = this

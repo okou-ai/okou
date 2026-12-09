@@ -634,6 +634,9 @@ const networkLogDetailFields = {
   auth_cache_hit: detailField("authCacheHit", "auth_cache_hit"),
   auth_url_rewrite: detailField("authUrlRewrite", "auth_url_rewrite"),
   error: detailField("error", "error"),
+  // Correlation identities belong to audit history, not the network detail grid.
+  audit_event_id: null,
+  firewall_source_id: null,
   // CapturedBodySections renders these fields below the detail grid.
   request_headers: null,
   request_headers_truncated: null,

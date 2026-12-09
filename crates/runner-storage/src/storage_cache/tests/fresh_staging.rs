@@ -71,8 +71,12 @@ async fn fresh_batch_retains_all_capacity_until_success_or_failure() {
             .expect("both fresh archives should reach the guest batch");
         assert!(!task.is_finished());
         assert_eq!(
+            admission.small_permits.available_permits(),
+            FRESH_DELIVERY_SMALL_RUNNER_LIMIT - bodies.len()
+        );
+        assert_eq!(
             admission.permits.available_permits(),
-            FRESH_DELIVERY_RUNNER_LIMIT - bodies.len()
+            FRESH_DELIVERY_RUNNER_LIMIT
         );
         let batches = sandbox.write_files_calls();
         assert_eq!(batches.len(), 1);
@@ -100,6 +104,10 @@ async fn fresh_batch_retains_all_capacity_until_success_or_failure() {
             .await
             .expect("the completed guest write should settle fresh staging")
             .unwrap();
+        assert_eq!(
+            admission.small_permits.available_permits(),
+            FRESH_DELIVERY_SMALL_RUNNER_LIMIT
+        );
         assert_eq!(
             admission.permits.available_permits(),
             FRESH_DELIVERY_RUNNER_LIMIT
@@ -230,6 +238,10 @@ async fn fresh_batches_split_at_the_byte_limit_and_stop_on_later_failure() {
             .await
             .expect("the last batch should settle preparation")
             .unwrap();
+        assert_eq!(
+            admission.small_permits.available_permits(),
+            FRESH_DELIVERY_SMALL_RUNNER_LIMIT
+        );
         assert_eq!(
             admission.permits.available_permits(),
             FRESH_DELIVERY_RUNNER_LIMIT

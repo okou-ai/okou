@@ -203,7 +203,7 @@ BEGIN
   END IF;
 
   -- Select the actual current method and opaque receipt after any parent wait.
-  SELECT id, auth_method, storage_version INTO existing FROM public.connectors WHERE id = resolved_id LIMIT 1;
+  SELECT id, auth_method, storage_version, display_name INTO existing FROM public.connectors WHERE id = resolved_id LIMIT 1;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Claimed connector account disappeared before deletion';
   END IF;
@@ -232,6 +232,10 @@ BEGIN
   SET CONSTRAINTS fk_chat_thread_connector_selections_connector_slug,
     fk_chat_thread_connector_selections_custom_connector DEFERRED;
   DELETE FROM public.connectors WHERE id = existing.id RETURNING id INTO removed;
+  IF removed IS NOT NULL AND p_input ? 'auditEvent' THEN
+    PERFORM public.append_audit_event((p_input->'auditEvent') || jsonb_build_object(
+      'account_id', removed, 'details', jsonb_strip_nulls(jsonb_build_object('displayName', existing.display_name))));
+  END IF;
   IF FOUND THEN
     DELETE FROM public.chat_thread_connector_selections WHERE connector_id = removed;
     GET DIAGNOSTICS late_count = ROW_COUNT;

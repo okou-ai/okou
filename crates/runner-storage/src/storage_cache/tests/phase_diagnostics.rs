@@ -192,16 +192,21 @@ async fn stalled_first_archive_connection_retries_with_the_original_budget() {
     let phases = FreshArchivePhaseRecords::default();
     let fetch_phases = phases.clone();
     let size = body.len() as u64;
+    let admission = FreshArchiveDeliveryAdmission::new();
+    let mut permit = admission.try_reserve(1).unwrap();
+    let per_run_regular = AtomicUsize::new(1);
     let fetch = join_raw_http_task(
         tokio::spawn(async move {
-            fetch_fresh_archive(
-                &http,
-                url.as_str(),
-                Some(size),
-                ArchiveHandle::storage(0),
-                &fetch_phases,
-            )
-            .await
+            let spec = FreshArchiveFetchSpec {
+                http: &http,
+                archive_url: url.as_str(),
+                expected_size: Some(size),
+                representative: ArchiveHandle::storage(0),
+                phase_records: &fetch_phases,
+                admission: &admission,
+                per_run_regular: &per_run_regular,
+            };
+            fetch_fresh_archive(&spec, &mut permit).await
         }),
         "fresh archive fetch",
     );

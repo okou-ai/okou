@@ -1,4 +1,5 @@
-import { PgDialect } from "drizzle-orm/pg-core";
+import { connectorAccountAuditSql } from "./audit-event-sql";
+import { PgDialect, QueryBuilder } from "drizzle-orm/pg-core";
 import { tokenPublicationFields } from "./builtin-token-connection-metadata";
 import { connectorConnectionExternalConflict } from "./connector-account-mutation.service";
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
@@ -153,7 +154,7 @@ function automaticSiblingAccountInsert(
           false, NULL, false
         WHERE NOT EXISTS (SELECT 1 FROM ${preferred})
         ${conflict}
-        RETURNING id`;
+        RETURNING id, ${connectorAccountAuditSql(sql`CASE WHEN xmax = 0 THEN 'account.connected' ELSE 'account.reconnected' END`)} AS audit_event_id`;
 }
 
 function automaticCredentialInsert(
@@ -234,6 +235,19 @@ function automaticReconnectCondition(input: AutomaticConnectionPublication) {
   );
 }
 
+function automaticAccountSnapshot(input: AutomaticConnectionPublication) {
+  return new QueryBuilder()
+    .select({
+      id: connectors.id,
+      version: sql`${connectors}.xmin::text`
+        .mapWith(pgTextDecoder)
+        .as("row_version"),
+    })
+    .from(connectors)
+    .where(automaticReconnectCondition(input))
+    .limit(1);
+}
+
 /** Provider exchange and encryption finish before this local write. */
 export const publishAutomaticConnection$ = command(
   async (
@@ -249,24 +263,19 @@ export const publishAutomaticConnection$ = command(
         .insert(connectors)
         .values({ ...values, isDefault: true })
         .onConflictDoNothing(automaticDefaultAccountConflict())
-        .returning({ id: connectors.id }),
+        .returning({
+          id: connectors.id,
+          auditEventId:
+            connectorAccountAuditSql("account.connected").as("audit_event_id"),
+        }),
     );
     const sibling = db
       .$with("automatic_sibling_account", { id: connectors.id })
       .as(automaticSiblingAccountInsert(input, sql`${preferred}`));
     const reconnectCondition = automaticReconnectCondition(input);
-    const snapshot = db.$with("automatic_account_snapshot").as(
-      db
-        .select({
-          id: connectors.id,
-          version: sql`${connectors}.xmin::text`
-            .mapWith(pgTextDecoder)
-            .as("row_version"),
-        })
-        .from(connectors)
-        .where(reconnectCondition)
-        .limit(1),
-    );
+    const snapshot = db
+      .$with("automatic_account_snapshot")
+      .as(automaticAccountSnapshot(input));
     const connection =
       input.account.intent === "reconnect"
         ? db.$with("automatic_published_account").as(
@@ -288,7 +297,12 @@ export const publishAutomaticConnection$ = command(
                   sql`${connectors}.xmin::text = (SELECT ${snapshot.version} FROM ${snapshot})`,
                 ),
               )
-              .returning({ id: connectors.id }),
+              .returning({
+                id: connectors.id,
+                auditEventId: connectorAccountAuditSql(
+                  "account.reconnected",
+                ).as("audit_event_id"),
+              }),
           )
         : db.$with("automatic_published_account").as(
             db

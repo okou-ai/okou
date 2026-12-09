@@ -9,9 +9,9 @@
     <string name="run_failure_provider_insufficient_credits_title">Your subscription account needs more credit</string>
     <string name="run_failure_provider_insufficient_credits_description">Check your subscription account’s usage or credit balance, then try again.</string>
     <string name="run_failure_invalid_api_key_title">Your subscription sign-in needs updating</string>
-    <string name="run_failure_invalid_api_key_description">Open Settings &gt; Models to reconnect or update your account, then try again.</string>
+    <string name="run_failure_invalid_api_key_description">Reconnect or update your account in Model accounts, then try again.</string>
     <string name="run_failure_invalid_credentials_title">Your model connection needs attention</string>
-    <string name="run_failure_invalid_credentials_description">Open Settings &gt; Models to reconnect or update your account, then try again.</string>
+    <string name="run_failure_invalid_credentials_description">Reconnect or update your account in Model accounts, then try again.</string>
     <string name="run_failure_terms_acceptance_required_title">Claude terms need acceptance</string>
     <string name="run_failure_terms_acceptance_required_description">Accept Claude’s latest terms, then come back and try again.</string>
     <string name="run_failure_context_window_exceeded_title">This chat is too long</string>
@@ -37,7 +37,7 @@
     <string name="run_failure_safety_policy_refusal_title">The model couldn’t help with this request</string>
     <string name="run_failure_safety_policy_refusal_description">Revise your request before sending it again.</string>
     <string name="run_failure_reconnect_required_title">Reconnect your model account</string>
-    <string name="run_failure_reconnect_required_description">Open Settings &gt; Models to reconnect or update your account, then try again.</string>
+    <string name="run_failure_reconnect_required_description">Reconnect or update your account in Model accounts, then try again.</string>
     <string name="run_failure_unsupported_model_title">Selected model isn’t available</string>
     <string name="run_failure_unsupported_model_description">Choose a different model that works with your provider account.</string>
     <string name="run_failure_usage_limit_title">Model provider limit reached</string>

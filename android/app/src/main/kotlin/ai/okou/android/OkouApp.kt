@@ -46,6 +46,7 @@ import ai.okou.android.chat.ConversationQueueButton
 import ai.okou.android.chat.ConversationRoute
 import ai.okou.android.chat.ConversationShareActions
 import ai.okou.android.chat.ConversationShareSelectAll
+import ai.okou.android.chat.ConversationShareSheet
 import ai.okou.android.chat.ConversationStopButton
 import ai.okou.android.chat.ConversationStopPlacement
 import ai.okou.android.chat.ConversationToolbarActions
@@ -2393,17 +2394,21 @@ internal fun OkouApp(
                 ?: provisionalId?.takeIf { it == controlThreadId && !conversationMissing })
             ?.takeIf { detailPaneVisible }
     val openedShare = chats?.shareVisit?.collectAsStateWithLifecycle()?.value
-    val shareVisit = openedShare?.takeIf { workspaceReady && visibleConversationId == it.threadId }
+    val activeShare = openedShare?.takeIf { workspaceReady && visibleConversationId == it.threadId }
+    val shareVisit = activeShare?.takeIf { it.replyId == null }
+    val replyShare = activeShare?.takeIf { it.replyId != null }
     val shareCloseFocus = remember { FocusRequester() }
     var restoreShareFocus by rememberConversationShareFocus(visibleConversationId)
     fun finishShare() {
-        val visit = shareVisit ?: return
-        restoreConversationActionsFocus = restoreShareFocus
-        restoreShareFocus = false
+        val visit = activeShare ?: return
+        if (visit.replyId == null) {
+            restoreConversationActionsFocus = restoreShareFocus
+            restoreShareFocus = false
+        }
         chats.closeConversationShare(visit)
     }
-    LaunchedEffect(openedShare, shareVisit) {
-        if (openedShare != null && shareVisit == null) {
+    LaunchedEffect(openedShare, activeShare) {
+        if (openedShare != null && activeShare == null) {
             restoreShareFocus = false
             chats.closeConversationShare(openedShare)
         }
@@ -4021,6 +4026,21 @@ internal fun OkouApp(
                                                     actionOrgId = actionOrgId,
                                                     actionUserId = actionUserId,
                                                     shareVisit = shareVisit,
+                                                    onShareReply =
+                                                        if (
+                                                            workspaceReady &&
+                                                                listOwner
+                                                                    .conversationSharingAvailable
+                                                        ) {
+                                                            { replyId ->
+                                                                listOwner.shareConversation(
+                                                                    target.id,
+                                                                    replyId,
+                                                                )
+                                                            }
+                                                        } else null,
+                                                    shareReplyId = replyShare?.replyId,
+                                                    usageAuthorized = workspaceReady,
                                                     onFollowup =
                                                         if (
                                                             hasComposer && confirmedTarget != null
@@ -4191,6 +4211,7 @@ internal fun OkouApp(
                                                                     ?.options,
                                                             actionOrgId = actionOrgId,
                                                             actionUserId = actionUserId,
+                                                            usageAuthorized = workspaceReady,
                                                             onBrowserUnavailable =
                                                                 ::reportBrowserUnavailable,
                                                             stopPlacement = stopPlacement,
@@ -4256,6 +4277,13 @@ internal fun OkouApp(
                                                 }
                                             }
                                         }
+                                    }
+                                    if (replyShare != null) {
+                                        ConversationShareSheet(
+                                            replyShare,
+                                            workspaceName,
+                                            onDone = ::finishShare,
+                                        )
                                     }
                                     if (shareVisit != null) {
                                         ConversationShareActions(

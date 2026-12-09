@@ -1,3 +1,4 @@
+import { connectorAccountAuditSql } from "./audit-event-sql";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   threadMailSummarySchema,
@@ -1493,7 +1494,12 @@ const markMailNeedsReconnect$ = command(
         needsReconnect: true,
         updatedAt: sql`clock_timestamp()`,
       })
-      .where(eq(connectors.id, args.connection.connectorId));
+      .where(eq(connectors.id, args.connection.connectorId))
+      .returning({
+        auditEventId: connectorAccountAuditSql("account.reconnect_required").as(
+          "audit_event_id",
+        ),
+      });
   },
 );
 

@@ -114,18 +114,31 @@ async fn late_handoff_retains_bounded_fresh_archives_and_their_permits() {
                 .collect::<Vec<_>>()
         };
         let ordinary_path = guest_archive_path("ordinary", "v1");
+        let blank = mode == "blank";
+        let is_small = archive.len() as u64 <= FRESH_DELIVERY_SMALL_ARCHIVE_MAX_BYTES;
         assert_eq!(input.pending_archives.is_fresh(), retain);
         assert_eq!(
             admission.permits.available_permits(),
-            FRESH_DELIVERY_RUNNER_LIMIT - usize::from(retain),
+            FRESH_DELIVERY_RUNNER_LIMIT - usize::from(retain && !is_small),
+        );
+        assert_eq!(
+            admission.small_permits.available_permits(),
+            FRESH_DELIVERY_SMALL_RUNNER_LIMIT - usize::from(retain && is_small),
         );
         if retain {
-            assert_eq!(paths(&sandbox), std::slice::from_ref(&ordinary_path));
+            if blank {
+                assert!(paths(&sandbox).is_empty());
+            } else {
+                assert_eq!(paths(&sandbox), std::slice::from_ref(&ordinary_path));
+            }
             let manifest = serde_json::to_vec(&input.initial.manifest).unwrap();
             let encoded = input.pending_archives.inline_input(&manifest).unwrap();
             let (_, payload) = guest_contracts::storage_files::split_input(&encoded).unwrap();
             let sources = guest_contracts::storage_files::inline_archives::decode(payload).unwrap();
             assert_eq!(sources.get(fresh_path.as_str()), Some(&archive.as_slice()));
+            if blank {
+                assert_eq!(sources.get(ordinary_path.as_str()), Some(&small.as_slice()));
+            }
             // Exercise the same owner when the executor needs the staged path.
             if fail_staging {
                 sandbox.push_write_file_result(Err(sandbox_write_file_error("late stage failed")));
@@ -142,7 +155,11 @@ async fn late_handoff_retains_bounded_fresh_archives_and_their_permits() {
         }
         assert_eq!(paths(&sandbox), [ordinary_path, fresh_path]);
         let ops = telemetry.pending_ops_snapshot();
-        assert_op_count(&ops, STORAGE_CACHE_STAGE_BATCH_WRITE, 2);
+        assert_op_count(
+            &ops,
+            STORAGE_CACHE_STAGE_BATCH_WRITE,
+            if blank { 1 } else { 2 },
+        );
         assert_op_count(&ops, STORAGE_CACHE_STAGE_TOTAL, 1);
         assert_op(&ops, STORAGE_CACHE_STAGE_TOTAL, !fail_staging);
         assert_op_count(
@@ -153,6 +170,10 @@ async fn late_handoff_retains_bounded_fresh_archives_and_their_permits() {
         assert_eq!(
             admission.permits.available_permits(),
             FRESH_DELIVERY_RUNNER_LIMIT
+        );
+        assert_eq!(
+            admission.small_permits.available_permits(),
+            FRESH_DELIVERY_SMALL_RUNNER_LIMIT
         );
         cache.shutdown().await;
         admission.shutdown().await;
@@ -174,7 +195,7 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
         let temp = tempfile::tempdir().unwrap();
         let home = home_at(&temp);
         let cache = decoded::DecodedCache::new(home.clone());
-        let archive = tarball_with_contents(b"fresh archive bytes\n");
+        let archive = regular_tarball_bytes();
         let ready = tarball_with_contents(b"ready decoded bytes\n");
         write_cached_archive(&home, "ready-decoded", "v1", &ready);
         write_storage_lock(&home, "ready-decoded", "v1");
@@ -365,7 +386,7 @@ async fn saturated_delivery_reuses_staged_slots_before_remaining_fresh_bodies() 
         };
         assert_eq!(ordinary.archive_url.as_deref(), Some(expected_url.as_str()));
         let ordinary_path = guest_archive_path("ordinary", "v1");
-        let inlined = blank_startup && guest_eligible;
+        let inlined = blank_startup && cache_state == "warm";
         assert_eq!(
             input.pending_archives.inline_source_bytes(&ordinary_path),
             inlined.then_some(archive.as_slice())
@@ -489,8 +510,8 @@ async fn saturated_cold_failure_cancels_delivery_during_a_cached_write() {
     let temp = tempfile::tempdir().unwrap();
     let home = home_at(&temp);
     let cache = decoded::DecodedCache::new(home.clone());
-    let archive = tarball_bytes();
-    write_cached_archive(&home, "decoded", "v1", &archive);
+    let archive = regular_tarball_bytes();
+    write_cached_archive(&home, "decoded", "v1", &tarball_bytes());
     write_storage_lock(&home, "decoded", "v1");
     cache.warm_from_archive("decoded", "v1").await.unwrap();
     write_cached_archive(&home, "warm", "v1", &archive);
@@ -857,15 +878,26 @@ async fn assert_ready_input_lifecycle(split: bool, inline: bool) {
                 assert!(input.decoded_tail.is_none());
                 assert_eq!(input.pending_archives.is_fresh(), inline);
                 assert_eq!(
+                    admission.small_permits.available_permits(),
+                    FRESH_DELIVERY_SMALL_RUNNER_LIMIT - usize::from(inline)
+                );
+                assert_eq!(
                     admission.permits.available_permits(),
-                    FRESH_DELIVERY_RUNNER_LIMIT - usize::from(inline)
+                    FRESH_DELIVERY_RUNNER_LIMIT
                 );
                 if inline {
                     let pending_path = guest_archive_path("pending", "v1");
+                    let warm_path = guest_archive_path("ready", "v1");
                     assert_eq!(
                         input.pending_archives.inline_source_bytes(&pending_path),
                         Some(bytes.as_slice())
                     );
+                    if !split {
+                        assert_eq!(
+                            input.pending_archives.inline_source_bytes(&warm_path),
+                            Some(warm.as_slice())
+                        );
+                    }
                     let encoded = input.pending_archives.inline_input(b"{}").unwrap();
                     let (_, payload) =
                         guest_contracts::storage_files::split_input(&encoded).unwrap();
@@ -892,8 +924,7 @@ async fn assert_ready_input_lifecycle(split: bool, inline: bool) {
             if failure == "ineligible" {
                 let calls = sandbox.write_files_calls();
                 if inline {
-                    assert_eq!(calls.len(), 1);
-                    assert_eq!(calls[0].files[0].content, warm);
+                    assert!(calls.is_empty(), "Blank late handoff inlines warm + fresh");
                 } else {
                     assert_eq!(calls.len(), 2);
                     assert_eq!(calls[0].files[0].content, warm);
@@ -902,6 +933,10 @@ async fn assert_ready_input_lifecycle(split: bool, inline: bool) {
             }
             assert!(sandbox.private_write_files_calls().is_empty());
             assert!(sandbox.private_write_file_calls().is_empty());
+            assert_eq!(
+                admission.small_permits.available_permits(),
+                FRESH_DELIVERY_SMALL_RUNNER_LIMIT
+            );
             assert_eq!(
                 admission.permits.available_permits(),
                 FRESH_DELIVERY_RUNNER_LIMIT
@@ -962,8 +997,12 @@ async fn assert_ready_input_lifecycle(split: bool, inline: bool) {
         );
         assert!(sandbox.private_write_files_calls().is_empty());
         assert_eq!(
+            admission.small_permits.available_permits(),
+            FRESH_DELIVERY_SMALL_RUNNER_LIMIT - 1
+        );
+        assert_eq!(
             admission.permits.available_permits(),
-            FRESH_DELIVERY_RUNNER_LIMIT - 1
+            FRESH_DELIVERY_RUNNER_LIMIT
         );
 
         if matches!(failure, "publication" | "abort-marker") {
@@ -983,8 +1022,12 @@ async fn assert_ready_input_lifecycle(split: bool, inline: bool) {
             cancel.cancel();
             assert!(!task.is_finished(), "accepted staging must remain owned");
             assert_eq!(
+                admission.small_permits.available_permits(),
+                FRESH_DELIVERY_SMALL_RUNNER_LIMIT - 1
+            );
+            assert_eq!(
                 admission.permits.available_permits(),
-                FRESH_DELIVERY_RUNNER_LIMIT - 1
+                FRESH_DELIVERY_RUNNER_LIMIT
             );
             gate.release_one();
         }

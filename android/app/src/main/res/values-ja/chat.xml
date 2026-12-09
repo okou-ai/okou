@@ -12,7 +12,6 @@
     <string name="chat_list_title">チャット</string>
     <string name="chat_loading">チャットを読み込み中…</string>
     <string name="chat_refresh_failed">未読状態を更新できませんでした。</string>
-    <string name="chat_cache_unavailable">オフライン保存を利用できません。再起動後にこれらのチャットを表示できない場合があります。</string>
     <string name="chat_metadata_unavailable">プロジェクト情報を一時的に取得できません。</string>
     <string name="chat_inbox">受信トレイ</string>
     <string name="chat_mark_all_read">すべて既読にする</string>

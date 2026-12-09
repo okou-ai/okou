@@ -9,9 +9,9 @@
     <string name="run_failure_provider_insufficient_credits_title">Akun langganan Anda memerlukan lebih banyak kredit</string>
     <string name="run_failure_provider_insufficient_credits_description">Periksa penggunaan atau saldo kredit akun langganan Anda, lalu coba lagi.</string>
     <string name="run_failure_invalid_api_key_title">Login langganan Anda perlu diperbarui</string>
-    <string name="run_failure_invalid_api_key_description">Buka Setelan &gt; Model untuk menghubungkan ulang atau memperbarui akun, lalu coba lagi.</string>
+    <string name="run_failure_invalid_api_key_description">Hubungkan ulang atau perbarui akun di Akun model, lalu coba lagi.</string>
     <string name="run_failure_invalid_credentials_title">Koneksi model Anda perlu diperiksa</string>
-    <string name="run_failure_invalid_credentials_description">Buka Setelan &gt; Model untuk menghubungkan ulang atau memperbarui akun, lalu coba lagi.</string>
+    <string name="run_failure_invalid_credentials_description">Hubungkan ulang atau perbarui akun di Akun model, lalu coba lagi.</string>
     <string name="run_failure_terms_acceptance_required_title">Ketentuan Claude perlu diterima</string>
     <string name="run_failure_terms_acceptance_required_description">Setujui ketentuan terbaru di Claude, lalu kembali dan coba lagi.</string>
     <string name="run_failure_context_window_exceeded_title">Chat ini terlalu panjang</string>
@@ -37,7 +37,7 @@
     <string name="run_failure_safety_policy_refusal_title">Model tidak dapat membantu permintaan ini</string>
     <string name="run_failure_safety_policy_refusal_description">Ubah permintaan sebelum mengirimnya lagi.</string>
     <string name="run_failure_reconnect_required_title">Hubungkan kembali akun model Anda</string>
-    <string name="run_failure_reconnect_required_description">Buka Setelan &gt; Model untuk menghubungkan ulang atau memperbarui akun, lalu coba lagi.</string>
+    <string name="run_failure_reconnect_required_description">Hubungkan ulang atau perbarui akun di Akun model, lalu coba lagi.</string>
     <string name="run_failure_unsupported_model_title">Model yang dipilih tidak tersedia</string>
     <string name="run_failure_unsupported_model_description">Pilih model lain yang dapat digunakan dengan akun penyedia Anda.</string>
     <string name="run_failure_usage_limit_title">Batas penyedia model tercapai</string>

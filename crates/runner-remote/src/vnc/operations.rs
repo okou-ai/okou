@@ -137,6 +137,7 @@ impl Run {
             return;
         }
         let raw = request.params.get();
+        let mut audit = None;
         match request.method.as_str() {
             "vnc.session.start" => {
                 let result = match parse::<protocol::Start>(raw) {
@@ -148,6 +149,16 @@ impl Run {
                 };
                 match result {
                     Ok(session) => {
+                        audit = Some(crate::audit::Operation {
+                            run: self.id,
+                            connection: session.info.connection_id,
+                            kind: "vnc",
+                            operation: "vnc.session.start",
+                            session: Some(session.info.session_id),
+                            access_event_id: session.access_event_id,
+                            success: true,
+                            exit_code: None,
+                        });
                         let delivered = terminal(
                             &mut writer,
                             &scope,
@@ -282,6 +293,20 @@ impl Run {
                     }
                 }
                 .await;
+                if request.method == "vnc.session.close"
+                    && let Some((session, _)) = subject.as_ref()
+                {
+                    audit = Some(crate::audit::Operation {
+                        run: self.id,
+                        connection: session.info.connection_id,
+                        kind: "vnc",
+                        operation: "vnc.session.close",
+                        session: Some(session.info.session_id),
+                        access_event_id: session.access_event_id,
+                        success: result.is_ok(),
+                        exit_code: None,
+                    });
+                }
                 let data = result.unwrap_or_else(|error| {
                     let report = report.or_else(|| {
                         subject.and_then(|(session, started)| {
@@ -296,8 +321,12 @@ impl Run {
                 });
                 terminal(&mut writer, &scope, data).await;
             }
-            "vnc.capture" => self.capture(raw, &scope, &mut writer).await,
-            "vnc.input" => self.input(raw, &scope, &mut writer).await,
+            "vnc.capture" => {
+                audit = self.capture(raw, &scope, &mut writer).await;
+            }
+            "vnc.input" => {
+                audit = self.input(raw, &scope, &mut writer).await;
+            }
             _ => {
                 let _ = scope
                     .wait(writer.send(&Frame::Control(Response::error(
@@ -307,9 +336,20 @@ impl Run {
                     .await;
             }
         }
+        // Deliver the terminal and release guest I/O before bounded audit I/O.
+        drop(writer);
+        drop(lease);
+        if let Some(operation) = audit {
+            self.runtime.authority.audit(operation).await;
+        }
     }
 
-    async fn capture(&self, raw: &str, scope: &Scope, writer: &mut Output) {
+    async fn capture(
+        &self,
+        raw: &str,
+        scope: &Scope,
+        writer: &mut Output,
+    ) -> Option<crate::audit::Operation> {
         let mut streaming = false;
         let mut subject = None;
         let mut report = None;
@@ -366,6 +406,14 @@ impl Run {
             }
             result
         }.await;
+        let audit_subject = subject.as_ref().map(|(session, _)| {
+            (
+                session.info.connection_id,
+                session.info.session_id,
+                session.access_event_id,
+            )
+        });
+        let audit_success = result.is_ok();
         if let Err(error) = result {
             let report = report.or_else(|| {
                 subject.and_then(|(session, started)| {
@@ -395,10 +443,28 @@ impl Run {
                 terminal(writer, scope, self.diagnosed(failed(error), report)).await;
             }
         }
+        audit_subject.map(
+            |(connection, session, access_event_id)| crate::audit::Operation {
+                run: self.id,
+                connection,
+                kind: "vnc",
+                operation: "vnc.capture",
+                session: Some(session),
+                access_event_id,
+                success: audit_success,
+                exit_code: None,
+            },
+        )
     }
 
-    async fn input(&self, raw: &str, scope: &Scope, writer: &mut Output) {
+    async fn input(
+        &self,
+        raw: &str,
+        scope: &Scope,
+        writer: &mut Output,
+    ) -> Option<crate::audit::Operation> {
         let mut outcome = InputOutcome::NotStarted;
+        let mut input_succeeded = false;
         let mut subject = None;
         let mut report = None;
         let result = async {
@@ -435,6 +501,7 @@ impl Run {
                 session.retire();
                 engine.close();
             }
+            input_succeeded = result.is_ok();
             // Retain session and serialization until the terminal is attempted.
             let delivered = terminal(
                 writer,
@@ -452,6 +519,14 @@ impl Run {
             Ok::<_, Failure>(())
         }
         .await;
+        let audit_subject = subject.as_ref().map(|(session, _)| {
+            (
+                session.info.connection_id,
+                session.info.session_id,
+                session.access_event_id,
+            )
+        });
+        let audit_success = input_succeeded;
         if let Err(error) = result {
             let report = report.or_else(|| {
                 subject.and_then(|(session, started)| {
@@ -465,6 +540,18 @@ impl Run {
             )
             .await;
         }
+        audit_subject.map(
+            |(connection, session, access_event_id)| crate::audit::Operation {
+                run: self.id,
+                connection,
+                kind: "vnc",
+                operation: "vnc.input",
+                session: Some(session),
+                access_event_id,
+                success: audit_success,
+                exit_code: None,
+            },
+        )
     }
 }
 

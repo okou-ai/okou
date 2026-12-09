@@ -9,9 +9,9 @@
     <string name="run_failure_provider_insufficient_credits_title">Sua conta de assinatura precisa de mais crédito</string>
     <string name="run_failure_provider_insufficient_credits_description">Verifique o uso ou o saldo de créditos da sua conta de assinatura e tente novamente.</string>
     <string name="run_failure_invalid_api_key_title">O login da sua assinatura precisa ser atualizado</string>
-    <string name="run_failure_invalid_api_key_description">Abra Configurações &gt; Modelos para reconectar ou atualizar sua conta e tente novamente.</string>
+    <string name="run_failure_invalid_api_key_description">Reconecte ou atualize sua conta em Contas de modelos e tente novamente.</string>
     <string name="run_failure_invalid_credentials_title">Sua conexão com o modelo precisa de atenção</string>
-    <string name="run_failure_invalid_credentials_description">Abra Configurações &gt; Modelos para reconectar ou atualizar sua conta e tente novamente.</string>
+    <string name="run_failure_invalid_credentials_description">Reconecte ou atualize sua conta em Contas de modelos e tente novamente.</string>
     <string name="run_failure_terms_acceptance_required_title">Os termos do Claude precisam ser aceitos</string>
     <string name="run_failure_terms_acceptance_required_description">Aceite os termos mais recentes no Claude, depois volte e tente novamente.</string>
     <string name="run_failure_context_window_exceeded_title">Este chat é longo demais</string>
@@ -37,7 +37,7 @@
     <string name="run_failure_safety_policy_refusal_title">O modelo não pôde ajudar com esta solicitação</string>
     <string name="run_failure_safety_policy_refusal_description">Revise a solicitação antes de enviá-la novamente.</string>
     <string name="run_failure_reconnect_required_title">Reconecte sua conta de modelo</string>
-    <string name="run_failure_reconnect_required_description">Abra Configurações &gt; Modelos para reconectar ou atualizar sua conta e tente novamente.</string>
+    <string name="run_failure_reconnect_required_description">Reconecte ou atualize sua conta em Contas de modelos e tente novamente.</string>
     <string name="run_failure_unsupported_model_title">O modelo selecionado não está disponível</string>
     <string name="run_failure_unsupported_model_description">Escolha outro modelo compatível com sua conta no provedor.</string>
     <string name="run_failure_usage_limit_title">Limite do provedor de modelos atingido</string>

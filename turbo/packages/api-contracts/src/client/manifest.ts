@@ -55,6 +55,10 @@ export const clientDescriptorManifest = [
     contracts: ["artifactReferencesContract"],
   },
   {
+    module: "audit-events",
+    contracts: ["auditEventsContract"],
+  },
+  {
     module: "auth",
     contracts: ["authContract"],
   },
@@ -696,6 +700,10 @@ export const clientDescriptorManifest = [
   {
     module: "runner-browser",
     contracts: ["runnerBrowserContract"],
+  },
+  {
+    module: "runner-remote-audit",
+    contracts: ["runnerRemoteAuditContract"],
   },
   {
     module: "runner-ssh",
