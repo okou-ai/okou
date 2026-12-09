@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarData
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -95,6 +98,8 @@ internal data class SettingsSheetFeedback(
 )
 
 private data class SettingsSheetPage(val key: Any, val depth: Int)
+
+private data class SheetNoticeSize(val notice: SnackbarData, val height: Int)
 
 private val LocalSettingsSheetBodyHeight = compositionLocalOf { 0.dp }
 private val LocalSettingsSheetSnackbarClearance = compositionLocalOf { 0.dp }
@@ -496,10 +501,16 @@ private fun SettingsSheetBodyViewport(
     scrollModifier: Modifier,
     fullScreen: Boolean,
     centerCompactContent: Boolean,
-    scrollTogether: Boolean = false,
-    pageFrame: WorkspacePageFrame<SettingsSheetPage>? = null,
+    scrollTogether: Boolean,
+    pageFrame: WorkspacePageFrame<SettingsSheetPage>?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val lastMeasuredNotice =
+        if (pageFrame == null) null
+        else
+            remember(pageFrame.viewport, LocalDensity.current) {
+                mutableStateOf<SheetNoticeSize?>(null)
+            }
     val render =
         captureWorkspacePageContent<@Composable (Modifier, Boolean) -> Unit> {
             { viewport, active ->
@@ -509,13 +520,14 @@ private fun SettingsSheetBodyViewport(
                 ) {
                     SettingsSheetFeedbackBody(
                         contentKey = contentKey,
-                        feedback = feedback.takeIf { active },
+                        feedback = feedback,
                         modifier = scrollModifier,
                         availableWidth = maxWidth,
                         availableHeight = maxHeight,
                         fullScreen = fullScreen,
                         centerCompactContent = centerCompactContent,
                         scrollTogether = scrollTogether,
+                        lastMeasuredNotice = lastMeasuredNotice,
                         content = content,
                     )
                 }
@@ -573,13 +585,16 @@ private fun SettingsSheetFeedbackBody(
     fullScreen: Boolean,
     centerCompactContent: Boolean,
     scrollTogether: Boolean,
+    lastMeasuredNotice: MutableState<SheetNoticeSize?>?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val active = LocalWorkspacePaneInteractive.current
     val snackbar = feedback?.state
     val popupSnackbar = feedback?.placement == SettingsSheetFeedbackPlacement.BodyOverlay
     val density = LocalDensity.current
     val inlineFeedback = feedback.takeUnless { popupSnackbar }
-    val measurements = rememberSheetFeedbackMeasurements(inlineFeedback?.state, contentKey)
+    val measurements =
+        rememberSheetFeedbackMeasurements(inlineFeedback?.state, contentKey, lastMeasuredNotice)
     val clearance =
         if (inlineFeedback == null) 0.dp else with(density) { measurements.noticeHeight.toDp() }
     val scrollNotice: Boolean
@@ -631,6 +646,7 @@ private fun SettingsSheetFeedbackBody(
             it,
             measurements,
             if (scrollNotice) PaddingValues(top = 8.dp) else PaddingValues(bottom = 8.dp),
+            lastMeasuredNotice,
         )
     }
     Box(Modifier.fillMaxWidth().then(viewport)) {
@@ -654,7 +670,8 @@ private fun SettingsSheetFeedbackBody(
                                 else Modifier,
                             )
                             .onSizeChanged {
-                                measurements.recordBody(it.height, inlineFeedback?.state)
+                                if (active)
+                                    measurements.recordBody(it.height, inlineFeedback?.state)
                             },
                         verticalArrangement =
                             if (centerCompact)
@@ -663,10 +680,12 @@ private fun SettingsSheetFeedbackBody(
                         content = content,
                     )
                 }
-                if (scrollNotice && inlineFeedback != null) notice(inlineFeedback)
+                if (scrollNotice && inlineFeedback != null) {
+                    if (active) notice(inlineFeedback) else Spacer(Modifier.height(clearance))
+                }
             }
         }
-        if (snackbar != null) {
+        if (active && snackbar != null) {
             if (popupSnackbar) {
                 // Anchor the popup at the bottom of the body.
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
@@ -679,8 +698,8 @@ private fun SettingsSheetFeedbackBody(
     }
 }
 
-private class SheetFeedbackMeasurements {
-    var noticeHeight by mutableIntStateOf(0)
+private class SheetFeedbackMeasurements(initialNoticeHeight: Int) {
+    var noticeHeight by mutableIntStateOf(initialNoticeHeight)
     var restingBodyHeight by mutableIntStateOf(0)
         private set
 
@@ -703,9 +722,17 @@ private class SheetFeedbackMeasurements {
 private fun rememberSheetFeedbackMeasurements(
     snackbar: SnackbarHostState?,
     contentKey: Any,
+    lastMeasuredNotice: MutableState<SheetNoticeSize?>? = null,
 ): SheetFeedbackMeasurements {
-    val measurements = remember(contentKey) { SheetFeedbackMeasurements() }
-    SideEffect { measurements.settle(snackbar) }
+    val measurements =
+        remember(contentKey) {
+            // A returning page may already have a scroll offset for this visible notice.
+            val previous =
+                lastMeasuredNotice?.value?.takeIf { it.notice === snackbar?.currentSnackbarData }
+            SheetFeedbackMeasurements(previous?.height ?: 0)
+        }
+    // Preserve the outgoing scroll range after the current page takes over feedback.
+    if (LocalWorkspacePaneInteractive.current) SideEffect { measurements.settle(snackbar) }
     return measurements
 }
 
@@ -714,8 +741,16 @@ private fun SettingsSheetInlineNotice(
     feedback: SettingsSheetFeedback,
     measurements: SheetFeedbackMeasurements,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    lastMeasuredNotice: MutableState<SheetNoticeSize?>? = null,
 ) {
-    Box(Modifier.onSizeChanged { measurements.noticeHeight = it.height }) {
+    val notice = lastMeasuredNotice?.let { feedback.state.currentSnackbarData }
+    Box(
+        Modifier.onSizeChanged {
+            measurements.noticeHeight = it.height
+            if (notice != null && it.height > 0)
+                lastMeasuredNotice?.value = SheetNoticeSize(notice, it.height)
+        },
+    ) {
         WorkspaceFeedbackHost(
             feedback.state,
             feedback.modifier.padding(contentPadding),

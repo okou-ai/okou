@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -260,11 +261,16 @@ class SettingsModalLayoutTest {
     }
 
     @Test
-    fun sheetSubpageWithoutFooterDoesNotClampTheOverviewScrollOnExit() {
+    fun sheetSubpagePreservesOverviewScrollWhenFooterAndFeedbackLeave() {
         val detail = mutableStateOf(false)
         val overviewScroll = ScrollState(0)
+        val snackbar = SnackbarHostState()
+        val message = "Could not change the model."
         compose.setContent {
             val showingDetail = detail.value
+            LaunchedEffect(snackbar) {
+                snackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+            }
             OkouTheme(false) {
                 SettingsSheet(
                     title = if (showingDetail) "Accounts" else "Connectors",
@@ -274,6 +280,9 @@ class SettingsModalLayoutTest {
                         if (showingDetail) null else ({ Text("Manage", Modifier.height(56.dp)) }),
                     pinActions = true,
                     retainedScroll = overviewScroll.takeUnless { showingDetail },
+                    feedback =
+                        if (showingDetail) null
+                        else SettingsSheetFeedback(snackbar, manageTimeout = false),
                     contentKey = showingDetail,
                     navigationDepth = if (showingDetail) 2 else 1,
                     content =
@@ -296,13 +305,16 @@ class SettingsModalLayoutTest {
         }
 
         val open = compose.onNodeWithText("Open accounts")
+        val notice = compose.onNodeWithText(message).assertIsDisplayed()
         open.performScrollTo().assertIsDisplayed()
         val previousOffset = compose.runOnIdle { overviewScroll.value }
         assertTrue(previousOffset > 0)
         open.performClick()
         compose.onNodeWithText("Account").assertIsDisplayed()
+        notice.assertDoesNotExist()
         compose.runOnIdle { assertEquals(previousOffset, overviewScroll.value) }
         compose.onNodeWithContentDescription("Back").performClick()
+        notice.assertIsDisplayed()
         open.assertIsDisplayed()
         compose.runOnIdle { assertEquals(previousOffset, overviewScroll.value) }
     }
