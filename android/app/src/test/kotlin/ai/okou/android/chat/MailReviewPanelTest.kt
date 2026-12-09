@@ -347,6 +347,40 @@ class MailReviewPanelTest {
         }
     }
 
+    @Test
+    fun attachmentPreviewStaysClosedAfterReconnectRestoresAccess() {
+        val original =
+            mailDraft()
+                .copy(
+                    attachments = listOf(MailDraftAttachment("notes.txt", "text/plain", 13, "1")),
+                )
+        val fixture = Fixture(batchEnabled = false, draft = original)
+        fixture.partText = "Attachment body"
+        try {
+            content(fixture)
+            compose.onNodeWithTag("mail-review-card").performClick()
+            compose.onNodeWithText("notes.txt").performScrollTo().assertIsDisplayed().performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Attachment body"), 10_000)
+
+            compose.runOnIdle {
+                fixture.replaceFirstDraft(
+                    original.copy(
+                        accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
+                        detailAvailable = false,
+                    ),
+                )
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Reconnect required"), 10_000)
+            compose.onNodeWithText("Attachment body").assertDoesNotExist()
+
+            compose.runOnIdle { fixture.replaceFirstDraft(original) }
+            compose.waitUntilAtLeastOneExists(hasText("Review this email before sending."), 10_000)
+            compose.onNodeWithText("Attachment body").assertDoesNotExist()
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
     private fun content(fixture: Fixture) {
         compose.setContent {
             OkouTheme(dark = false) {

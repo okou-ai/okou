@@ -136,12 +136,24 @@ internal constructor(
 
     internal suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
         partPermits.withPermit {
-            service.part(id, partId, maxBytes)
+            try {
+                service.part(id, partId, maxBytes)
+            } catch (error: ApiFailure) {
+                currentCoroutineContext().ensureActive()
+                report(error)
+                throw error
+            }
         }
 
     internal suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) =
         partPermits.withPermit {
-            service.downloadPart(id, partId, file, maxBytes)
+            try {
+                service.downloadPart(id, partId, file, maxBytes)
+            } catch (error: ApiFailure) {
+                currentCoroutineContext().ensureActive()
+                report(error)
+                throw error
+            }
         }
 
     internal fun observeBatch() {
@@ -493,13 +505,7 @@ internal constructor(
                             error = unconfirmed?.unconfirmedError ?: updated.error,
                         ),
                     )
-                if (
-                    pending.remove(id) ||
-                        unconfirmed == PendingWrite.Send ||
-                        unconfirmed == PendingWrite.Delete
-                ) {
-                    refresh(id)
-                }
+                if (pending.remove(id)) refresh(id)
             }
         }
     }

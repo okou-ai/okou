@@ -125,7 +125,11 @@ internal fun MailReviewCard(
     modifier: Modifier = Modifier,
     unavailable: @Composable () -> Unit,
 ) {
-    val model = LocalMailDrafts.current ?: return
+    val model = LocalMailDrafts.current
+    if (model == null) {
+        unavailable()
+        return
+    }
     val batchLink = block.review as? MailReviewLink.Batch
     val batchEntry = batchLink?.let { observeMailBatch(model, it.id) }
     if (batchEntry?.unavailable == true) {
@@ -259,7 +263,7 @@ internal fun MailReviewPanel(
     val batchEntry = batchLink?.let { observeMailBatch(model, it.id, reviewing = true) }
     val batch = batchEntry?.batch
     var openedBatch by remember(review) { mutableStateOf(batch != null) }
-    LaunchedEffect(batch != null, batchEntry?.unavailable) {
+    LaunchedEffect(review, batch != null, batchEntry?.unavailable) {
         if (batch != null) openedBatch = true
         else if (batchEntry?.unavailable == true && !openedBatch) (onUnavailable ?: dismiss)()
     }
@@ -327,7 +331,17 @@ internal fun MailReviewPanel(
         },
     ) {
         if (id != null) {
-            MailDraftDetails(model, id, entry, member, { reconnect = it }, { attachment = it })
+            MailDraftDetails(
+                model,
+                id,
+                entry,
+                member,
+                reconnect = {
+                    model.authorization?.dismissAction()
+                    reconnect = it
+                },
+                openAttachment = { attachment = it },
+            )
         } else if (batch != null) {
             val sent = batch.drafts.count { it.draftStatus == MailDraftStatus.SENT }
             Text(
@@ -335,33 +349,38 @@ internal fun MailReviewPanel(
             )
             for (member in batch.drafts) {
                 val mailId = member.mailDraftId
-                val item = entries[mailId]
-                val selectedRow = returnRow == mailId
-                val rowFocus = remember(mailId) { FocusRequester() }
-                val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-                if (selectedRow) {
-                    LaunchedEffect(mailId) {
-                        if (keyboard) rowFocus.requestFocus()
-                        returnRow = null
+                key(mailId) {
+                    val item = entries[mailId]
+                    val selectedRow = returnRow == mailId
+                    val rowFocus = remember(mailId) { FocusRequester() }
+                    val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+                    if (selectedRow) {
+                        LaunchedEffect(mailId) {
+                            if (keyboard) rowFocus.requestFocus()
+                            returnRow = null
+                        }
                     }
-                }
-                Column(
-                    Modifier.fillMaxWidth()
-                        .focusRequester(rowFocus)
-                        .then(
-                            if (member.available)
-                                Modifier.clickable(role = Role.Button) {
-                                    model.refreshOnReviewEntry(mailId)
-                                    selected = mailId
-                                }
-                            else Modifier.focusable(),
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .focusRequester(rowFocus)
+                            .then(
+                                if (member.available)
+                                    Modifier.clickable(role = Role.Button) {
+                                        model.refreshOnReviewEntry(mailId)
+                                        selected = mailId
+                                    }
+                                else Modifier.focusable(),
+                            )
+                            .testTag("mail-review-batch-row")
+                            .heightIn(min = 48.dp)
+                            .padding(vertical = 8.dp),
+                    ) {
+                        Text(
+                            item?.draft?.subjectLabel()
+                                ?: stringResource(R.string.mail_review_draft),
                         )
-                        .testTag("mail-review-batch-row")
-                        .heightIn(min = 48.dp)
-                        .padding(vertical = 8.dp),
-                ) {
-                    Text(item?.draft?.subjectLabel() ?: stringResource(R.string.mail_review_draft))
-                    MailDraftStatusText(item, member)
+                        MailDraftStatusText(item, member)
+                    }
                 }
             }
         } else if (batchEntry?.failed == true) {
@@ -392,19 +411,23 @@ internal fun MailReviewPanel(
             }
         }
     }
-    if (
+    val previewAttachment = attachment?.takeIf {
         id != null &&
             draft?.detailAvailable == true &&
             !draft.needsReconnect &&
-            effectiveStatus != MailDraftStatus.DELETED
-    ) {
-        attachment
-            ?.takeIf { it in draft.attachments }
-            ?.let {
-                key(draft.gmailMessageId) {
-                    MailPartPreview(model, id, it) { attachment = null }
-                }
-            }
+            effectiveStatus != MailDraftStatus.DELETED &&
+            it in draft.attachments
+    }
+    LaunchedEffect(attachment, previewAttachment) {
+        if (attachment != null && previewAttachment == null) attachment = null
+    }
+    if (id != null && draft != null && previewAttachment != null) {
+        key(draft.gmailMessageId) {
+            MailPartPreview(model, id, previewAttachment) { attachment = null }
+        }
+    }
+    LaunchedEffect(reconnect, entry?.unavailable) {
+        if (reconnect != null && entry?.unavailable == true) reconnect = null
     }
     val repair = reconnect
     val authorization = model.authorization
@@ -426,7 +449,7 @@ internal fun MailReviewPanel(
             reconnect = null
             model.refresh(id)
         }
-        LaunchedEffect(result) {
+        LaunchedEffect(result, slug, connectionId) {
             if (
                 result?.result == ConnectorResult.Authorized &&
                     result.target.slug == slug &&

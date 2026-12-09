@@ -149,4 +149,129 @@ class MailDraftConcurrencyTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun sendingOutcomeAndWriteSessionFailureDoNotTriggerImmediateReadback() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            val reads = mutableListOf<String>()
+            val sessionFailures = mutableListOf<ApiFailure>()
+            val outlookDraft = mailDraft("Outlook", MailDraftProvider.OUTLOOK)
+            val gmailDraft = mailDraft("Gmail", MailDraftProvider.GMAIL)
+            val drafts = mutableMapOf(firstMailId to outlookDraft, secondMailId to gmailDraft)
+            val service =
+                object : MailDraftService {
+                    override suspend fun get(id: String): MailDraft {
+                        reads += id
+                        return drafts.getValue(id)
+                    }
+
+                    override suspend fun getBatch(id: String): MailDraftBatch =
+                        error("Unexpected batch")
+
+                    override suspend fun send(id: String): MailDraft =
+                        if (id == firstMailId) {
+                            outlookDraft.copy(status = MailDraftStatus.SENDING).also {
+                                drafts[id] = it
+                            }
+                        } else {
+                            throw ApiFailure.Unauthenticated()
+                        }
+
+                    override suspend fun delete(id: String) = error("Unexpected delete")
+
+                    override suspend fun part(id: String, partId: String, maxBytes: Long) =
+                        error("Unexpected part")
+
+                    override suspend fun downloadPart(
+                        id: String,
+                        partId: String,
+                        file: File,
+                        maxBytes: Long,
+                    ) = error("Unexpected download")
+                }
+            val model =
+                MailDraftModel(service, { true }, { sessionFailures += it }).also {
+                    store.put("mail", it)
+                }
+
+            model.activate(listOf(firstMailId, secondMailId))
+            runCurrent()
+            model.send(firstMailId, outlookDraft)
+            model.send(secondMailId, gmailDraft)
+            advanceUntilIdle()
+
+            // Initial read + preflight read only; neither canonical SENDING nor a workspace
+            // session failure fires an unsolicited readback.
+            assertEquals(2, reads.count { it == firstMailId })
+            assertEquals(MailDraftStatus.SENDING, model.state.value[firstMailId]?.draft?.status)
+            assertEquals(
+                MailDraftModel.Error.SendUnconfirmed,
+                model.state.value[firstMailId]?.error,
+            )
+            assertEquals(2, reads.count { it == secondMailId })
+            assertEquals(1, sessionFailures.size)
+            assertTrue(sessionFailures.single() is ApiFailure.Unauthenticated)
+        } finally {
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun partAndDownloadPartReportWorkspaceSessionFailures() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        val temp = File.createTempFile("mail-part-session", ".part")
+        try {
+            val sessionFailures = mutableListOf<ApiFailure>()
+            val service =
+                object : MailDraftService {
+                    override suspend fun get(id: String): MailDraft = error("Unexpected get")
+
+                    override suspend fun getBatch(id: String): MailDraftBatch =
+                        error("Unexpected batch")
+
+                    override suspend fun send(id: String): MailDraft = error("Unexpected send")
+
+                    override suspend fun delete(id: String) = error("Unexpected delete")
+
+                    override suspend fun part(
+                        id: String,
+                        partId: String,
+                        maxBytes: Long,
+                    ): ByteArray = throw ApiFailure.Unauthenticated()
+
+                    override suspend fun downloadPart(
+                        id: String,
+                        partId: String,
+                        file: File,
+                        maxBytes: Long,
+                    ) {
+                        throw ApiFailure.Http(401, null, null, null)
+                    }
+                }
+            val model =
+                MailDraftModel(service, { true }, { sessionFailures += it }).also {
+                    store.put("mail", it)
+                }
+
+            assertTrue(
+                runCatching { model.part(firstMailId, "1", 1024) }.exceptionOrNull()
+                    is ApiFailure.Unauthenticated,
+            )
+            assertTrue(
+                runCatching { model.downloadPart(firstMailId, "1", temp, 1024) }.exceptionOrNull()
+                    is ApiFailure.Http,
+            )
+            assertEquals(2, sessionFailures.size)
+            assertTrue(sessionFailures[0] is ApiFailure.Unauthenticated)
+            assertTrue(sessionFailures[1] is ApiFailure.Http)
+        } finally {
+            temp.delete()
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
 }

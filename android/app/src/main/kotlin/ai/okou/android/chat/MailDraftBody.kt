@@ -102,7 +102,7 @@ internal fun nativeMailBody(
             val index = parsed.getSpanStart(span)
             if (index < start || parsed.getSpanEnd(span) != index + 1) continue
             append(parsed.subSequence(start, index).toString())
-            val source = span.source.orEmpty()
+            val source = span.source.orEmpty().trim()
             val part =
                 if (source.startsWith("cid:", ignoreCase = true)) {
                     byCid[source.mailContentId()]
