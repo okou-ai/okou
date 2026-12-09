@@ -3336,7 +3336,7 @@ dependencies = [
 
 [[package]]
 name = "okou-gateway"
-version = "0.63.2"
+version = "1.0.0"
 dependencies = [
  "ably-subscriber",
  "base64 0.23.1",
@@ -4179,7 +4179,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.259.21"
+version = "0.259.22"
 dependencies = [
  "api-contracts",
  "async-trait",

@@ -14,6 +14,17 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1244.3](https://github.com/okou-ai/okou/compare/app-v0.1244.2...app-v0.1244.3) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.0.0
+    * @okouai/core bumped to 8.926.3
+    * @okouai/ui bumped to 1.27.16
+
 ## [0.1244.2](https://github.com/okou-ai/okou/compare/app-v0.1244.1...app-v0.1244.2) (2026-12-08)
 
 

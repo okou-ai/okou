@@ -11,6 +11,32 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.0.0](https://github.com/okou-ai/okou/compare/api-v2.190.3...api-v3.0.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* **gateway:** Existing `okou-gateway` logins must upgrade and re-run `okou-gateway login` to enroll a per-host credential. `POST /api/computer-use/shell/pipes` and `pipe-worker` require v3 role- and port-bound grants (`port`, `clientSig`, `hostSig`) with a 1-hour maximum lifetime, and `pipe-host` reads the signed URL from stdin instead of argv.
+
+### Features
+
+* **gateway:** enforce per-host credentials, active revocation, and hardened pipe grants ([#55135](https://github.com/okou-ai/okou/issues/55135)) ([4cbd34e](https://github.com/okou-ai/okou/commit/4cbd34edb99ea62e0badc0d681244dc0a52c4c6e))
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#55146](https://github.com/okou-ai/okou/issues/55146)) ([77a6bc4](https://github.com/okou-ai/okou/commit/77a6bc403adc539718b2ec93aba682b90761afa4))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.0.0
+    * @okouai/core bumped to 8.926.3
+    * @okouai/db bumped to 3.0.0
+    * @okouai/pi-agent-runtime bumped to 1.53.24
+
 ## [2.190.3](https://github.com/okou-ai/okou/compare/api-v2.190.2...api-v2.190.3) (2026-12-08)
 
 
