@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -158,6 +159,7 @@ test("An empty Project composer keeps the default prompt in creation mode", asyn
   });
   await setupPage({
     context,
+    featureSwitches: { [FeatureSwitchKey.ComposerPlaceholder]: true },
     path: `/projects/${launch.id}`,
   });
   const editor = await screen.findByRole("textbox", { name: "Message" });

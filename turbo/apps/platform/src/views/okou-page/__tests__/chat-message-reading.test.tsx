@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import userEvent from "@testing-library/user-event";
 import {
   findComposer,
@@ -212,6 +213,7 @@ test("An empty new chat shows a default placeholder without taking Tab", async (
   mockAttachmentChat(context);
   await setupPage({
     context,
+    featureSwitches: { [FeatureSwitchKey.ComposerPlaceholder]: true },
     path: "/",
   });
   const editor = await findComposer();
@@ -228,6 +230,18 @@ test("An empty new chat shows a default placeholder without taking Tab", async (
   await user.keyboard("{Tab}");
   expect(editor).not.toHaveFocus();
   expect(editor.textContent).toBe("");
+});
+
+test("An empty new chat stays blank with the placeholder switch off", async () => {
+  mockAttachmentChat(context);
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.ComposerPlaceholder]: false },
+  });
+  const editor = await findComposer();
+  expect(editor).toHaveAttribute("aria-placeholder", "");
+  expect(screen.queryByText("What would you like Okou to do?")).toBeNull();
 });
 
 test("A late follow-up preserves the current draft and appears when cleared", async () => {

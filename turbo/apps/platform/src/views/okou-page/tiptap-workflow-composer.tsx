@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   useGet,
   useLastLoadable,
@@ -19,6 +20,7 @@ import {
   type KeyboardEventLike,
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
 import type { ComposerChatThreadSuggestion } from "../../signals/okou-page/chat-thread-suggestion-domain.ts";
 import type { ComposerChatThreadSuggestionResult } from "../../signals/okou-page/composer-chat-thread-suggestions.ts";
@@ -136,10 +138,12 @@ function workflowComposerHasContent(editor: Editor): boolean {
 function WorkflowComposerPlaceholder({
   composer,
   followup,
+  showDefaultPlaceholder,
   acceptFollowup,
 }: {
   composer: ComposerSignals;
   followup: string;
+  showDefaultPlaceholder: boolean;
   acceptFollowup: () => boolean;
 }) {
   const { t } = useTranslation();
@@ -153,11 +157,7 @@ function WorkflowComposerPlaceholder({
   const hasTemplateAttachment = useGet(
     composer.template.hasTemplateAttachment$,
   );
-  if (
-    hasInput ||
-    hasEditorContent ||
-    (!followup && composer.editor.forwardComposer)
-  ) {
+  if (hasInput || hasEditorContent || (!followup && !showDefaultPlaceholder)) {
     return null;
   }
   return (
@@ -1094,6 +1094,7 @@ function ComposerSuggestionSession({
 function useFollowupPlaceholder(
   composer: ComposerSignals,
   sessionActive: boolean,
+  showDefaultPlaceholder: boolean,
 ) {
   const { t } = useTranslation();
   const source = useRecommendedFollowupSource(composer.followup);
@@ -1115,11 +1116,11 @@ function useFollowupPlaceholder(
   };
   const displayPlaceholder =
     followup ||
-    (composer.editor.forwardComposer
-      ? ""
-      : t(($) => {
+    (showDefaultPlaceholder
+      ? t(($) => {
           return $.chat.composer.emptyPromptCompact;
-        }));
+        })
+      : "");
   const tabEnabled = Boolean(followup) && !hasInput && !sessionActive;
   const placeholderRef = (element: HTMLDivElement | null) => {
     const props = editor.options.editorProps;
@@ -1173,9 +1174,14 @@ function ComposerSuggestionMenu({
   readonly children: ReactNode;
 }) {
   const sessionActive = useGet(composer.suggestion.sessionActive$);
+  const features = useLastResolved(featureSwitches$);
+  const showDefaultPlaceholder =
+    features?.[FeatureSwitchKey.ComposerPlaceholder] === true &&
+    !composer.editor.forwardComposer;
   const { followup, placeholderRef, acceptFollowup } = useFollowupPlaceholder(
     composer,
     sessionActive,
+    showDefaultPlaceholder,
   );
   const selectedTask = useGet(composer.taskChips.task$);
   const selectTask = useSet(composer.taskChips.selectTask$);
@@ -1208,6 +1214,7 @@ function ComposerSuggestionMenu({
         <WorkflowComposerPlaceholder
           composer={composer}
           followup={followup}
+          showDefaultPlaceholder={showDefaultPlaceholder}
           acceptFollowup={acceptFollowup}
         />
         {children}
