@@ -68,6 +68,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ComposerDocumentTemplateCategories]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Filter document templates by category in the web chat composer.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ComposerReport]: {
     maintainer: "bingjie@okou.ai",
     description: "Show the Report tab and slash command in the web composer.",

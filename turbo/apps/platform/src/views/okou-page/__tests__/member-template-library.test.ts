@@ -5,6 +5,7 @@ import {
 import { screen, waitFor, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   userTemplatesContract,
   type UserTemplateCatalogEntry,
@@ -58,6 +59,7 @@ async function library(
   category: Category,
   options: {
     entries?: UserTemplateCatalogEntry[];
+    documentCategories?: boolean;
     fail?: "list" | "edit" | (() => boolean);
   } = {},
 ) {
@@ -108,7 +110,14 @@ async function library(
     });
     return respond(204);
   });
-  await setupPage({ context, path: "/chats/" + THREAD_ID });
+  await setupPage({
+    context,
+    path: "/chats/" + THREAD_ID,
+    featureSwitches: {
+      [FeatureSwitchKey.ComposerDocumentTemplateCategories]:
+        options.documentCategories ?? false,
+    },
+  });
   const user = userEvent.setup({ delay: null });
   const picker = await openTemplateRecommendations(category);
   return { picker, user, chat };
@@ -130,6 +139,42 @@ function menuAction(role: "menuitem" | "menuitemradio", name: string) {
 async function preview(picker: HTMLElement, title: string) {
   click(await button(picker, "Preview template " + title));
 }
+test("Custom shows only my documents and returns to All after I delete the last one", async () => {
+  const shared = {
+    ...entry(5, "Team letterhead", "document", "Letterhead.docx"),
+    ownerUserId: "colleague",
+    ownerDisplayName: "Lee",
+    visibility: "organization" as const,
+    canManage: false,
+  };
+  const { picker } = await library("Document", {
+    documentCategories: true,
+    entries: [{ ...brand, visibility: "organization" }, shared, board],
+  });
+  const shelf = within(picker);
+  click(await shelf.findByText("Custom", { selector: '[role="tab"]' }));
+  await shelf.findByLabelText("Use template " + brand.title);
+  expect(
+    shelf.queryByLabelText("Use template " + shared.title),
+  ).not.toBeInTheDocument();
+  expect(
+    shelf.queryByLabelText("Use template Itemized invoice"),
+  ).not.toBeInTheDocument();
+  await preview(picker, brand.title);
+  click(await button(await screen.findByRole("dialog"), "Delete"));
+  const confirmation = await screen.findByRole("dialog", {
+    name: "Delete template?",
+  });
+  click(await button(confirmation, "Delete template"));
+  await shelf.findByLabelText("Use template " + shared.title);
+  expect(shelf.getByText("All", { selector: '[role="tab"]' })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(
+    shelf.queryByText("Custom", { selector: '[role="tab"]' }),
+  ).not.toBeInTheDocument();
+});
 test("chat-composer-custom-templates-013 A document without a cover stays available for selection", async () => {
   const { picker } = await library("Document", {
     entries: [{ ...brand, coverUrl: null, coverHasMorePages: false }],

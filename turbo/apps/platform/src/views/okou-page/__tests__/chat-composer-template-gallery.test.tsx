@@ -21,6 +21,7 @@ import {
   templatePart,
 } from "./chat-composer-template-gallery-test-helpers.ts";
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
 import {
   chatThreadDraftContract,
@@ -155,9 +156,16 @@ test("chat-composer-presentation-gallery-004 a four-slide preview respects both 
 
 const { mockTemplateChat } = createTemplateGalleryHelpers(context);
 
-async function draft(text: string, path = "/") {
+async function draft(text: string, showDocumentCategories = false) {
   const chat = mockTemplateChat();
-  await setupPage({ context, path });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: {
+      [FeatureSwitchKey.ComposerDocumentTemplateCategories]:
+        showDocumentCategories,
+    },
+  });
   const editor = await findComposerEditor();
   await fill(editor, text);
   return { chat, editor };
@@ -169,9 +177,33 @@ async function documentPicker() {
 
 test("chat-composer-document-templates-002 sends Sidebar report with the existing brief only after submission", async () => {
   const brief = "Explain this proposal to my client.";
-  const { chat, editor } = await draft(brief);
+  const { chat, editor } = await draft(brief, true);
   const picker = await documentPicker();
-  click(picker.getByLabelText("Use template Sidebar report"));
+  const categories = within(
+    await picker.findByRole("tablist", { name: "Filter by category" }),
+  );
+  expect(categories.getByText("All", { exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  click(categories.getByText("Invoice", { exact: true }));
+  await expect(
+    picker.findByLabelText("Use template Itemized invoice"),
+  ).resolves.toBeVisible();
+  await waitFor(() => {
+    expect(
+      picker.queryByLabelText("Use template Content brief"),
+    ).not.toBeInTheDocument();
+    expect(
+      picker.queryByLabelText("Import your own document"),
+    ).not.toBeInTheDocument();
+  });
+  click(categories.getByText("All", { exact: true }));
+  await expect(
+    picker.findByLabelText("Use template Content brief"),
+  ).resolves.toBeVisible();
+  click(categories.getByText("Reports", { exact: true }));
+  click(await picker.findByLabelText("Use template Sidebar report"));
   await expectInlineTemplate("Sidebar report");
   expect(within(editor).getByText(brief, { exact: true })).toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -204,7 +236,7 @@ test("chat-composer-document-templates-002 sends Sidebar report with the existin
 });
 
 async function openDocumentTray() {
-  const { editor } = await draft("Keep this draft", "/");
+  const { editor } = await draft("Keep this draft");
   const create = await screen.findByRole("region", { name: "Create" });
   click(getNamedButton("Document", create));
   return editor;
@@ -229,6 +261,7 @@ test("chat-composer-document-templates-004 opens the document recommendation pre
 
 test("chat-composer-document-templates-005 attaches Itemized invoice directly from the tray", async () => {
   const editor = await openDocumentTray();
+  expect(screen.queryByLabelText("Filter by category")).not.toBeInTheDocument();
   click(await screen.findByLabelText("Use template Itemized invoice"));
   const attachment = await expectInlineTemplate("Itemized invoice");
   expect(editor).toContainElement(attachment);
