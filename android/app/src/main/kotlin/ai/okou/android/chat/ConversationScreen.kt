@@ -1010,7 +1010,7 @@ internal fun ConversationRoute(
                         when (entry) {
                             is ConversationCompletion -> {
                                 val anchored =
-                                    (visibleTimeline.getOrNull(index + 1) as? ConversationMessage)
+                                    (timeline.getOrNull(index + 1) as? ConversationMessage)
                                         ?.takeIf { it.key == entry.anchorKey }
                                 val completionTop =
                                     if (anchored != null && entryHasReplyActions(anchored))
@@ -1108,9 +1108,6 @@ internal fun ConversationRoute(
                                 val followedByFinish =
                                     (timeline.getOrNull(index - 1) as? ConversationCompletion)
                                         ?.anchorKey == entry.key
-                                val spaceFinalFrame =
-                                    followedByFinish ||
-                                        (index == 0 && !entry.message.isTurnFeedback())
                                 // Keep a message's lower edge independent of a new reply below it.
                                 Column(
                                     trackSize
@@ -1121,10 +1118,6 @@ internal fun ConversationRoute(
                                                     statusWithReply -> 8.dp
                                                     else -> 20.dp
                                                 },
-                                        )
-                                        .then(
-                                            if (spaceFinalFrame) Modifier.spaceAfterFinalFrame()
-                                            else Modifier,
                                         )
                                         .conversationEntrance(entrance),
                                 ) {
@@ -1160,8 +1153,12 @@ internal fun ConversationRoute(
                                                     usageHint = usageHints[usageRun],
                                                     usageResult = usageResults[usageRun],
                                                 )
+                                        val spaceFinalFrame =
+                                            hasReplyActions ||
+                                                followedByFinish ||
+                                                (index == 0 && !entry.message.isTurnFeedback())
                                         Box(
-                                            if (hasReplyActions) Modifier.spaceAfterFinalFrame()
+                                            if (spaceFinalFrame) Modifier.spaceAfterFinalFrame()
                                             else Modifier,
                                         ) {
                                             ConversationMessageRow(

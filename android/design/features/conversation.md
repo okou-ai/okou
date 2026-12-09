@@ -616,9 +616,8 @@ failure frame) so icons stay clear of descenders, links, and borders. Keep
 when no completion footer follows, to the composer frame (`12dp` end spacer
 plus the composer's `4dp` top inset and the button's `8dp` lower glyph inset).
 Wrap the actions with a `4dp` vertical row gap at constrained widths and font
-sizes. Android
-selection owns text long press. Links, cards, tables and text selection have
-independent interaction bounds.
+sizes. Android selection owns text long press. Links, cards, tables and text
+selection have independent interaction bounds.
 
 Show Copy reply when there is copyable text, including during streaming. Copy
 reads paragraphs, lists and table rows and columns in order. Insert an image

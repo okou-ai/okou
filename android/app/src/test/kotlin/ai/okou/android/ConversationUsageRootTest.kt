@@ -229,4 +229,34 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         // clearance, matching the 24dp finish-row and footer clearance.
         assertEquals(12f, (viewport.bottom - actions.bottom).value, 1f)
     }
+
+    @Test
+    fun failureCardWithoutReplyActionsKeepsTwentyDpEndClearance() {
+        ConversationUsageApiFixture(app.fixture)
+        val longPrompt = (1..24).joinToString("\\n") { "Checklist line $it" }
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(
+                    "51385000-0000-4000-8000-000000000011",
+                    1,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$longPrompt"}]}}""",
+                ),
+                historyEventWire(HISTORY_LAST_EVENT, 2, type = "run.failed", payload = "null"),
+            ),
+        )
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        awaitText("This run couldn’t finish")
+
+        val viewport = compose.onNodeWithTag("conversation").getUnclippedBoundsInRoot()
+        val card = compose.onNodeWithTag("message_$HISTORY_LAST_EVENT").getUnclippedBoundsInRoot()
+        compose.onNodeWithTag("conversation_reply_actions").assertDoesNotExist()
+        // Failure cards use ConversationTaskEndSpace (20dp) + 4dp composer inset = 24dp visible
+        // clearance without extra frame padding when no reply actions follow.
+        assertEquals(20f, (viewport.bottom - card.bottom).value, 1f)
+    }
 }
