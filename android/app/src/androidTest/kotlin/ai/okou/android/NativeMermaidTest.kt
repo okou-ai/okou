@@ -19,11 +19,11 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class NativeMermaidTest {
     @Test
-    fun packagedRendererDrawsChineseFlowchartsAndSequenceDiagramsOffline() =
+    fun packagedRendererDrawsChineseDiagramsOfflineInBothAppearances() =
         runBlocking(Dispatchers.Main) {
             val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
             val renderer = ConversationMermaidRenderer(app)
-            val flowchart = request("flowchart LR\n A[收到回复] --> B{正式回复？} --> C[发送提醒]")
+            val flowchart = request(conversationMermaidExamples.getValue("flowchart"))
 
             val flow = renderer.render(flowchart)
             val bitmap = requireNotNull(flow.bitmap)
@@ -32,20 +32,11 @@ class NativeMermaidTest {
             assertTrue(flowchart.surface in pixels)
             assertTrue(flowchart.accent in pixels)
             assertNotNull(renderer.render(request("graph TD\n A & B --> C")).bitmap)
-            assertNotNull(
-                renderer.render(request("sequenceDiagram\n A->>B: 发送提醒\n B-->>A: 收到")).bitmap,
-            )
             assertNull(renderer.render(request("flowchart LR\n A --> B\n B -->")).bitmap)
             assertNull(
                 renderer.render(request("journey\n section Launch\n  Prepare: 5: Team")).bitmap,
             )
-        }
 
-    @Test
-    fun packagedRendererDrawsCjkDiagramsInBothAppearances() =
-        runBlocking(Dispatchers.Main) {
-            val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
-            val renderer = ConversationMermaidRenderer(app)
             for (dark in listOf(false, true)) {
                 for ((family, source) in conversationMermaidExamples) {
                     val request = request(source, dark)
