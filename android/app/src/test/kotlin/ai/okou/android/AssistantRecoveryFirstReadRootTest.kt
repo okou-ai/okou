@@ -50,27 +50,30 @@ internal class AssistantRecoveryFirstReadRootTest : ChatListRootTestFixture() {
         awaitListAndNames()
         val recovery = compose.runOnIdle {
             animationScale.floatValue = 0f
-            checkNotNull(
+            val workspace =
+                checkNotNull(
                     ViewModelProvider(compose.activity)[SessionModel::class.java]
                         .uiState
                         .value
                         .ready,
                 )
-                .recovery
+            // Let the app load history before measuring the card's presentation.
+            val chat = workspace.chats.uiState.value.threads.single { it.id == CHAT_PERSONAL }
+            workspace.chats.history.open(chat)
+            workspace.recovery
         }
         val skeleton = compose.onNodeWithTag("assistant_recovery_skeleton")
         val loadingLabel = "Loading recovery options…"
         val action = hasText("Continue") and hasClickAction()
-        compose.mainClock.autoAdvance = false
         try {
+            compose.waitUntil("Recovery details are pending", 10_000) {
+                compose.runOnIdle { recovery.uiState.value.phase == ChatReadPhase.Loading }
+            }
+            compose.mainClock.autoAdvance = false
             compose.onNodeWithText("Personal chat").performClick()
             compose.waitUntil(10_000) {
                 compose.mainClock.advanceTimeByFrame()
-                recovery.uiState.value.phase == ChatReadPhase.Loading &&
-                    compose
-                        .onAllNodesWithText("Time limit reached")
-                        .fetchSemanticsNodes()
-                        .isNotEmpty()
+                compose.onAllNodesWithText("Time limit reached").fetchSemanticsNodes().isNotEmpty()
             }
             compose.mainClock.advanceTimeBy(208)
             compose.onNodeWithText(loadingLabel).assertDoesNotExist()
