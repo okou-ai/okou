@@ -2,7 +2,7 @@ import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { mockMonotonicNow } from "../../../lib/time.ts";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import { click } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { arrangeNativePage } from "./browser-native-page-fixture.ts";
 
