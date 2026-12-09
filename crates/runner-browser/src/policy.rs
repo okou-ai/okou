@@ -94,17 +94,26 @@ pub struct AllowAllPolicy;
 
 impl BrowserPolicy for AllowAllPolicy {}
 
-pub(crate) fn is_chrome_extension_url(url: &str) -> bool {
-    let url = url.trim_start_matches(|ch| ch <= '\u{20}');
-    // The URL parser removes ASCII tabs and newlines before reading the scheme.
-    let Some((scheme, _)) = url.split_once(':') else {
+pub(crate) fn is_chrome_extension_url(mut url: &str) -> bool {
+    loop {
+        url = url.trim_start_matches(|ch| ch <= '\u{20}');
+        // The URL parser removes ASCII tabs and newlines before reading the scheme.
+        let Some((scheme, rest)) = url.split_once(':') else {
+            return false;
+        };
+        let normalized = scheme
+            .bytes()
+            .filter(|byte| !matches!(byte, b'\t' | b'\r' | b'\n'))
+            .map(|byte| byte.to_ascii_lowercase());
+        if normalized.clone().eq(b"chrome-extension".iter().copied()) {
+            return true;
+        }
+        if normalized.eq(b"view-source".iter().copied()) {
+            url = rest;
+            continue;
+        }
         return false;
-    };
-    scheme
-        .bytes()
-        .filter(|byte| !matches!(byte, b'\t' | b'\r' | b'\n'))
-        .map(|byte| byte.to_ascii_lowercase())
-        .eq(b"chrome-extension".iter().copied())
+    }
 }
 
 pub(crate) fn blocked_command(method: &str, params: &Object) -> Option<ProtocolError> {

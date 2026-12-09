@@ -48,10 +48,12 @@ impl ProxyLimits {
             self.max_ws_frame_bytes,
             self.max_upgrade_header_bytes,
         ];
+        let double_message = self.max_ws_message_bytes.saturating_mul(2);
         counts
             .iter()
             .all(|&count| count > 0 && count <= Semaphore::MAX_PERMITS)
-            && u32::try_from(self.max_ws_message_bytes.saturating_mul(2)).is_ok()
+            && double_message <= Semaphore::MAX_PERMITS
+            && u32::try_from(double_message).is_ok()
     }
 
     pub(crate) fn websocket(self) -> WebSocketConfig {

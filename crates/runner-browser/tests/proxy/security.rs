@@ -157,6 +157,8 @@ async fn blocks_extension_navigation_and_creation_before_native_dispatch() {
         "chrome-extension://example/page",
         " CHROME-EXTENSION://example/page",
         "\tchrome-extension://example/page",
+        "view-source:chrome-extension://example/page",
+        " VIEW-SOURCE:chrome-extension://example/page",
     ] {
         assert_eq!(
             client
@@ -392,6 +394,7 @@ async fn validates_bad_path_protocol_and_rfc6455_headers_before_admission() {
             header.replace("Host: test", "Host: test\r\n bad continuation"),
             400,
         ),
+        (format!("{header}unexpected-pre-101-bytes"), 400),
     ] {
         let reply = harness.raw_status(&head).await;
         assert!(reply.starts_with(&format!("HTTP/1.1 {status} ")), "{reply}");
@@ -622,5 +625,20 @@ async fn null_and_non_object_params_never_bypass_scoping_or_adaptation() {
         harness.provider.edit(|browser| browser.pages(0)).await,
         ["new-11"]
     );
+    harness.finish().await;
+}
+
+#[tokio::test]
+async fn target_addressed_detach_rejects_foreign_and_extension_targets_before_dispatch() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    let start = harness.provider.calls().await.len();
+    for target in ["B", "WORKER"] {
+        let reply = client
+            .request("Target.detachFromTarget", json!({"targetId": target}), None)
+            .await;
+        assert_eq!(reply["error"]["code"], -32000, "{target}: {reply}");
+    }
+    assert_eq!(harness.provider.calls().await.len(), start);
     harness.finish().await;
 }

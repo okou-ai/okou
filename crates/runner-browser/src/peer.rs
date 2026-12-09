@@ -1309,6 +1309,7 @@ fn target_addressed(method: &str) -> bool {
     matches!(
         method,
         "Target.attachToTarget"
+            | "Target.detachFromTarget"
             | "Target.activateTarget"
             | "Target.closeTarget"
             | "Target.getTargetInfo"

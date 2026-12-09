@@ -26,8 +26,8 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let read = read_head(&mut stream, limits.max_upgrade_header_bytes);
-    let (key, trailing) = match tokio::time::timeout(limits.upgrade_timeout, read).await {
-        Ok(Ok(header)) => header,
+    let key = match tokio::time::timeout(limits.upgrade_timeout, read).await {
+        Ok(Ok(key)) => key,
         Ok(Err(Some(status))) => {
             reject(&mut stream, status, limits.upgrade_timeout).await;
             return None;
@@ -41,7 +41,12 @@ where
         biased;
         // Until the server sends 101 a compliant client sends no frames. A
         // cancelled acquisition must still be reclaimed by the upstream wire.
-        _ = stream.read(&mut early) => return None,
+        early_read = stream.read(&mut early) => {
+            if matches!(early_read, Ok(n) if n > 0) {
+                reject(&mut stream, BAD_REQUEST, limits.upgrade_timeout).await;
+            }
+            return None;
+        }
         result = opening => match result {
             Ok(peer) => peer,
             Err(_) => {
@@ -61,13 +66,8 @@ where
     .await
     .ok()?
     .ok()?;
-    let socket = WebSocketStream::from_partially_read(
-        stream,
-        trailing,
-        Role::Server,
-        Some(limits.websocket()),
-    )
-    .await;
+    let socket =
+        WebSocketStream::from_raw_socket(stream, Role::Server, Some(limits.websocket())).await;
     Some((socket, peer))
 }
 
@@ -89,7 +89,7 @@ async fn reject<S: AsyncWrite + Unpin>(stream: &mut S, status: &str, limit: Dura
 async fn read_head<S: AsyncRead + Unpin>(
     stream: &mut S,
     limit: usize,
-) -> Result<(String, Vec<u8>), Option<&'static str>> {
+) -> Result<String, Option<&'static str>> {
     let mut head = Vec::new();
     let mut chunk = [0; 1024];
     while head.len() < limit {
@@ -106,10 +106,11 @@ async fn read_head<S: AsyncRead + Unpin>(
             .and_then(|new| new.windows(4).position(|part| part == b"\r\n\r\n"))
         {
             let trailing = head.split_off(search_from + end + 4);
+            if !trailing.is_empty() {
+                return Err(Some(BAD_REQUEST));
+            }
             let header = std::str::from_utf8(&head).map_err(|_| Some(BAD_REQUEST))?;
-            return parse(header)
-                .map(|key| (key.to_owned(), trailing))
-                .map_err(Some);
+            return parse(header).map(str::to_owned).map_err(Some);
         }
     }
     Err(Some(BAD_REQUEST))
