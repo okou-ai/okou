@@ -95,6 +95,20 @@ class MessageArtifactLinkTest {
             )) {
             assertNull(traversal, parseMessageArtifact(traversal, web, api))
         }
+        for (inlineTraversal in
+            listOf(
+                "https://app.okou.ai/parent/../artifacts/j0cekeay38.png",
+                "https://pr-42-app.vm7.ai/parent/%2e%2E/artifacts/j0cekeay38.png",
+                "https://app.okou.ai/parent/%2e%2E/api/web/file-url?file_id=file-1",
+                "https://a.okou.io/parent/../j0cekeay38.png",
+                "https://static.vm0.io/vm0/parent/../artifact-templates/illustration/assets/bb2f13d1-f849-4a5c-a493-524bc0eda5c2/ref-bookshop-interior.jpg",
+            )) {
+            assertNull(inlineTraversal, inlineImageSource(inlineTraversal))
+        }
+        assertEquals(
+            "external-image:https://files.example.org/photo.png?signature=example",
+            inlineImageSource("https://files.example.org/a/../photo.png?signature=example"),
+        )
     }
 
     @Test

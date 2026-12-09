@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.chat.TrustedPlatformUrls
 import android.graphics.Bitmap
 import coil3.memory.MemoryCache
 import kotlinx.coroutines.*
@@ -18,7 +19,13 @@ internal fun inlineImageSource(destination: String): String? =
             "$ExternalImagePreviewPrefix${artifact.url}".takeIf { artifact.mayRenderInlineMedia }
         is MessageArtifact.PublishedSite,
         is MessageArtifact.HostedSite -> null
-        null -> artifactHttpsUrl(destination)?.let { "$ExternalImagePreviewPrefix$it" }
+        null ->
+            TrustedPlatformUrls.parseHttpUrl(destination)
+                ?.takeIf {
+                    it.url.isHttps &&
+                        (!it.hasParentTraversal || parseMessageArtifact(it.url.toString()) == null)
+                }
+                ?.let { "$ExternalImagePreviewPrefix${it.url}" }
     }
 
 internal data class InlineImageRequest(val threadId: String, val source: String, val width: Int)
