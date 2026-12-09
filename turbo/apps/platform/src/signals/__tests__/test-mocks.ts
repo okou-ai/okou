@@ -455,27 +455,6 @@ export function createTestMocks(getSignal: () => AbortSignal) {
       authWindow: (): MockWindow => {
         return createMockWindow();
       },
-      iframeWindows: (): ((frame: HTMLIFrameElement) => Window) => {
-        // happy-dom disables iframe loading; model the browser's stable
-        // WindowProxy identity without fetching external preview documents.
-        const windows = new WeakMap<HTMLIFrameElement, Window>();
-        const windowFor = (frame: HTMLIFrameElement): Window => {
-          let peer = windows.get(frame);
-          if (!peer) {
-            peer = createMockWindow();
-            windows.set(frame, peer);
-          }
-          return peer;
-        };
-        vi.spyOn(
-          HTMLIFrameElement.prototype,
-          "contentWindow",
-          "get",
-        ).mockImplementation(function (this: HTMLIFrameElement) {
-          return windowFor(this);
-        });
-        return windowFor;
-      },
       message: (
         data: unknown,
         options: { origin: string; source: Window | null },
