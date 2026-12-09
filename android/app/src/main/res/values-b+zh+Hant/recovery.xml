@@ -20,4 +20,6 @@
     <string name="recovery_reset_title">重設用量</string>
     <string name="recovery_open_model_accounts">開啟模型帳號</string>
     <string name="recovery_open_claude">開啟 Claude</string>
+    <string name="recovery_open_credits">查看點數餘額</string>
+    <string name="recovery_change_model">更換模型</string>
 </resources>

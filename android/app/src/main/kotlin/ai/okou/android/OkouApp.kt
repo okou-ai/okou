@@ -129,6 +129,7 @@ import ai.okou.android.state.rememberForYouCardPositions
 import ai.okou.android.state.rememberForYouEditorState
 import ai.okou.android.state.rememberForYouEntryReturn
 import ai.okou.android.state.rememberHubArtifactNavigation
+import ai.okou.android.state.rememberRecoveryNewChatOrigin
 import ai.okou.android.state.rememberWorkflowChatReturns
 import ai.okou.android.state.rememberWorkflowConnectorVisit
 import ai.okou.android.state.rememberWorkflowPageState
@@ -365,6 +366,8 @@ internal fun OkouApp(
                 key(it.attachmentPickerKey) { rememberChatAttachmentPicker(it) }
             }
     var linkReturns by rememberConversationLinkReturns()
+    var recoveryNewChatOrigin by rememberRecoveryNewChatOrigin()
+    var recoveryModelPickerThread by remember(chats) { mutableStateOf<String?>(null) }
     var linkPosition by rememberConversationLinkPosition()
     var linkFocusKey by remember(chats) { mutableStateOf<String?>(null) }
     var chatConnectorVisit by rememberChatConnectorVisit()
@@ -818,6 +821,7 @@ internal fun OkouApp(
     val linkedFrom = linkReturns.lastOrNull()
     val showWorkspaceBack =
         linkedFrom != null ||
+            recoveryNewChatOrigin != null && target is WorkspaceTarget.NewChat ||
             artifactSource != null ||
             chatFromWorkflows ||
             target == WorkspaceTarget.ForYou ||
@@ -899,6 +903,8 @@ internal fun OkouApp(
     val browserUnavailable = stringResource(R.string.browser_unavailable)
 
     fun clearConversationLinks() {
+        recoveryNewChatOrigin = null
+        recoveryModelPickerThread = null
         conversationNavigationErrors.clear()
         linkReturns.forEach { link ->
             link.navigation.chatResourcesId?.let {
@@ -2240,6 +2246,16 @@ internal fun OkouApp(
             null ->
                 when {
                     linkReturns.isNotEmpty() -> returnFromLink()
+                    recoveryNewChatOrigin != null && target is WorkspaceTarget.NewChat -> {
+                        val source = checkNotNull(recoveryNewChatOrigin)
+                        recoveryNewChatOrigin = null
+                        navigation = source
+                        val threadId = (source.target as? WorkspaceTarget.Chat)?.id
+                        threadId?.let(conversations::open)
+                        list.threads
+                            .firstOrNull { it.id == threadId && it.hidden != true }
+                            ?.let { chats?.history?.open(it) }
+                    }
                     navigation.forYouReturnThread != null &&
                         navigation.forYouReturnThread == (target as? WorkspaceTarget.Chat)?.id ->
                         navigation =
@@ -4105,6 +4121,34 @@ internal fun OkouApp(
                                                                     confirmedTarget.threadId,
                                                                 )
                                                             },
+                                                            onOpenCredits = {
+                                                                focus.clearFocus()
+                                                                keyboard?.hide()
+                                                                navigation =
+                                                                    navigation.copy(
+                                                                        settings =
+                                                                            SettingsDestination
+                                                                                .CreditBalance,
+                                                                        settingsReturnDirectly =
+                                                                            true,
+                                                                    )
+                                                            },
+                                                            onNewChat = {
+                                                                val origin = navigation
+                                                                startNewChat(thread?.projectId)
+                                                                recoveryNewChatOrigin = origin
+                                                            },
+                                                            onChangeModel = {
+                                                                recoveryModelPickerThread =
+                                                                    confirmedTarget.threadId
+                                                            },
+                                                            savingModel =
+                                                                listState.value
+                                                                    .conversationModelEdits[
+                                                                        confirmedTarget.threadId]
+                                                                    ?.pending
+                                                                    ?.any { it.isModelSwitch } ==
+                                                                    true,
                                                         )
                                                     else
                                                         ConversationFailureCard(
@@ -4272,6 +4316,13 @@ internal fun OkouApp(
                                                         newTarget != null || confirmedTarget != null
                                                     },
                                                 conversationModel = conversationModel,
+                                                openModelFromRecovery =
+                                                    recoveryModelPickerThread != null &&
+                                                        recoveryModelPickerThread ==
+                                                            confirmedTarget?.threadId,
+                                                onRecoveryModelOpened = {
+                                                    recoveryModelPickerThread = null
+                                                },
                                                 conversationSnackbar =
                                                     conversationSnackbar.takeIf {
                                                         firstSendFeedbackTarget != null ||

@@ -50,6 +50,10 @@ data class FailureClassification(
     val kind: FailureKind,
     val framework: RecoveryFramework? = null,
     val limit: RecoveryLimit? = null,
+    val canChangeModel: Boolean =
+        kind == FailureKind.Capacity ||
+            kind == FailureKind.Unavailable ||
+            kind == FailureKind.Usage,
 ) {
     val canContinue
         get() =
@@ -129,14 +133,16 @@ internal fun classifyRunFailure(
         KnownRunFailureReason.GUEST_ROOT_FILESYSTEM_FULL,
         KnownRunFailureReason.GUEST_HOME_FILESYSTEM_FULL,
         KnownRunFailureReason.GUEST_MEMORY_OOM_KILLED,
+        KnownRunFailureReason.CODEX_ACCESS_PROGRAM_UNAVAILABLE ->
+            FailureClassification(FailureKind.Retryable)
         KnownRunFailureReason.PROVIDER_RATE_LIMITED,
         KnownRunFailureReason.PROVIDER_STREAM_TIMEOUT,
         KnownRunFailureReason.PROVIDER_REQUEST_TIMEOUT,
         KnownRunFailureReason.PROVIDER_QUEUE_TIMEOUT,
         KnownRunFailureReason.PROVIDER_SERVER_ERROR,
         KnownRunFailureReason.RESPONSE_CONNECTION_LOST,
-        KnownRunFailureReason.CODEX_ACCESS_PROGRAM_UNAVAILABLE,
-        KnownRunFailureReason.PROVIDER_BAD_REQUEST -> FailureClassification(FailureKind.Retryable)
+        KnownRunFailureReason.PROVIDER_BAD_REQUEST ->
+            FailureClassification(FailureKind.Retryable, canChangeModel = true)
         KnownRunFailureReason.EXECUTION_TIMEOUT -> FailureClassification(FailureKind.Timeout)
         KnownRunFailureReason.INSUFFICIENT_CREDITS -> FailureClassification(FailureKind.Billing)
         KnownRunFailureReason.PROVIDER_INSUFFICIENT_CREDITS,

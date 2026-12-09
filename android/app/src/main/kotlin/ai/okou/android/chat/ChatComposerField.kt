@@ -165,6 +165,8 @@ internal fun ChatComposerField(
     dismissChatOptions: Boolean = false,
     onChatOptionsDismissed: () -> Unit = {},
     editorKey: Any = target.key,
+    openModelFromRecovery: Boolean = false,
+    onRecoveryModelOpened: () -> Unit = {},
 ) {
     val state by model.uiState.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
@@ -669,6 +671,8 @@ internal fun ChatComposerField(
                         buttonFocus = attachmentOptionsFocus,
                         workspacePreparing = workspacePreparing,
                         editAvailable = editingEnabled,
+                        openModelFromRecovery = openModelFromRecovery,
+                        onRecoveryModelOpened = onRecoveryModelOpened,
                         dismissOptionsToken = dismissOverlaysToken,
                         dismissChatOptions = dismissChatOptions,
                         onChatOptionsDismissed = onChatOptionsDismissed,

@@ -50,6 +50,7 @@ class AssistantRecoveryModelTest {
         directory: File = temporary.newFolder(),
         withList: Boolean = false,
         sharedApi: ChatListApiFixture? = null,
+        modelSaving: (String) -> Boolean = { false },
         before: suspend (ChatListApiFixture, RecoveryApiFixture, ComposerJournalStore) -> Unit =
             { _, _, _ ->
             },
@@ -126,6 +127,7 @@ class AssistantRecoveryModelTest {
                             { auth.get() },
                             failure,
                             dispatcher,
+                            modelSaving = modelSaving,
                         )
                     owners.put("recovery", recovery)
                     val composer =
@@ -819,6 +821,46 @@ class AssistantRecoveryModelTest {
                 assertEquals(1, f.remote.inputs.size)
             }
         }
+
+    @Test
+    fun unavailableModelRequiresAnEligibleSavedReplacementBeforeSending() = runTest {
+        val saving = AtomicBoolean(false)
+        withRecovery(
+            modelSaving = { saving.get() },
+            before = { _, remote, _ ->
+                remote.set(
+                    RecoveryApiFixture.input(),
+                    RecoveryApiFixture.failure("unsupported_model"),
+                )
+            },
+        ) { f ->
+            val original = checkNotNull(f.history.uiState.value.thread)
+            assertFalse(checkNotNull(f.recovery.uiState.value.data).canSend)
+            f.composer.recover(target, RecoveryApiFixture.FAILURE)
+            f.idle()
+            assertTrue(f.remote.inputs.isEmpty())
+
+            f.history.open(original.copy(selectedModel = "replacement"))
+            val missing =
+                f.recovery.uiState.first {
+                    it.selection?.model == "replacement" && it.phase == ChatReadPhase.Ready
+                }
+            assertFalse(checkNotNull(missing.data).canSend)
+            f.remote.model = "replacement"
+            f.recovery.refresh()
+            f.recovery.uiState.first { it.data?.canSend == true }
+
+            saving.set(true)
+            f.composer.recover(target, RecoveryApiFixture.FAILURE)
+            f.idle()
+            assertTrue(f.remote.inputs.isEmpty())
+
+            saving.set(false)
+            f.composer.recover(target, RecoveryApiFixture.FAILURE)
+            f.composer.uiState.first { it.entry(target).receipt != null }
+            assertEquals(1, f.remote.inputs.size)
+        }
+    }
 
     @Test
     fun billingAndSettingsFailuresNeverBlindlyContinueOrReset() = runTest {

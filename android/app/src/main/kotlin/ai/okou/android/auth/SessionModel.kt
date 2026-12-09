@@ -829,6 +829,11 @@ class SessionModel(
                         { workspaceFailure(ticket, snapshot, it) },
                         dispatcher,
                         retryWhenActive = foreground,
+                        modelSaving = { threadId ->
+                            chats.uiState.value.conversationModelEdits[threadId]?.pending?.any {
+                                it.isModelSwitch
+                            } == true
+                        },
                     )
                 }
                 val composer = store.workspaceModel {

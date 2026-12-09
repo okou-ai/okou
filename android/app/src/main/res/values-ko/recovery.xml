@@ -20,4 +20,6 @@
     <string name="recovery_reset_title">사용량 재설정</string>
     <string name="recovery_open_model_accounts">모델 계정 열기</string>
     <string name="recovery_open_claude">Claude 열기</string>
+    <string name="recovery_open_credits">크레딧 잔액 보기</string>
+    <string name="recovery_change_model">모델 변경</string>
 </resources>

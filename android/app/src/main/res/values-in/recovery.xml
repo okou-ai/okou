@@ -20,4 +20,6 @@
     <string name="recovery_reset_title">Reset penggunaan</string>
     <string name="recovery_open_model_accounts">Buka Akun model</string>
     <string name="recovery_open_claude">Buka Claude</string>
+    <string name="recovery_open_credits">Lihat saldo kredit</string>
+    <string name="recovery_change_model">Ganti model</string>
 </resources>

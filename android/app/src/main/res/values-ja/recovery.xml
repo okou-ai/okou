@@ -20,4 +20,6 @@
     <string name="recovery_reset_title">使用量をリセット</string>
     <string name="recovery_open_model_accounts">モデルアカウントを開く</string>
     <string name="recovery_open_claude">Claude を開く</string>
+    <string name="recovery_open_credits">クレジット残高を表示</string>
+    <string name="recovery_change_model">モデルを変更</string>
 </resources>

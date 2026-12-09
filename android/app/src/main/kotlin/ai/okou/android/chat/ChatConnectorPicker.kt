@@ -128,6 +128,8 @@ internal fun ChatConnectorOptionsButton(
     onChatOptionsDismissed: () -> Unit = {},
     onOpen: () -> Unit,
     onRestoreEditor: () -> Unit,
+    openModelFromRecovery: Boolean = false,
+    onRecoveryModelOpened: () -> Unit = {},
 ) {
     var presentation by rememberComposerOptions(target.key)
     val entryFocus = remember { FocusRequester() }
@@ -214,6 +216,16 @@ internal fun ChatConnectorOptionsButton(
     val canPickAttachments = pickAttachment != null && composerState.journal != null
     val canBrowseWorkflows = selectWorkflow != null && composerState.journal != null
     val showConnectors = workspacePreparing || options != null
+
+    LaunchedEffect(openModelFromRecovery, editAvailable, conversationModel != null) {
+        if (openModelFromRecovery && editAvailable && conversationModel != null) {
+            presentation =
+                ComposerOptionsPresentation(ComposerOptionsPage.Model, fromRecovery = true)
+            focus.clearFocus()
+            keyboard?.hide()
+            onRecoveryModelOpened()
+        }
+    }
 
     IconButton(
         onClick = {
@@ -338,16 +350,21 @@ internal fun ChatConnectorOptionsButton(
 
     fun close() {
         restoreEntry = null
+        restoreTrigger = !presentation.fromRecovery
         presentation =
             presentation.copy(
                 page = ComposerOptionsPage.Closed,
                 returnAccount = null,
                 connectorSlug = null,
+                fromRecovery = false,
             )
-        restoreTrigger = true
     }
 
     fun back() {
+        if (presentation.fromRecovery && presentation.page == ComposerOptionsPage.Model) {
+            close()
+            return
+        }
         when (val currentPage = presentation.page) {
             ComposerOptionsPage.ConnectorAccounts -> returnToConnectorOverview()
             ComposerOptionsPage.Connectors,

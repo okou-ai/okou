@@ -21,7 +21,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -36,8 +39,11 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -149,6 +155,91 @@ class SettingsFeedbackRootTest {
             compose.onNodeWithContentDescription("Back").performClick()
             error.assertDoesNotExist()
         }
+    }
+
+    @Test
+    fun recoveryCreditsOpensNativeBalanceAndReturnsToTheFailure() {
+        openRecoveryFailure("insufficient_credits")
+        compose.waitUntilExactlyOneExists(hasText("Open Credits"), 10_000)
+        compose.waitUntilExactlyOneExists(hasText("2,400"), 10_000)
+        compose.onNodeWithText("Open Credits").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Credit balance"), 10_000)
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Out of Okou credits").assertIsDisplayed()
+    }
+
+    @Test
+    fun recoveryNewChatReturnsToTheSourceDraft() {
+        openRecoveryFailure("context_window_exceeded")
+        compose.waitUntilExactlyOneExists(hasText("This chat is too long"), 10_000)
+        compose.onNodeWithTag("message_input").performTextInput("Source draft")
+        compose
+            .onNode(hasText("New chat") and hasAnyAncestor(hasTestTag("conversation")))
+            .performClick()
+        compose.onNodeWithText("This chat is too long").assertDoesNotExist()
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilExactlyOneExists(hasText("This chat is too long"), 10_000)
+        compose.onNodeWithTag("message_input").assertTextContains("Source draft")
+    }
+
+    @Test
+    fun unavailableModelOpensTheSharedPickerAndWaitsForAnEligibleSave() {
+        val app = compose.activity.application as SettingsFeedbackApplication
+        val saving = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val previous = app.transport.commandResponse
+        app.transport.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/v2/models" ->
+                    jsonResponse(
+                        """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[{"id":"recovery-replacement","name":"Replacement model","provider":"codex"}]}""",
+                    )
+                "/api/chat-threads/$CHAT_PERSONAL/model-selection" -> {
+                    saving.countDown()
+                    check(release.await(10, TimeUnit.SECONDS))
+                    MockResponse().setResponseCode(204)
+                }
+                else -> previous(request)
+            }
+        }
+        val retry = hasText("Retry", ignoreCase = false)
+        try {
+            openRecoveryFailure("unsupported_model", selectedModel = "auto")
+            compose.waitUntilExactlyOneExists(hasText("Change model"), 10_000)
+            compose.onNode(retry).assertDoesNotExist()
+            compose.onNodeWithText("Change model").performClick()
+            compose.onNodeWithTag("model-picker").assertIsDisplayed()
+            compose.waitUntilExactlyOneExists(hasText("Replacement model"), 10_000)
+            compose.onNodeWithText("Replacement model").performClick()
+            compose.waitUntil("Model selection request started", 10_000) { saving.count == 0L }
+            compose
+                .onNode(
+                    hasContentDescription("Back") and hasAnyAncestor(hasTestTag("model-picker")),
+                )
+                .performClick()
+            compose.onNodeWithTag("model-picker").assertDoesNotExist()
+            compose.onNode(retry).assertDoesNotExist()
+            release.countDown()
+            compose.waitUntilExactlyOneExists(retry, 10_000)
+            compose.onNode(retry).assertIsEnabled()
+        } finally {
+            release.countDown()
+        }
+    }
+
+    private fun openRecoveryFailure(reason: String, selectedModel: String? = null) {
+        val app = compose.activity.application as SettingsFeedbackApplication
+        app.transport.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                RecoveryApiFixture.input(selectedModel = selectedModel),
+                RecoveryApiFixture.failure(reason),
+            ),
+        )
+        compose.activityRule.scenario.recreate()
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.onNodeWithText("Personal chat").performClick()
     }
 
     @Test
