@@ -41,6 +41,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -282,6 +283,8 @@ class WorkspaceConversationActionCardTest {
     fun walletConsentKeepsContinueAfterAnUnconfirmedSendAndDoesNotSendOnResume() {
         ChatListApiFixture().use { fixture ->
             val url = "https://login.link.com/auth?scope=userinfo%3Aread&state=${"a".repeat(43)}"
+            val releaseSend = CompletableDeferred<Unit>()
+            val reads = AtomicInteger()
             val composer =
                 object : ChatComposerService by TestChatComposerService() {
                     val sent = mutableListOf<String?>()
@@ -291,23 +294,33 @@ class WorkspaceConversationActionCardTest {
 
                     override suspend fun sendInput(request: SendRequestVariant1): Nothing {
                         sent += request.clientEventId
+                        releaseSend.await()
                         throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
                     }
                 }
             fixture.commandResponse = { request ->
                 if (request.path == "/api/wallet/connect/status") {
+                    reads.incrementAndGet()
                     jsonResponse("""{"status":"authorized","authorizationId":"$authorizationId"}""")
                 } else null
             }
             render(fixture, "[Authorize Link Wallet]($url)", composer)
             waitFor("Authorized")
-            tap("Continue")
+            try {
+                tap("Continue")
+                waitFor("Checking request…")
+                compose.onNodeWithText("Continue").assertIsNotEnabled()
+            } finally {
+                releaseSend.complete(Unit)
+            }
             waitFor("Access allowed. Couldn’t confirm the follow-up.")
             compose.onNodeWithText("Continue").assertIsEnabled()
+            val beforeResume = reads.get()
             val scenario = compose.activityRule.scenario
             scenario.moveToState(Lifecycle.State.STARTED)
             scenario.moveToState(Lifecycle.State.RESUMED)
-            waitFor("Authorized")
+            compose.waitUntil(timeoutMillis = 10_000) { reads.get() > beforeResume }
+            waitFor("Access allowed. Couldn’t confirm the follow-up.")
             compose.onNodeWithText("Continue").assertIsEnabled()
             assertEquals(listOf(authorizationId), composer.sent)
         }

@@ -13,7 +13,6 @@ import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ConnectorConversationModel
-import ai.okou.android.chat.ConversationWorkspaceRequest
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectExpansionStore
@@ -224,7 +223,7 @@ private class ConversationActionRecovery(
     val identity: WorkspaceIdentity,
     val devices: List<RemoteDeviceActionModel.Entry>,
     val connectors: Map<String, ConnectorConversationModel.Entry>,
-    val workspaceActions: Map<ConversationWorkspaceRequest, WorkspaceConversationActionModel.Entry>,
+    val workspaceActions: WorkspaceConversationActionModel.Recovery?,
 )
 
 private fun NativeSession?.sameSignIn(other: NativeSession?): Boolean =
@@ -324,7 +323,7 @@ class SessionModel(
                         identity,
                         devices?.recoveryEntries().orEmpty(),
                         connectors?.recoveryEntries().orEmpty(),
-                        workspaceActions?.recover().orEmpty(),
+                        workspaceActions?.recover(),
                     )
             }
         } else {
@@ -903,7 +902,9 @@ class SessionModel(
                                 owner,
                                 chats::refreshAfterSend,
                                 { workspaceFailure(ticket, snapshot, it) },
-                                recoveredActions?.workspaceActions.orEmpty(),
+                                recovered =
+                                    recoveredActions?.workspaceActions
+                                        ?: WorkspaceConversationActionModel.Recovery(),
                                 walletInvalidations = chats.walletInvalidations,
                                 resetInvalidations = chats.modelInvalidations,
                                 onPlanChanged = {

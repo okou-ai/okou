@@ -5,6 +5,8 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -146,7 +148,7 @@ class ConversationHandoffTest {
     }
 
     @Test
-    fun consentRechecksTransientStatusButDoesNotReplayAnUnconfirmedSend() = runTest {
+    fun consentRechecksTransientStatusAndOnlyResendsTheOriginalInputOnContinue() = runTest {
         val request = ConversationHandoff.Consent(consent, thread, state)
         val sent = mutableListOf<SendRequestVariant1>()
         val composer =
@@ -184,6 +186,11 @@ class ConversationHandoffTest {
         assertEquals(3, reads)
         assertEquals(listOf(authorization), sent.map { it.clientEventId })
         assertEquals(true, model.state.value[request]?.followupUnconfirmed)
+
+        model.continueConsent(request, "Veuillez continuer")
+        runCurrent()
+        assertEquals(listOf(authorization, authorization), sent.map { it.clientEventId })
+        assertEquals(listOf("Please continue", "Please continue"), sent.map { it.prompt })
     }
 
     @Test
@@ -248,6 +255,211 @@ class ConversationHandoffTest {
         runCurrent()
         assertEquals(HandoffStatus.Continued, restored.state.value[request]?.result?.status)
         assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun recordedConsentSettlesContinueBeforeTheProviderIsCheckedAgain() = runTest {
+        val request = ConversationHandoff.Consent(consent, thread, state)
+        var recorded = false
+        var providerReads = 0
+        val accepted = mutableListOf<String>()
+        val composer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun observeInput(threadId: String, eventId: String) =
+                    InputObservation(
+                        threadId,
+                        eventId,
+                        if (recorded && eventId == authorization) TextDisposition.Consumed
+                        else null,
+                    )
+
+                override suspend fun sendInput(request: SendRequestVariant1): Nothing =
+                    error("The original follow-up was already recorded")
+            }
+        val model =
+            ConversationHandoffModel(
+                this,
+                {
+                    providerReads++
+                    if (recorded) HandoffResult(HandoffStatus.Expired)
+                    else HandoffResult(HandoffStatus.Authorized, authorizationId = authorization)
+                },
+                ChatActionContinuation(composer),
+                { accepted += it },
+                { throw it },
+                {},
+            )
+        model.activate(request)
+        runCurrent()
+
+        recorded = true
+        model.continueConsent(request, "Please continue")
+        runCurrent()
+
+        assertEquals(HandoffStatus.Continued, model.state.value[request]?.result?.status)
+        assertEquals(listOf(thread), accepted)
+        assertEquals(1, providerReads)
+    }
+
+    @Test
+    fun changedAuthorizationRequiresAnotherExplicitContinue() = runTest {
+        val request = ConversationHandoff.Consent(consent, thread, state)
+        val replacement = "10000000-0000-7000-8000-000000000003"
+        var currentId = authorization
+        val sent = mutableListOf<String?>()
+        val composer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun observeInput(threadId: String, eventId: String) =
+                    InputObservation(threadId, eventId, null)
+
+                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                    sent += request.clientEventId
+                    return AcceptedInput(threadId = thread)
+                }
+            }
+        val model =
+            ConversationHandoffModel(
+                this,
+                { HandoffResult(HandoffStatus.Authorized, authorizationId = currentId) },
+                ChatActionContinuation(composer),
+                {},
+                { throw it },
+                {},
+            )
+        model.activate(request)
+        runCurrent()
+
+        currentId = replacement
+        model.continueConsent(request, "Please continue")
+        runCurrent()
+        assertEquals(emptyList<String>(), sent)
+        assertEquals(replacement, model.state.value[request]?.result?.authorizationId)
+
+        model.continueConsent(request, "Please continue")
+        runCurrent()
+        assertEquals(listOf(replacement), sent)
+        assertEquals(HandoffStatus.Continued, model.state.value[request]?.result?.status)
+    }
+
+    @Test
+    fun failedReceiptReadKeepsTheSubmissionThroughReauthorizationAndExpiry() = runTest {
+        val request = ConversationHandoff.Consent(consent, thread, state)
+        val sent = mutableListOf<String?>()
+        val accepted = mutableListOf<String>()
+        var failReceipt = false
+        var recorded = false
+        val sessionFailure = ApiFailure.Http(401, null, null, null)
+        val failures = mutableListOf<ApiFailure>()
+        val composer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun observeInput(
+                    threadId: String,
+                    eventId: String,
+                ): InputObservation {
+                    if (failReceipt) throw sessionFailure
+                    return InputObservation(
+                        threadId,
+                        eventId,
+                        if (recorded && eventId == authorization) TextDisposition.Queued else null,
+                    )
+                }
+
+                override suspend fun sendInput(request: SendRequestVariant1): Nothing {
+                    sent += request.clientEventId
+                    failReceipt = true
+                    throw ApiFailure.Http(503, null, null, null)
+                }
+            }
+        val continuation = ChatActionContinuation(composer)
+        val model =
+            ConversationHandoffModel(
+                this,
+                { HandoffResult(HandoffStatus.Authorized, authorizationId = authorization) },
+                continuation,
+                { accepted += it },
+                { failures += it },
+                {},
+            )
+        model.activate(request)
+        runCurrent()
+        model.continueConsent(request, "Please continue")
+        runCurrent()
+
+        assertEquals(listOf(sessionFailure), failures)
+        assertEquals(true, model.state.value[request]?.followupUnconfirmed)
+        assertEquals(false, model.state.value[request]?.busy)
+        failReceipt = false
+        var restoredReads = 0
+        val restored =
+            ConversationHandoffModel(
+                this,
+                {
+                    restoredReads++
+                    HandoffResult(HandoffStatus.Expired)
+                },
+                continuation,
+                { accepted += it },
+                { throw it },
+                {},
+                recovered = model.recoveryEntries(),
+            )
+        restored.activate(request)
+        runCurrent()
+        assertEquals(HandoffStatus.Expired, restored.state.value[request]?.result?.status)
+        assertEquals(listOf(authorization), sent)
+
+        recorded = true
+        restored.refreshWallet()
+        runCurrent()
+        assertEquals(HandoffStatus.Continued, restored.state.value[request]?.result?.status)
+        assertEquals(listOf(thread), accepted)
+        assertEquals(listOf(authorization), sent)
+        assertEquals(1, restoredReads)
+    }
+
+    @Test
+    fun retirementDuringSendKeepsItsReceiptWithoutRestartingQueuedRefreshes() = runTest {
+        val request = ConversationHandoff.Consent(consent, thread, state)
+        val sent = mutableListOf<String?>()
+        var reads = 0
+        val composer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun observeInput(threadId: String, eventId: String) =
+                    InputObservation(threadId, eventId, null)
+
+                override suspend fun sendInput(request: SendRequestVariant1): Nothing {
+                    sent += request.clientEventId
+                    awaitCancellation()
+                }
+            }
+        val model =
+            ConversationHandoffModel(
+                backgroundScope,
+                {
+                    reads++
+                    HandoffResult(HandoffStatus.Authorized, authorizationId = authorization)
+                },
+                ChatActionContinuation(composer),
+                {},
+                { throw it },
+                {},
+            )
+        model.activate(request)
+        runCurrent()
+        model.continueConsent(request, "Please continue")
+        runCurrent()
+        assertEquals(listOf(authorization), sent)
+
+        model.refreshWallet()
+        val recovered = model.recoveryEntries().getValue(request)
+        backgroundScope.cancel()
+        runCurrent()
+
+        assertEquals(false, recovered.busy)
+        assertEquals(true, recovered.followupUnconfirmed)
+        assertEquals(authorization, recovered.result?.authorizationId)
+        assertEquals(false, model.state.value[request]?.busy)
+        assertEquals(2, reads)
     }
 
     @Test
