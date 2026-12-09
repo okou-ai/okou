@@ -1,3 +1,8 @@
+import {
+  auditEventSql,
+  auditDetailsSql,
+  remoteConnectionAuditSql,
+} from "./audit-event-sql";
 import { randomUUID } from "node:crypto";
 import { publishRemoteConnectionDevice } from "./remote-device-publication";
 import {
@@ -32,6 +37,7 @@ import {
   desc,
   eq,
   exists,
+  getTableColumns,
   gt,
   inArray,
   isNotNull,
@@ -958,6 +964,34 @@ function serializeCommand(row: ComputerUseCommandRow, hostName: string | null) {
   };
 }
 
+function desktopRegistrationAudit() {
+  return remoteConnectionAuditSql(
+    computerUseHosts,
+    "desktop",
+    sql`CASE WHEN xmax = 0 THEN 'connection.created' ELSE 'connection.updated' END`,
+  ).as("audit_event_id");
+}
+
+function computerCommandAuditSql() {
+  return auditEventSql({
+    orgId: computerUseCommands.orgId,
+    userId: computerUseCommands.userId,
+    type: "remote_device",
+    action: "operation.completed",
+    runId: computerUseCommands.runId,
+    connectionId: computerUseCommands.hostId,
+    connectionKind: "desktop",
+    deviceId: sql`(SELECT remote_device_id FROM computer_use_hosts WHERE id = ${computerUseCommands.hostId}
+      AND org_id = ${computerUseCommands.orgId} AND user_id = ${computerUseCommands.userId})`,
+    sessionId: sql`${computerUseCommands.payload}->>'sessionId'`,
+    sourceEventId: sql`'desktop:' || ${computerUseCommands.id}::text || ':terminal'`,
+    outcome: sql`CASE WHEN ${computerUseCommands.status} = 'succeeded' THEN 'success' ELSE 'failure' END`,
+    details: auditDetailsSql({
+      operation: computerUseCommands.kind,
+      reason: computerUseCommands.error,
+    }),
+  });
+}
 const insertComputerUseCommandAuditEvent$ = command(
   async (
     { set },
@@ -1027,7 +1061,10 @@ const failTimedOutComputerUseCommand$ = command(
           eq(computerUseCommands.status, commandRow.status),
         ),
       )
-      .returning();
+      .returning({
+        ...getTableColumns(computerUseCommands),
+        auditEventId: computerCommandAuditSql().as("audit_event_id"),
+      });
     signal.throwIfAborted();
     if (!timedOut) {
       return null;
@@ -1195,6 +1232,7 @@ export const startComputerUseHost$ = command(
           },
         })
         .returning({
+          auditEventId: desktopRegistrationAudit(),
           id: computerUseHosts.id,
           remoteDeviceId: computerUseHosts.remoteDeviceId,
           orgId: computerUseHosts.orgId,
@@ -1342,6 +1380,7 @@ export const enrollGatewayComputerUseHost$ = command(
           },
         })
         .returning({
+          auditEventId: desktopRegistrationAudit(),
           id: computerUseHosts.id,
           remoteDeviceId: computerUseHosts.remoteDeviceId,
           orgId: computerUseHosts.orgId,
@@ -1510,6 +1549,11 @@ export const revokeGatewayComputerUseHost$ = command(
         ),
       )
       .returning({
+        auditEventId: remoteConnectionAuditSql(
+          computerUseHosts,
+          "desktop",
+          "connection.deleted",
+        ).as("audit_event_id"),
         id: computerUseHosts.id,
         userId: computerUseHosts.userId,
         orgId: computerUseHosts.orgId,
@@ -1853,6 +1897,11 @@ export const stopComputerUseHost$ = command(
       })
       .where(computerUseHostAuthorityCondition(params))
       .returning({
+        auditEventId: remoteConnectionAuditSql(
+          computerUseHosts,
+          "desktop",
+          "session.ended",
+        ).as("audit_event_id"),
         id: computerUseHosts.id,
         userId: computerUseHosts.userId,
       });
@@ -2837,7 +2886,10 @@ export const completeComputerUseHostCommand$ = command(
           ),
         ),
       )
-      .returning();
+      .returning({
+        ...getTableColumns(computerUseCommands),
+        auditEventId: computerCommandAuditSql().as("audit_event_id"),
+      });
     signal.throwIfAborted();
     if (!updated) {
       const [authorized] = await get(db$)

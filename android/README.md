@@ -122,8 +122,10 @@ transactions with their synchronization position. Changed chat lists await the
 write transaction before publication and read back from disk if it kept a newer
 checkpoint. Changed Projects await persistence and readback. An unchanged
 catch-up reuses the confirmed chat rows and renews the cached confirmation time
-asynchronously. A failed data write leaves the network result usable with a
-visible cache warning, and a later refresh retries unsaved data.
+asynchronously. Local cache failures leave confirmed in-memory content usable
+without a storage notice. A later successful sync retries unsaved data even
+with no new events. If SQLite reports database corruption, the app recreates
+the rebuildable cache and retries the operation once.
 Data is scoped to API origin/user/workspace and the current authorization snapshot;
 an older synchronization cannot replace a newer persisted tail. Last-confirmed
 chat and Project data keep the scoped list usable after a process restart while

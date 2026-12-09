@@ -1,3 +1,4 @@
+import { connectorAccountAuditSql } from "./audit-event-sql";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
 import { googleFormsAutomationCursors } from "@okouai/db/schema/google-forms-event";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
@@ -178,7 +179,7 @@ function customValueConditionalInsert(
       return value;
     }),
     sql`, `,
-  )} WHERE ${condition} ${conflict} RETURNING id`;
+  )} WHERE ${condition} ${conflict} RETURNING id ${table === connectors ? sql`, ${connectorAccountAuditSql("account.connected")} AS audit_event_id` : sql.empty()}`;
 }
 
 /** Publish one prepared account and its canonical credentials as one SQL unit. */
@@ -307,7 +308,15 @@ export function customConnectorValuesPublicationSql(
         eq(connectors.id, args.accountId),
         sql`${connectors}.xmin::text = ${args.accountRevision}`,
       ),
-      returning: [{ path: ["id"], field: connectors.id }],
+      returning: [
+        { path: ["id"], field: connectors.id },
+        {
+          path: ["auditEventId"],
+          field: connectorAccountAuditSql("account.reconnected").as(
+            "audit_event_id",
+          ),
+        },
+      ],
     });
     clauses.push(sql`value_connection AS (${update})`);
   } else {
@@ -466,7 +475,7 @@ export function customConnectorAccountDeletionSql(
   // silently selected. A visible promotion target that disappears aborts all
   // writes instead of committing a known incomplete default transition.
   return sql`WITH deletion_definition AS MATERIALIZED (${definition}),
-    deleted_account AS (${removed} RETURNING id, is_default),
+    deleted_account AS (${removed} RETURNING id, is_default, ${connectorAccountAuditSql("account.disconnected")} AS audit_event_id),
     deletion_sibling AS MATERIALIZED (${sibling}),
     promoted_default AS (${promoted} RETURNING id),
     deleted_selections AS (${selections} RETURNING connector_id),

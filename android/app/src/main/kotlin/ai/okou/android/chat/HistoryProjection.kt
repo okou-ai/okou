@@ -148,6 +148,7 @@ internal constructor(
     internal val readBoundary: HistoryReadBoundary? = null,
     /** The latest completed user input, which keys the thread's recommended follow-up. */
     internal val followupKey: String? = null,
+    internal val usageHints: Map<String, String> = emptyMap(),
 ) {
     internal fun searchMessage(sequence: Long): HistoryMessage? = messages.firstOrNull {
         it.sourceSeqId == sequence && it.visibleInConversation() && it.id !in pendingInputIds
@@ -215,13 +216,20 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
     val pending = controls.pendingInputIds
     // Manual prompts remain in the transcript; only automation occupies Web's queued groups.
     val queued = pending.intersect(automationInputs)
-    // Match Web's transcript visibility without discarding the underlying confirmed rows.
-    val visible = rows.filterNot {
-        it.type == "control.revoke" ||
-            it.type == "input.budget" ||
-            it.type == "usage.recorded" ||
-            (it.type == "run.cancelled" && it.runId in interrupted) ||
-            (it.type == "input.rejected" && it.revokesId in automationInputs)
+    // A usage event invalidates a settled read, without contributing a display row or amount.
+    val usageHints = mutableMapOf<String, String>()
+    val visible = rows.filter { row ->
+        when (row.type) {
+            "control.revoke",
+            "input.budget" -> false
+            "usage.recorded" -> {
+                row.runId?.let { usageHints[it] = row.id }
+                false
+            }
+            "run.cancelled" -> row.runId !in interrupted
+            "input.rejected" -> row.revokesId !in automationInputs
+            else -> true
+        }
     }
     // Like Web, place an older run's late event with its run; queued inputs come last.
     val turns = linkedMapOf<String, MutableList<HistoryEvent>>()
@@ -388,6 +396,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         chatResourceReferences(checkpoint.rows),
         historyReadBoundary(checkpoint.rows),
         latestCompletedInputId(visible.filter { it.id !in queued }, rows),
+        usageHints,
     )
 }
 

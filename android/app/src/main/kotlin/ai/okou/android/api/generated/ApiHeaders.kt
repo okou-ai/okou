@@ -10,4 +10,5 @@ internal object ApiHeaders {
     const val REQUEST_HEADER = "X-Client-Request-Id"
     const val CHAT_UPLOADED_FILE_PATH = "/api/web/file-url"
     const val CHAT_EVENT_SCHEMA_VERSION = 9
+    const val CHAT_THREAD_USAGE_RUN_LIMIT = 100
 }

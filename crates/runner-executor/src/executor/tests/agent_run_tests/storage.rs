@@ -458,16 +458,21 @@ async fn prepared_blank_applies_a_small_fresh_artifact_inline_or_stages_it_for_a
             .into_iter()
             .flat_map(|batch| batch.files)
             .collect::<Vec<_>>();
-        assert_eq!(staged[0].path, ordinary_path);
-        assert_eq!(staged[0].content, archive);
         if inline {
-            assert_eq!(staged.len(), 1);
+            assert!(staged.is_empty());
+            assert_eq!(attached.len(), 2);
+            assert_eq!(
+                attached.get(ordinary_path.as_str()),
+                Some(&archive.as_slice())
+            );
             assert_eq!(
                 attached.get(artifact_path.as_str()),
                 Some(&archive.as_slice())
             );
         } else {
             assert_eq!(staged.len(), 2);
+            assert_eq!(staged[0].path, ordinary_path);
+            assert_eq!(staged[0].content, archive);
             assert_eq!(staged[1].path, artifact_path);
             assert_eq!(staged[1].content, archive);
         }

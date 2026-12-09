@@ -30,6 +30,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private lazy var mainMenu = makeMainMenu()
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    // GUI apps inherit a 256-FD soft limit on macOS; raise it early so multiple
+    // PTY sessions and network connections do not hit EMFILE.
+    _ = ShellSessions.raiseOpenFileLimit()
     let diagnosticRun =
       CommandLine.arguments.contains("--smoke-test")
       || CommandLine.arguments.contains("--auth-smoke-test")

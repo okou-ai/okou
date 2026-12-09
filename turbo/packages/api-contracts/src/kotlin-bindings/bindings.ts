@@ -15,6 +15,8 @@ import {
   chatSearchContract,
   chatThreadSnapshotArchiveSchema,
   chatThreadEventsContract,
+  chatThreadUsageContract,
+  chatEventUsagePayloadSchema,
   chatThreadByIdContract,
   chatThreadMetadataContract,
   chatThreadMarkAllReadContract,
@@ -173,6 +175,12 @@ const historyReadBindings = [
     name: "historyRows",
     response: "HistoryRows",
     route: chatThreadEventsContract.rows,
+  },
+  {
+    name: "chatThreadUsage",
+    request: "ChatThreadUsageRequest",
+    response: "ChatThreadUsage",
+    route: chatThreadUsageContract.read,
   },
   {
     name: "threadDetail",
@@ -1537,6 +1545,17 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "HistoryCatchUpRequest",
     schema: chatThreadEventsContract.catchUp.body,
     direction: "input",
+  },
+  {
+    name: "ChatThreadUsageRequest",
+    schema: chatThreadUsageContract.read.body,
+    direction: "input",
+  },
+  {
+    name: "SettledRunUsage",
+    schema: chatEventUsagePayloadSchema,
+    direction: "output",
+    reusableOutput: true,
   },
   {
     name: "MarkAllReadRequest",

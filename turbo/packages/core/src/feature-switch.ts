@@ -49,6 +49,13 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.AuditEvents]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Review your connector and remote device audit history in the current workspace.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ExpandedImageModels]: {
     maintainer: "bingjie@okou.ai",
     description: "Enable the expanded image generation model catalog.",
@@ -70,7 +77,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.ComposerReport]: {
     maintainer: "bingjie@okou.ai",
-    description: "Show the Report tab and slash command in the web composer.",
+    description: "Show the Report tab in the web composer.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

@@ -1,6 +1,7 @@
 """HTTP network-log targets, row publication and observed byte sizes."""
 
 import urllib.parse
+import uuid
 from typing import cast
 
 from mitmproxy import http
@@ -103,6 +104,7 @@ def build_entry(
     url, host, port = target(flow)
     entry = {
         "type": "http",
+        "audit_event_id": str(uuid.uuid4()),
         "action": action,
         "host": host,
         "port": port,

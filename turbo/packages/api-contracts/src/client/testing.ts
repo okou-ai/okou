@@ -31,6 +31,8 @@ import { artifactOgContract as OriginalArtifactOgContract } from "../contracts/a
 import { artifactOgContract } from "./artifact-og";
 import { artifactReferencesContract as OriginalArtifactReferencesContract } from "../contracts/artifact-references";
 import { artifactReferencesContract } from "./artifact-references";
+import { auditEventsContract as OriginalAuditEventsContract } from "../contracts/audit-events";
+import { auditEventsContract } from "./audit-events";
 import { authContract as OriginalAuthContract } from "../contracts/auth";
 import { authContract } from "./auth";
 import {
@@ -627,6 +629,10 @@ import {
 import { runsCancelContract, runsQueueContract } from "./run-routes";
 import { runWssContract as OriginalRunWssContract } from "../contracts/run-wss";
 import { runWssContract } from "./run-wss";
+import { runnerBrowserContract as OriginalRunnerBrowserContract } from "../contracts/runner-browser";
+import { runnerBrowserContract } from "./runner-browser";
+import { runnerRemoteAuditContract as OriginalRunnerRemoteAuditContract } from "../contracts/runner-remote-audit";
+import { runnerRemoteAuditContract } from "./runner-remote-audit";
 import { runnerSshContract as OriginalRunnerSshContract } from "../contracts/runner-ssh";
 import { runnerSshContract } from "./runner-ssh";
 import { runnersRunStartupContract as OriginalRunnersRunStartupContract } from "../contracts/runner-startup";
@@ -822,6 +828,7 @@ export const clientDescriptorContracts: readonly (readonly [
   ],
   [artifactOgContract, OriginalArtifactOgContract],
   [artifactReferencesContract, OriginalArtifactReferencesContract],
+  [auditEventsContract, OriginalAuditEventsContract],
   [authContract, OriginalAuthContract],
   [bankingContract, OriginalBankingContract],
   [bankingPublicContract, OriginalBankingPublicContract],
@@ -1295,6 +1302,8 @@ export const clientDescriptorContracts: readonly (readonly [
   [runsCancelContract, OriginalRunsCancelContract],
   [runsQueueContract, OriginalRunsQueueContract],
   [runWssContract, OriginalRunWssContract],
+  [runnerBrowserContract, OriginalRunnerBrowserContract],
+  [runnerRemoteAuditContract, OriginalRunnerRemoteAuditContract],
   [runnerSshContract, OriginalRunnerSshContract],
   [runnersRunStartupContract, OriginalRunnersRunStartupContract],
   [runnerVncContract, OriginalRunnerVncContract],

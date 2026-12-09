@@ -106,6 +106,11 @@ export const clientContractImportManifest = [
     ],
   },
   {
+    module: "audit-events",
+    contracts: ["auditEventsContract"],
+    bindings: [],
+  },
+  {
     module: "auth",
     contracts: ["authContract"],
     bindings: [],
@@ -1599,6 +1604,16 @@ export const clientContractImportManifest = [
         source: "validators/realtime",
         imported: "walletChangedPayloadSchema",
       },
+      {
+        name: "workspaceSkillsChangedEvent",
+        source: "validators/workspaces",
+        imported: "workspaceSkillsChangedEvent",
+      },
+      {
+        name: "workspacesChangedEvent",
+        source: "validators/workspaces",
+        imported: "workspacesChangedEvent",
+      },
     ],
   },
   {
@@ -1650,6 +1665,16 @@ export const clientContractImportManifest = [
   {
     module: "run-wss",
     contracts: ["runWssContract"],
+    bindings: [],
+  },
+  {
+    module: "runner-browser",
+    contracts: ["runnerBrowserContract"],
+    bindings: [],
+  },
+  {
+    module: "runner-remote-audit",
+    contracts: ["runnerRemoteAuditContract"],
     bindings: [],
   },
   {

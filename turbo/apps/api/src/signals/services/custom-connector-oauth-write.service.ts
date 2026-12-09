@@ -1,3 +1,4 @@
+import { connectorAccountAuditSql } from "./audit-event-sql";
 import { builtinConnectorAccountOauthBindings } from "@okouai/db/schema/connector-account-oauth-binding";
 import { variables } from "@okouai/db/schema/variable";
 import {
@@ -293,7 +294,26 @@ function insertAutomaticNoAuthAccount(
       return value;
     }),
     sql`, `,
-  )} WHERE ${condition} ${conflict} RETURNING id`;
+  )} WHERE ${condition} ${conflict} RETURNING id, ${connectorAccountAuditSql("account.connected")} AS audit_event_id`;
+}
+
+function noAuthCleanupTables() {
+  return [
+    { table: secrets, parent: secrets.connectorId },
+    { table: variables, parent: variables.connectorId },
+    {
+      table: builtinConnectorAccountOauthBindings,
+      parent: builtinConnectorAccountOauthBindings.connectorAccountId,
+    },
+    {
+      table: customConnectorAccountOauthBindings,
+      parent: customConnectorAccountOauthBindings.connectorAccountId,
+    },
+  ];
+}
+
+function reconnectedAccountAudit() {
+  return connectorAccountAuditSql("account.reconnected").as("audit_event_id");
 }
 
 /** The existing definition lock gates both account arbitration and cleanup. */
@@ -355,7 +375,13 @@ export function automaticNoAuthPublicationSql(
         sql`${connectors.id} IN (SELECT id FROM no_auth_account_snapshot)`,
         sql`${connectors}.xmin::text = (SELECT row_version FROM no_auth_account_snapshot)`,
       ),
-      returning: [{ path: ["id"], field: connectors.id }],
+      returning: [
+        { path: ["id"], field: connectors.id },
+        {
+          path: ["auditEventId"],
+          field: reconnectedAccountAudit(),
+        },
+      ],
     });
     clauses.push(
       sql`no_auth_account_snapshot AS MATERIALIZED (${snapshot})`,
@@ -391,18 +417,7 @@ export function automaticNoAuthPublicationSql(
       )`,
     );
   }
-  const deletions = [
-    { table: secrets, parent: secrets.connectorId },
-    { table: variables, parent: variables.connectorId },
-    {
-      table: builtinConnectorAccountOauthBindings,
-      parent: builtinConnectorAccountOauthBindings.connectorAccountId,
-    },
-    {
-      table: customConnectorAccountOauthBindings,
-      parent: customConnectorAccountOauthBindings.connectorAccountId,
-    },
-  ];
+  const deletions = noAuthCleanupTables();
   let previous: string | undefined;
   for (const [index, deletion] of deletions.entries()) {
     const name = "no_auth_removed_" + index;

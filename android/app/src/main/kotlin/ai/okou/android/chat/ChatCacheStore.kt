@@ -16,6 +16,8 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
 import android.content.Context
+import android.database.SQLException
+import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.util.AtomicFile
 import android.util.Log
 import androidx.room.Room
@@ -44,14 +46,20 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 private const val HISTORY_RECORD_BATCH_SIZE = 128
+private val SQLITE_ERROR_CODE = Regex("^Error code: ([0-9]+)(?:,|$)")
 
-data class CachedChats(val checkpoint: ChatCheckpoint, val confirmedAt: Long)
+data class CachedChats(
+    val checkpoint: ChatCheckpoint,
+    val confirmedAt: Long,
+    internal val databaseEpoch: Long = 0,
+)
 
 data class CachedProjects(
     val checkpoint: ProjectCheckpoint,
     val confirmedAt: Long,
     internal val hasArchiveMetadata: Boolean,
     internal val rows: List<ConfirmedProject>? = null,
+    internal val databaseEpoch: Long = 0,
 )
 
 // Keep the existing related chat fields at the top level for older cache records.
@@ -68,7 +76,7 @@ internal data class PreparedChatList(
     val rows: ReplayedChats,
 )
 
-internal class HistoryCacheRevision(val threadId: String)
+internal class HistoryCacheRevision(val threadId: String, val databaseEpoch: Long)
 
 /** The message can start past the reading edge when a status row is partially visible below it. */
 @Serializable internal data class ConversationAnchor(val eventId: String, val offsetDp: Float)
@@ -106,6 +114,7 @@ internal constructor(
     private val readingLock = Mutex()
     private val active = AtomicReference<Lease?>()
     private var database: ChatCacheDatabase? = null
+    @Volatile private var databaseEpoch = 0L
     private val file = directory.resolve("chats.db")
     private val json = Json {
         ignoreUnknownKeys = true
@@ -127,6 +136,45 @@ internal constructor(
         return createDatabase(file).also { database = it }
     }
 
+    // The caller holds the IO mutex across the operation, reset, and retry.
+    private suspend inline fun <T> withDatabase(operation: () -> T): T =
+        try {
+            operation()
+        } catch (error: Exception) {
+            if (!isCorruptDatabaseError(error)) throw error
+            currentCoroutineContext().ensureActive()
+            withContext(NonCancellable) { resetCorruptDatabase() }
+            currentCoroutineContext().ensureActive()
+            operation()
+        }
+
+    private suspend inline fun <T> readSnapshot(crossinline read: suspend (ChatCacheDao) -> T): T =
+        withDatabase {
+            val db = database()
+            db.useReaderConnection { connection ->
+                connection.deferredTransaction { read(db.chats()) }
+            }
+        }
+
+    private fun resetCorruptDatabase() {
+        Log.w("ChatCacheStore", "Recreating a corrupt chat cache database")
+        val existing = database
+        database = null
+        databaseEpoch++
+        try {
+            existing?.close()
+        } catch (_: Exception) {
+            Log.w("ChatCacheStore", "Could not close corrupt chat cache database")
+        }
+        // Keep the main file until sidecars are gone so a partial cleanup cannot reopen it
+        // as a new database alongside an old journal.
+        for (cacheFile in listOf("-wal", "-shm", "-journal").map { File(file.path + it) } + file) {
+            if (!cacheFile.delete() && cacheFile.exists()) {
+                throw IOException("Could not remove corrupt chat cache files")
+            }
+        }
+    }
+
     fun open(identity: WorkspaceIdentity, authorized: () -> Boolean): Lease {
         val key = identity.workspaceStorageKey()
         val replacement = Lease(key, identity.authorizationScope, authorized)
@@ -139,35 +187,26 @@ internal constructor(
         withContext(dispatcher) {
             lock.withLock {
                 if (database == null && file.exists()) {
-                    database().useReaderConnection {}
+                    withDatabase { database().useReaderConnection {} }
                 }
             }
         }
 
     // Called only under the store mutex. A read never changes the active lease.
     private suspend fun readChats(key: String, authorization: String): CachedChats? =
-        database().useReaderConnection { connection ->
-            connection.deferredTransaction {
-                val dao = database().chats()
-                val scope = dao.scope(key) ?: return@deferredTransaction null
-                if (scope.authorization != authorization)
-                    throw IOException("Chat cache authorization changed")
-                val archive =
-                    ChatArchive(
-                        dao.snapshot(key).map { json.decodeFromString<ConfirmedChat>(it.payload) },
-                    )
-                val events =
-                    dao.events(key).map { json.decodeFromString<ChatEventsEventsItem>(it.payload) }
-                val snapshot = ChatCursor(scope.snapshotEventId, scope.snapshotSeqId)
-                val checkpoint =
-                    ChatCheckpoint(
-                        archive,
-                        snapshot,
-                        events,
-                        events.lastOrNull()?.cursor() ?: snapshot,
-                    )
-                CachedChats(checkpoint, scope.confirmedAt)
-            }
+        readSnapshot { dao ->
+            val scope = dao.scope(key) ?: return@readSnapshot null
+            if (scope.authorization != authorization) return@readSnapshot null
+            val archive =
+                ChatArchive(
+                    dao.snapshot(key).map { json.decodeFromString<ConfirmedChat>(it.payload) },
+                )
+            val events =
+                dao.events(key).map { json.decodeFromString<ChatEventsEventsItem>(it.payload) }
+            val snapshot = ChatCursor(scope.snapshotEventId, scope.snapshotSeqId)
+            val checkpoint =
+                ChatCheckpoint(archive, snapshot, events, events.lastOrNull()?.cursor() ?: snapshot)
+            CachedChats(checkpoint, scope.confirmedAt, databaseEpoch)
         }
 
     internal suspend fun prepareChatList(
@@ -211,6 +250,10 @@ internal constructor(
             Collections.newSetFromMap(WeakHashMap<HistoryCacheRevision, Boolean>())
         private val unreadFile = AtomicFile(directory.resolve("$key-unread.json"))
 
+        // Confirmed lists compare this with their last persisted snapshot's epoch.
+        internal val databaseEpoch: Long
+            get() = this@ChatCacheStore.databaseEpoch
+
         private fun current() = !retired && active.get() === this && authorized()
 
         private fun checkCurrent() {
@@ -219,39 +262,38 @@ internal constructor(
 
         // Called only under the store mutex, together with the corresponding database operation.
         private fun isCurrentHistoryRevision(threadId: String, revision: HistoryCacheRevision?) =
-            revision != null && revision.threadId == threadId && revision in historyRevisions
+            revision != null &&
+                revision.databaseEpoch == databaseEpoch &&
+                revision.threadId == threadId &&
+                revision in historyRevisions
 
         private fun historyRevision(threadId: String, previous: HistoryCacheRevision? = null) =
             previous?.takeIf { isCurrentHistoryRevision(threadId, it) }
-                ?: HistoryCacheRevision(threadId).also { historyRevisions.add(it) }
+                ?: HistoryCacheRevision(threadId, databaseEpoch).also { historyRevisions.add(it) }
 
         internal suspend fun loadArtifactCatalog(threadId: String): ConfirmedArtifactCatalog? =
             withContext(dispatcher) {
                 lock.withLock {
                     checkCurrent()
                     if (database == null && !file.exists()) return@withLock null
-                    val db = database()
-                    val snapshot = db.useReaderConnection { connection ->
-                        connection.deferredTransaction {
-                            val dao = db.chats()
-                            val catalog = dao.artifactCatalog(key, threadId)
-                            if (catalog?.authorization != authorization) {
-                                return@deferredTransaction null
-                            }
-                            val items =
-                                dao.artifactItems(key, threadId).map {
-                                    ArtifactItem(
-                                        it.id,
-                                        it.title,
-                                        ArtifactKind.valueOf(it.kind),
-                                        it.createdAt,
-                                    )
-                                }
-                            ConfirmedArtifactCatalog(
-                                ArtifactPage(items, catalog.nextCursor),
-                                catalog.confirmedAt,
-                            )
+                    val snapshot = readSnapshot { dao ->
+                        val catalog = dao.artifactCatalog(key, threadId)
+                        if (catalog?.authorization != authorization) {
+                            return@readSnapshot null
                         }
+                        val items =
+                            dao.artifactItems(key, threadId).map {
+                                ArtifactItem(
+                                    it.id,
+                                    it.title,
+                                    ArtifactKind.valueOf(it.kind),
+                                    it.createdAt,
+                                )
+                            }
+                        ConfirmedArtifactCatalog(
+                            ArtifactPage(items, catalog.nextCursor),
+                            catalog.confirmedAt,
+                        )
                     }
                     checkCurrent()
                     snapshot
@@ -332,7 +374,7 @@ internal constructor(
                 lock.withLock {
                     checkCurrent()
                     if (database == null && !file.exists()) return@withLock null
-                    val record = readChatRelations(database().chats(), threadId)
+                    val record = withDatabase { readChatRelations(database().chats(), threadId) }
                     checkCurrent()
                     record
                 }
@@ -501,42 +543,35 @@ internal constructor(
                     checkCurrent()
                     if (database == null && !file.exists()) return@withLock null
                     try {
-                        database().useReaderConnection { connection ->
-                            connection.deferredTransaction {
-                                val dao = database().chats()
-                                val stored =
-                                    dao.historyScope(key, threadId)
-                                        ?: return@deferredTransaction null
-                                requireChatWire(
-                                    stored.authorization == authorization &&
-                                        stored.eventVersion == ApiHeaders.CHAT_EVENT_SCHEMA_VERSION,
-                                )
-                                val cursor = HistoryCursor(stored.eventId, stored.seqId)
-                                val reusable =
-                                    committed?.checkpoint?.takeIf {
-                                        isCurrentHistoryRevision(
+                        readSnapshot { dao ->
+                            val stored = dao.historyScope(key, threadId) ?: return@readSnapshot null
+                            if (
+                                stored.authorization != authorization ||
+                                    stored.eventVersion != ApiHeaders.CHAT_EVENT_SCHEMA_VERSION
+                            )
+                                return@readSnapshot null
+                            val cursor = HistoryCursor(stored.eventId, stored.seqId)
+                            val reusable =
+                                committed?.checkpoint?.takeIf {
+                                    isCurrentHistoryRevision(threadId, committed.cacheRevision) &&
+                                        it.threadId == threadId &&
+                                        it.cursor == cursor
+                                }
+                            val checkpoint =
+                                reusable
+                                    ?: HistoryCheckpoint(
                                             threadId,
-                                            committed.cacheRevision,
-                                        ) && it.threadId == threadId && it.cursor == cursor
-                                    }
-                                val checkpoint =
-                                    reusable
-                                        ?: HistoryCheckpoint(
-                                                threadId,
-                                                dao.readHistoryRows(threadId),
-                                                cursor,
-                                            )
-                                            .also {
-                                                it.validate()
-                                            }
-                                currentCoroutineContext().ensureActive()
-                                checkCurrent()
-                                CachedHistory(
-                                    checkpoint,
-                                    stored.confirmedAt,
-                                    historyRevision(threadId, committed?.cacheRevision),
-                                )
-                            }
+                                            dao.readHistoryRows(threadId),
+                                            cursor,
+                                        )
+                                        .also { it.validate() }
+                            currentCoroutineContext().ensureActive()
+                            checkCurrent()
+                            CachedHistory(
+                                checkpoint,
+                                stored.confirmedAt,
+                                historyRevision(threadId, committed?.cacheRevision),
+                            )
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -582,16 +617,13 @@ internal constructor(
                 lock.withLock {
                     checkCurrent()
                     if (database == null && !file.exists()) return@withLock emptyMap()
-                    database().useReaderConnection { connection ->
-                        connection.deferredTransaction {
-                            buildMap {
-                                for (id in threadIds) usableHistoryCursor(
-                                        database().chats().historyScope(key, id),
-                                    )
-                                    ?.let { put(id, it) }
+                    readSnapshot { dao ->
+                        buildMap {
+                            for (id in threadIds) {
+                                usableHistoryCursor(dao.historyScope(key, id))?.let { put(id, it) }
                             }
-                                .also { checkCurrent() }
                         }
+                            .also { checkCurrent() }
                     }
                 }
             }
@@ -615,6 +647,8 @@ internal constructor(
                         rebuildHistories.removeAll(written)
                     },
                 ) { dao ->
+                    written.clear()
+                    replaced.clear()
                     for ((threadId, rows) in events) {
                         if (rows.isEmpty() || selected() == threadId) continue
                         val stored = dao.historyScope(key, threadId)
@@ -674,6 +708,8 @@ internal constructor(
                             committedRevision = historyRevision(threadId, baseline?.cacheRevision)
                     },
                 ) { dao ->
+                    replacesPrefix = false
+                    canReuseRows = false
                     val stored = dao.historyScope(key, threadId)
                     if (!accepts(stored)) return@persist false
                     val replacement =
@@ -684,10 +720,8 @@ internal constructor(
                     if (!replacement && stored.seqId > checkpoint.cursor.seqId) return@persist false
                     if (!replacement && stored.seqId == checkpoint.cursor.seqId)
                         requireChatWire(stored.eventId == checkpoint.cursor.eventId)
-                    if (replacement) {
-                        replacesPrefix = stored != null
-                        dao.clearHistoryEvents(key, threadId)
-                    }
+                    replacesPrefix = replacement && stored != null
+                    if (replacement) dao.clearHistoryEvents(key, threadId)
                     // Room can already contain rows absent from the network baseline.
                     canReuseRows =
                         replacement ||
@@ -799,37 +833,32 @@ internal constructor(
                     checkCurrent()
                     if (database == null && !file.exists()) return@withLock null
                     try {
-                        database().useReaderConnection { connection ->
-                            connection.deferredTransaction {
-                                val dao = database().chats()
-                                val scope = dao.projectScope(key) ?: return@deferredTransaction null
-                                if (scope.authorization != authorization)
-                                    throw IOException("Project cache authorization changed")
-                                val checkpoint =
-                                    ProjectCheckpoint(
-                                        ProjectArchive(
-                                            dao.projects(key).map {
-                                                json.decodeFromString<ConfirmedProject>(it.payload)
-                                            },
-                                            scope.snapshotEventId,
-                                            scope.snapshotSeqId,
-                                        ),
-                                        dao.projectEvents(key).map {
-                                            json.decodeFromString<ProjectEventsEventsItem>(
-                                                it.payload,
-                                            )
+                        readSnapshot { dao ->
+                            val scope = dao.projectScope(key) ?: return@readSnapshot null
+                            if (scope.authorization != authorization) return@readSnapshot null
+                            val checkpoint =
+                                ProjectCheckpoint(
+                                    ProjectArchive(
+                                        dao.projects(key).map {
+                                            json.decodeFromString<ConfirmedProject>(it.payload)
                                         },
-                                    )
-                                val rows = replayProjects(checkpoint)
-                                currentCoroutineContext().ensureActive()
-                                checkCurrent()
-                                CachedProjects(
-                                    checkpoint,
-                                    scope.confirmedAt,
-                                    scope.hasArchiveMetadata,
-                                    rows,
+                                        scope.snapshotEventId,
+                                        scope.snapshotSeqId,
+                                    ),
+                                    dao.projectEvents(key).map {
+                                        json.decodeFromString<ProjectEventsEventsItem>(it.payload)
+                                    },
                                 )
-                            }
+                            val rows = replayProjects(checkpoint)
+                            currentCoroutineContext().ensureActive()
+                            checkCurrent()
+                            CachedProjects(
+                                checkpoint,
+                                scope.confirmedAt,
+                                scope.hasArchiveMetadata,
+                                rows,
+                                databaseEpoch,
+                            )
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -842,10 +871,21 @@ internal constructor(
 
         /** Returns false when the transaction preserves a strictly newer chat checkpoint. */
         suspend fun save(checkpoint: ChatCheckpoint, confirmedAt: Long): Boolean =
+            saveWithEpoch(checkpoint, confirmedAt) != null
+
+        internal suspend fun saveWithEpoch(checkpoint: ChatCheckpoint, confirmedAt: Long): Long? =
             withContext(dispatcher) {
                 checkpoint.validate()
                 require(confirmedAt > 0)
-                persist(clear = { it.deleteScope(key) }, saved = { rebuild = false }) { dao ->
+                var committedEpoch: Long? = null
+                persist(
+                    clear = { it.deleteScope(key) },
+                    saved = {
+                        rebuild = false
+                        committedEpoch = databaseEpoch
+                    },
+                ) { dao ->
+                    committedEpoch = null
                     val stored = dao.scope(key)
                     val sameAuthorization = stored?.authorization == authorization
                     val lastSeqId =
@@ -892,6 +932,7 @@ internal constructor(
                     )
                     true
                 }
+                committedEpoch
             }
 
         internal suspend fun renewChatConfirmation(saved: CachedChats) {
@@ -920,13 +961,24 @@ internal constructor(
 
         /** Returns false when the transaction preserves a strictly newer Project checkpoint. */
         suspend fun saveProjects(checkpoint: ProjectCheckpoint, confirmedAt: Long): Boolean =
+            saveProjectsWithEpoch(checkpoint, confirmedAt) != null
+
+        internal suspend fun saveProjectsWithEpoch(
+            checkpoint: ProjectCheckpoint,
+            confirmedAt: Long,
+        ): Long? =
             withContext(dispatcher) {
                 checkpoint.validate()
                 require(confirmedAt > 0)
+                var committedEpoch: Long? = null
                 persist(
                     clear = { it.deleteProjectScope(key) },
-                    saved = { rebuildProjects = false },
+                    saved = {
+                        rebuildProjects = false
+                        committedEpoch = databaseEpoch
+                    },
                 ) { dao ->
+                    committedEpoch = null
                     val stored = dao.projectScope(key)
                     val sameAuthorization = stored?.authorization == authorization
                     val lastSeqId =
@@ -971,6 +1023,7 @@ internal constructor(
                     )
                     true
                 }
+                committedEpoch
             }
 
         /** Both datasets observe physical commit/rollback before a replacement lease can read. */
@@ -980,30 +1033,35 @@ internal constructor(
             write: suspend (ChatCacheDao) -> Boolean,
         ): Boolean = lock.withLock {
             checkCurrent()
-            val db = database()
             val caller = currentCoroutineContext()
-            var writing = false
-            var committed = false
-            withContext(NonCancellable) {
-                try {
-                    db.useWriterConnection { connection ->
+            val written = withDatabase {
+                caller.ensureActive()
+                checkCurrent()
+                val db = database()
+                withContext(NonCancellable) {
+                    val didWrite = db.useWriterConnection { connection ->
                         connection.immediateTransaction {
                             caller.ensureActive()
                             checkCurrent()
-                            writing = write(db.chats())
+                            val changed = write(db.chats())
                             caller.ensureActive()
                             checkCurrent()
+                            changed
                         }
                     }
-                    committed = true
-                    if (writing) saved()
-                } finally {
-                    if (writing && committed && !current()) clear(db.chats())
+                    if (didWrite) {
+                        try {
+                            saved()
+                        } finally {
+                            if (!current()) clear(db.chats())
+                        }
+                    }
+                    didWrite
                 }
             }
-            currentCoroutineContext().ensureActive()
+            caller.ensureActive()
             checkCurrent()
-            writing
+            written
         }
 
         override fun close() {
@@ -1011,6 +1069,24 @@ internal constructor(
             active.compareAndSet(this, null)
         }
     }
+}
+
+private fun isCorruptDatabaseError(error: Exception): Boolean {
+    for (cause in generateSequence<Throwable>(error) { it.cause }.take(16)) {
+        when (cause) {
+            is CancellationException -> return false
+            is SQLiteDatabaseCorruptException -> return true
+            is SQLException -> {
+                val code = SQLITE_ERROR_CODE.find(cause.message.orEmpty())?.groupValues?.get(1)
+                // SQLite extended result codes keep the primary code in the low byte.
+                when (code?.toIntOrNull()?.and(0xff)) {
+                    11,
+                    26 -> return true // SQLITE_CORRUPT and SQLITE_NOTADB
+                }
+            }
+        }
+    }
+    return false
 }
 
 private fun firstHistoryRowAfter(rows: List<HistoryEvent>, seqId: Long): Int {

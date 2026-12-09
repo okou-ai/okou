@@ -120,7 +120,7 @@ final class MailDraftBatchLinkStore {
 /// Selection and expansion belong to the sheet; only a confirmed ID snapshot enters this owner.
 @MainActor
 final class MailDraftBatchStore {
-  private static let maxConcurrentSends = 3
+  private static let maxConcurrentSends = 2
 
   struct Item: Equatable, Identifiable {
     let id: String

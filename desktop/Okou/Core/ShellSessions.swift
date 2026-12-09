@@ -4,12 +4,21 @@ import ShellProcess
 
 /// Computer-local PTYs. Runs are callers of this owner, never session owners.
 public actor ShellSessions {
+  public static let defaultMaximumLiveSessions = 64
   public static let capabilities = [
     ComputerUseCommandClaim.Command.Kind.shellCmd.rawValue,
     ComputerUseCommandClaim.Command.Kind.shellList.rawValue,
     ComputerUseCommandClaim.Command.Kind.shellStatus.rawValue,
     ComputerUseCommandClaim.Command.Kind.shellClose.rawValue,
   ]
+
+  /// Raises this process's `RLIMIT_NOFILE` soft limit up to `min(rlim_max, OPEN_MAX)`.
+  @discardableResult
+  public static func raiseOpenFileLimit() -> Int? {
+    let limit = okou_raise_open_file_limit()
+    return limit >= 0 ? Int(limit) : nil
+  }
+
   private final class Session {
     let id = UUID().uuidString.lowercased()
     let pid: pid_t
@@ -30,6 +39,8 @@ public actor ShellSessions {
     var events = Data()
     var closedAt: ContinuousClock.Instant?
     var lastOutput: ContinuousClock.Instant
+    var lastActivity: ContinuousClock.Instant
+    var activitySequence: UInt64
     var finished: ContinuousClock.Instant?
     var observing = false
     var reaped = false
@@ -39,7 +50,7 @@ public actor ShellSessions {
     var sources: [Int32: DispatchSourceRead] = [:]
     init(
       pid: pid_t, terminal: Int32, metadata: Int32, directory: URL, agentDesktopHome: URL,
-      cwd: String, now: ContinuousClock.Instant
+      cwd: String, now: ContinuousClock.Instant, activitySequence: UInt64
     ) {
       self.pid = pid
       self.terminal = terminal
@@ -49,8 +60,13 @@ public actor ShellSessions {
       initialCwd = cwd
       self.cwd = cwd
       lastOutput = now
+      lastActivity = now
+      self.activitySequence = activitySequence
     }
     var live: Bool { closeReason == nil }
+    var evictable: Bool {
+      live && !observing && phase == "ready" && commandState == "completed"
+    }
     deinit {
       if live {
         okou_shell_stop(pid, terminalOpen ? terminal : -1, reaped ? 1 : 0)
@@ -64,11 +80,13 @@ public actor ShellSessions {
   private var enabled = false
   private var permissionId: String?
   private var configurationRevision = -1
+  private var activitySequence: UInt64 = 0
   private var reaper: Task<Void, Never>?
   private let now: @Sendable () -> ContinuousClock.Instant
   private let home: URL
   private let helpersDirectory: URL?
   private let onLifecycle: (@Sendable (ShellSessionLifecycleEvent) -> Void)?
+  private let maximumLiveSessions: Int
   private let maximumOutput = 1024 * 1024
   private let maximumRead = 32 * 1024
 
@@ -76,12 +94,14 @@ public actor ShellSessions {
     home: URL = FileManager.default.homeDirectoryForCurrentUser,
     helpersDirectory: URL? = nil,
     now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
-    onLifecycle: (@Sendable (ShellSessionLifecycleEvent) -> Void)? = nil
+    onLifecycle: (@Sendable (ShellSessionLifecycleEvent) -> Void)? = nil,
+    maximumLiveSessions: Int = ShellSessions.defaultMaximumLiveSessions
   ) {
     self.home = home
     self.helpersDirectory = helpersDirectory
     self.now = now
     self.onLifecycle = onLifecycle
+    self.maximumLiveSessions = max(1, maximumLiveSessions)
   }
 
   /// A fresh permission identity prevents pre-disable queued input from reviving.
@@ -192,7 +212,11 @@ public actor ShellSessions {
         "shell_busy", "A command is active; send --input/--key or observe without a new command")
     }
     session.observing = true
-    defer { session.observing = false }
+    touch(session)
+    defer {
+      touch(session)
+      session.observing = false
+    }
     let wait = min(
       30, max(0, payload.waitMs.map { Double($0) / 1000 } ?? 10), max(0, budget - 0.25))
     let deadline = started.advanced(by: .seconds(wait))
@@ -273,10 +297,17 @@ public actor ShellSessions {
     }
   }
 
+  private func nextActivitySequence() -> UInt64 {
+    activitySequence &+= 1
+    return activitySequence
+  }
+
+  private func touch(_ session: Session) {
+    session.lastActivity = now()
+    session.activitySequence = nextActivitySequence()
+  }
+
   private func create(cwd: String?) throws -> Session {
-    guard sessions.values.filter(\.live).count < 8 else {
-      throw DesktopFailure("shell_unavailable", "Session limit reached; close an unused session")
-    }
     if let cwd, !cwd.hasPrefix("/") {
       throw DesktopFailure("invalid_arguments", "Initial working directory must be absolute")
     }
@@ -288,6 +319,18 @@ public actor ShellSessions {
     else {
       throw DesktopFailure(
         "invalid_arguments", "Initial working directory must be an existing absolute Mac directory")
+    }
+    if sessions.values.filter(\.live).count >= maximumLiveSessions {
+      guard
+        let victim = sessions.values
+          .filter(\.evictable)
+          .min(by: {
+            ($0.lastActivity, $0.activitySequence) < ($1.lastActivity, $1.activitySequence)
+          })
+      else {
+        throw DesktopFailure("shell_unavailable", "Session limit reached; close an unused session")
+      }
+      close(victim, reason: "evicted")
     }
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
       "okou-shell-\(UUID().uuidString)")
@@ -366,7 +409,8 @@ public actor ShellSessions {
       guard pid > 0 else { throw DesktopFailure("shell_unavailable", "Unable to create a PTY") }
       let session = Session(
         pid: pid, terminal: terminal, metadata: metadata, directory: directory,
-        agentDesktopHome: agentDesktopHome, cwd: working.path, now: now())
+        agentDesktopHome: agentDesktopHome, cwd: working.path, now: now(),
+        activitySequence: nextActivitySequence())
       sessions[session.id] = session
       onLifecycle?(.opened(shellSessionId: session.id, agentDesktopHome: agentDesktopHome))
       for fd in [terminal, metadata] {

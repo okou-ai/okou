@@ -82,7 +82,10 @@ final class ConversationHistoryFixture: Sendable {
         guard let usage else { throw URLError(.unsupportedURL) }
         return try await usage(request)
       case "/api/web/file-url":
-        guard let fileOrigin else { throw URLError(.unsupportedURL) }
+        guard let fileOrigin else {
+          return try await Self.fallbackResponse(
+            request, path: path, followup: followup, additional: additional)
+        }
         let id =
           URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first?.value
           ?? "file"

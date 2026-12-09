@@ -1,3 +1,8 @@
+import {
+  auditEventSql,
+  auditDetailsSql,
+  threadRemoteAccessAuditSql,
+} from "./audit-event-sql";
 import type {
   RemoteAccessProtocol,
   RemoteHostDefault,
@@ -252,6 +257,15 @@ export const updateRemoteHostDefault$ = command(
           ),
         )
         .returning({
+          auditEventId: auditEventSql({
+            ...owner,
+            type: "remote_device",
+            action: "connection.access_changed",
+            deviceId: sshConnections.remoteDeviceId,
+            connectionId: sshConnections.id,
+            connectionKind: "ssh",
+            details: auditDetailsSql({ allowed: enabled }),
+          }).as("audit_event_id"),
           id: sshConnections.id,
           displayName: sshConnections.displayName,
           defaultEnabledForChats: sshConnections.defaultEnabledForChats,
@@ -269,6 +283,15 @@ export const updateRemoteHostDefault$ = command(
           ),
         )
         .returning({
+          auditEventId: auditEventSql({
+            ...owner,
+            type: "remote_device",
+            action: "connection.access_changed",
+            deviceId: vncConnections.remoteDeviceId,
+            connectionId: vncConnections.id,
+            connectionKind: "vnc",
+            details: auditDetailsSql({ allowed: enabled }),
+          }).as("audit_event_id"),
           id: vncConnections.id,
           displayName: vncConnections.displayName,
           defaultEnabledForChats: vncConnections.defaultEnabledForChats,
@@ -422,6 +445,13 @@ export const setThreadRemoteAccessOverride$ = command(
                 chatThreadVncAccessOverrides.connectionId,
               ],
               set: { enabled },
+            })
+            .returning({
+              auditEventId: threadRemoteAccessAuditSql(
+                owner,
+                "vnc",
+                enabled,
+              ).as("audit_event_id"),
             }),
       signal,
     );
@@ -471,7 +501,12 @@ export const clearThreadRemoteAccessOverride$ = command(
             eq(chatThreadVncAccessOverrides.chatThreadId, owner.chatThreadId),
             eq(chatThreadVncAccessOverrides.connectionId, owner.connectionId),
           ),
-        );
+        )
+        .returning({
+          auditEventId: threadRemoteAccessAuditSql(owner, "vnc", null).as(
+            "audit_event_id",
+          ),
+        });
     }
     signal.throwIfAborted();
     await set(notifyRemoteAccessChange$, owner, protocol, owner.chatThreadId);

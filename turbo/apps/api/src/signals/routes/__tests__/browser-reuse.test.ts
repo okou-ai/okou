@@ -643,7 +643,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
   );
 
   it(
-    "browser-viewer-acquisition-006 only signed-in shared callers can opt into viewer credentials",
+    "browser-viewer-acquisition-006 keeps viewer credentials exclusive to signed-in callers",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockNow(START);
@@ -651,18 +651,31 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         clearMockNow();
       });
 
-      const { start } = await browserFixtures.fixture();
+      const { start, provider } = await browserFixtures.fixture();
       const chat = await start();
-      const opened = await browserFixtures.open(chat);
-      const windowA = requireActiveWindow(opened);
+      const api = browserClient();
+      const params = { threadId: chat.threadId };
       const runHeaders = {
         authorization: `Bearer ${okouTokenFromExecution(chat.execution)}`,
       };
+      const created = await accept(
+        api.create({ headers: runHeaders, body: { name: "Browser" } }),
+        [201],
+      );
+      const windowA = created.body.browser.window;
+      const used = await accept(
+        api.use({ headers: runHeaders, body: {} }),
+        [200],
+      );
+      for (const connection of [created.body, used.body]) {
+        expect(connection.cdpUrl).toBe(provider.cdpUrl);
+        expect(connection.extension).toMatchObject(TEST_BROWSER_EXTENSION);
+      }
 
       const runViewerGet = await accept(
-        browserClient().get({
+        api.get({
           headers: runHeaders,
-          params: { threadId: chat.threadId },
+          params,
           query: { viewer: "native" },
         }),
         [403],
@@ -672,9 +685,9 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
       );
 
       const runViewerOpen = await accept(
-        browserClient().open({
+        api.open({
           headers: runHeaders,
-          params: { threadId: chat.threadId },
+          params,
           query: { viewer: "native" },
           body: {},
         }),
@@ -684,24 +697,77 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         "BROWSER_VIEWER_SESSION_REQUIRED",
       );
 
-      const runOrdinaryGet = await accept(
-        browserClient().get({
+      const runGet = await accept(
+        api.get({ headers: runHeaders, params }),
+        [200],
+      );
+      const runCurrent = await accept(
+        api.current({ headers: runHeaders }),
+        [200],
+      );
+      const runLease = await accept(
+        api.lease({ headers: runHeaders, body: {} }),
+        [200],
+      );
+      const runThreadLease = await accept(
+        api.leaseByThread({ headers: runHeaders, params, body: {} }),
+        [200],
+      );
+      const runOpen = await accept(
+        api.open({ headers: runHeaders, params, body: {} }),
+        [200],
+      );
+      const runResize = await accept(
+        api.resizeByThread({
           headers: runHeaders,
-          params: { threadId: chat.threadId },
+          params,
+          body: { aspectRatio: 1.5 },
         }),
         [200],
       );
-      expect(runOrdinaryGet.body.browser.status).toBe("active");
+      for (const { body } of [
+        created,
+        used,
+        runGet,
+        runCurrent,
+        runLease,
+        runThreadLease,
+        runOpen,
+        runResize,
+      ]) {
+        expect(body.browser).toMatchObject({ window: windowA, liveUrl: null });
+      }
 
-      const ownerViewerGet = await accept(
-        browserClient().get({
+      const viewer = {
+        headers: sessionHeaders,
+        params,
+        query: { viewer: "native" },
+      } as const;
+      const ownerGet = await accept(api.get(viewer), [200]);
+      const ownerOpen = await accept(api.open({ ...viewer, body: {} }), [200]);
+      const ownerLease = await accept(
+        api.leaseByThread({ headers: sessionHeaders, params, body: {} }),
+        [200],
+      );
+      const ownerResize = await accept(
+        api.resizeByThread({
           headers: sessionHeaders,
-          params: { threadId: chat.threadId },
-          query: { viewer: "native" },
+          params,
+          body: { aspectRatio: 1.5 },
         }),
         [200],
       );
-      expect(ownerViewerGet.body.viewer?.browser.window).toStrictEqual(windowA);
+      for (const { body } of [ownerGet, ownerOpen, ownerLease, ownerResize]) {
+        expect(body.browser.liveUrl).toBe(
+          "https://live.browser-use.com/owned-fixture",
+        );
+      }
+      for (const { body } of [ownerGet, ownerOpen]) {
+        expect(body.viewer).toMatchObject({
+          browser: { window: windowA },
+          cdpUrl: provider.native.url,
+        });
+      }
     },
   );
 
