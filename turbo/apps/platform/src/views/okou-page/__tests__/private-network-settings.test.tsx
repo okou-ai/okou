@@ -411,3 +411,43 @@ test("Deleting an organization network closes its settings after the reviewed de
     impactSnapshot: "a".repeat(64),
   });
 });
+
+test("Linked custom connectors render in the unified connections list with a single in-use note", async () => {
+  context.mocks.data.org({
+    id: "org_default",
+    name: "Engineering",
+    role: "admin",
+  });
+  const config = fixture("cloudflare", "organization");
+  mockRemoteInventory(context, {
+    cloudflare: [
+      {
+        ...config,
+        customConnectors: [
+          {
+            id: remoteId("m", 93),
+            displayName: "Spark Qwen API",
+            kind: "http",
+          },
+        ],
+      },
+    ],
+  });
+  await open("cloudflare", config.id);
+  const list = await screen.findByRole("list", {
+    name: "Connections using this network",
+  });
+  expect(list).toHaveTextContent("Spark Qwen API");
+  expect(list).toHaveTextContent("HTTP API");
+  expect(
+    screen.queryByRole("heading", { name: "Custom connectors" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getAllByText(
+      "This Cloudflare Access is still in use. Unbind or rebind its dependent hosts and custom connectors first.",
+    ),
+  ).toHaveLength(1);
+  const remove = await findFastControl("button", "Delete network");
+  expect(remove).toBeDisabled();
+  expect(remove).toHaveAccessibleDescription(/custom connectors/i);
+});

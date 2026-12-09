@@ -15,7 +15,7 @@ import { cn } from "@okouai/ui";
 import { Link } from "../router/link.tsx";
 import { remoteResourceSearchParams } from "../../signals/remote-resource-detail.ts";
 import { searchParams$ } from "../../signals/route.ts";
-import { ChevronRight, Monitor, Terminal } from "lucide-react";
+import { ChevronRight, Monitor, Plug, Terminal } from "lucide-react";
 import { requestPrivateNetworkSettingsExit$ } from "../../signals/private-network-settings.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -83,10 +83,12 @@ export function RemoteNetworkConnections({
   config,
   showHeading = true,
   standard = false,
+  showInUseNote = false,
 }: {
   readonly config: ScopedCloudflareAccessConfig;
   readonly showHeading?: boolean;
   readonly standard?: boolean;
+  readonly showInUseNote?: boolean;
 }) {
   const { t } = useTranslation();
   const collator = useGet(nameCollator$);
@@ -101,8 +103,16 @@ export function RemoteNetworkConnections({
       return { ...host, protocol: "vnc" as const };
     }),
   ];
+  const connectors = config.customConnectors ?? [];
+  const totalCount = hosts.length + connectors.length;
+  const hasConnectors = connectors.length > 0;
   return (
-    <section className="grid gap-3">
+    <section
+      className={cn(
+        "grid gap-2.5",
+        standard && showHeading && "border-t border-divider pt-4",
+      )}
+    >
       {showHeading && (
         <h3
           className={
@@ -114,17 +124,17 @@ export function RemoteNetworkConnections({
           {t(($) => {
             return $.remoteControlSetup.linkedConnections;
           })}
-          {standard && hosts.length > 0 && (
+          {standard && totalCount > 0 && (
             <span
               aria-hidden
               className="rounded-full border border-divider bg-gray-50 px-2 text-xs font-medium tabular-nums text-muted-foreground"
             >
-              {hosts.length}
+              {totalCount}
             </span>
           )}
         </h3>
       )}
-      {hosts.length === 0 && !config.customConnectors?.length && (
+      {totalCount === 0 && (
         <p
           className={
             standard
@@ -139,40 +149,127 @@ export function RemoteNetworkConnections({
           })}
         </p>
       )}
-      {hosts.length > 0 && (
-        <ul
-          aria-label={t(($) => {
-            return $.remoteControlSetup.linkedConnections;
-          })}
-          className={
-            standard
-              ? "divide-y divide-divider overflow-hidden rounded-xl border border-divider bg-card"
-              : "divide-y divide-divider rounded-lg border border-divider"
-          }
-        >
-          {hosts.map((host) => {
-            const owned = host.protocol === "ssh" ? ssh : vnc;
-            const canOpen =
-              owned.state === "hasData" &&
-              Boolean(
-                owned.data?.some((item) => {
-                  return item.id === host.id;
-                }),
+      {standard ? (
+        totalCount > 0 && (
+          <ul
+            aria-label={t(($) => {
+              return $.remoteControlSetup.linkedConnections;
+            })}
+            className="divide-y divide-divider overflow-hidden rounded-xl border border-divider bg-card"
+          >
+            {hosts.map((host) => {
+              const owned = host.protocol === "ssh" ? ssh : vnc;
+              const canOpen =
+                owned.state === "hasData" &&
+                Boolean(
+                  owned.data?.some((item) => {
+                    return item.id === host.id;
+                  }),
+                );
+              return (
+                <RemoteNetworkConnectionItem
+                  key={`${host.protocol}:${host.id}`}
+                  host={host}
+                  canOpen={canOpen}
+                  params={params}
+                  standard
+                />
               );
-            return (
-              <RemoteNetworkConnectionItem
-                key={`${host.protocol}:${host.id}`}
-                host={host}
-                canOpen={canOpen}
-                params={params}
-                standard={standard}
-              />
-            );
-          })}
-        </ul>
+            })}
+            {connectors.map((connector) => {
+              return (
+                <RemoteNetworkConnectorItem
+                  key={`connector:${connector.id}`}
+                  connector={connector}
+                />
+              );
+            })}
+          </ul>
+        )
+      ) : (
+        <>
+          {hosts.length > 0 && (
+            <ul
+              aria-label={t(($) => {
+                return $.remoteControlSetup.linkedConnections;
+              })}
+              className="divide-y divide-divider rounded-lg border border-divider"
+            >
+              {hosts.map((host) => {
+                const owned = host.protocol === "ssh" ? ssh : vnc;
+                const canOpen =
+                  owned.state === "hasData" &&
+                  Boolean(
+                    owned.data?.some((item) => {
+                      return item.id === host.id;
+                    }),
+                  );
+                return (
+                  <RemoteNetworkConnectionItem
+                    key={`${host.protocol}:${host.id}`}
+                    host={host}
+                    canOpen={canOpen}
+                    params={params}
+                    standard={false}
+                  />
+                );
+              })}
+            </ul>
+          )}
+          <CloudflareConnectorReferences config={config} />
+        </>
       )}
-      <CloudflareConnectorReferences config={config} />
+      {standard && showInUseNote && totalCount > 0 && (
+        <p className="text-xs leading-5 text-muted-foreground">
+          {t(($) => {
+            return hasConnectors ? $.cloudflareAccess.inUse : $.vnc.native.inUse;
+          })}
+        </p>
+      )}
     </section>
+  );
+}
+
+function RemoteNetworkConnectorItem({
+  connector,
+}: {
+  readonly connector: NonNullable<
+    ScopedCloudflareAccessConfig["customConnectors"]
+  >[number];
+}) {
+  const { t } = useTranslation();
+  return (
+    <li aria-label={connector.displayName}>
+      <Link
+        pathname="/connectors"
+        options={{
+          searchParams: new URLSearchParams({
+            scope: "custom",
+            editCustomConnector: connector.id,
+          }),
+        }}
+        className="flex min-w-0 items-center gap-3 px-3.5 py-2.5 text-sm hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-divider bg-gray-50 text-foreground">
+          <Plug size={16} aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1 truncate font-medium">
+          {connector.displayName}
+        </span>
+        <span className="text-xs text-muted-foreground">
+          {t(($) => {
+            return connector.kind === "mcp"
+              ? $.connectors.custom.mcpType
+              : $.connectors.custom.create.httpType;
+          })}
+        </span>
+        <ChevronRight
+          size={14}
+          aria-hidden
+          className="shrink-0 text-muted-foreground"
+        />
+      </Link>
+    </li>
   );
 }
 

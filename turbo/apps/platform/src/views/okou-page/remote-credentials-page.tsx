@@ -124,12 +124,12 @@ function CredentialGroup({
   }
   return (
     <section
-      className="grid gap-3"
+      className="grid gap-2"
       aria-label={t(($) => {
         return protocol === "ssh" ? $.ssh.label : $.vnc.label;
       })}
     >
-      <h3 className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+      <h3 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         {t(($) => {
           return protocol === "ssh" ? $.ssh.label : $.vnc.label;
         })}
