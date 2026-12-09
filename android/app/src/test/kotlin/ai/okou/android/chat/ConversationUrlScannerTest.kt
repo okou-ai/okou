@@ -239,7 +239,7 @@ class ConversationUrlScannerTest {
     }
 
     @Test
-    fun mailReviewUsesTrustedStoredBatchIdsAndLeavesRetiredLinksOrdinary() {
+    fun mailReviewUsesTrustedStoredBatchIdsAndSingleDraftPaths() {
         val shortLink = "/mail/drafts/batch?batch=$actionId"
         assertEquals(MailReviewLink.Batch(actionId), mailReviewLink(shortLink, true))
         assertNull(mailReviewLink(shortLink, false))
@@ -247,8 +247,6 @@ class ConversationUrlScannerTest {
         assertNull(mailReviewLink("$shortLink&title=Other", true))
         assertNull(mailReviewLink("$shortLink#frag", true))
         assertNull(mailReviewLink("/mail/drafts/batch?batch=not-a-uuid", true))
-        assertNull(mailReviewLink("/mail/drafts/batch?ids=$actionId&title=Older", true))
-        assertNull(mailReviewLink("/mail/drafts/batch?title=Older#mailBatchIds=1,$actionId", true))
         assertNull(mailReviewLink("https://example.com$shortLink", true))
         assertNull(mailReviewLink("https://example.com/mail/drafts/$actionId", true))
         assertEquals(

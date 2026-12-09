@@ -827,7 +827,7 @@ paragraph to a full-width resource card. Keep links in prose, lists, quotes and
 tables in place and open the same native review on activation. Load a stored
 batch's title, ordered membership, providers, and statuses together. Use an
 ordinary link when batch review is disabled or the batch cannot be found or
-accessed. Older links carrying member IDs follow the ordinary link behavior.
+accessed.
 
 Use the resource-card surface with a 1dp OutlineVariant border, 16dp corners,
 60dp minimum height, and 12dp horizontal and 8dp vertical padding. Use a mail
@@ -860,8 +860,8 @@ Send starts only on explicit user action. Delete requires confirmation.
 Re-read the draft before a write and show any changed details for review
 before another action. Treat a replacement Gmail message as a changed draft.
 Keep both write controls unavailable while a write is in progress or its
-outcome is unknown. For an unconfirmed send or delete, keep the panel open and
-offer `Check status` for the original draft.
+outcome is unknown. For an unconfirmed send or delete, or a draft reported as
+sending, keep the panel open and offer `Check status` for the original draft.
 Show sent or deleted state when the canonical result establishes it.
 After Outlook acknowledges a delete, check the original draft before showing
 it as deleted. If Outlook requires reconnection, retain the draft and offer
