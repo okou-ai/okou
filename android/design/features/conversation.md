@@ -820,6 +820,41 @@ When Android cannot open an external action URL, use the originating
 conversation's [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo)
 with `Couldn’t open a browser.`. Keep the card's status visible.
 
+### Mail draft review
+
+Promote a trusted single-draft or enabled mail-batch link in its own top-level
+paragraph to a full-width resource card. Keep links in prose, lists, quotes and
+tables in place and open the same native review on activation. Preserve the
+source order and counted membership of long batch links. When batch review is
+disabled, open batch links through the normal browser route.
+
+Use the resource-card surface with a 1dp OutlineVariant border, 16dp corners,
+60dp minimum height, and 12dp horizontal and 8dp vertical padding. Use a mail
+symbol or provider mark, a wrapping subject or batch title, and a separate
+status row. Use the shared static skeleton for unknown details after the
+first-read delay. Keep known information during a refresh. A deleted single
+card stays visible and has no open action.
+
+Open native review in the shared adaptive panel. A batch lists the unique
+drafts in link order, with a sent count and individual statuses. Back from a
+draft returns to the same batch row and reading position. Dismiss exits to
+the source in the conversation. Use the shared compact top app bar in a short
+window. Allow addresses, subjects, actions and errors to wrap at 320dp and
+200% font scale in light and dark modes.
+
+Show the provider, From, recipients, subject, body and available attachments.
+Render safe text formatting natively and load CID images only from the
+authenticated draft part route. Keep remote images inert. Open attachments
+with the native preview and an explicit viewer handoff when applicable.
+Reconnect the affected account when the server reports that access is
+missing. Refresh mounted drafts on foreground and matching realtime changes.
+
+Send starts only on explicit user action. Delete requires confirmation.
+Re-read the draft before a write and show any changed details for review
+before another action. During a write, disable both write controls. If a send
+cannot be confirmed, keep the panel and offer readback without resubmitting.
+Show sent or deleted state when the canonical result establishes it.
+
 ### Remote device access
 
 Show a trusted remote-device approval request for this chat in a

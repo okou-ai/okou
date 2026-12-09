@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mail_review_draft">Draf email</string>
+    <string name="mail_review_batch">Kumpulan email</string>
+    <string name="mail_review_no_subject">(Tanpa subjek)</string>
+    <string name="mail_review_loading">Memuat draf email…</string>
+    <string name="mail_review_draft_status">Draf</string>
+    <string name="mail_review_sending">Mengirim…</string>
+    <string name="mail_review_sent">Terkirim</string>
+    <string name="mail_review_deleted">Dihapus</string>
+    <string name="mail_review_unavailable">Draf email tidak tersedia</string>
+    <string name="mail_review_read_failed">Draf ini tidak dapat dimuat.</string>
+    <string name="mail_review_write_rejected">Tindakan tidak dapat diselesaikan. Periksa draf dan coba lagi.</string>
+    <string name="mail_review_changed">Draf ini telah berubah. Tinjau versi terbaru sebelum melanjutkan.</string>
+    <string name="mail_review_send_unconfirmed">Pengiriman tidak dapat dikonfirmasi. Periksa statusnya sebelum melanjutkan.</string>
+    <string name="mail_review_delete_unconfirmed">Penghapusan tidak dapat dikonfirmasi. Periksa status draf.</string>
+    <string name="mail_review_reconnect_required">Perlu disambungkan kembali</string>
+    <string name="mail_review_reconnect">Sambungkan kembali</string>
+    <string name="mail_review_no_recipients">Tidak ada penerima</string>
+    <string name="mail_review_to_summary">Kepada %1$s</string>
+    <string name="mail_review_to_more">Kepada %1$s dan %2$d lainnya</string>
+    <string name="mail_review_from">Dari</string>
+    <string name="mail_review_to">Kepada</string>
+    <string name="mail_review_cc">Cc</string>
+    <string name="mail_review_bcc">Bcc</string>
+    <string name="mail_review_subject">Subjek</string>
+    <plurals name="mail_review_progress">
+        <item quantity="other">%1$d dari %2$d terkirim</item>
+    </plurals>
+    <string name="mail_review_check_status">Periksa status</string>
+    <string name="mail_review_delete">Hapus</string>
+    <string name="mail_review_delete_title">Hapus draf email?</string>
+    <string name="mail_review_delete_description">Draf akan dihapus dari akun email Anda.</string>
+    <string name="mail_review_detail_unavailable">Detail draf tidak tersedia.</string>
+    <string name="mail_review_inline_image">Gambar email</string>
+    <plurals name="mail_review_email_count">
+        <item quantity="other">%d email</item>
+    </plurals>
+</resources>

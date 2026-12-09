@@ -1,0 +1,194 @@
+package ai.okou.android.chat
+
+import ai.okou.android.api.ApiFailure
+import androidx.lifecycle.ViewModelStore
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MailDraftModelTest {
+    @Test
+    fun sameDraftAcrossSurfacesCannotSendAgainAfterAnUnconfirmedWrite() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            model.activate(listOf(firstMailId))
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            assertEquals(1, fixture.reads.size)
+            fixture.onSend = { throw ApiFailure.Network(IOException("Lost response")) }
+            val reviewed = fixture.drafts.getValue(firstMailId)
+            model.send(firstMailId, reviewed)
+            model.send(firstMailId, reviewed)
+            advanceUntilIdle()
+            assertEquals(listOf(firstMailId), fixture.sends)
+            assertEquals(
+                MailDraftModel.Error.SendUnconfirmed,
+                model.state.value[firstMailId]?.error,
+            )
+            assertFalse(checkNotNull(model.state.value[firstMailId]).canSend)
+            model.deactivate(listOf(firstMailId))
+            model.deactivate(listOf(firstMailId))
+            assertTrue(model.state.value.isEmpty())
+            val restored = fixture.newOwner(model.recoverSends())
+            restored.activate(listOf(firstMailId))
+            runCurrent()
+            restored.send(firstMailId, reviewed)
+            runCurrent()
+            assertEquals(listOf(firstMailId), fixture.sends)
+            assertFalse(checkNotNull(restored.state.value[firstMailId]).canDelete)
+            fixture.drafts[firstMailId] = reviewed.copy(status = MailDraftStatus.SENT)
+            fixture.changes.emit(ChatChanges(mailDraftIds = setOf(firstMailId)))
+            advanceUntilIdle()
+            assertEquals(MailDraftStatus.SENT, restored.state.value[firstMailId]?.draft?.status)
+            assertEquals(emptySet<String>(), restored.recoverSends())
+        }
+    }
+
+    @Test
+    fun aProviderEditBetweenReviewAndConfirmationRequiresAnotherExplicitSend() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            val reviewed = fixture.drafts.getValue(firstMailId)
+            val changed = reviewed.copy(to = listOf("new@example.com"), body = "Changed body")
+            fixture.drafts[firstMailId] = changed
+            model.send(firstMailId, reviewed)
+            advanceUntilIdle()
+            assertTrue(fixture.sends.isEmpty())
+            assertEquals(changed, model.state.value[firstMailId]?.draft)
+            assertEquals(MailDraftModel.Error.ReviewChanged, model.state.value[firstMailId]?.error)
+            model.send(firstMailId, changed)
+            advanceUntilIdle()
+            assertEquals(listOf(firstMailId), fixture.sends)
+            assertEquals(MailDraftStatus.SENT, model.state.value[firstMailId]?.draft?.status)
+        }
+    }
+
+    @Test
+    fun realtimeDemandReceivedDuringDeleteRefreshesOnlyTheAffectedDraft() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            model.activate(listOf(firstMailId, secondMailId))
+            runCurrent()
+            val release = CompletableDeferred<Unit>()
+            fixture.beforeDelete = { release.await() }
+            val reviewed = fixture.drafts.getValue(firstMailId)
+            model.delete(firstMailId, reviewed)
+            model.send(firstMailId, reviewed)
+            runCurrent()
+            assertTrue(fixture.sends.isEmpty())
+            assertEquals(listOf(firstMailId), fixture.deletes)
+            fixture.changes.emit(ChatChanges(mailDraftIds = setOf(firstMailId)))
+            runCurrent()
+            release.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(listOf(firstMailId, secondMailId, firstMailId, firstMailId), fixture.reads)
+            assertEquals(MailDraftStatus.DELETED, model.state.value[firstMailId]?.draft?.status)
+        }
+    }
+
+    @Test
+    fun connectorSignalsRefreshOnlyVisibleDraftsFromTheMatchingProvider() = runTest {
+        withFixture { fixture ->
+            fixture.drafts[secondMailId] = mailDraft("Outlook", MailDraftProvider.OUTLOOK)
+            fixture.model.activate(listOf(firstMailId, secondMailId))
+            runCurrent()
+            fixture.changes.emit(ChatChanges(mailConnectorSlugs = setOf("outlook-mail")))
+            advanceUntilIdle()
+            assertEquals(listOf(firstMailId, secondMailId, secondMailId), fixture.reads)
+        }
+    }
+
+    private suspend fun TestScope.withFixture(block: suspend (Fixture) -> Unit) {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            Fixture().use { block(it) }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private class Fixture : MailDraftService, AutoCloseable {
+        private val store = ViewModelStore()
+        private var next = 0
+        val changes = MutableSharedFlow<ChatChanges>()
+        val drafts = mutableMapOf(firstMailId to mailDraft(), secondMailId to mailDraft("Second"))
+        val reads = mutableListOf<String>()
+        val sends = mutableListOf<String>()
+        val deletes = mutableListOf<String>()
+        var onSend: suspend (MailDraft) -> MailDraft = { it.copy(status = MailDraftStatus.SENT) }
+        var beforeDelete: suspend () -> Unit = {}
+        val model = newOwner(emptySet())
+
+        fun newOwner(recovered: Set<String>) =
+            MailDraftModel(
+                    this,
+                    { true },
+                    { throw AssertionError(it) },
+                    changes = changes,
+                    recoveredSends = recovered,
+                )
+                .also { store.put("mail-${next++}", it) }
+
+        override suspend fun get(id: String): MailDraft {
+            reads += id
+            return drafts.getValue(id)
+        }
+
+        override suspend fun send(id: String): MailDraft {
+            sends += id
+            return onSend(drafts.getValue(id)).also { drafts[id] = it }
+        }
+
+        override suspend fun delete(id: String) {
+            deletes += id
+            beforeDelete()
+            drafts[id] =
+                drafts.getValue(id).copy(status = MailDraftStatus.DELETED, detailAvailable = false)
+        }
+
+        override suspend fun part(id: String, partId: String, maxBytes: Long) =
+            error("Unexpected part read")
+
+        override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) =
+            error("Unexpected part download")
+
+        override fun close() = store.clear()
+    }
+}
+
+internal const val firstMailId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
+internal const val secondMailId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23112"
+
+internal fun mailDraft(
+    subject: String = "Release review",
+    provider: MailDraftProvider = MailDraftProvider.GMAIL,
+) =
+    MailDraft(
+        from = "sender@example.com",
+        to = listOf("recipient@example.com"),
+        cc = emptyList(),
+        bcc = emptyList(),
+        subject = subject,
+        body = "Review this email before sending.",
+        status = MailDraftStatus.DRAFT,
+        detailAvailable = true,
+        attachments = emptyList(),
+        provider = provider,
+    )

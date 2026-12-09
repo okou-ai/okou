@@ -239,13 +239,35 @@ class ConversationUrlScannerTest {
         assertEquals(batchWithStarTitle, destination(batchWithStarTitle))
         val batchWithoutTitlePeriod = "/mail/drafts/batch?ids=$actionId."
         assertEquals("/mail/drafts/batch?ids=$actionId", destination(batchWithoutTitlePeriod))
-        assertFalse(
-            isMailDraftBatchUrl(
+        assertEquals(
+            MailReviewLink.Batch(listOf(actionId), null),
+            mailReviewLink(
                 "/mail/drafts/batch?ids=${List(21) { actionId }.joinToString(",")}",
+                batchEnabled = true,
             ),
         )
         assertFalse(isMailDraftBatchUrl("/mail/drafts/batch?ids=$actionId&title=+++"))
+        assertFalse(isMailDraftBatchUrl("/mail/drafts/batch?ids=$actionId&title"))
         assertFalse(isMailDraftBatchUrl("/mail/drafts/batch?ids=$actionId#frag"))
+    }
+
+    @Test
+    fun mailReviewUsesTrustedIdsAndRejectsPartialCountedBatches() {
+        val ids =
+            (1..90).map { value ->
+                "11111111-1111-4111-8111-${value.toString().padStart(12, '0')}"
+            }
+        val fragment = "/mail/drafts/batch?title=Q4+Review#mailBatchIds=90,${ids.joinToString(",")}"
+        assertEquals(MailReviewLink.Batch(ids, "Q4 Review"), mailReviewLink(fragment, true))
+        assertEquals(fragment, bareLinks(fragment).single().destination)
+        assertNull(mailReviewLink(fragment, false))
+        assertNull(mailReviewLink(fragment.substringBeforeLast(','), true))
+        assertNull(mailReviewLink(fragment.replace("?title", "?ids=$actionId&title"), true))
+        assertNull(mailReviewLink("https://example.com/mail/drafts/$actionId", true))
+        assertEquals(
+            MailReviewLink.Single(actionId),
+            mailReviewLink("/mail/drafts/$actionId/", false),
+        )
     }
 
     @Test

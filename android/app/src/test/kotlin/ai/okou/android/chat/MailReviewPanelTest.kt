@@ -1,0 +1,184 @@
+package ai.okou.android.chat
+
+import ai.okou.android.OkouTheme
+import ai.okou.android.TestOkouApplication
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+class MailReviewPanelTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun mailPlacementAndBatchNavigationShareReviewAndKeepInlineLinks() {
+        val fixture = Fixture(batchEnabled = true)
+        try {
+            content(fixture)
+            compose.onAllNodesWithTag("mail-review-card").assertCountEquals(2)
+            compose.onNodeWithText("Release campaign").performClick()
+            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+            compose.onNodeWithText("Quarterly follow-up").performClick()
+            compose.onNodeWithText("Review this email before sending.").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithText("Quarterly follow-up").assertIsDisplayed()
+            compose.onNodeWithText("Quarterly follow-up").performClick()
+            compose.onNodeWithText("Dismiss").performClick()
+            compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
+            compose.onNodeWithText("Read the inline draft here.").performFirstLinkClick()
+            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    fun disabledBatchStaysALinkAndDeleteRequiresConfirmation() {
+        val fixture = Fixture(batchEnabled = false)
+        try {
+            content(fixture)
+            compose.onAllNodesWithTag("mail-review-card").assertCountEquals(1)
+            compose.onNodeWithText("Release campaign").performFirstLinkClick()
+            compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
+            compose.onNodeWithTag("mail-review-card").performClick()
+            compose.onNodeWithText("Delete").performClick()
+            compose.onNodeWithText("Delete email draft?").assertIsDisplayed()
+            compose.runOnIdle { assertEquals(0, fixture.deletes) }
+            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithText("Delete").performClick()
+            compose
+                .onNode(
+                    hasText("Delete") and
+                        hasClickAction() and
+                        hasAnyAncestor(hasAnyDescendant(hasText("Delete email draft?"))),
+                )
+                .performClick()
+            compose
+                .onNode(
+                    hasText("Deleted") and hasAnyAncestor(hasTestTag("mail-review-panel")),
+                )
+                .assertIsDisplayed()
+            compose.runOnIdle { assertEquals(1, fixture.deletes) }
+        } finally {
+            compose.runOnIdle { fixture.close() }
+        }
+    }
+
+    @Test
+    fun nativeBodyFormatsTextAndRecognizesOnlyAuthorizedCidParts() {
+        val known = MailDraftImage("known", "part-1", "Inline diagram")
+        val rendered =
+            nativeMailBody(
+                "Plain fallback",
+                """<p><strong>Important</strong> <img src="cid:known"><img src="cid:unknown"><img src="https://example.com/pixel"></p>""",
+                listOf(known),
+            )
+        assertTrue(rendered.text.text.startsWith("Important"))
+        assertTrue(rendered.text.spanStyles.isNotEmpty())
+        assertEquals(listOf(known), rendered.images.values.toList())
+    }
+
+    private fun content(fixture: Fixture) {
+        compose.setContent {
+            OkouTheme(dark = false) {
+                val enabled by fixture.model.batchEnabled.collectAsStateWithLifecycle()
+                var open by remember { mutableStateOf<MailReviewLink?>(null) }
+                CompositionLocalProvider(LocalMailDrafts provides fixture.model) {
+                    Column {
+                        HistoryMarkdown(
+                            source =
+                                """
+                                /mail/drafts/$firstMailId
+
+                                Read the [inline draft](/mail/drafts/$firstMailId) here.
+
+                                - [In a list](/mail/drafts/$firstMailId)
+
+                                [Release campaign](/mail/drafts/batch?ids=$firstMailId,$secondMailId&title=Release+campaign)
+                            """
+                                    .trimIndent(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            artifacts = null,
+                            messageId = "reply-1",
+                            artifactTurnKey = "reply-1",
+                            links =
+                                ConversationLinkActions(
+                                    open = { link, _ ->
+                                        val url = (link as ConversationLink.Web).url.toString()
+                                        open = mailReviewLink(url, enabled)
+                                    },
+                                    restoreKey = null,
+                                    restored = {},
+                                ),
+                            actionContext =
+                                ConversationActionContext("thread", mailBatchEnabled = enabled),
+                        )
+                        open?.let { MailReviewPanel(fixture.model, it) { open = null } }
+                    }
+                }
+            }
+        }
+    }
+
+    private class Fixture(batchEnabled: Boolean) : MailDraftService, AutoCloseable {
+        private val owners = ViewModelStore()
+        private val drafts =
+            mutableMapOf(
+                firstMailId to mailDraft(),
+                secondMailId to mailDraft("Quarterly follow-up"),
+            )
+        var deletes = 0
+        val model =
+            MailDraftModel(this, { batchEnabled }, { throw AssertionError(it) }).also {
+                owners.put("mail", it)
+            }
+
+        override suspend fun get(id: String) = drafts.getValue(id)
+
+        override suspend fun send(id: String): MailDraft = error("Unexpected send")
+
+        override suspend fun delete(id: String) {
+            deletes++
+            drafts[id] =
+                drafts.getValue(id).copy(status = MailDraftStatus.DELETED, detailAvailable = false)
+        }
+
+        override suspend fun part(id: String, partId: String, maxBytes: Long) =
+            error("Unexpected part")
+
+        override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) =
+            error("Unexpected part download")
+
+        override fun close() = owners.clear()
+    }
+}

@@ -3,6 +3,9 @@ package ai.okou.android.api
 import ai.okou.android.api.generated.InitializePreferencesRequest
 import ai.okou.android.api.generated.InitializePreferencesRequestLocale
 import ai.okou.android.api.generated.OrganizationRole
+import ai.okou.android.chat.CanonicalMailDraftService
+import ai.okou.android.chat.MailDraftProvider
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
@@ -41,6 +44,70 @@ class ApiClientTest {
     private fun client(
         tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "workspace-token" },
     ) = ApiClient(server.url("/"), tokens, version = "0.1.0")
+
+    @Test
+    fun mailBindingsUseAuthenticatedPathsAndBoundChunkedPartResponses() = runTest {
+        val id = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
+        val part = "message/part 1"
+        val route = "/api/mail/drafts/$id"
+        val tokens =
+            object : WorkspaceTokenProvider {
+                var renewals = 0
+
+                override suspend fun token() = "workspace-token"
+
+                override suspend fun renew(rejectedToken: String): String {
+                    renewals++
+                    return "replacement"
+                }
+            }
+        client(tokens).use { api ->
+            val service = CanonicalMailDraftService(api)
+            server.enqueue(
+                MockResponse()
+                    .setBody(
+                        """{"mailDraftId":"$id","mailDraft":{"from":"sender@example.com","to":["rec@example.com"],"cc":[],"bcc":[],"subject":"Preview","body":"Contents","status":"draft","detailAvailable":true,"attachments":[],"provider":"outlook"}}""",
+                    ),
+            )
+            server.enqueue(MockResponse().setChunkedBody("part", 2))
+            server.enqueue(MockResponse().setChunkedBody("over limit", 2))
+            server.enqueue(MockResponse().setResponseCode(401))
+            server.enqueue(MockResponse().setResponseCode(204))
+            server.enqueue(MockResponse().setChunkedBody("download", 2))
+            assertEquals(MailDraftProvider.OUTLOOK, service.get(id).provider)
+            assertArrayEquals("part".encodeToByteArray(), service.part(id, part, 4))
+            assertTrue(
+                runCatching { service.part(id, part, 4) }.exceptionOrNull()
+                    is ApiFailure.IncompatibleResponse,
+            )
+            assertEquals(
+                401,
+                (runCatching { service.send(id) }.exceptionOrNull() as ApiFailure.Http).status,
+            )
+            assertEquals(0, tokens.renewals)
+            service.delete(id)
+            val file = File.createTempFile("okou-mail-test", ".part")
+            try {
+                service.downloadPart(id, part, file, 8)
+                assertEquals("download", file.readText())
+            } finally {
+                file.delete()
+            }
+            val requests = List(6) { server.takeRequest() }
+            assertEquals(
+                listOf("GET", "GET", "GET", "POST", "DELETE", "GET"),
+                requests.map { it.method },
+            )
+            assertEquals(route, requests[0].path)
+            assertEquals(
+                listOf("api", "mail", "drafts", id, "attachments", part),
+                requests[1].requestUrl?.pathSegments,
+            )
+            assertEquals("$route/send", requests[3].path)
+            assertEquals(route, requests[4].path)
+            assertTrue(requests.all { it.getHeader("Authorization") == "Bearer workspace-token" })
+        }
+    }
 
     @Test
     fun projectCommandsSendANullableMembershipAndADeleteBody() = runTest {

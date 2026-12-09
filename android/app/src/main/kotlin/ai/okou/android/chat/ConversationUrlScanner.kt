@@ -17,6 +17,7 @@ internal data class ConversationActionContext(
     val threadId: String,
     val orgId: String? = null,
     val userId: String? = null,
+    val mailBatchEnabled: Boolean? = null,
 )
 
 internal sealed interface ConversationActionBlock {
@@ -47,6 +48,11 @@ internal sealed interface ConversationActionBlock {
     data class WorkspaceAction(
         override val originalUrl: String,
         val request: ConversationWorkspaceRequest,
+    ) : ConversationActionBlock
+
+    data class Mail(
+        override val originalUrl: String,
+        val review: MailReviewLink,
     ) : ConversationActionBlock
 }
 
@@ -433,10 +439,9 @@ private val strictJson = Json { ignoreUnknownKeys = false }
 private const val PermissionSinglePath = "/connectors/permissions"
 private const val PermissionBatchPath = "/connectors/permissions/batch"
 internal const val BankingAccessPath = "/banking/access"
-private const val MailDraftBatchPath = "/mail/drafts/batch"
+internal const val MailDraftBatchPath = "/mail/drafts/batch"
 private const val MaxPermissionBatchUrlBytes = 8192
 private const val MaxPermissionBatchItems = 20
-private const val MaxMailDraftBatchItems = 20
 private const val MaxMailDraftBatchTitleLength = 120
 private const val MaxConnectorSlugLength = 64
 private const val MaxPermissionLength = 128
@@ -447,19 +452,53 @@ internal fun isMailDraftBatchUrl(
     value: String,
     webOrigin: String = BuildConfig.WEB_ORIGIN,
     apiOrigin: String = BuildConfig.API_ORIGIN,
-): Boolean {
+): Boolean = mailReviewLink(value, true, webOrigin, apiOrigin) is MailReviewLink.Batch
+
+internal sealed interface MailReviewLink {
+    val ids: List<String>
+
+    data class Single(val id: String) : MailReviewLink {
+        override val ids = listOf(id)
+    }
+
+    data class Batch(override val ids: List<String>, val title: String?) : MailReviewLink
+}
+
+internal fun mailReviewLink(
+    value: String,
+    batchEnabled: Boolean,
+    webOrigin: String = BuildConfig.WEB_ORIGIN,
+    apiOrigin: String = BuildConfig.API_ORIGIN,
+): MailReviewLink? {
+    if (!value.contains("/mail/drafts/")) return null
     val url =
-        TrustedPlatformUrls.parseTrustedPlatformUrl(value, webOrigin, apiOrigin) ?: return false
-    if (url.encodedPath != MailDraftBatchPath || url.fragment != null) return false
+        TrustedPlatformUrls.parseTrustedPlatformUrl(value, webOrigin, apiOrigin) ?: return null
+    val path = url.encodedPath
+    if (path != MailDraftBatchPath) {
+        if (!path.startsWith("/mail/drafts/")) return null
+        val id = path.removePrefix("/mail/drafts/").removeSuffix("/")
+        return if (isStrictUuid(id)) MailReviewLink.Single(id.lowercase(Locale.ROOT)) else null
+    }
+    if (!batchEnabled) return null
     val searchUrl = url.withFormQuerySpaces()
     val idsParams = searchUrl.queryParameterValues("ids")
     val titles = searchUrl.queryParameterValues("title")
-    if (idsParams.size != 1 || titles.size > 1) return false
-    val rawIds = idsParams[0] ?: return false
-    val ids = rawIds.split(',')
-    if (ids.size !in 1..MaxMailDraftBatchItems || !ids.all(::isStrictUuid)) return false
-    val title = titles.singleOrNull()
-    return title == null || title.trim().length in 1..MaxMailDraftBatchTitleLength
+    if (idsParams.size > 1 || titles.size > 1) return null
+    val fragment = url.encodedFragment
+    val ids =
+        if (fragment.isNullOrEmpty()) {
+            idsParams.singleOrNull()?.split(',') ?: return null
+        } else {
+            val prefix = "mailBatchIds="
+            if (idsParams.isNotEmpty() || !fragment.startsWith(prefix)) return null
+            val parts = fragment.removePrefix(prefix).split(',')
+            if (parts.size < 2 || parts.first() != (parts.size - 1).toString()) return null
+            parts.drop(1)
+        }
+    if (!ids.all(::isStrictUuid)) return null
+    val title = if (titles.isEmpty()) null else titles.single()?.trim() ?: return null
+    if (title != null && title.length !in 1..MaxMailDraftBatchTitleLength) return null
+    return MailReviewLink.Batch(ids.map { it.lowercase(Locale.ROOT) }.distinct(), title)
 }
 
 private fun isStrictUuid(value: String?): Boolean =

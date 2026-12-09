@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mail_review_draft">Brouillon d’e-mail</string>
+    <string name="mail_review_batch">Lot d’e-mails</string>
+    <string name="mail_review_no_subject">(Sans objet)</string>
+    <string name="mail_review_loading">Chargement du brouillon…</string>
+    <string name="mail_review_draft_status">Brouillon</string>
+    <string name="mail_review_sending">Envoi en cours…</string>
+    <string name="mail_review_sent">Envoyé</string>
+    <string name="mail_review_deleted">Supprimé</string>
+    <string name="mail_review_unavailable">Brouillon indisponible</string>
+    <string name="mail_review_read_failed">Impossible de charger ce brouillon.</string>
+    <string name="mail_review_write_rejected">Impossible de terminer l’action. Vérifiez le brouillon et réessayez.</string>
+    <string name="mail_review_changed">Ce brouillon a changé. Vérifiez la dernière version avant de continuer.</string>
+    <string name="mail_review_send_unconfirmed">Impossible de confirmer l’envoi. Vérifiez son état avant de continuer.</string>
+    <string name="mail_review_delete_unconfirmed">Impossible de confirmer la suppression. Vérifiez l’état du brouillon.</string>
+    <string name="mail_review_reconnect_required">Reconnexion nécessaire</string>
+    <string name="mail_review_reconnect">Reconnecter</string>
+    <string name="mail_review_no_recipients">Aucun destinataire</string>
+    <string name="mail_review_to_summary">À %1$s</string>
+    <string name="mail_review_to_more">À %1$s et %2$d autres</string>
+    <string name="mail_review_from">De</string>
+    <string name="mail_review_to">À</string>
+    <string name="mail_review_cc">Cc</string>
+    <string name="mail_review_bcc">Cci</string>
+    <string name="mail_review_subject">Objet</string>
+    <plurals name="mail_review_progress">
+        <item quantity="one">%1$d sur %2$d envoyé</item>
+        <item quantity="many">%1$d sur %2$d envoyés</item>
+        <item quantity="other">%1$d sur %2$d envoyés</item>
+    </plurals>
+    <string name="mail_review_check_status">Vérifier l’état</string>
+    <string name="mail_review_delete">Supprimer</string>
+    <string name="mail_review_delete_title">Supprimer le brouillon d’e-mail ?</string>
+    <string name="mail_review_delete_description">Le brouillon sera supprimé de votre compte de messagerie.</string>
+    <string name="mail_review_detail_unavailable">Les détails du brouillon sont indisponibles.</string>
+    <string name="mail_review_inline_image">Image de l’e-mail</string>
+    <plurals name="mail_review_email_count">
+        <item quantity="one">%d e-mail</item>
+        <item quantity="many">%d d’e-mails</item>
+        <item quantity="other">%d e-mails</item>
+    </plurals>
+</resources>

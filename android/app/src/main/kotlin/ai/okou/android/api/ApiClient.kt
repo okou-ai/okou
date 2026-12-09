@@ -76,6 +76,7 @@ import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.updates.isAndroidVersion
 import java.io.Closeable
+import java.io.File
 import java.io.IOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
@@ -96,6 +97,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
@@ -624,6 +626,38 @@ class ApiClient(
 
     internal suspend fun <T> write(request: suspend CanonicalApi.(String) -> Response<T>): T =
         write(200, request)
+
+    internal suspend fun getMailDraft(id: String) = read { mailDraft(it, id) }
+
+    internal suspend fun submitMailDraft(id: String) = write { sendMailDraft(it, id) }
+
+    internal suspend fun discardMailDraft(id: String) = writeNoContent { deleteMailDraft(it, id) }
+
+    internal suspend fun getMailDraftPart(id: String, partId: String, limit: Long): ByteArray =
+        readMailDraftPart(id, partId, limit) { it.bytes() }
+
+    internal suspend fun copyMailDraftPart(id: String, partId: String, file: File, limit: Long) {
+        readMailDraftPart(id, partId, limit) { body ->
+            file.outputStream().use { body.byteStream().copyTo(it) }
+        }
+    }
+
+    private suspend fun <T> readMailDraftPart(
+        id: String,
+        partId: String,
+        limit: Long,
+        consume: (ResponseBody) -> T,
+    ): T = read { token ->
+        val response = mailDraftPart(token, id, partId)
+        val body = response.body() ?: throw ApiFailure.IncompatibleResponse()
+        val result =
+            try {
+                body.bounded(limit).use(consume)
+            } catch (_: ResponseLimitExceeded) {
+                throw ApiFailure.IncompatibleResponse()
+            }
+        Response.success(response.code(), result)
+    }
 
     private suspend fun <T> write(
         success: Int,

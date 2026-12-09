@@ -1,0 +1,288 @@
+package ai.okou.android.chat
+
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.definitivelyRejectedWrite
+import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.connectors.ConnectorBrandIcon
+import ai.okou.android.connectors.ConnectorModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import java.io.File
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+
+class MailDraftModel
+internal constructor(
+    private val service: MailDraftService,
+    private val readBatchSwitch: suspend () -> Boolean,
+    private val onSessionFailure: (ApiFailure) -> Unit,
+    internal val authorization: ConnectorModel? = null,
+    private val providerMark: suspend (MailDraftProvider) -> ConnectorBrandIcon? = { null },
+    changes: Flow<ChatChanges> = emptyFlow(),
+    recoveredSends: Set<String> = emptySet(),
+) : ViewModel() {
+    internal enum class Error {
+        ReadFailed,
+        ReviewChanged,
+        WriteRejected,
+        SendUnconfirmed,
+        DeleteUnconfirmed,
+    }
+
+    internal data class Entry(
+        val draft: MailDraft? = null,
+        val error: Error? = null,
+        val unavailable: Boolean = false,
+        val busy: Boolean = false,
+    ) {
+        val showWriteActions: Boolean
+            get() =
+                error != Error.SendUnconfirmed &&
+                    !unavailable &&
+                    draft?.status == MailDraftStatus.DRAFT &&
+                    draft.detailAvailable &&
+                    !draft.needsReconnect
+
+        val canDelete: Boolean
+            get() = showWriteActions && !busy
+
+        val canSend: Boolean
+            get() =
+                canDelete &&
+                    draft != null &&
+                    (draft.to.isNotEmpty() || draft.cc.isNotEmpty() || draft.bcc.isNotEmpty())
+    }
+
+    private val mutable = MutableStateFlow<Map<String, Entry>>(emptyMap())
+    internal val state = mutable.asStateFlow()
+    private val batch = MutableStateFlow(false)
+    internal val batchEnabled = batch.asStateFlow()
+    private val marks = MutableStateFlow<Map<MailDraftProvider, ConnectorBrandIcon?>>(emptyMap())
+    internal val icons = marks.asStateFlow()
+    private val loadingMarks = mutableSetOf<MailDraftProvider>()
+    private val visible = VisibleConversationCards<String>()
+    private val permits = Semaphore(4)
+    private val partPermits = Semaphore(2)
+    private val reads = mutableMapOf<String, Job>()
+    private val pending = mutableSetOf<String>()
+    private val uncertainSends = recoveredSends.toMutableSet()
+    private var batchObservers = 0
+    private var switchRead: Job? = null
+
+    init {
+        viewModelScope.launch {
+            changes.collect { change ->
+                if (change.resync && batchObservers > 0) refreshBatchSwitch()
+                visible.keys.toList().forEach { id ->
+                    val provider = mutable.value[id]?.draft?.provider?.connectorSlug
+                    if (
+                        change.resync ||
+                            id in change.mailDraftIds ||
+                            provider != null && provider in change.mailConnectorSlugs
+                    )
+                        refresh(id)
+                }
+            }
+        }
+    }
+
+    internal fun recoverSends(): Set<String> = uncertainSends.toSet()
+
+    internal suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
+        partPermits.withPermit {
+            service.part(id, partId, maxBytes)
+        }
+
+    internal suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) =
+        partPermits.withPermit {
+            service.downloadPart(id, partId, file, maxBytes)
+        }
+
+    internal fun observeBatch() {
+        if (++batchObservers == 1) refreshBatchSwitch()
+    }
+
+    internal fun stopObservingBatch() {
+        batchObservers--
+    }
+
+    private fun refreshBatchSwitch() {
+        if (switchRead?.isActive == true) return
+        switchRead = viewModelScope.launch {
+            try {
+                batch.value = readBatchSwitch()
+            } catch (error: ApiFailure) {
+                if (error.isWorkspaceSessionFailure()) batch.value = false
+                report(error)
+            }
+        }
+    }
+
+    internal fun activate(ids: List<String>) {
+        for (id in ids) {
+            if (visible.enter(id)) refresh(id)
+        }
+    }
+
+    internal fun deactivate(ids: List<String>) {
+        for (id in ids) {
+            visible.leave(id)
+            if (id in visible.keys) continue
+            pending.remove(id)
+            reads[id]?.cancel()
+            if (mutable.value[id]?.busy != true) mutable.value = mutable.value - id
+        }
+    }
+
+    internal fun refresh(id: String) {
+        if (id !in visible.keys) return
+        if (reads.containsKey(id) || mutable.value[id]?.busy == true) {
+            pending.add(id)
+            return
+        }
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val draft = permits.withPermit {
+                        readWithBoundedRetry({ id in visible.keys }) { service.get(id) }
+                    }
+                    currentCoroutineContext().ensureActive()
+                    acceptRead(id, draft)
+                } catch (error: ApiFailure) {
+                    readFailure(id, error)
+                } finally {
+                    reads.remove(id)
+                    if (pending.remove(id)) refresh(id)
+                }
+            }
+        reads[id] = job
+        job.start()
+    }
+
+    private fun acceptRead(id: String, draft: MailDraft) {
+        if (draft.status == MailDraftStatus.SENT || draft.status == MailDraftStatus.DELETED)
+            uncertainSends.remove(id)
+        val existing = mutable.value[id]
+        val error =
+            when {
+                id in uncertainSends -> Error.SendUnconfirmed
+                draft.status == MailDraftStatus.DRAFT &&
+                    existing?.error in
+                        setOf(Error.DeleteUnconfirmed, Error.WriteRejected, Error.ReviewChanged) ->
+                    existing?.error
+                else -> null
+            }
+        put(id, Entry(draft, error, busy = existing?.busy == true))
+        readProviderMark(draft.provider)
+    }
+
+    private fun readProviderMark(provider: MailDraftProvider) {
+        if (marks.value.containsKey(provider) || !loadingMarks.add(provider)) return
+        viewModelScope.launch {
+            try {
+                marks.value = marks.value + (provider to providerMark(provider))
+            } catch (_: ApiFailure) {
+                // Mail details remain available even if the decorative provider mark fails.
+            } finally {
+                loadingMarks.remove(provider)
+            }
+        }
+    }
+
+    private fun readFailure(id: String, error: ApiFailure) {
+        val unavailable = error is ApiFailure.Http && error.status in setOf(403, 404)
+        val current = mutable.value[id] ?: Entry()
+        put(
+            id,
+            current.copy(
+                draft =
+                    current.draft.takeUnless { unavailable || error.isWorkspaceSessionFailure() },
+                error = if (id in uncertainSends) Error.SendUnconfirmed else Error.ReadFailed,
+                unavailable = unavailable,
+            ),
+        )
+        report(error)
+    }
+
+    internal fun send(id: String, reviewed: MailDraft) = mutate(id, reviewed, sending = true)
+
+    internal fun delete(id: String, reviewed: MailDraft) = mutate(id, reviewed, sending = false)
+
+    private fun mutate(id: String, reviewed: MailDraft, sending: Boolean) {
+        val current = mutable.value[id] ?: return
+        if (current.draft != reviewed || !(if (sending) current.canSend else current.canDelete))
+            return
+        put(id, current.copy(busy = true, error = null))
+        reads[id]?.cancel()
+        viewModelScope.launch {
+            var submitted = false
+            try {
+                val fresh = permits.withPermit { service.get(id) }
+                if (fresh != reviewed) {
+                    acceptRead(id, fresh)
+                    if (
+                        fresh.status == MailDraftStatus.DRAFT &&
+                            fresh.detailAvailable &&
+                            !fresh.needsReconnect
+                    )
+                        put(id, Entry(fresh, Error.ReviewChanged, busy = true))
+                    return@launch
+                }
+                if (sending) {
+                    uncertainSends.add(id)
+                    submitted = true
+                    val result = service.send(id)
+                    if (result.needsReconnect && result.status == MailDraftStatus.DRAFT)
+                        uncertainSends.remove(id)
+                    acceptRead(id, result)
+                } else {
+                    submitted = true
+                    service.delete(id)
+                    acceptRead(
+                        id,
+                        fresh.copy(status = MailDraftStatus.DELETED, detailAvailable = false),
+                    )
+                }
+            } catch (error: ApiFailure) {
+                val latest = mutable.value[id] ?: current
+                if (error.definitivelyRejectedWrite()) uncertainSends.remove(id)
+                val message =
+                    when {
+                        id in uncertainSends -> Error.SendUnconfirmed
+                        !submitted || sending || error.definitivelyRejectedWrite() ->
+                            Error.WriteRejected
+                        else -> Error.DeleteUnconfirmed
+                    }
+                put(id, latest.copy(error = message))
+                report(error)
+                pending.add(id)
+            } finally {
+                val updated = mutable.value[id]
+                if (id !in visible.keys) mutable.value = mutable.value - id
+                else if (updated != null) put(id, updated.copy(busy = false))
+                if (id in uncertainSends || pending.remove(id)) {
+                    pending.remove(id)
+                    refresh(id)
+                }
+            }
+        }
+    }
+
+    private fun put(id: String, entry: Entry) {
+        mutable.value = mutable.value + (id to entry)
+    }
+
+    private fun report(error: ApiFailure) {
+        if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+    }
+}

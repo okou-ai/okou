@@ -120,12 +120,20 @@ export function renderKotlinFiles(
       const requestType = types.find((binding) => {
         return binding.name === request;
       });
+      const success = successResponse(route);
+      const binary =
+        "contentType" in success &&
+        success.contentType === "application/octet-stream";
       if (
-        (isNoBody(successResponse(route))
-          ? response !== "Unit"
-          : !responseType ||
-            responseType.schema !== successResponse(route) ||
-            responseType.direction !== "output") ||
+        (binary
+          ? response !== "ResponseBody" ||
+            route.method !== "GET" ||
+            route.query !== undefined
+          : isNoBody(success)
+            ? response !== "Unit"
+            : !responseType ||
+              responseType.schema !== success ||
+              responseType.direction !== "output") ||
         (request &&
           (!requestType ||
             requestType.schema !== route.body ||
@@ -161,7 +169,7 @@ export function renderKotlinFiles(
         retrofitHttpMethod(route.method, request),
         path.path,
       );
-      return `    ${annotation}\n    suspend fun ${identifier(query.type ? `${name}Wire` : name)}(${parameters.join(", ")}): Response<${typeName(response)}>`;
+      return `${binary ? "    @Streaming\n" : ""}    ${annotation}\n    suspend fun ${identifier(query.type ? `${name}Wire` : name)}(${parameters.join(", ")}): Response<${typeName(response)}>`;
     },
   );
   const constants = {
@@ -173,8 +181,12 @@ export function renderKotlinFiles(
     CHAT_UPLOADED_FILE_PATH: webFilesContract.fileUrl.path,
   };
   const imports = new Set(["retrofit2.Response", "retrofit2.http.Header"]);
-  for (const [index, { route, request }] of routes.entries()) {
+  for (const [index, { route, request, response }] of routes.entries()) {
     imports.add(`retrofit2.http.${retrofitHttpMethod(route.method, request)}`);
+    if (response === "ResponseBody") {
+      imports.add("okhttp3.ResponseBody");
+      imports.add("retrofit2.http.Streaming");
+    }
     if (request) imports.add("retrofit2.http.Body");
     if (route.pathParams) imports.add("retrofit2.http.Path");
     if (route.query)

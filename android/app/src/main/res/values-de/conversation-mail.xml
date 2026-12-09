@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mail_review_draft">E-Mail-Entwurf</string>
+    <string name="mail_review_batch">E-Mail-Stapel</string>
+    <string name="mail_review_no_subject">(Kein Betreff)</string>
+    <string name="mail_review_loading">E-Mail-Entwurf wird geladen…</string>
+    <string name="mail_review_draft_status">Entwurf</string>
+    <string name="mail_review_sending">Wird gesendet…</string>
+    <string name="mail_review_sent">Gesendet</string>
+    <string name="mail_review_deleted">Gelöscht</string>
+    <string name="mail_review_unavailable">E-Mail-Entwurf nicht verfügbar</string>
+    <string name="mail_review_read_failed">Dieser Entwurf konnte nicht geladen werden.</string>
+    <string name="mail_review_write_rejected">Die Aktion konnte nicht abgeschlossen werden. Prüfe den Entwurf und versuche es erneut.</string>
+    <string name="mail_review_changed">Der Entwurf wurde geändert. Prüfe vor dem Fortfahren die neueste Version.</string>
+    <string name="mail_review_send_unconfirmed">Der Versand konnte nicht bestätigt werden. Prüfe zuerst den Status.</string>
+    <string name="mail_review_delete_unconfirmed">Das Löschen konnte nicht bestätigt werden. Prüfe den Status des Entwurfs.</string>
+    <string name="mail_review_reconnect_required">Erneute Verbindung erforderlich</string>
+    <string name="mail_review_reconnect">Erneut verbinden</string>
+    <string name="mail_review_no_recipients">Keine Empfänger</string>
+    <string name="mail_review_to_summary">An %1$s</string>
+    <string name="mail_review_to_more">An %1$s +%2$d</string>
+    <string name="mail_review_from">Von</string>
+    <string name="mail_review_to">An</string>
+    <string name="mail_review_cc">Cc</string>
+    <string name="mail_review_bcc">Bcc</string>
+    <string name="mail_review_subject">Betreff</string>
+    <plurals name="mail_review_progress">
+        <item quantity="one">%1$d von %2$d gesendet</item>
+        <item quantity="other">%1$d von %2$d gesendet</item>
+    </plurals>
+    <string name="mail_review_check_status">Status prüfen</string>
+    <string name="mail_review_delete">Löschen</string>
+    <string name="mail_review_delete_title">E-Mail-Entwurf löschen?</string>
+    <string name="mail_review_delete_description">Dadurch wird der Entwurf aus deinem E-Mail-Konto entfernt.</string>
+    <string name="mail_review_detail_unavailable">Entwurfsdetails sind nicht verfügbar.</string>
+    <string name="mail_review_inline_image">E-Mail-Bild</string>
+    <plurals name="mail_review_email_count">
+        <item quantity="one">%d E-Mail</item>
+        <item quantity="other">%d E-Mails</item>
+    </plurals>
+</resources>

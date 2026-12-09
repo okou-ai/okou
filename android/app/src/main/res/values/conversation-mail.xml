@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mail_review_draft">Email draft</string>
+    <string name="mail_review_batch">Batch email</string>
+    <string name="mail_review_no_subject">(No subject)</string>
+    <string name="mail_review_loading">Loading email draft…</string>
+    <string name="mail_review_draft_status">Draft</string>
+    <string name="mail_review_sending">Sending…</string>
+    <string name="mail_review_sent">Sent</string>
+    <string name="mail_review_deleted">Deleted</string>
+    <string name="mail_review_unavailable">Email draft unavailable</string>
+    <string name="mail_review_read_failed">Couldn’t load this draft.</string>
+    <string name="mail_review_write_rejected">Couldn’t complete the action. Check the draft and try again.</string>
+    <string name="mail_review_changed">This draft changed. Review the latest version before continuing.</string>
+    <string name="mail_review_send_unconfirmed">Send could not be confirmed. Check the status before taking any further action.</string>
+    <string name="mail_review_delete_unconfirmed">Delete could not be confirmed. Check the draft status.</string>
+    <string name="mail_review_reconnect_required">Reconnect required</string>
+    <string name="mail_review_reconnect">Reconnect</string>
+    <string name="mail_review_no_recipients">No recipients</string>
+    <string name="mail_review_to_summary">To %1$s</string>
+    <string name="mail_review_to_more">To %1$s +%2$d</string>
+    <string name="mail_review_from">From</string>
+    <string name="mail_review_to">To</string>
+    <string name="mail_review_cc">Cc</string>
+    <string name="mail_review_bcc">Bcc</string>
+    <string name="mail_review_subject">Subject</string>
+    <string name="mail_review_gmail" translatable="false">Gmail</string>
+    <string name="mail_review_outlook" translatable="false">Outlook</string>
+    <plurals name="mail_review_progress">
+        <item quantity="one">%1$d of %2$d sent</item>
+        <item quantity="other">%1$d of %2$d sent</item>
+    </plurals>
+    <plurals name="mail_review_email_count">
+        <item quantity="one">%d email</item>
+        <item quantity="other">%d emails</item>
+    </plurals>
+    <string name="mail_review_check_status">Check status</string>
+    <string name="mail_review_delete">Delete</string>
+    <string name="mail_review_delete_title">Delete email draft?</string>
+    <string name="mail_review_delete_description">This removes the draft from your mail account.</string>
+    <string name="mail_review_detail_unavailable">Draft details are unavailable.</string>
+    <string name="mail_review_inline_image">Email image</string>
+</resources>
