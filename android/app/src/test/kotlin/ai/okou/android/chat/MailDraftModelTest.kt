@@ -60,6 +60,42 @@ class MailDraftModelTest {
     }
 
     @Test
+    fun aCancelledQueuedReadDoesNotBlockReadbackAfterAnUnconfirmedSend() = runTest {
+        withFixture { fixture ->
+            val model = fixture.model
+            model.activate(listOf(firstMailId))
+            runCurrent()
+            val reviewed = fixture.drafts.getValue(firstMailId)
+            fixture.onSend = {
+                fixture.drafts[firstMailId] = it.copy(status = MailDraftStatus.SENT)
+                throw ApiFailure.Network(IOException("Lost response"))
+            }
+
+            model.refresh(firstMailId)
+            model.send(firstMailId, reviewed)
+            advanceUntilIdle()
+
+            assertEquals(listOf(firstMailId), fixture.sends)
+            assertEquals(listOf(firstMailId, firstMailId, firstMailId), fixture.reads)
+            assertEquals(MailDraftStatus.SENT, model.state.value[firstMailId]?.draft?.status)
+        }
+    }
+
+    @Test
+    fun aCancelledInitialReadCanStartAgainOnReopen() = runTest {
+        withFixture { fixture ->
+            val ids = listOf(firstMailId)
+            fixture.model.activate(ids)
+            fixture.model.deactivate(ids)
+            fixture.model.activate(ids)
+            advanceUntilIdle()
+
+            assertEquals(ids, fixture.reads)
+            assertEquals(fixture.drafts[firstMailId], fixture.model.state.value[firstMailId]?.draft)
+        }
+    }
+
+    @Test
     fun confirmedSendRateLimitLeavesTheDraftReadyWithoutFetchingItAgain() = runTest {
         withFixture { fixture ->
             val model = fixture.model

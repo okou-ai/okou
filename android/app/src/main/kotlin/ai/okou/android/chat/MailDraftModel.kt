@@ -140,7 +140,7 @@ internal constructor(
             visible.leave(id)
             if (id in visible.keys) continue
             pending.remove(id)
-            reads[id]?.cancel()
+            cancelRead(id)
             if (mutable.value[id]?.busy != true) mutable.value = mutable.value - id
         }
     }
@@ -160,14 +160,22 @@ internal constructor(
                     currentCoroutineContext().ensureActive()
                     acceptRead(id, draft)
                 } catch (error: ApiFailure) {
+                    currentCoroutineContext().ensureActive()
                     readFailure(id, error)
                 } finally {
-                    reads.remove(id)
-                    if (pending.remove(id)) refresh(id)
+                    if (reads[id] === currentCoroutineContext()[Job]) {
+                        reads.remove(id)
+                        if (pending.remove(id)) refresh(id)
+                    }
                 }
             }
         reads[id] = job
         job.start()
+    }
+
+    private fun cancelRead(id: String) {
+        // A job cancelled before its body runs cannot release its own entry.
+        reads.remove(id)?.cancel()
     }
 
     private fun acceptRead(id: String, draft: MailDraft) {
@@ -229,7 +237,7 @@ internal constructor(
         if (current.draft != reviewed || !(if (sending) current.canSend else current.canDelete))
             return
         put(id, current.copy(busy = true, error = null))
-        reads[id]?.cancel()
+        cancelRead(id)
         viewModelScope.launch {
             var submitted = false
             try {
