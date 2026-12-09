@@ -314,3 +314,50 @@ async fn worker_destruction_during_bootstrap_fails_immediately() {
     ));
     provider.join().await;
 }
+
+#[tokio::test]
+async fn running_worker_is_selected_even_when_redundant_stopped_version_follows_in_same_batch() {
+    let (provider, connector) = Harness::provider();
+    provider
+        .edit(|browser| {
+            browser.ready = false;
+            browser.wake = false;
+        })
+        .await;
+    let mut held = provider.hold("ServiceWorker.enable", Some("A")).await;
+    let startup = Harness::start(
+        &connector,
+        Arc::new(AllowAllPolicy),
+        ProxyLimits::default(),
+        CancellationToken::new(),
+    );
+    let drive = async {
+        let call = held.observed().await;
+        let observer = call.session.unwrap();
+        let script = format!(
+            "chrome-extension://{}/background.js",
+            crate::common::RUNTIME_ID
+        );
+        provider
+            .edit(move |browser| {
+                browser.emit_session(
+                    &observer,
+                    "ServiceWorker.workerVersionUpdated",
+                    json!({
+                        "versions": [
+                            {"scriptURL": script, "runningStatus": "running", "targetId": "WORKER"},
+                            {"scriptURL": script, "runningStatus": "stopped", "targetId": "OLD-WORKER"}
+                        ]
+                    }),
+                );
+            })
+            .await;
+        held.receipt(&provider, json!({})).await;
+    };
+    let (proxy, ()) = tokio::join!(startup, drive);
+    let proxy = proxy.expect("running worker should not be overwritten by trailing stopped entry");
+    proxy
+        .close(runner_browser::ProxyExitReason::Closed.into())
+        .await;
+    provider.join().await;
+}

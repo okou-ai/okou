@@ -92,6 +92,7 @@ impl ControlWire {
             session: session.map(str::to_owned),
             peer: None,
             internal: true,
+            tolerate_detached: None,
             check,
             dispatch: None,
         })
@@ -175,8 +176,35 @@ impl PeerWire {
                 session: session.map(str::to_owned),
                 peer: Some(self.id),
                 internal,
+                tolerate_detached: None,
                 check: None,
                 dispatch,
+            }) => result,
+        }
+    }
+
+    /// Dispatch an internal cleanup request (such as resuming or detaching an
+    /// unadmitted attachment) that becomes a no-op if `target_session` has
+    /// already been detached in the provider driver.
+    pub(crate) async fn request_if_session_live(
+        &self,
+        method: &str,
+        params: Value,
+        session: Option<&str>,
+        target_session: &str,
+    ) -> Reply {
+        tokio::select! {
+            biased;
+            () = self.closed.cancelled() => Err(ProtocolError::unavailable_session()),
+            result = self.control.send(Request {
+                method: method.into(),
+                params,
+                session: session.map(str::to_owned),
+                peer: Some(self.id),
+                internal: true,
+                tolerate_detached: Some(target_session.to_owned()),
+                check: None,
+                dispatch: None,
             }) => result,
         }
     }
@@ -202,6 +230,7 @@ impl PeerWire {
                     session: session.map(str::to_owned),
                     peer: Some(self.id),
                     internal,
+                    tolerate_detached: None,
                     check: None,
                     dispatch,
                 },
@@ -278,6 +307,7 @@ struct Request {
     session: Option<String>,
     peer: Option<PeerId>,
     internal: bool,
+    tolerate_detached: Option<String>,
     check: Option<Check>,
     dispatch: Option<DispatchCheck>,
 }
@@ -317,6 +347,7 @@ enum PendingKind {
         parent: Option<String>,
         attachment: bool,
         detached: Option<String>,
+        tolerate_detached: Option<String>,
         reply: ReplyTarget,
         check: Option<Check>,
     },
@@ -486,13 +517,32 @@ impl Driver {
                 mode.reject(ProtocolError::unavailable_session());
                 return Ok(());
             };
-            if peer.closed.is_cancelled()
-                || request.session.as_ref().is_some_and(|session| {
-                    self.sessions
-                        .get(session)
-                        .is_none_or(|owner| owner.peer != peer_id)
-                })
+            if peer.closed.is_cancelled() {
+                mode.reject(ProtocolError::unavailable_session());
+                return Ok(());
+            }
+            if let Some(target_session) = request.tolerate_detached.as_deref()
+                && self
+                    .sessions
+                    .get(target_session)
+                    .is_none_or(|owner| owner.peer != peer_id)
             {
+                match mode {
+                    RequestMode::Direct(reply) => {
+                        let _ = reply.send(Ok(json!({})));
+                    }
+                    RequestMode::Ordered { tag, ack } => {
+                        let _ = ack.send(Ok(()));
+                        self.deliver_ordered(peer_id, tag, Ok(json!({})));
+                    }
+                }
+                return Ok(());
+            }
+            if request.session.as_ref().is_some_and(|session| {
+                self.sessions
+                    .get(session)
+                    .is_none_or(|owner| owner.peer != peer_id)
+            }) {
                 mode.reject(ProtocolError::unavailable_session());
                 return Ok(());
             }
@@ -533,6 +583,7 @@ impl Driver {
                     "Target.attachToTarget" | "Target.attachToBrowserTarget"
                 ),
                 detached,
+                tolerate_detached: request.tolerate_detached,
                 reply,
                 check: request.check,
             },
@@ -647,9 +698,22 @@ impl Driver {
                 parent,
                 attachment,
                 detached,
+                tolerate_detached,
                 reply,
                 check,
             } => {
+                let result = if result.is_err()
+                    && let Some(peer_id) = peer
+                    && let Some(target_session) = tolerate_detached.as_deref()
+                    && self
+                        .sessions
+                        .get(target_session)
+                        .is_none_or(|owner| owner.peer != peer_id)
+                {
+                    Ok(json!({}))
+                } else {
+                    result
+                };
                 if result.is_ok()
                     && let Some(peer) = peer
                     && let Some(session) = detached

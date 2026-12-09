@@ -1855,3 +1855,147 @@ async fn attach_to_browser_target_on_scope_retired_channel_detaches_native_sessi
     retire_detach.resume(&harness.provider).await;
     harness.finish().await;
 }
+
+#[tokio::test]
+async fn stale_get_targets_reply_does_not_resurrect_destroyed_worker_in_scope() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    harness
+        .provider
+        .edit(|browser| {
+            browser.put(
+                "SW-TEMP",
+                "service_worker",
+                "https://example.test/temp-sw.js",
+                -1,
+                -1,
+                None,
+            );
+        })
+        .await;
+    assert_eq!(
+        client
+            .result(
+                "Target.autoAttachRelated",
+                json!({
+                    "targetId": "BROWSER",
+                    "waitForDebuggerOnStart": false,
+                    "filter": [{"type": "service_worker"}]
+                }),
+                None,
+            )
+            .await,
+        json!({})
+    );
+
+    let mut get_targets = harness.provider.hold("Target.getTargets", None).await;
+    let req = client.send("Target.getTargets", json!({}), None).await;
+    get_targets.observed().await;
+
+    // Destroy SW-TEMP on root discovery before the stale Target.getTargets reply settles.
+    harness
+        .provider
+        .edit(|browser| browser.remove("SW-TEMP"))
+        .await;
+    assert_eq!(
+        client.result("Runtime.enable", json!({}), None).await,
+        json!({})
+    );
+    get_targets
+        .receipt(
+            &harness.provider,
+            json!({
+                "targetInfos": [{
+                    "targetId": "SW-TEMP",
+                    "type": "service_worker",
+                    "url": "https://example.test/temp-sw.js",
+                    "title": "fixture title",
+                    "browserContextId": "ctx-0"
+                }]
+            }),
+        )
+        .await;
+
+    let reply = client.reply(req).await;
+    assert_eq!(reply["result"]["targetInfos"], json!([]));
+
+    // Trigger reconcile_attachment; a resurrected dead worker would fail autoAttachRelated
+    // and close this peer connection.
+    harness
+        .provider
+        .edit(|browser| browser.put("C", "page", "https://example.test/c", 0, 3, None))
+        .await;
+    let fresh = client.result("Target.getTargets", json!({}), None).await;
+    assert!(
+        !fresh["targetInfos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|info| info["targetId"] == "SW-TEMP")
+    );
+    assert_eq!(
+        client.result("Runtime.enable", json!({}), None).await,
+        json!({})
+    );
+    harness.finish().await;
+}
+
+#[tokio::test]
+async fn transient_destroyed_attachment_with_waiting_debugger_keeps_peer_alive() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+
+    let mut lookup = harness
+        .provider
+        .hold("Browser.getWindowForTarget", Some("TEMP"))
+        .await;
+    harness
+        .provider
+        .edit(|browser| {
+            browser.put("TEMP", "page", "https://example.test/temp", 0, 99, None);
+        })
+        .await;
+    lookup.observed().await;
+    harness
+        .provider
+        .edit(|browser| {
+            let root = browser.roots()[0].clone();
+            browser.emit_session(
+                &root,
+                "Target.attachedToTarget",
+                json!({
+                    "sessionId": "ephemeral-session",
+                    "targetInfo": {
+                        "targetId": "TEMP",
+                        "type": "page",
+                        "url": "https://example.test/temp",
+                        "title": "fixture title",
+                        "browserContextId": "ctx-0"
+                    },
+                    "waitingForDebugger": true
+                }),
+            );
+            browser.emit_session(
+                &root,
+                "Target.detachedFromTarget",
+                json!({"sessionId": "ephemeral-session", "targetId": "TEMP"}),
+            );
+            browser.remove("TEMP");
+        })
+        .await;
+    lookup.resume(&harness.provider).await;
+
+    // Peer must stay healthy instead of disconnecting when cleanup resume/detach
+    // observes that the transient target's session was already natively detached.
+    assert_eq!(
+        client.result("Runtime.enable", json!({}), None).await,
+        json!({})
+    );
+    assert!(
+        !client
+            .pending()
+            .iter()
+            .any(|event| event["params"]["sessionId"] == "ephemeral-session")
+    );
+    harness.finish().await;
+}

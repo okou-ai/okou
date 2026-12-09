@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -18,11 +18,14 @@ use crate::{
 };
 
 const CREATION_PREFIX: &str = "about:blank#okou-cdp-create-";
+const MAX_DESTROYED_TARGETS: usize = 4096;
 type Membership = Shared<BoxFuture<'static, Result<Option<i64>, ProtocolError>>>;
 
 #[derive(Default)]
 struct Inventory {
     targets: HashMap<String, TargetInfo>,
+    destroyed: HashSet<String>,
+    destroyed_order: VecDeque<String>,
     membership: HashMap<String, (u64, Membership)>,
     next_probe: u64,
     admitted: HashSet<String>,
@@ -99,7 +102,9 @@ impl WindowScope {
                     let scope = scope.upgrade().ok_or_else(ProtocolError::unconfirmed)?;
                     let mut inventory = scope.lock();
                     for info in targets {
-                        inventory.targets.insert(info.target_id().into(), info);
+                        if !inventory.destroyed.contains(info.target_id()) {
+                            inventory.targets.insert(info.target_id().into(), info);
+                        }
                     }
                     scope.updated();
                     Ok(Value::Null)
@@ -156,13 +161,22 @@ impl WindowScope {
             return;
         };
         match text_field(message, "method") {
-            Some("Target.targetCreated" | "Target.targetInfoChanged") => {
+            Some("Target.targetCreated") => {
                 if let Some(info) = params
                     .get("targetInfo")
                     .cloned()
                     .and_then(TargetInfo::parse)
                 {
-                    self.observe_target(info);
+                    self.observe_target(info, true);
+                }
+            }
+            Some("Target.targetInfoChanged") => {
+                if let Some(info) = params
+                    .get("targetInfo")
+                    .cloned()
+                    .and_then(TargetInfo::parse)
+                {
+                    self.observe_target(info, false);
                 }
             }
             Some("Target.targetDestroyed") => {
@@ -192,9 +206,16 @@ impl WindowScope {
         }
     }
 
-    fn observe_target(&self, info: TargetInfo) {
+    fn observe_target(&self, info: TargetInfo, created: bool) {
         let mut inventory = self.lock();
         let id = info.target_id().to_owned();
+        if created {
+            if inventory.destroyed.remove(&id) {
+                inventory.destroyed_order.retain(|old| old != &id);
+            }
+        } else if inventory.destroyed.contains(&id) {
+            return;
+        }
         if inventory.targets.get(&id) != Some(&info) {
             if inventory.targets.get(&id).is_some_and(|prior| {
                 prior.target_type() != info.target_type()
@@ -211,7 +232,9 @@ impl WindowScope {
 
     fn forget(&self, id: &str) {
         let mut inventory = self.lock();
-        if forget_target(&mut inventory, id) {
+        let known = forget_target(&mut inventory, id);
+        record_destroyed(&mut inventory, id);
+        if known {
             self.updated();
         }
     }
@@ -266,6 +289,9 @@ impl WindowScope {
     pub(crate) fn inherit(&self, info: &TargetInfo, parents: Vec<String>) {
         let mut inventory = self.lock();
         let id = info.target_id();
+        if inventory.destroyed.contains(id) {
+            return;
+        }
         inventory
             .targets
             .entry(id.into())
@@ -313,7 +339,13 @@ impl WindowScope {
         info: TargetInfo,
     ) -> Result<bool, ProtocolError> {
         let id = info.target_id().to_owned();
-        self.lock().targets.entry(id.clone()).or_insert(info);
+        {
+            let mut inventory = self.lock();
+            if inventory.destroyed.contains(&id) {
+                return Ok(false);
+            }
+            inventory.targets.entry(id.clone()).or_insert(info);
+        }
         self.allows(&id).await
     }
 
@@ -437,12 +469,14 @@ impl WindowScope {
                     }
                     return Err(error);
                 }
-                Ok(_) if !same_probe => return Ok(false),
+                Ok(_) if !same_probe => continue,
                 Ok(Some(window)) if window == self.window_id => {
                     inventory.admitted.insert(id.into());
                 }
                 Ok(None) => {
-                    if forget_target(&mut inventory, id) {
+                    let known = forget_target(&mut inventory, id);
+                    record_destroyed(&mut inventory, id);
+                    if known {
                         self.updated();
                     }
                     return Ok(false);
@@ -844,6 +878,19 @@ impl WindowScope {
 struct Creation {
     ids: Vec<String>,
     tab: Option<i64>,
+}
+
+fn record_destroyed(inventory: &mut Inventory, id: &str) {
+    if inventory.destroyed.insert(id.into()) {
+        inventory.destroyed_order.push_back(id.into());
+        while inventory.destroyed.len() > MAX_DESTROYED_TARGETS {
+            if let Some(oldest) = inventory.destroyed_order.pop_front() {
+                inventory.destroyed.remove(&oldest);
+            } else {
+                break;
+            }
+        }
+    }
 }
 
 fn forget_target(inventory: &mut Inventory, id: &str) -> bool {

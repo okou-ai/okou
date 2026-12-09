@@ -1046,12 +1046,14 @@ impl Peer {
                         .is_none_or(|id| self.lock().sessions.contains_key(id));
                     let detached = if channel_native {
                         Some(
-                            self.inject(
-                                "Target.detachFromTarget",
-                                json!({"sessionId": session}),
-                                channel,
-                            )
-                            .await,
+                            self.wire
+                                .request_if_session_live(
+                                    "Target.detachFromTarget",
+                                    json!({"sessionId": session}),
+                                    channel.as_deref(),
+                                    session,
+                                )
+                                .await,
                         )
                     } else {
                         None
@@ -1293,10 +1295,12 @@ impl Peer {
                 let Some(current) = current else {
                     if params.get("waitingForDebugger").and_then(Value::as_bool) == Some(true) {
                         let resumed = self
-                            .inject(
+                            .wire
+                            .request_if_session_live(
                                 "Runtime.runIfWaitingForDebugger",
                                 json!({}),
-                                &Some(session.into()),
+                                Some(session),
+                                session,
                             )
                             .await;
                         if channel_ok {
@@ -1304,10 +1308,12 @@ impl Peer {
                         }
                     }
                     let detached = self
-                        .inject(
+                        .wire
+                        .request_if_session_live(
                             "Target.detachFromTarget",
                             json!({"sessionId": session}),
-                            &channel,
+                            channel.as_deref(),
+                            session,
                         )
                         .await;
                     if channel_ok {

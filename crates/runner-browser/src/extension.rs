@@ -368,16 +368,23 @@ impl ExtensionClient {
                 && method == Some("ServiceWorker.workerVersionUpdated")
                 && let Some(versions) = params.get("versions").and_then(Value::as_array)
             {
+                let mut matched = false;
+                let mut running = None;
                 for version in versions.iter().filter_map(Value::as_object) {
                     if text_field(version, "scriptURL").is_some_and(|url| self.worker_url(url)) {
-                        state.worker_target = (text_field(version, "runningStatus")
-                            == Some("running"))
-                        .then(|| text_field(version, "targetId").filter(|id| !id.is_empty()))
-                        .flatten()
-                        .map(str::to_owned);
+                        matched = true;
+                        if text_field(version, "runningStatus") == Some("running")
+                            && let Some(target_id) =
+                                text_field(version, "targetId").filter(|id| !id.is_empty())
+                        {
+                            running = Some(target_id.to_owned());
+                        }
                     }
                 }
-                self.changed.notify_one();
+                if matched {
+                    state.worker_target = running;
+                    self.changed.notify_one();
+                }
             }
         }
 
