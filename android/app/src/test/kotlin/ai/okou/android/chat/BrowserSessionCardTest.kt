@@ -266,11 +266,29 @@ class BrowserSessionCardTest {
                 Base64.DEFAULT,
             )
         val recordedImages = CopyOnWriteArrayList<RecordedRequest>()
+        val secondAttemptEntered = CountDownLatch(1)
+        val secondResumeEntered = CountDownLatch(1)
+        val secondResumeRelease = CountDownLatch(1)
+        val secondAttempts = AtomicInteger(0)
         MockWebServer().use { imageServer ->
             imageServer.dispatcher =
                 object : Dispatcher() {
                     override fun dispatch(request: RecordedRequest): MockResponse {
                         recordedImages.add(request)
+                        if (request.path?.startsWith("/shot-2.png") == true) {
+                            when (secondAttempts.incrementAndGet()) {
+                                1 -> {
+                                    secondAttemptEntered.countDown()
+                                    return MockResponse()
+                                        .setResponseCode(503)
+                                        .setHeader("Retry-After", "60")
+                                }
+                                2 -> {
+                                    secondResumeEntered.countDown()
+                                    assertTrue(secondResumeRelease.await(10, TimeUnit.SECONDS))
+                                }
+                            }
+                        }
                         return MockResponse()
                             .setHeader("Content-Type", "image/png")
                             .setBody(Buffer().write(png))
@@ -376,8 +394,20 @@ class BrowserSessionCardTest {
                                 ),
                             )
                             compose.waitUntilAtLeastOneExists(hasText("Second shot"), 5_000)
+                            compose.waitUntil(5_000) { secondAttemptEntered.count == 0L }
+                            // Canceling a transient screenshot retry must retain the prior bitmap.
+                            compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+                            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+                            compose.waitUntil(5_000) { secondResumeEntered.count == 0L }
+                            compose
+                                .onNodeWithTag(
+                                    "browser-session-screenshot",
+                                    useUnmergedTree = true,
+                                )
+                                .assertIsDisplayed()
+                            secondResumeRelease.countDown()
                             compose.waitUntil(5_000) {
-                                recordedImages.size == 2 &&
+                                recordedImages.size == 3 &&
                                     compose
                                         .onAllNodesWithTag(
                                             "browser-session-screenshot",
@@ -386,7 +416,7 @@ class BrowserSessionCardTest {
                                         .fetchSemanticsNodes()
                                         .isNotEmpty()
                             }
-                            assertEquals("/shot-2.png?X-Amz-Signature=sig3", recordedImages[1].path)
+                            assertEquals("/shot-2.png?X-Amz-Signature=sig3", recordedImages[2].path)
 
                             currentName.set("Cleared shot")
                             currentShot.set(null)
@@ -418,6 +448,7 @@ class BrowserSessionCardTest {
                             )
                             compose.waitUntilAtLeastOneExists(hasText("Third shot"), 5_000)
                         } finally {
+                            secondResumeRelease.countDown()
                             compose.runOnIdle { store.clear() }
                         }
                     }
@@ -430,8 +461,10 @@ class BrowserSessionCardTest {
     fun authorizationRequiredAndFirstReadFailureStayOpenableAndReportUnavailableBrowser() {
         ChatListApiFixture().use { api ->
             val phase = AtomicInteger(0)
+            val reads = AtomicInteger(0)
             api.commandResponse = { request ->
                 if (request.path == "/api/chat-threads/$CHAT_PERSONAL/browser") {
+                    reads.incrementAndGet()
                     when (phase.get()) {
                         0 ->
                             MockResponse()
@@ -453,6 +486,7 @@ class BrowserSessionCardTest {
                     override val viewModelStore = store
                 }
             val unavailableCount = AtomicInteger()
+            val provideModel = mutableStateOf(false)
             val block =
                 mutableStateOf(
                     ConversationActionBlock.BrowserSession(
@@ -474,7 +508,7 @@ class BrowserSessionCardTest {
                         }
                     OkouTheme(dark = false) {
                         CompositionLocalProvider(
-                            LocalBrowserSessions provides model,
+                            LocalBrowserSessions provides model.takeIf { provideModel.value },
                             LocalConversationBrowserUnavailable provides
                                 {
                                     unavailableCount.incrementAndGet()
@@ -484,10 +518,26 @@ class BrowserSessionCardTest {
                         }
                     }
                 }
-                compose.waitUntilAtLeastOneExists(
-                    hasText("Couldn’t load browser details."),
-                    5_000,
+                compose.onNodeWithText("Couldn’t load browser details.").assertIsDisplayed()
+                compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
+                compose
+                    .onAllNodesWithTag("browser-session-skeleton", useUnmergedTree = true)
+                    .assertCountEquals(0)
+                compose.onNodeWithTag("browser-session-card").performClick()
+                assertEquals(
+                    "${ai.okou.android.BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL",
+                    shadowOf(compose.activity).nextStartedActivity.dataString,
                 )
+
+                compose.runOnIdle { provideModel.value = true }
+                compose.waitForIdle()
+                compose.waitUntil(5_000) {
+                    reads.get() >= 1 &&
+                        compose
+                            .onAllNodes(hasText("Couldn’t load browser details."))
+                            .fetchSemanticsNodes()
+                            .isNotEmpty()
+                }
                 compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
                 compose.onNodeWithTag("browser-session-card").performClick()
                 assertEquals(

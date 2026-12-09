@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.IOException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -72,19 +74,20 @@ internal fun BrowserSessionCard(
     modifier: Modifier = Modifier,
 ) {
     val model = LocalBrowserSessions.current
-    var resumed by remember(model, block.threadId) { mutableStateOf(false) }
+    var resumeToken by remember(model, block.threadId) { mutableStateOf<Int?>(null) }
+    var nextResumeToken by remember(model, block.threadId) { mutableIntStateOf(0) }
     if (model != null) {
         LifecycleResumeEffect(model, block.threadId) {
-            resumed = true
+            resumeToken = ++nextResumeToken
             model.activate(block.threadId)
             onPauseOrDispose {
-                resumed = false
+                resumeToken = null
                 model.deactivate(block.threadId)
             }
         }
     }
     val entries = model?.state?.collectAsStateWithLifecycle()?.value
-    val entry = entries?.get(block.threadId) ?: BrowserSessionModel.Entry()
+    val entry = entries?.get(block.threadId) ?: BrowserSessionModel.Entry(reading = model != null)
     val summary = entry.summary
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(16.dp)
@@ -157,7 +160,12 @@ internal fun BrowserSessionCard(
                     tint = colors.onSurfaceVariant,
                 )
             }
-            BrowserSessionScreenshot(model?.images, block.threadId, summary?.screenshotUrl, resumed)
+            BrowserSessionScreenshot(
+                model?.images,
+                block.threadId,
+                summary?.screenshotUrl,
+                resumeToken,
+            )
         }
     }
 }
@@ -174,7 +182,7 @@ private fun BrowserSessionScreenshot(
     images: ArtifactImageFiles?,
     threadId: String,
     source: String?,
-    resumed: Boolean,
+    resumeToken: Int?,
 ) {
     BoxWithConstraints(
         Modifier.fillMaxWidth()
@@ -200,7 +208,7 @@ private fun BrowserSessionScreenshot(
                 cached != null -> cached
                 else -> loaded
             }
-        LaunchedEffect(images, source, version, edge, resumed) {
+        LaunchedEffect(images, source, version, edge, resumeToken) {
             if (images == null || url == null || version == null || edge <= 0) {
                 loaded = null
                 return@LaunchedEffect
@@ -209,7 +217,7 @@ private fun BrowserSessionScreenshot(
                 loaded = cached
                 return@LaunchedEffect
             }
-            if (!resumed || (loaded?.version == version && loaded?.edge == edge)) {
+            if (resumeToken == null || (loaded?.version == version && loaded?.edge == edge)) {
                 return@LaunchedEffect
             }
             var result: Bitmap? = null
@@ -227,6 +235,7 @@ private fun BrowserSessionScreenshot(
                         error
                     }
                 }
+            ensureActive()
             loaded =
                 if (failure == null && result != null) {
                     LoadedBrowserScreenshot(version, edge, checkNotNull(result), newlyLoaded = true)
