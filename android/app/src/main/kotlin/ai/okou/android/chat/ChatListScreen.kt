@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.WithButtonFocusOutline
@@ -181,6 +182,7 @@ internal fun ChatListScreen(
     expandProjects: Set<String> = emptySet(),
     feedback: @Composable () -> Unit,
 ) {
+    val interactive = LocalWorkspacePaneInteractive.current
     val draftIds by
         remember(composer, state.draftThreadIds) {
             derivedStateOf(structuralEqualityPolicy()) {
@@ -190,7 +192,7 @@ internal fun ChatListScreen(
                 )
             }
         }
-    var deletingId by remember { mutableStateOf<String?>(null) }
+    var deletingId by remember(interactive) { mutableStateOf<String?>(null) }
     deletingId?.let { id ->
         val thread = state.threads.firstOrNull { it.id == id && it.hidden != true }
         if (thread != null && chatActionsEnabled) {
@@ -525,7 +527,8 @@ internal fun ChatListScreen(
         val undoRowFocus = remember { FocusRequester() }
         val listFocus = remember { FocusRequester() }
         var listFocused by remember { mutableStateOf(false) }
-        val restoreInboxFocus = inboxFocusPending && state.filter == ChatListFilter.Inbox
+        val restoreInboxFocus =
+            interactive && inboxFocusPending && state.filter == ChatListFilter.Inbox
         if (restoreInboxFocus) {
             LaunchedEffect(listState) {
                 listFocus.requestFocus()

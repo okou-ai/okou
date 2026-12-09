@@ -22,7 +22,6 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerTopInset
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ChatListMotionEasing
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
@@ -64,8 +63,10 @@ import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.ThreadResolution
+import ai.okou.android.chat.WorkspaceHubSearchField
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceRenameTarget
+import ai.okou.android.chat.WorkspaceSearchInputFocus
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.attachmentFocusMessage
@@ -94,6 +95,7 @@ import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.ArtifactCatalogOpening
 import ai.okou.android.state.ArtifactsDestination
 import ai.okou.android.state.ChatConnectorVisit
+import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.RetainedExternalImagePreview
@@ -138,8 +140,7 @@ import ai.okou.android.workflows.WorkflowModel
 import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -215,6 +216,13 @@ import kotlinx.coroutines.launch
 private data class ChatMoveTarget(val threadId: String, val fromList: Boolean)
 
 private data class WorkflowDraftError(val workflowId: String?, val message: Int)
+
+private class WorkspaceSearchExit(
+    val search: ChatSearchState,
+    val workflow: WorkflowsRoute,
+    val artifactId: String?,
+    val cleanup: () -> Unit,
+)
 
 private data class ListNavigationError(val inSearch: Boolean, val receipt: FeedbackReceipt<String>)
 
@@ -344,6 +352,7 @@ internal fun OkouApp(
             WorkflowTab.entries.map { tab -> key(tab) { rememberLazyListState() } }
         }
     val workflowInput = workflows?.state?.collectAsStateWithLifecycle()
+    var searchExit by remember { mutableStateOf<WorkspaceSearchExit?>(null) }
     val directoryReadAnnouncements =
         workflowDirectoryReadAnnouncements ?: remember(workflows) { PaneReadAnnouncements() }
     val detailReadAnnouncements =
@@ -421,6 +430,7 @@ internal fun OkouApp(
     val searchState = artifactVisit.search
     val manageConnectorsSearch =
         rememberChatSearchState(initialType = WorkspaceSearchType.Connectors)
+    val searchInputFocus = remember { WorkspaceSearchInputFocus() }
     var focusSearch by remember { mutableStateOf(false) }
     val searchActive =
         settings == null &&
@@ -429,9 +439,13 @@ internal fun OkouApp(
             artifactSource == null &&
             (navigation.search.isOpen || managingChatConnectors)
     val activeHubSearch = if (managingChatConnectors) manageConnectorsSearch else searchState
+    val renderedHubSearch =
+        if (searchActive) activeHubSearch else searchExit?.search ?: activeHubSearch
     val searchKeyword =
-        activeHubSearch.keyword
-            .takeIf { searchActive || navigation.search != SearchRoute.Closed }
+        renderedHubSearch.keyword
+            .takeIf {
+                searchActive || searchExit != null || navigation.search != SearchRoute.Closed
+            }
             .orEmpty()
     val searchWorkflowsAvailable = workflows != null || listOwner == null
     val searchArtifactsAvailable = artifacts != null || listOwner == null
@@ -502,16 +516,16 @@ internal fun OkouApp(
         rememberDirectoryOpeningRow(activeHubSearch.keyword, workflowRoute.scope)
     val connectorBrowseFilter =
         when {
-            !searchActive -> null
-            activeHubSearch.type == WorkspaceSearchType.Connectors ->
+            !searchActive && searchExit == null -> null
+            renderedHubSearch.type == WorkspaceSearchType.Connectors ->
                 if (connectorDirectory.connected) {
                     ConnectorBrowseFilter.of("", connectorDirectory.category)
                 } else {
-                    ConnectorBrowseFilter.of(activeHubSearch.keyword, connectorDirectory.category)
+                    ConnectorBrowseFilter.of(renderedHubSearch.keyword, connectorDirectory.category)
                 }
-            activeHubSearch.type == WorkspaceSearchType.All &&
-                activeHubSearch.keyword.isNotEmpty() ->
-                ConnectorBrowseFilter.of(activeHubSearch.keyword, null)
+            renderedHubSearch.type == WorkspaceSearchType.All &&
+                renderedHubSearch.keyword.isNotEmpty() ->
+                ConnectorBrowseFilter.of(renderedHubSearch.keyword, null)
             else -> null
         }
     val connectorReturnFocus =
@@ -555,10 +569,10 @@ internal fun OkouApp(
             )
         }
     }
-    var previousHubKeyword by remember { mutableStateOf(activeHubSearch.keyword) }
-    LaunchedEffect(activeHubSearch.keyword) {
-        if (activeHubSearch.keyword != previousHubKeyword) {
-            previousHubKeyword = activeHubSearch.keyword
+    var previousHubKeyword by remember { mutableStateOf(renderedHubSearch.keyword) }
+    LaunchedEffect(renderedHubSearch.keyword) {
+        if (renderedHubSearch.keyword != previousHubKeyword) {
+            previousHubKeyword = renderedHubSearch.keyword
             workflowDirectoryPosition.requestScrollToItem(0)
             connectorPosition.requestScrollToItem(0)
         }
@@ -1030,16 +1044,24 @@ internal fun OkouApp(
         focusSearch = false
     }
 
-    fun resetHubTransientState(preserveArtifactPage: Boolean = false) {
+    fun resetHubWorkflowRoute() {
+        if (workflowRoute.mode == WorkflowsMode.Directory) {
+            removeSavedWorkflowDetail(workflowRoute.id)
+            changeWorkflowRoute(WorkflowsRoute())
+        }
+    }
+
+    fun resetHubTransientState(
+        preserveArtifactPage: Boolean = false,
+        artifactId: String? = navigation.artifacts?.searchResultId ?: artifactPage.selectedId,
+    ) {
         handoff?.cancel()
         handoff = null
         pendingHubDiscard = null
         previousArtifactQuery = ArtifactQuery()
         artifactRefreshAnnouncements.retain(emptyList())
         if (!preserveArtifactPage) {
-            artifactVisit.reset(
-                navigation.artifacts?.searchResultId ?: artifactPage.selectedId,
-            )
+            artifactVisit.reset(artifactId)
         }
         artifacts?.showArtifactVisit(null)
         artifacts?.select(null)
@@ -1052,26 +1074,49 @@ internal fun OkouApp(
         workflowReturnFocus.cancel()
         workflowDirectoryPosition.requestScrollToItem(0)
         workflowDraftError = null
-        if (workflowRoute.mode == WorkflowsMode.Directory) {
-            removeSavedWorkflowDetail(workflowRoute.id)
-            changeWorkflowRoute(WorkflowsRoute())
-        }
+        resetHubWorkflowRoute()
+    }
+
+    fun finishSearchExit() {
+        val exit = searchExit ?: return
+        searchExit = null
+        exit.cleanup()
     }
 
     fun closeSearchNow() {
+        if (searchExit != null) return
         cancelNotificationRouting()
         releaseSearchFocus()
-        resetHubTransientState()
+        handoff?.cancel()
+        handoff = null
+        val artifactId = navigation.artifacts?.searchResultId ?: artifactPage.selectedId
+        val cleanup = {
+            resetHubTransientState(artifactId = artifactId)
+            activeHubSearch.reset(
+                if (managingChatConnectors) WorkspaceSearchType.Connectors
+                else WorkspaceSearchType.All,
+            )
+        }
+        if (
+            showList &&
+                (listWidth != null || target == WorkspaceTarget.List) &&
+                (!managingChatConnectors || !navigation.search.isOpen) &&
+                !hubArtifacts.hasConnectorSource
+        ) {
+            searchExit = WorkspaceSearchExit(activeHubSearch, workflowRoute, artifactId, cleanup)
+            // Saved navigation must already describe Home if the activity is recreated mid-exit.
+            resetHubWorkflowRoute()
+        } else {
+            cleanup()
+        }
         if (managingChatConnectors) {
             chatConnectorVisit = null
-            manageConnectorsSearch.reset(WorkspaceSearchType.Connectors)
             hubArtifacts.takeConnectorSource()?.let { source ->
                 navigation = source
                 artifacts?.finishSourceDetour(restore = true)
             }
         } else {
             restoreSearchFocus = true
-            searchState.reset()
             navigation = navigation.copy(search = SearchRoute.Closed, artifacts = null)
         }
     }
@@ -1090,10 +1135,12 @@ internal fun OkouApp(
     }
 
     fun openSearch() {
+        finishSearchExit()
         cancelNotificationRouting()
         closeResources()
         if (artifactSource != null) clearArtifactSelection()
         restoreSearchFocus = searchEntryFocused
+        focus.clearFocus()
         restoreModelAccountsFailureId = null
         resetHubTransientState()
         searchState.reset(WorkspaceSearchType.All)
@@ -1114,6 +1161,7 @@ internal fun OkouApp(
         sourceRow: String? = null,
         triggerSource: ConversationLinkSource? = null,
     ) {
+        finishSearchExit()
         cancelNotificationRouting()
         focus.clearFocus()
         keyboard?.hide()
@@ -1316,6 +1364,7 @@ internal fun OkouApp(
         val search = returnSearchRoute()
         if (
             search == SearchRoute.Closed &&
+                searchExit == null &&
                 !(workflowRoute.mode == WorkflowsMode.Chat && workflowOrigin.search.isOpen)
         ) {
             searchState.reset()
@@ -1371,12 +1420,13 @@ internal fun OkouApp(
     fun promoteManageConnectorsToOpenSearch(
         adoptSearch: Boolean = true,
         keepCurrentArtifact: Boolean = false,
+        resetSearch: Boolean = true,
     ): Boolean {
         val visit = chatConnectorVisit?.takeIf { it.slug == null } ?: return false
         leaveConnectorHubSource(keepCurrentArtifact)
         if (adoptSearch) hubArtifacts.active.search.adoptFrom(manageConnectorsSearch)
         chatConnectorVisit = null
-        manageConnectorsSearch.reset(WorkspaceSearchType.Connectors)
+        if (resetSearch) manageConnectorsSearch.reset(WorkspaceSearchType.Connectors)
         dismissComposerOptionsFor(visit.composerKey)
         return true
     }
@@ -1407,11 +1457,15 @@ internal fun OkouApp(
                 !fromSearch && !leavingArtifactSource && listWidth == null -> navigation.search
                 else -> SearchRoute.Closed
             }
+        val fadeToList =
+            fromSearch && searchActive && listWidth != null && search == SearchRoute.Closed
         if (fromSearch) {
             clearHubDetails()
             if (
-                !promoteManageConnectorsToOpenSearch(adoptSearch = search != SearchRoute.Closed) &&
-                    chatConnectorVisit != null
+                !promoteManageConnectorsToOpenSearch(
+                    adoptSearch = search != SearchRoute.Closed,
+                    resetSearch = !fadeToList,
+                ) && chatConnectorVisit != null
             ) {
                 dismissComposerOptionsFor(chatConnectorVisit?.composerKey)
                 chatConnectorVisit = null
@@ -1422,9 +1476,17 @@ internal fun OkouApp(
         closeFind()
         if (
             search == SearchRoute.Closed &&
+                searchExit == null &&
                 !(workflowRoute.mode == WorkflowsMode.Chat && workflowOrigin.search.isOpen)
         ) {
-            searchState.reset()
+            if (fadeToList) {
+                searchExit =
+                    WorkspaceSearchExit(activeHubSearch, workflowRoute, null) {
+                        searchState.reset()
+                        if (managingChatConnectors)
+                            manageConnectorsSearch.reset(WorkspaceSearchType.Connectors)
+                    }
+            } else searchState.reset()
         }
         conversations.open(threadId)
         if (destination is WorkspaceTarget.NewChat) {
@@ -1700,6 +1762,7 @@ internal fun OkouApp(
             }
         }
     fun dismissOverlaysForDeepLink() {
+        finishSearchExit()
         dismissHostOverlays()
         if (workflowRoute.mode != WorkflowsMode.Closed) {
             closeWorkflows(restoreSource = false)
@@ -1998,6 +2061,7 @@ internal fun OkouApp(
     }
 
     fun manageChatConnectors(origin: ComposerTarget, account: ConnectorAccountTarget?) {
+        finishSearchExit()
         cancelNotificationRouting()
         if (wideWelcome) navigation = navigation.copy(target = WorkspaceTarget.NewChat(null))
         dismissedComposerOptions = dismissedComposerOptions - origin.key
@@ -2609,6 +2673,29 @@ internal fun OkouApp(
                 }
                 .value
         } else false
+    val showHomeToolbar =
+        if (listWidth != null) !showingDirectWorkflow && !showingDirectConnector
+        else !showingFind && codeVisit == null && !compactForYouEditor
+    val listSearchTransition =
+        if (settings == null && showList && (searchActive || showHomeToolbar)) {
+            updateTransition(searchActive, label = "Workspace search")
+        } else null
+    LaunchedEffect(searchExit, listSearchTransition, searchActive) {
+        val exit = searchExit ?: return@LaunchedEffect
+        if (searchActive) {
+            searchExit = null
+            return@LaunchedEffect
+        }
+        if (listSearchTransition != null) {
+            snapshotFlow {
+                !listSearchTransition.currentState &&
+                    !listSearchTransition.targetState &&
+                    !listSearchTransition.isRunning
+            }
+                .first { it }
+        }
+        if (searchExit === exit) finishSearchExit()
+    }
     val stopPlacement = remember(controlThreadId) { ConversationStopPlacement() }
     // A resource visit owns its list position while its workflow is open.
     val canOpenQueue = controlThreadId != null && navigation.chatResourcesId == null
@@ -2814,7 +2901,7 @@ internal fun OkouApp(
 
     val toolbarActions =
         @Composable {
-            if (settings == null && !searchActive) {
+            if (settings == null) {
                 key(shareEpoch) {
                     WorkspaceToolbarActions(
                         showFilter = showList,
@@ -2842,7 +2929,8 @@ internal fun OkouApp(
                             },
                     )
                 }
-                if (namePresentation?.restoreCreationFocus == true) {
+                val interactive = LocalWorkspacePaneInteractive.current
+                if (interactive && namePresentation?.restoreCreationFocus == true) {
                     LaunchedEffect(namePresentation) {
                         val anchor =
                             if (showList && updateToolbarAction == null) chatFilterFocus
@@ -2851,30 +2939,11 @@ internal fun OkouApp(
                         namePresentation.finishCreationFocus()
                     }
                 }
-                LaunchedEffect(Unit) {
-                    if (restoreSettingsFocus) {
+                LaunchedEffect(interactive) {
+                    if (interactive && restoreSettingsFocus) {
                         restoreSettingsFocus = false
                         settingsFocus.requestFocus()
                     }
-                }
-            }
-        }
-    val listToolbar =
-        @Composable { searchExpansion: () -> Float ->
-            WorkspaceListToolbar(
-                widthDp = window.width,
-                listWidth = listWidth,
-                searchExpansion = searchExpansion,
-                avatar = workspaceAvatar,
-                searchFocus = searchEntryFocus,
-                onSearchFocusChanged = { searchEntryFocused = it },
-                openSearch = ::openSearch,
-                actions = toolbarActions,
-            )
-            LaunchedEffect(chatFromWorkflows) {
-                if (restoreSearchFocus) {
-                    restoreSearchFocus = false
-                    searchEntryFocus.requestFocus()
                 }
             }
         }
@@ -3012,32 +3081,74 @@ internal fun OkouApp(
                                 (!searchActive && target != WorkspaceTarget.List) ||
                                 (chats != null && listWidth != null && !managingChatConnectors),
                         list = { listModifier ->
-                            Column(
-                                listModifier,
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                val searchExpansion =
-                                    animateFloatAsState(
-                                        targetValue = if (searchActive) 1f else 0f,
-                                        animationSpec = tween(250, easing = ChatListMotionEasing),
-                                        label = "Workspace search expansion",
+                            WorkspaceSearchPane(
+                                transition = listSearchTransition,
+                                modifier =
+                                    if (searchActive) {
+                                        listModifier
+                                            .observeReturnFocus(
+                                                activeHubSearch.returnFocus,
+                                                active =
+                                                    hubSelectedArtifactId == null &&
+                                                        workflowRoute.id == null &&
+                                                        hubSelectedConnectorSlug == null,
+                                            )
+                                            .testTag("chat_search")
+                                    } else listModifier,
+                                toolbar = { transition ->
+                                    WorkspaceListSearchToolbar(
+                                        widthDp = window.width,
+                                        listWidth = listWidth,
+                                        transition = transition,
+                                        avatar = workspaceAvatar,
+                                        searchBack = { WorkspaceSearchBackButton(::closeSearch) },
+                                        field = { modifier, search ->
+                                            if (search) {
+                                                WorkspaceHubSearchField(
+                                                    modifier,
+                                                    renderedHubSearch,
+                                                    searchInputFocus,
+                                                    enabled =
+                                                        workflowInput?.value?.let {
+                                                            it.editing == null && !it.writing
+                                                        } ?: true,
+                                                    focusOnEntry = focusSearch,
+                                                    onFocused = { focusSearch = false },
+                                                    onInputFocusGained = {
+                                                        // A late Find result must yield to focus in
+                                                        // this pane.
+                                                        findVisit?.returnFocus?.cancel()
+                                                    },
+                                                )
+                                            } else {
+                                                WorkspaceSearchEntry(
+                                                    modifier,
+                                                    searchEntryFocus,
+                                                    onSearchFocusChanged = {
+                                                        searchEntryFocused = it
+                                                    },
+                                                    openSearch = ::openSearch,
+                                                )
+                                                val interactive =
+                                                    LocalWorkspacePaneInteractive.current
+                                                LaunchedEffect(chatFromWorkflows, interactive) {
+                                                    if (interactive && restoreSearchFocus) {
+                                                        restoreSearchFocus = false
+                                                        searchEntryFocus.requestFocus()
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        actions = toolbarActions,
                                     )
-                                val showHomeToolbar =
-                                    if (listWidth != null) showChatList
-                                    else
-                                        !searchActive &&
-                                            !showingFind &&
-                                            codeVisit == null &&
-                                            !compactForYouEditor
-                                if (showHomeToolbar) listToolbar { searchExpansion.value }
-                                if (searchActive) {
+                                },
+                            ) { search ->
+                                if (search) {
                                     WorkspaceHubPane(
-                                        listPaneWidth = listWidth,
-                                        searchExpansion = { searchExpansion.value },
                                         listState = listState,
                                         listOwner = listOwner,
                                         chats = chats,
-                                        searchState = activeHubSearch,
+                                        searchState = renderedHubSearch,
                                         workspaceSearch = workspaceSearch,
                                         artifacts = artifacts,
                                         artifactState = artifactState,
@@ -3045,10 +3156,14 @@ internal fun OkouApp(
                                         artifactPosition = artifactPosition,
                                         artifactReturnFocus = artifactReturnFocus,
                                         artifactRefreshAnnouncements = artifactRefreshAnnouncements,
-                                        artifactSelectedId = hubSelectedArtifactId,
+                                        artifactSelectedId =
+                                            if (searchActive) hubSelectedArtifactId
+                                            else searchExit?.artifactId,
                                         workflows = workflows,
                                         workflowState = workflowInput?.value,
-                                        workflowRoute = workflowRoute,
+                                        workflowRoute =
+                                            if (searchActive) workflowRoute
+                                            else searchExit?.workflow ?: workflowRoute,
                                         workflowPosition = workflowDirectoryPosition,
                                         workflowReturnFocus = workflowReturnFocus,
                                         workflowDirectoryAnnouncements = directoryReadAnnouncements,
@@ -3059,8 +3174,8 @@ internal fun OkouApp(
                                         connectorPosition = connectorPosition,
                                         connectorReturnFocus = connectorReturnFocus,
                                         connectorAnnouncements = connectorDirectoryAnnouncements,
-                                        connectorSelectedSlug = hubSelectedConnectorSlug,
-                                        focusSearch = focusSearch,
+                                        connectorSelectedSlug = connectorDirectory.slug,
+                                        searchInputFocus = searchInputFocus,
                                         wide = listWidth != null,
                                         workspaceReady = workspaceReady,
                                         startupRecovery = startupRecovery,
@@ -3072,12 +3187,6 @@ internal fun OkouApp(
                                             workflowDraftError
                                                 ?.takeIf { it.workflowId == null }
                                                 ?.message,
-                                        onFocused = { focusSearch = false },
-                                        onInputFocusGained = {
-                                            // A late Find result must yield to focus in this pane.
-                                            findVisit?.returnFocus?.cancel()
-                                        },
-                                        onClose = ::closeSearch,
                                         onSelectType = { next ->
                                             val defersUntilDiscard =
                                                 workflowInput?.value?.editing?.draft?.changed ==

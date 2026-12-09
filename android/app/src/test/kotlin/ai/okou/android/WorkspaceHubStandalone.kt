@@ -9,6 +9,8 @@ import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.WorkspaceSearchHeader
+import ai.okou.android.chat.WorkspaceSearchInputFocus
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.connectors.ConnectorDetailHost
@@ -32,6 +34,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.safeDrawing
@@ -47,11 +50,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -394,7 +399,26 @@ internal fun WorkspaceHubStandalone(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .imePadding(),
         list = { listModifier ->
-            Box(listModifier) {
+            Column(
+                listModifier
+                    .observeReturnFocus(
+                        searchState.returnFocus,
+                        active =
+                            artifactPage.selectedId == null &&
+                                workflowRoute.id == null &&
+                                connectorDirectory.slug == null,
+                    )
+                    .testTag("chat_search"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val searchInputFocus = remember { WorkspaceSearchInputFocus() }
+                WorkspaceSearchHeader(
+                    searchState,
+                    searchInputFocus,
+                    onClose = { guardWorkflowEdit { onClose() } },
+                    enabled =
+                        workflowInput?.value?.let { it.editing == null && !it.writing } ?: true,
+                )
                 WorkspaceHubPane(
                     listState = listState,
                     listOwner = null,
@@ -422,7 +446,7 @@ internal fun WorkspaceHubStandalone(
                     connectorReturnFocus = connectorReturnFocus,
                     connectorAnnouncements = connectorDirectoryAnnouncements,
                     connectorSelectedSlug = connectorDirectory.slug,
-                    focusSearch = false,
+                    searchInputFocus = searchInputFocus,
                     wide = wide,
                     workspaceReady = actionsEnabled,
                     startupRecovery = startupRecovery,
@@ -431,9 +455,6 @@ internal fun WorkspaceHubStandalone(
                     searchConnectorsAvailable = connectors != null,
                     handoffPending = false,
                     createError = null,
-                    onFocused = {},
-                    onInputFocusGained = {},
-                    onClose = { guardWorkflowEdit { onClose() } },
                     onSelectType = { next ->
                         guardWorkflowEdit {
                             if (next != WorkspaceSearchType.Artifacts)

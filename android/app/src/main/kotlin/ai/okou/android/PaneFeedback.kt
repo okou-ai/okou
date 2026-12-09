@@ -65,6 +65,7 @@ internal fun rememberPaneReadFeedback(
     extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
 ): SnackbarHostState {
     val snackbar = remember(announcements) { SnackbarHostState() }
+    if (!LocalWorkspacePaneInteractive.current) return snackbar
     val active = listOfNotNull(order)
     SideEffect { announcements.retain(active) }
     announcements.RetireOnExit(active)
@@ -83,6 +84,7 @@ internal fun PaneFeedback(
     undo: (@Composable () -> Unit)? = null,
     result: (@Composable () -> Unit)? = null,
 ) {
+    if (!LocalWorkspacePaneInteractive.current) return
     val firstError = errors.filterNotNull().minByOrNull { it.order }
     when {
         firstError != null -> key(firstError.order) { firstError.present() }

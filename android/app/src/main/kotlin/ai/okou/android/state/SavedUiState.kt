@@ -1273,6 +1273,9 @@ internal class HubArtifactNavigation(
     private val connectorSource: WorkspaceNavigation?
         get() = (detour.value as? HubArtifactDetour.ManageConnectors)?.source
 
+    val hasConnectorSource: Boolean
+        get() = connectorSource != null
+
     // A detour keeps the source visit in its original slot while the other slot is active.
     val active: HubArtifactVisit
         get() = if (useSecondWorkspaceVisit.value != (detour.value != null)) second else first

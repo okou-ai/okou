@@ -335,13 +335,29 @@ normal sync after feedback retires.
 Workspace search is the unified omnibox hub for workspace search and tool
 browsing (Chats, Messages, Artifacts, Workflows, and Connectors). Use the same
 720dp-capped toolbar frame and [font-scaled 48dp-minimum search
-field](../shared/components.md#search-bars-and-filters) as Home. Back replaces
-the workspace avatar in the leading slot. Clear appears inside the input when
-it contains text. Keep the field's leading edge, top, and height fixed through
-the page transition. As the list actions leave, expand the trailing edge to
-16dp from the column end. Back to Home contracts the field from its current
-width to the list entry with the same 250ms standard easing. Mirror the
-direction in RTL and honor the system animation scale.
+field](../shared/components.md#search-bars-and-filters) as Home. Back occupies
+the workspace avatar's leading slot. Clear appears inside the input when it
+contains text.
+
+Home and workspace search share one toolbar at the top of the list pane.
+The 250ms transition uses the [shared motion curves](../shared/components.md#motion).
+
+| Region                 | Motion at 1×                                                                                                                                                                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Search field           | Fix the leading edge, top and height. Move the trailing edge between the Home width and a 16dp end inset with 250ms Standard easing.                                                                                                                    |
+| Leading control        | Fade out the workspace avatar or Back over 90ms with Accelerating easing. Fade in its replacement in the same 48dp-minimum slot over 150ms with Decelerating easing after 60ms.                                                                         |
+| Home actions           | Fade out over 90ms with Accelerating easing. On return, fade in from their full bounds over 150ms with Decelerating easing after 100ms.                                                                                                                 |
+| List and search bodies | Fade out the chat list and New Chat action, or the search categories and results, over 90ms with Accelerating easing. Fade in the destination over 160ms with Decelerating easing after 90ms. Keep the panes in place while the IME uses system motion. |
+
+While the search body exits, retain its query and selected category. Disable
+interaction, accessibility and feedback in the outgoing pane as soon as the
+destination changes. Return Home at its retained list position and restore
+keyboard focus where applicable. On a phone, entering search from a
+conversation's connector controls or returning from a search destination
+shows search directly whenever the list pane was absent. In two panes, keep
+the motion inside the start pane. Mirror the geometry in RTL, reverse from
+the visible state on interruption, and settle immediately at zero animation
+scale.
 
 Opening from the Home search pill starts on `All` with input focus and the IME
 open; opening from contextual
@@ -535,9 +551,15 @@ Opening a new artifact's source chat keeps the new visit and its Back route.
   that finds the created Project and a safe replay of the original request.
   Verify one Project in each case.
 - Open workspace search from the chat list on a phone and in the wide start
-  pane. Compare the field bounds at rest and midway through opening and Back.
-  Check the fixed leading edge, top and height, the returning list position,
-  the RTL direction and immediate settling at zero animation scale.
+  pane. Compare the field bounds at rest and midway through opening and Back
+  at default and large font sizes. Check the fixed leading edge, top and
+  height, the leading control handoff, the unclipped action fades and the
+  staggered body fades. Close with a query and a selected category, and check
+  the outgoing content, Home list position, and focus. Interrupt opening with
+  Back, repeat in RTL and at zero animation scale, and verify that exiting
+  content cannot receive additional interaction or claim feedback. On a
+  phone, enter Manage connectors from a conversation and return to search
+  from a detail; both show the search toolbar at its expanded width on entry.
 - Search with local and remote results across all five result domains, a
   failed group, blank-query local-only `All`, and no results. Switch across all
   six omnibox categories, exercise IME dismissal on non-`Messages` chip taps,

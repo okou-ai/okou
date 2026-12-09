@@ -691,6 +691,7 @@ internal fun WorkspaceFeedbackHost(
     surfaceModifier: Modifier = Modifier,
     restorePaneFocus: ((String?) -> Unit)? = null,
 ) {
+    if (!LocalWorkspacePaneInteractive.current) return
     if (manageTimeout) WorkspaceFeedbackTimeout(state)
     val input = LocalInputModeManager.current
     val focused = remember(state) { mutableStateOf<SnackbarData?>(null) }
