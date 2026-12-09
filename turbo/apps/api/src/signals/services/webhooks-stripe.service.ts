@@ -55,7 +55,10 @@ import {
   refundDuplicateSubscriptionInvoice,
 } from "./billing-duplicate-subscription.service";
 import { retireMarketingMetadata } from "../../lib/marketing-metadata";
-import { invoiceUsagePackCreditGrantSql } from "./usage-pack-credit-grant-sql";
+import {
+  invoiceUsagePackCreditGrantSql,
+  type InvoiceUsagePackCreditGrant,
+} from "./usage-pack-credit-grant-sql";
 import {
   orgCreditInvoiceGrantSql,
   pendingOrgCreditExpirationQuery,
@@ -794,7 +797,40 @@ const grantInvoiceMemberCredits$ = command(
         "Member credit invoice customer does not belong to the invoice workspace",
       );
     }
-    // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: wallet arbitration, the optional refund record and the task receipt must commit together; single-statement alternative: the existing refund writer uses a top-level writable CTE and the task check needs a fresh snapshot after the wallet lock.
+    const purchased = !args.legacy && args.paidCents > 0;
+    const grant: InvoiceUsagePackCreditGrant = {
+      orgId: details.orgId,
+      userId: details.userId,
+      grantType: purchased ? "purchased" : "bonus",
+      idempotencyKey: args.legacy
+        ? legacyMemberInvoiceId(invoiceId, details.userId, false)
+        : `invoice:${invoiceId}`,
+      ...(purchased
+        ? {
+            refund: {
+              invoiceId,
+              invoiceLineId: args.lineId ?? null,
+              amountCents: args.paidCents,
+            },
+          }
+        : {}),
+      amount: details.credits,
+      expiresAt: details.creditsExpiresAt,
+    };
+    if (!args.taskPayment) {
+      const { rowCount } = await db.execute(
+        invoiceUsagePackCreditGrantSql({
+          ...grant,
+          expectedCustomerId: details.customerId,
+        }),
+      );
+      signal.throwIfAborted();
+      if (rowCount !== 1) {
+        throw new Error("Member credit invoice identity or customer changed");
+      }
+      return;
+    }
+    // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: the task receipt, credits and optional refund source must commit together; single-statement alternative: task reward deduplication needs a fresh snapshot after the wallet lock.
     await db.transaction(async (tx) => {
       const [wallet] = await tx
         .select({ customerId: orgMetadata.stripeCustomerId })
@@ -810,27 +846,8 @@ const grantInvoiceMemberCredits$ = command(
           return;
         }
       }
-      const purchased = !args.legacy && args.paidCents > 0;
       const { rowCount } = await tx.execute(
-        invoiceUsagePackCreditGrantSql({
-          orgId: details.orgId,
-          userId: details.userId,
-          grantType: purchased ? "purchased" : "bonus",
-          idempotencyKey: args.legacy
-            ? legacyMemberInvoiceId(invoiceId, details.userId, false)
-            : `invoice:${invoiceId}`,
-          ...(purchased
-            ? {
-                refund: {
-                  invoiceId,
-                  invoiceLineId: args.lineId ?? null,
-                  amountCents: args.paidCents,
-                },
-              }
-            : {}),
-          amount: details.credits,
-          expiresAt: details.creditsExpiresAt,
-        }),
+        invoiceUsagePackCreditGrantSql(grant),
       );
       if (rowCount !== 1) {
         throw new Error("Member credit invoice identity changed");
