@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.17](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.16...runner-storage-v0.13.17) (2026-12-09)
+
+
+### Performance Improvements
+
+* **runner:** eliminate host payload copies in guest storage apply via vectored framing ([#55338](https://github.com/okou-ai/okou/issues/55338)) ([525132c](https://github.com/okou-ai/okou/commit/525132c86d3d60615af68fea8dab2ffe53780e20))
+
 ## [0.13.16](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.15...runner-storage-v0.13.16) (2026-12-09)
 
 ## [0.13.15](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.14...runner-storage-v0.13.15) (2026-12-09)

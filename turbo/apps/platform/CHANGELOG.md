@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1252.1](https://github.com/okou-ai/okou/compare/app-v0.1252.0...app-v0.1252.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **app:** remove period metadata from subscription token usage ([#55346](https://github.com/okou-ai/okou/issues/55346)) ([79ffdff](https://github.com/okou-ai/okou/commit/79ffdff552ba560326ef672894a58f2ba3e1b7be))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.9.0
+    * @okouai/core bumped to 8.932.2
+    * @okouai/ui bumped to 1.27.29
+
 ## [0.1252.0](https://github.com/okou-ai/okou/compare/app-v0.1251.0...app-v0.1252.0) (2026-12-09)
 
 

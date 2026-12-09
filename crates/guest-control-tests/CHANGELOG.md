@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.292](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.291...guest-control-tests-v0.12.292) (2026-12-09)
+
+
+### Performance Improvements
+
+* **runner:** eliminate host payload copies in guest storage apply via vectored framing ([#55338](https://github.com/okou-ai/okou/issues/55338)) ([525132c](https://github.com/okou-ai/okou/commit/525132c86d3d60615af68fea8dab2ffe53780e20))
+
 ## [0.12.291](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.290...guest-control-tests-v0.12.291) (2026-12-09)
 
 ## [0.12.290](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.289...guest-control-tests-v0.12.290) (2026-12-09)
