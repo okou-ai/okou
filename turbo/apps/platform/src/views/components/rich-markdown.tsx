@@ -312,7 +312,7 @@ function MailDraftBatchLink({
           return;
         }
         event.preventDefault();
-        detach(open({ signals: batch.data }, pageSignal), Reason.DomCallback);
+        detach(open(card.signals, pageSignal), Reason.DomCallback);
       }}
     />
   );

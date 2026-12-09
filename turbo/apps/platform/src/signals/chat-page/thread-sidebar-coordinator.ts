@@ -7,7 +7,10 @@ import {
 } from "./chat-thread-pane-state.ts";
 import type { ChatPanelSignals } from "./chat-panel-signals.ts";
 import type { MailDraftSignals } from "./mail-draft.ts";
-import type { MailDraftBatchSignals } from "./mail-draft-batch.ts";
+import type {
+  MailDraftBatchLinkSignals,
+  MailDraftBatchSignals,
+} from "./mail-draft-batch.ts";
 import type {
   ArtifactRefInput,
   ThreadSidebarOpenTarget,
@@ -396,9 +399,14 @@ export const openThreadMailList$ = command(
 export const openThreadMailBatch$ = command(
   async (
     { get, set },
-    { signals }: { readonly signals: MailDraftBatchSignals },
-    signal?: AbortSignal,
+    link: MailDraftBatchLinkSignals,
+    signal: AbortSignal,
   ): Promise<void> => {
+    const signals = await get(link.batch$);
+    signal.throwIfAborted();
+    if (!signals) {
+      return;
+    }
     const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
       (candidate) => {
         return candidate?.threadId === signals.threadId;
@@ -409,7 +417,7 @@ export const openThreadMailBatch$ = command(
         navigateThreadMail$,
         thread,
         { view: "batch", batch: signals },
-        signal ?? get(pageSignal$),
+        signal,
       );
     }
   },

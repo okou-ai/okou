@@ -3,10 +3,12 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cn } from "@okouai/ui";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { ChevronRight, Mail } from "lucide-react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 
 import type {
+  MailDraftBatchCardPreview,
   MailDraftBatchLinkSignals,
   MailDraftBatchSignals,
 } from "../../signals/chat-page/mail-draft-batch.ts";
@@ -27,10 +29,6 @@ import { useMailConnector } from "./use-mail-reconnect.ts";
 const BATCH_CARD_SKELETON_CLASS_NAME =
   "block rounded-lg bg-skeleton motion-safe:animate-skeleton-pulse";
 
-interface BatchProps {
-  readonly signals: MailDraftBatchSignals;
-}
-
 export function MailDraftBatchCard({
   signals,
   children,
@@ -40,16 +38,34 @@ export function MailDraftBatchCard({
 }) {
   const switches = useLoadable(featureSwitches$);
   const batch = useLoadable(signals.batch$);
-  const enabled =
-    switches.state === "hasData" &&
-    switches.data[FeatureSwitchKey.MailBatchSend];
-  const resolved = enabled && batch.state === "hasData" ? batch.data : null;
+  const resolved = batch.state === "hasData" ? batch.data : undefined;
+  const cached = useGet(signals.cachedPreview$);
+  const summary = useLastLoadable(
+    resolved?.cardSummary$ ?? signals.cachedPreview$,
+  );
+  if (
+    switches.state === "hasError" ||
+    (switches.state === "hasData" &&
+      !switches.data[FeatureSwitchKey.MailBatchSend]) ||
+    batch.state === "hasError" ||
+    resolved === null ||
+    summary.state === "hasError" ||
+    (summary.state === "hasData" && summary.data === null)
+  ) {
+    return children;
+  }
   return (
     <div
       data-testid={resolved ? "mail-draft-batch-card-shell" : undefined}
       className="h-[76px] w-full max-w-xl"
     >
-      {resolved ? <MailDraftBatchCardContent signals={resolved} /> : children}
+      <MailDraftBatchCardContent
+        link={signals}
+        resolved={resolved}
+        preview={
+          summary.state === "hasData" ? (summary.data ?? cached) : cached
+        }
+      />
     </div>
   );
 }
@@ -59,32 +75,18 @@ function BatchProviderIcon({ provider }: { readonly provider: MailProvider }) {
   return <ConnectorIcon icon={connector?.icon} size={23} />;
 }
 
-function MailDraftBatchCardContent({ signals }: BatchProps) {
-  const { t } = useTranslation();
-  const summary = useLastLoadable(signals.cardSummary$);
-  const open = useSet(openThreadMailBatch$);
-  const signal = useGet(pageSignal$);
-  const selected = useGet(activeSidebarMailDraftBatch$) === signals;
-  // The title, count and action are known up front, so the card stays
-  // actionable while statuses load. Only the provider mark and status wait,
-  // so neither swaps in after a placeholder glyph.
-  const loading = summary.state === "loading";
-  const values = summary.state === "hasData" ? summary.data : [];
-  const count = signals.mailDraftIds.length;
-  const provider = values[0]?.provider;
-  const sharedProvider =
-    provider &&
-    values.every((row) => {
-      return row.provider === provider;
-    })
-      ? provider
-      : undefined;
-  const drafts = values.filter((row) => {
-    return row.status === "draft";
-  }).length;
-  const sent = values.filter((row) => {
-    return row.status === "sent";
-  }).length;
+function batchCardLabels(
+  t: TFunction,
+  resolved: MailDraftBatchSignals | undefined,
+  preview: MailDraftBatchCardPreview | undefined,
+) {
+  const reviewLabel = t(($) => {
+    return $.chat.mail.batch.review;
+  });
+  const title = resolved?.title ?? preview?.title ?? reviewLabel;
+  const count = resolved?.mailDraftIds.length ?? preview?.count;
+  const drafts = preview?.drafts ?? 0;
+  const sent = preview?.sent ?? 0;
   const allSent = sent === count;
   const badge = allSent
     ? t(($) => {
@@ -103,41 +105,61 @@ function MailDraftBatchCardContent({ signals }: BatchProps) {
           )
         : null;
   const description = [
-    t(
-      ($) => {
-        return $.chat.mail.batch.emailCount;
-      },
-      { count },
-    ),
-    sent > 0 && !allSent
-      ? t(
-          ($) => {
-            return $.chat.mail.batch.sentCount;
-          },
-          { count: sent },
-        )
-      : null,
+    count !== undefined &&
+      t(
+        ($) => {
+          return $.chat.mail.batch.emailCount;
+        },
+        { count },
+      ),
+    sent > 0 &&
+      !allSent &&
+      t(
+        ($) => {
+          return $.chat.mail.batch.sentCount;
+        },
+        { count: sent },
+      ),
   ]
     .filter(Boolean)
     .join(" · ");
+  return { reviewLabel, title, description, allSent, badge };
+}
+
+function MailDraftBatchCardContent({
+  link,
+  resolved,
+  preview,
+}: {
+  readonly link: MailDraftBatchLinkSignals;
+  readonly resolved: MailDraftBatchSignals | undefined;
+  readonly preview: MailDraftBatchCardPreview | undefined;
+}) {
+  const { t } = useTranslation();
+  const open = useSet(openThreadMailBatch$);
+  const signal = useGet(pageSignal$);
+  const selected = useGet(activeSidebarMailDraftBatch$) === resolved;
+  const { reviewLabel, title, description, allSent, badge } = batchCardLabels(
+    t,
+    resolved,
+    preview,
+  );
   return (
     <button
       type="button"
-      aria-label={t(($) => {
-        return $.chat.mail.batch.review;
-      })}
-      aria-description={[signals.title, description, badge]
-        .filter(Boolean)
-        .join(" · ")}
+      disabled={!resolved && !preview}
+      aria-busy={!resolved}
+      aria-label={reviewLabel}
+      aria-description={[title, description, badge].filter(Boolean).join(" · ")}
       onClick={() => {
-        detach(open({ signals }, signal), Reason.DomCallback);
+        detach(open(link, signal), Reason.DomCallback);
       }}
       className={cn(
-        "flex h-full w-full items-center gap-3 rounded-[var(--okou-chat-card-radius)] border bg-card px-4 py-3 text-left transition-colors hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+        "flex h-full w-full items-center gap-3 rounded-[var(--okou-chat-card-radius)] border bg-card px-4 py-3 text-left transition-colors enabled:hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
         selected ? "border-ring/60 bg-muted/20" : "border-border/70",
       )}
     >
-      {loading ? (
+      {!preview ? (
         <span
           aria-hidden="true"
           data-testid="mail-draft-batch-card-loading"
@@ -145,8 +167,8 @@ function MailDraftBatchCardContent({ signals }: BatchProps) {
         />
       ) : (
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background">
-          {sharedProvider ? (
-            <BatchProviderIcon provider={sharedProvider} />
+          {preview.provider ? (
+            <BatchProviderIcon provider={preview.provider} />
           ) : (
             <Mail size={23} />
           )}
@@ -154,14 +176,21 @@ function MailDraftBatchCardContent({ signals }: BatchProps) {
       )}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium leading-5 text-foreground">
-          {signals.title}
+          {title}
         </span>
-        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-          {description}
-        </span>
+        {description ? (
+          <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+            {description}
+          </span>
+        ) : (
+          <span
+            aria-hidden="true"
+            className={cn(BATCH_CARD_SKELETON_CLASS_NAME, "mt-1 h-3 w-16")}
+          />
+        )}
       </span>
       <span className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1.5 self-center">
-        {loading ? (
+        {!preview ? (
           <span
             aria-hidden="true"
             className={cn(

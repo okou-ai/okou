@@ -56,7 +56,6 @@ export const embedMarkdownMailDrafts$ = command(
           // Marked may trim a URL's punctuation or normalize Unicode. Keep the
           // source descriptor and destination, not an accepted prefix of it.
           node.properties.href = batch.descriptor.originalUrl;
-          node.data = { ...node.data, card };
           if (
             batch.standalone &&
             parent?.type === "element" &&
@@ -64,6 +63,8 @@ export const embedMarkdownMailDrafts$ = command(
             tree.children.includes(parent)
           ) {
             standalone.set(parent, card);
+          } else {
+            node.data = { ...node.data, card };
           }
         }
         return undefined;

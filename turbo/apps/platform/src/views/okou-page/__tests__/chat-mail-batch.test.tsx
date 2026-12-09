@@ -25,8 +25,13 @@ import {
   assistantEvent,
   completedEvent,
   createChatRunFixtures,
+  findLink,
   promptEvent,
 } from "./chat-run-test-fixtures.ts";
+import {
+  mockSplitAttachmentChats,
+  SECOND_ATTACHMENT_THREAD_ID,
+} from "./chat-attachment-test-helpers.ts";
 import {
   batchGmailDraft,
   batchMailId,
@@ -1099,10 +1104,12 @@ test.each([
       });
       await requested.promise;
       await screen.findByText("Read this while the batch loads.");
-      expect(screen.getByText("Review outgoing emails")).toHaveAttribute(
-        "href",
-        url,
-      );
+      const loading = await findMailButton("Review batch emails");
+      expect(loading).toHaveAttribute("aria-busy", "true");
+      expect(loading).toBeDisabled();
+      expect(
+        screen.queryByText("Review outgoing emails"),
+      ).not.toBeInTheDocument();
     } finally {
       release.resolve();
     }
@@ -1112,6 +1119,95 @@ test.each([
       screen.queryByText("Review outgoing emails")?.getAttribute("href"),
     ).toBe(status === 200 ? undefined : url);
     expect(mailbox.reads).toStrictEqual([]);
+  },
+);
+
+test.each([200, 404] as const)(
+  "Switching back keeps the previous batch card while its review is revalidated (%i)",
+  async (status) => {
+    const id = batchMailId(1);
+    const url = batchMailRefUrl("b0000000-0000-4000-a000-000000000001");
+    const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
+    const refresh = context.mocks.deferred<void>();
+    let revisiting = false;
+    context.mocks.api(mailContract.getBatch, async ({ respond }) => {
+      if (revisiting) {
+        await refresh.promise;
+        if (status === 404) {
+          return respond(404, {
+            error: { code: "NOT_FOUND", message: "Batch not found" },
+          });
+        }
+      }
+      return respond(200, {
+        title: "Partner outreach",
+        drafts: [
+          {
+            mailDraftId: id,
+            provider: "gmail",
+            status: revisiting ? "sent" : "draft",
+          },
+        ],
+      });
+    });
+    mockSplitAttachmentChats(
+      context,
+      {
+        threadId: RUN_THREAD_ID,
+        title: "Email conversation",
+        events: completedConversation(url),
+      },
+      {
+        threadId: SECOND_ATTACHMENT_THREAD_ID,
+        title: "Other conversation",
+        events: [],
+      },
+    );
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      ...batchMailPageFixture(),
+    });
+    await screen.findByText("Draft");
+    click(await findLink("Other conversation"));
+    await waitFor(() => {
+      return expect(location.pathname).toBe(
+        `/chats/${SECOND_ATTACHMENT_THREAD_ID}`,
+      );
+    });
+    revisiting = true;
+    try {
+      click(await findLink("Email conversation"));
+      const card = await findMailButton("Review batch emails");
+      expect(card).toHaveAttribute("aria-busy", "true");
+      expect(card).toBeEnabled();
+      expect(within(card).getByText("Partner outreach")).toBeInTheDocument();
+      expect(within(card).getByText("1 email")).toBeInTheDocument();
+      expect(within(card).getByText("Draft")).toBeInTheDocument();
+      expect(screen.queryByText(url)).not.toBeInTheDocument();
+      click(card);
+      expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
+      expect(mailbox.reads).toStrictEqual([]);
+      refresh.resolve();
+      const result =
+        status === 200
+          ? within(card).findByText("Sent")
+          : screen.findByText(url);
+      await expect(result).resolves.toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.queryByTestId("mail-draft-batch-panel") !== null).toBe(
+          status === 200,
+        );
+      });
+      expect(screen.queryByText(url)?.getAttribute("href")).toBe(
+        status === 404 ? url : undefined,
+      );
+    } finally {
+      if (!refresh.settled()) {
+        refresh.resolve();
+      }
+    }
   },
 );
 
