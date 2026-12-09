@@ -46,6 +46,9 @@ Web management row uses the same external-link marker. The title identifies each
 Palette swatches are 24dp with 8dp gaps and use one column when constrained.
 Use the [shared switch and choice layouts](../shared/components.md#switches-and-single-choices)
 with system Back and motion. Keep setting row size and focus during changes.
+Full-page settings move with their own toolbar. Overview and Developer Options
+retain their own scroll positions after visiting a child. Personal Instructions
+opens as a sheet over Overview and shares the underlying Overview scroll position.
 
 Open Proactive services from My Okou. Lead with the current workspace scope
 and show one Settings group with the rows below in order. Include Suggestions

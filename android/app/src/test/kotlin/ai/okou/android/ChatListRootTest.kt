@@ -2323,6 +2323,16 @@ internal class WorkspaceSearchTransitionRootTest : ChatListRootTestFixture() {
         try {
             compose.onNodeWithContentDescription("Back").performClick()
             compose.mainClock.advanceTimeBy(32)
+            val returning = field.getUnclippedBoundsInRoot()
+            assertTrue(returning.left < expanded.left)
+            assertEquals(expanded.top, returning.top)
+            assertTrue(
+                kotlin.math.abs(
+                    (expanded.right - expanded.left).value -
+                        (returning.right - returning.left).value,
+                ) < 1f,
+            )
+            compose.mainClock.advanceTimeBy(250)
             assertEquals(expanded, field.getUnclippedBoundsInRoot())
             compose.onNodeWithTag("chat_list", useUnmergedTree = true).assertDoesNotExist()
         } finally {
@@ -2445,10 +2455,16 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         query.performTextInputSelection(TextRange(3))
         compose.onNodeWithText("Personal chat").assertDoesNotExist()
         compose.onNodeWithText("Research · Archived").assertExists()
-        compose.onNodeWithText("Project chat").performClick()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText("Project chat").performClick()
+            compose.mainClock.advanceTimeBy(48)
+            compose.onNodeWithContentDescription("Back").assertExists()
+            compose.activityRule.scenario.recreate()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
         compose.onNodeWithTag("conversation").assertExists()
-
-        compose.activityRule.scenario.recreate()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
         compose

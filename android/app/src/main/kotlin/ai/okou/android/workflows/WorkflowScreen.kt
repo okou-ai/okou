@@ -4,6 +4,7 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
@@ -15,6 +16,7 @@ import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.WorkspacePaneBackHandler
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolFilterButton
@@ -35,7 +37,6 @@ import ai.okou.android.state.rememberWorkflowDiscardConfirmation
 import ai.okou.android.state.rememberWorkflowEditorReturnFocus
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceSearchFocusOutline
-import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -174,6 +175,7 @@ internal fun WorkflowDetailHost(
     handleSystemBack: Boolean = true,
 ) {
     val state = state ?: remember { WorkflowState() }
+    val interactive = LocalWorkspacePaneInteractive.current
     val editing = state.editing
     val detail = state.detail?.takeIf { it.id == route.id }
     val waitingForDetail = detail == null || model == null
@@ -189,11 +191,13 @@ internal fun WorkflowDetailHost(
                     readScope = Unit,
                 )
             }
-    SideEffect {
-        detailReadAnnouncements.retainWorkflowReads(
-            state.detailFailure,
-            state.connectionsFailure,
-        )
+    if (interactive) {
+        SideEffect {
+            detailReadAnnouncements.retainWorkflowReads(
+                state.detailFailure,
+                state.connectionsFailure,
+            )
+        }
     }
     val connectionReadApplies =
         when {
@@ -208,7 +212,7 @@ internal fun WorkflowDetailHost(
     val detailNotices =
         if (detail == null) emptyList() else listOfNotNull(state.detailFailure.notice())
     val detailSnackbar = remember(route.id) { SnackbarHostState() }
-    if (route.id != null) {
+    if (route.id != null && interactive) {
         key(route.id) {
             detailReadAnnouncements.RetireOnExit(detailNotices.map { it.failure.feedbackOrder })
             if (connectionNotice != null) {
@@ -251,15 +255,21 @@ internal fun WorkflowDetailHost(
         }
     }
     if (handleSystemBack) {
-        BackHandler(enabled = editing != null || !wide || route.id != null, onBack = ::back)
+        WorkspacePaneBackHandler(
+            enabled = editing != null || !wide || route.id != null,
+            onBack = ::back,
+        )
     }
-    LaunchedEffect(pendingDiscardAction != null, editing != null, detail != null) {
-        if (pendingDiscardAction != null && (editing == null || detail == null)) {
+    LaunchedEffect(interactive, pendingDiscardAction != null, editing != null, detail != null) {
+        if (interactive && pendingDiscardAction != null && (editing == null || detail == null)) {
             onClearPendingDiscard()
         }
     }
     val showDiscardDialog =
-        (discard || pendingDiscardAction != null) && editing != null && detail != null
+        interactive &&
+            (discard || pendingDiscardAction != null) &&
+            editing != null &&
+            detail != null
     if (showDiscardDialog) {
         OkouConfirmationDialog(
             title = stringResource(R.string.workflow_discard_title),
