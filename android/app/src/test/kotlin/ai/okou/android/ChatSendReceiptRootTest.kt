@@ -653,7 +653,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                         listOf(
                             historyEventWire(
                                 promptId,
-                                1,
+                                40,
                                 thread = provisionalId,
                                 type = "input.prompt",
                                 payload =
@@ -661,13 +661,13 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                             ),
                             historyEventWire(
                                 "55241000-0000-4000-8000-000000000002",
-                                2,
+                                41,
                                 thread = provisionalId,
                                 payload = """{"content":"$reply"}""",
                             ),
                             historyEventWire(
                                 "55241000-0000-4000-8000-000000000003",
-                                3,
+                                42,
                                 thread = provisionalId,
                                 type = "run.completed",
                                 payload = "null",
@@ -676,7 +676,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                     } else emptyList()
                 val cursor =
                     if (promptId == null) """{"lastEventId":null,"lastSeqId":$since}"""
-                    else """{"lastEventId":"55241000-0000-4000-8000-000000000003","lastSeqId":3}"""
+                    else """{"lastEventId":"55241000-0000-4000-8000-000000000003","lastSeqId":42}"""
                 jsonResponse(
                     """{"rows":[${rows.joinToString(",")}],"cursor":$cursor,"hasMore":false}""",
                 )
@@ -706,7 +706,9 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                     hasAnyAncestor(hasTestTag("conversation_feedback"))
 
             copy.performClick()
-            val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
+            val clipboard = compose.runOnIdle {
+                compose.activity.getSystemService(ClipboardManager::class.java)
+            }
             compose.waitUntil(5_000) {
                 compose.runOnIdle {
                     clipboard.primaryClip?.getItemAt(0)?.text?.toString() == reply
@@ -723,6 +725,10 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             }
             copy.performClick()
             compose.waitUntilExactlyOneExists(failed, 5_000)
+            assertEquals(
+                reply,
+                compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() },
+            )
             assertNull(editor?.uiState?.value?.entry(ComposerTarget())?.createdThreadId)
         } finally {
             app.sendGate.countDown()

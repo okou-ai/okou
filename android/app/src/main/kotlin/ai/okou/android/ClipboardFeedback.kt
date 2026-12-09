@@ -44,7 +44,7 @@ internal suspend fun Clipboard.copyPlainTextWithFeedback(
     }
 
 internal class ConversationCopyFeedback {
-    private var threadId by mutableStateOf<String?>(null)
+    private var threadId: String? = null
     var notices by mutableStateOf<List<FeedbackReceipt<CopyFeedbackNotice>>>(emptyList())
         private set
 
@@ -54,8 +54,11 @@ internal class ConversationCopyFeedback {
         notices = emptyList()
     }
 
-    fun noticesFor(threadId: String?): List<FeedbackReceipt<CopyFeedbackNotice>> =
-        if (threadId != null && this.threadId == threadId) notices else emptyList()
+    fun noticesFor(threadId: String?): List<FeedbackReceipt<CopyFeedbackNotice>> {
+        val current = notices
+        return if (current.isEmpty() || threadId == null || this.threadId != threadId) emptyList()
+        else current
+    }
 
     fun report(threadId: String, notice: CopyFeedbackNotice) {
         if (this.threadId != threadId) return
