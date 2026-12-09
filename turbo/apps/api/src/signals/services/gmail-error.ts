@@ -212,6 +212,46 @@ export interface GmailDraftRejection {
   readonly message: string;
 }
 
+/**
+ * Gmail failed a draft send in a way that a later attempt can succeed.
+ * `failedPrecondition` declines the send before Gmail sends anything. After a
+ * `backendError`, the email is unsent only if the draft still exists. `error`
+ * is the provider failure to report while the outcome stays unknown.
+ */
+export interface GmailTransientSendFailure {
+  readonly kind: "transient";
+  readonly confirmedUnsent: boolean;
+  readonly error: Error;
+}
+
+function hasGmailReason(error: GmailError | null, reason: string): boolean {
+  return [...(error?.errors ?? []), ...(error?.details ?? [])].some(
+    (detail) => {
+      return detail.reason === reason;
+    },
+  );
+}
+
+function transientSendFailure(
+  status: number,
+  error: GmailError | null,
+): GmailTransientSendFailure | null {
+  const failedPrecondition =
+    status === 400 &&
+    (error?.status === "FAILED_PRECONDITION" ||
+      hasGmailReason(error, "failedPrecondition"));
+  const backendError =
+    status >= 500 && status < 600 && hasGmailReason(error, "backendError");
+  if (!failedPrecondition && !backendError) {
+    return null;
+  }
+  return {
+    kind: "transient",
+    confirmedUnsent: failedPrecondition,
+    error: gmailRequestError("Gmail rejected the draft send", status, error),
+  };
+}
+
 export async function handleGmailDraftReadFailure(
   response: Response,
   signal: AbortSignal,
@@ -250,7 +290,7 @@ export async function handleGmailDraftReadFailure(
 
 export async function handleGmailSendError(
   response: Response,
-): Promise<GmailDraftRejection> {
+): Promise<GmailDraftRejection | GmailTransientSendFailure> {
   // A 401 or 429 is authoritative even if the error body is absent or unreadable.
   if (response.status === 401) {
     throw new GmailAuthorizationError();
@@ -276,6 +316,10 @@ export async function handleGmailSendError(
       message:
         "Gmail rejected this draft. Open it in Gmail and check its recipients and content before trying again.",
     };
+  }
+  const transient = transientSendFailure(response.status, error);
+  if (transient) {
+    return transient;
   }
 
   throw gmailRequestError(

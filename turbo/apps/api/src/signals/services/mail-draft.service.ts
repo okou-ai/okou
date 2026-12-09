@@ -38,6 +38,7 @@ import {
   type infer as zInfer,
   type ZodType,
 } from "zod";
+import { delay } from "signal-timers";
 
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
@@ -64,6 +65,7 @@ import {
   handleGmailDraftReadFailure,
   handleGmailSendError,
   type GmailDraftRejection,
+  type GmailTransientSendFailure,
 } from "./gmail-error";
 import {
   connectorCatalogCurrentWhere,
@@ -89,6 +91,10 @@ const TOKEN_REFRESH_SKEW_MS = 60_000;
 const DEFAULT_ACCESS_TOKEN_EXPIRES_IN_MS = 60 * 60 * 1000;
 const GMAIL_API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me";
 const GMAIL_ACCESS_TOKEN_ENV = "GMAIL_TOKEN";
+// Gmail can decline a draft send transiently. drafts.send removes the draft
+// when it sends the email, so a declined send, or a draft that still exists
+// after a backend failure, was not sent and can be attempted again.
+const GMAIL_TRANSIENT_SEND_RETRY_DELAYS_MS = [1000, 2000] as const;
 const oauthScopesSchema = array(string());
 
 interface GmailMessagePart {
@@ -187,8 +193,16 @@ export type MailDraftMutationResult = MailDraftResult | MailDraftErrorResult;
 
 type MailDraftReadResult = MailDraftMutationResult | MailDraftRateLimitedResult;
 
+interface MailDraftSendTemporarilyRejectedResult {
+  readonly kind: "temporarily_rejected";
+  readonly message: string;
+}
+
 type MailDraftSendResult =
-  MailDraftMutationResult | MailDraftRateLimitedResult | GmailDraftRejection;
+  | MailDraftMutationResult
+  | MailDraftRateLimitedResult
+  | MailDraftSendTemporarilyRejectedResult
+  | GmailDraftRejection;
 
 function mailRateLimitedResult(
   provider: MailProvider,
@@ -1208,6 +1222,7 @@ async function gmailSendLinkedDraft(
       readonly threadId: string;
     }
   | GmailDraftRejection
+  | GmailTransientSendFailure
   | null
 > {
   const acceptedResponse2 = await settle(
@@ -2262,6 +2277,21 @@ async function gmailAttachmentContent(
   );
 }
 
+type GmailSendWithAccessResult =
+  | {
+      readonly kind: "ok";
+      readonly current: MailDraftValue;
+      readonly sent: {
+        readonly messageId: string;
+        readonly threadId: string;
+      };
+    }
+  | { readonly kind: "missing" }
+  | { readonly kind: "reconnect" }
+  | { readonly kind: "rate_limited"; readonly retryAfterSeconds?: number }
+  | { readonly kind: "temporarily_rejected" }
+  | GmailDraftRejection;
+
 const sendGmailDraftWithAccess$ = command(
   async (
     { set },
@@ -2270,36 +2300,26 @@ const sendGmailDraftWithAccess$ = command(
       readonly row: MailDraftRow;
     },
     signal: AbortSignal,
-  ): Promise<
-    | {
-        readonly kind: "ok";
-        readonly current: MailDraftValue;
-        readonly sent: {
-          readonly messageId: string;
-          readonly threadId: string;
-        };
-      }
-    | { readonly kind: "missing" }
-    | { readonly kind: "reconnect" }
-    | { readonly kind: "rate_limited"; readonly retryAfterSeconds?: number }
-    | GmailDraftRejection
-  > => {
-    const currentResult = mailOperationResult(
-      await settle(
-        gmailGetDraft(
-          {
-            accessToken: args.access.accessToken,
-            gmailDraftId: args.row.draftId,
-            fallbackSender: {
-              address: args.access.connection.externalEmail,
-              name: args.access.connection.externalUsername,
+  ): Promise<GmailSendWithAccessResult> => {
+    const readDraft = async () => {
+      return mailOperationResult(
+        await settle(
+          gmailGetDraft(
+            {
+              accessToken: args.access.accessToken,
+              gmailDraftId: args.row.draftId,
+              fallbackSender: {
+                address: args.access.connection.externalEmail,
+                name: args.access.connection.externalUsername,
+              },
             },
-          },
+            signal,
+          ),
           signal,
         ),
-        signal,
-      ),
-    );
+      );
+    };
+    const currentResult = await readDraft();
     signal.throwIfAborted();
     if (currentResult.kind === "reconnect") {
       await set(markMailNeedsReconnect$, {
@@ -2315,42 +2335,78 @@ const sendGmailDraftWithAccess$ = command(
       }
       throw currentResult.error;
     }
-    if (!currentResult.value) {
+    const current = currentResult.value;
+    if (!current) {
       return { kind: "missing" };
     }
-    const sentResult = mailOperationResult(
-      await settle(
-        gmailSendLinkedDraft(
-          {
-            accessToken: args.access.accessToken,
-            gmailDraftId: args.row.draftId,
-          },
+    const attemptSend = async (): Promise<
+      | { readonly kind: "settled"; readonly result: GmailSendWithAccessResult }
+      | { readonly kind: "unsent" }
+    > => {
+      const sentResult = mailOperationResult(
+        await settle(
+          gmailSendLinkedDraft(
+            {
+              accessToken: args.access.accessToken,
+              gmailDraftId: args.row.draftId,
+            },
+            signal,
+          ),
           signal,
         ),
-        signal,
-      ),
-    );
-    signal.throwIfAborted();
-    if (sentResult.kind === "reconnect") {
-      await set(markMailNeedsReconnect$, {
-        connection: args.access.connection,
-      });
+      );
       signal.throwIfAborted();
-      return sentResult;
-    }
-    if (sentResult.kind === "error") {
-      const rateLimit = rateLimitFromError(sentResult.error);
-      if (rateLimit) {
-        return { kind: "rate_limited", ...rateLimit };
+      if (sentResult.kind === "reconnect") {
+        await set(markMailNeedsReconnect$, {
+          connection: args.access.connection,
+        });
+        signal.throwIfAborted();
+        return { kind: "settled", result: sentResult };
       }
-      throw sentResult.error;
+      if (sentResult.kind === "error") {
+        const rateLimit = rateLimitFromError(sentResult.error);
+        if (rateLimit) {
+          return {
+            kind: "settled",
+            result: { kind: "rate_limited", ...rateLimit },
+          };
+        }
+        throw sentResult.error;
+      }
+      const sent = sentResult.value;
+      if (sent?.kind === "transient") {
+        if (sent.confirmedUnsent) {
+          return { kind: "unsent" };
+        }
+        // Only a draft that still exists proves the failed send did not run.
+        const readBack = await readDraft();
+        signal.throwIfAborted();
+        if (readBack.kind === "ok" && readBack.value) {
+          return { kind: "unsent" };
+        }
+        throw sent.error;
+      }
+      if (sent?.kind === "rejected") {
+        return { kind: "settled", result: sent };
+      }
+      return {
+        kind: "settled",
+        result: sent ? { kind: "ok", current, sent } : { kind: "missing" },
+      };
+    };
+    for (const retryDelay of GMAIL_TRANSIENT_SEND_RETRY_DELAYS_MS) {
+      const attempt = await attemptSend();
+      signal.throwIfAborted();
+      if (attempt.kind === "settled") {
+        return attempt.result;
+      }
+      await delay(retryDelay, { signal });
     }
-    if (sentResult.value?.kind === "rejected") {
-      return sentResult.value;
-    }
-    return sentResult.value
-      ? { kind: "ok", current: currentResult.value, sent: sentResult.value }
-      : { kind: "missing" };
+    const attempt = await attemptSend();
+    signal.throwIfAborted();
+    return attempt.kind === "settled"
+      ? attempt.result
+      : { kind: "temporarily_rejected" };
   },
 );
 
@@ -2819,6 +2875,13 @@ export const sendMailDraft$ = command(
     }
     if (gmail.kind === "rate_limited") {
       return mailRateLimitedResult("gmail", gmail.retryAfterSeconds);
+    }
+    if (gmail.kind === "temporarily_rejected") {
+      return {
+        kind: "temporarily_rejected",
+        message:
+          "Gmail temporarily declined to send this email, so it was not sent. Try again in a few minutes.",
+      };
     }
     if (gmail.kind === "rejected") {
       return gmail;
