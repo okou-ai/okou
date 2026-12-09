@@ -170,4 +170,16 @@
     <string name="settings_feature_switches_beta">Beta</string>
     <string name="settings_feature_switches_alpha">Alpha</string>
     <string name="settings_feature_switches_internal">Internos</string>
+    <string name="settings_about">Sobre</string>
+    <string name="settings_open_source_licenses">Licenças de código aberto</string>
+    <string name="settings_licenses_search">Pesquisar licenças</string>
+    <string name="settings_licenses_empty">Nenhuma licença correspondente</string>
+    <string name="settings_licenses_unavailable">Não foi possível ler as licenças incluídas.</string>
+    <string name="settings_license_name">Licença</string>
+    <string name="settings_license_copyright">Direitos autorais</string>
+    <string name="settings_license_artifacts">Artefatos</string>
+    <string name="settings_license_source">Origem</string>
+    <string name="settings_license_website">Site do projeto</string>
+    <string name="settings_license_notices">Avisos</string>
+    <string name="settings_license_text">Texto da licença</string>
 </resources>

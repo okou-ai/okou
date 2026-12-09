@@ -74,6 +74,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -164,6 +165,7 @@ internal fun SessionRoot(
                                 )
                             }
                         } else null
+                    val settingsReturnFocus = rememberSettingsReturnFocus()
                     OkouApp(
                         ready?.chats ?: opened?.chats,
                         ready?.composer
@@ -211,6 +213,7 @@ internal fun SessionRoot(
                                 notifications,
                                 pushDiagnostics,
                                 snackbar,
+                                settingsReturnFocus,
                                 { feedbackInOverlay = it },
                             )
                         },
@@ -395,6 +398,7 @@ private fun WorkspaceSettingsContent(
     notifications: @Composable (() -> Unit)?,
     pushDiagnostics: @Composable (() -> Unit)?,
     snackbar: SnackbarHostState,
+    returnFocus: MutableState<SettingsDestination?>,
     onFeedbackInOverlay: (Boolean) -> Unit,
 ) {
     val ready = state.ready
@@ -428,7 +432,7 @@ private fun WorkspaceSettingsContent(
     val rowFocus = remember { SettingsDestination.entries.associateWith { FocusRequester() } }
     val emailFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf<SettingsDestination?>(null) }
-    var restore by rememberSettingsReturnFocus()
+    var restore by returnFocus
     var restoreEmail by rememberSettingsFlag()
     var restoreFeatureSwitches by rememberSettingsFlag()
     fun focusFor(page: SettingsDestination) =
@@ -493,6 +497,8 @@ private fun WorkspaceSettingsContent(
         return
     }
     when (destination) {
+        SettingsDestination.OpenSourceLicenses,
+        SettingsDestination.OpenSourceLicenseDetail -> Unit // The app shell owns the offline pages.
         SettingsDestination.ModelAccounts,
         SettingsDestination.CreditBalance ->
             WorkspaceSettingsDataPage(
@@ -651,6 +657,14 @@ private fun WorkspaceSettingsContent(
                             )
                         }
                     } else null,
+                about = {
+                    SettingsRow(
+                        stringResource(R.string.settings_open_source_licenses),
+                        leading = { SettingsIcon(R.drawable.ic_description) },
+                        modifier = focusFor(SettingsDestination.OpenSourceLicenses),
+                        onClick = { openPage(SettingsDestination.OpenSourceLicenses) },
+                    )
+                },
             )
             if (instructionsOpen) {
                 PersonalInstructionsSettings(

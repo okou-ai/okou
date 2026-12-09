@@ -61,6 +61,7 @@ internal fun SettingsScreen(
     account: @Composable () -> Unit = {},
     notifications: @Composable (() -> Unit)? = null,
     developerOptions: @Composable (() -> Unit)? = null,
+    about: @Composable (() -> Unit)? = null,
 ) {
     workspace()
     SettingsSection(stringResource(R.string.settings_models)) { SettingsGroup { models() } }
@@ -80,5 +81,8 @@ internal fun SettingsScreen(
                 }
             }
         }
+    }
+    if (about != null) {
+        SettingsSection(stringResource(R.string.settings_about)) { SettingsGroup { about() } }
     }
 }

@@ -170,4 +170,16 @@
     <string name="settings_feature_switches_beta">ベータ</string>
     <string name="settings_feature_switches_alpha">アルファ</string>
     <string name="settings_feature_switches_internal">内部</string>
+    <string name="settings_about">アプリについて</string>
+    <string name="settings_open_source_licenses">オープンソースライセンス</string>
+    <string name="settings_licenses_search">ライセンスを検索</string>
+    <string name="settings_licenses_empty">一致するライセンスがありません</string>
+    <string name="settings_licenses_unavailable">同梱のライセンスを読み込めませんでした。</string>
+    <string name="settings_license_name">ライセンス</string>
+    <string name="settings_license_copyright">著作権</string>
+    <string name="settings_license_artifacts">アーティファクト</string>
+    <string name="settings_license_source">ソース</string>
+    <string name="settings_license_website">プロジェクトのウェブサイト</string>
+    <string name="settings_license_notices">通知事項</string>
+    <string name="settings_license_text">ライセンス全文</string>
 </resources>

@@ -75,6 +75,8 @@ internal enum class SettingsDestination {
     BuiltInTools,
     DeveloperOptions,
     FeatureSwitches,
+    OpenSourceLicenses,
+    OpenSourceLicenseDetail,
 }
 
 internal enum class SearchRoute {
@@ -420,6 +422,33 @@ internal fun rememberWorkflowEditorReturnFocus(
 internal fun rememberEarlierRepliesExpanded() = rememberSaveable { mutableStateOf(false) }
 
 private const val MAX_SAVED_SEARCH_QUERY_CHARS = 256
+
+@Composable
+internal fun rememberLicenseDetailId(): MutableState<String?> = rememberSaveable {
+    mutableStateOf(null)
+}
+
+@Composable
+internal fun rememberLicenseSearchInput(): CommittedSearchInput =
+    rememberSaveable(
+        saver =
+            listSaver(
+                save = { input: CommittedSearchInput ->
+                    val query = input.savedQuery()
+                    if (query.text.length <= MAX_SAVED_SEARCH_QUERY_CHARS) {
+                        listOf(query.text, query.selection.start, query.selection.end)
+                    } else emptyList()
+                },
+                restore = { values ->
+                    CommittedSearchInput(
+                        values[0] as String,
+                        TextRange(values[1] as Int, values[2] as Int),
+                    )
+                },
+            ),
+    ) {
+        CommittedSearchInput()
+    }
 
 internal data class SearchResultAnchor(val key: String, val offset: Int, val index: Int)
 

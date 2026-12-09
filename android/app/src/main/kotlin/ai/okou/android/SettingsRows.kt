@@ -60,6 +60,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -112,9 +113,15 @@ internal fun settingsDetailsStacked(): Boolean {
 }
 
 @Composable
-internal fun SettingsDetailRow(label: String, value: String, modifier: Modifier = Modifier) {
+internal fun SettingsDetailRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueFontFamily: FontFamily? = null,
+) {
     val style = MaterialTheme.typography.bodyMedium
-    val valueStyle = style.copy(fontFeatureSettings = "tnum")
+    val valueStyle =
+        style.copy(fontFamily = valueFontFamily ?: style.fontFamily, fontFeatureSettings = "tnum")
     val row = modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
     if (settingsDetailsStacked()) {
         Column(row, verticalArrangement = Arrangement.spacedBy(4.dp)) {

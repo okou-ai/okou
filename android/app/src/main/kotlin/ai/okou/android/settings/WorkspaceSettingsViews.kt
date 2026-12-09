@@ -345,7 +345,7 @@ internal fun settingsWebClick(section: String, snackbar: SnackbarHostState): () 
 }
 
 @Composable
-private fun settingsWebClick(url: HttpUrl, snackbar: SnackbarHostState): () -> Unit {
+internal fun settingsWebClick(url: HttpUrl, snackbar: SnackbarHostState): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val browserUnavailable = stringResource(R.string.browser_unavailable)
