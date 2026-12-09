@@ -142,7 +142,7 @@ function installPlaceholderChats(delayCurrentFollowup: boolean) {
 }
 
 test.each([false, true])(
-  "The follow-up is text only and Tab accepts it (touch: %s)",
+  "The placeholder button and Tab both accept the follow-up (touch: %s)",
   async (touch) => {
     context.mocks.browser.matchMedia((query) => {
       return touch && query === "(pointer: coarse)";
@@ -168,7 +168,22 @@ test.each([false, true])(
     });
     expect(screen.getByText(PRESENTATION_PROMPT)).toBeVisible();
     expect(screen.queryByRole("group", { name: "Keep going" })).toBeNull();
-    expect(screen.queryByLabelText("Use this suggestion")).toBeNull();
+    const accept = await findFastControl("button", "Use this suggestion");
+    expect(accept).toHaveTextContent(touch ? "OK" : "Tab");
+    await user.click(accept);
+    expect(editor).toHaveFocus();
+    expect(editor.textContent).toBe(PRESENTATION_PROMPT);
+    expect(accept).not.toBeInTheDocument();
+    await fill(editor, "");
+    await user.click(editor);
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    await expect(
+      findFastControl("button", "Use this suggestion"),
+    ).resolves.toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(editor.textContent).toBe(PRESENTATION_PROMPT);
+    expect(editor).toHaveFocus();
+    await fill(editor, "");
     expect(editor.textContent).toBe("");
     await user.click(editor);
     editor.addEventListener(
@@ -204,6 +219,7 @@ test("An empty new chat shows a default placeholder without taking Tab", async (
     expect(editor).toHaveAttribute("aria-placeholder", "What can I help with?");
   });
   expect(editor).toHaveAccessibleName("Message");
+  expect(screen.queryByLabelText("Use this suggestion")).toBeNull();
   expect(
     screen.getByText("What would you like Okou to do?"),
   ).toBeInTheDocument();

@@ -2516,7 +2516,9 @@
       },
       "emptyPrompt": "Okou에게 어떤 일을 맡기고 싶으세요?",
       "emptyPromptCompact": "무엇을 도와드릴까요?",
-      "emptyPromptShortcuts": "/를 입력하면 작업과 워크플로를 찾고, @를 입력하면 채팅과 프로젝트를 참조할 수 있어요.",
+      "followupAcceptLabel": "적용",
+      "followupTabLabel": "Tab",
+      "followupTouchLabel": "OK",
       "mentionArtifactHint": "채팅, 프로젝트, 아티팩트 검색…",
       "mentionHint": "채팅과 프로젝트 검색…",
       "message": "메시지",
@@ -2561,6 +2563,7 @@
       },
       "temporarilySwitchTo": "임시로 전환할 모델",
       "useForFutureChats": "향후 채팅에도 사용",
+      "useSuggestion": "이 제안 사용",
       "workflows": {
         "loading": "워크플로 로딩 중...",
         "manage": "워크플로 관리",

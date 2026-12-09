@@ -2552,7 +2552,9 @@
       },
       "emptyPrompt": "O que você quer que o Okou faça?",
       "emptyPromptCompact": "Como posso ajudar?",
-      "emptyPromptShortcuts": "Digite / para encontrar ações e fluxos ou @ para citar conversas e projetos.",
+      "followupAcceptLabel": "Aceitar",
+      "followupTabLabel": "Tab",
+      "followupTouchLabel": "OK",
       "mentionArtifactHint": "Buscar conversas, projetos e artefatos…",
       "mentionHint": "Buscar conversas e projetos…",
       "message": "Mensagem",
@@ -2597,6 +2599,7 @@
       },
       "temporarilySwitchTo": "Mudar temporariamente para",
       "useForFutureChats": "Usar este modelo em chats futuros",
+      "useSuggestion": "Usar esta sugestão",
       "workflows": {
         "loading": "Carregando fluxos de trabalho...",
         "manage": "Gerenciar fluxos de trabalho",

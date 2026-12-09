@@ -2516,7 +2516,9 @@
       },
       "emptyPrompt": "Apa yang ingin Anda minta Okou lakukan?",
       "emptyPromptCompact": "Ada yang bisa saya bantu?",
-      "emptyPromptShortcuts": "Ketik / untuk mencari tindakan dan alur kerja, atau @ untuk merujuk ke chat dan proyek.",
+      "followupAcceptLabel": "Terima",
+      "followupTabLabel": "Tab",
+      "followupTouchLabel": "OK",
       "mentionArtifactHint": "Cari chat, proyek, dan artefak…",
       "mentionHint": "Cari chat dan proyek…",
       "message": "Pesan",
@@ -2561,6 +2563,7 @@
       },
       "temporarilySwitchTo": "Beralih sementara ke",
       "useForFutureChats": "Gunakan ini untuk chat berikutnya",
+      "useSuggestion": "Gunakan saran ini",
       "workflows": {
         "loading": "Memuat alur kerja...",
         "manage": "Kelola alur kerja",

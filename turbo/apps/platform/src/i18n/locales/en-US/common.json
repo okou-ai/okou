@@ -2522,7 +2522,9 @@
       },
       "emptyPrompt": "What would you like Okou to do?",
       "emptyPromptCompact": "What can I help with?",
-      "emptyPromptShortcuts": "Type / to find actions and workflows, or @ to reference chats and projects.",
+      "followupAcceptLabel": "Accept",
+      "followupTabLabel": "Tab",
+      "followupTouchLabel": "OK",
       "mentionArtifactHint": "Search chats, projects, and artifacts…",
       "mentionHint": "Search chats and projects…",
       "message": "Message",
@@ -2567,6 +2569,7 @@
       },
       "temporarilySwitchTo": "Temporarily switch to",
       "useForFutureChats": "Use this for future chats",
+      "useSuggestion": "Use this suggestion",
       "workflows": {
         "loading": "Loading workflows...",
         "manage": "Manage workflows",

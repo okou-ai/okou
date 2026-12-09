@@ -2516,7 +2516,9 @@
       },
       "emptyPrompt": "想讓 Okou 做什麼？",
       "emptyPromptCompact": "想讓我幫你做什麼？",
-      "emptyPromptShortcuts": "輸入 / 尋找操作或工作流程，輸入 @ 引用聊天或專案。",
+      "followupAcceptLabel": "採用",
+      "followupTabLabel": "Tab",
+      "followupTouchLabel": "OK",
       "mentionArtifactHint": "搜尋聊天、專案或產物…",
       "mentionHint": "搜尋聊天或專案…",
       "message": "訊息",
@@ -2561,6 +2563,7 @@
       },
       "temporarilySwitchTo": "臨時切換到",
       "useForFutureChats": "以後的對話都用這個",
+      "useSuggestion": "使用這項建議",
       "workflows": {
         "loading": "正在載入工作流…",
         "manage": "管理工作流",
