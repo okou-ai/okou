@@ -214,7 +214,7 @@ radius and elevation, and clip zoomed media at viewport edges.
 
 | State                         | With accessible thumbnail                                                                                                                                               | Without thumbnail                                                                                                                                                                      |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Waiting                       | Show it immediately, keeping actions permitted by current access.                                                                                                       | Start blank. At 250ms show a centered dynamic skeleton without visible text. Announce `Loading image…` once. A neighboring static placeholder transitions to animation after settling. |
+| Waiting                       | Show it immediately, keeping actions permitted by current access.                                                                                                       | Start blank. At 250ms show a centered skeleton without visible text. Announce `Loading image…` once.                                                                                    |
 | Original ready                | Upgrade in the same viewport, preserving zoom and the same image detail at the same screen position where possible. Respect orientation and clamp to actual boundaries. | Replace the skeleton with the fitted original.                                                                                                                                         |
 | Temporary error               | Use bounded safe retry while retaining the thumbnail.                                                                                                                   | Keep the same skeleton during retry.                                                                                                                                                   |
 | Terminal failure              | Retain thumbnail and overlay `Couldn’t load image` at the viewport bottom.                                                                                              | Use the shared failure illustration with `Couldn’t load image` in the same viewport.                                                                                                   |
@@ -223,9 +223,11 @@ radius and elevation, and clip zoomed media at viewport edges.
 The skeleton uses `SurfaceContainerHigh`, 8dp corners, max width 260dp,
 and known aspect ratio or 4:3. Reduce proportionally for a smaller
 viewport. Use **the same size in light, dark and reduced motion**.
-The current page loops alpha 100% → 60% → 100% over 1.6 seconds
-with standard easing on each half. End it immediately when the image
-arrives or loading terminates. Reduced motion uses a solid placeholder.
+Image and video viewers share the
+[full-screen media skeleton exception](../shared/state-and-feedback.md#full-screen-media-skeletons).
+The active page pulses while it waits. Adjacent pages and reduced motion use a
+static placeholder. Remove the skeleton as soon as the image arrives or
+loading terminates.
 
 The thumbnail status is horizontally centered, 16dp from the bottom and
 at least 16dp from sides, with `SurfaceContainerHigh`, 4dp corners, 8dp
@@ -290,6 +292,16 @@ reserved bottom Material 3 control bar so both portrait and landscape frames
 remain completely visible without control overlap. Use `ContentFrame` with a
 `TextureView` surface (preventing pager and dialog clipping artifacts) and keep
 the poster or placeholder shutter visible until the first video frame renders.
+
+On a cold read without a playable source, show the 16:9 metadata skeleton at
+250ms, with space reserved for the playback control bar. It shares the
+[full-screen media skeleton exception](../shared/state-and-feedback.md#full-screen-media-skeletons)
+with the image viewer. The active page pulses while it waits. Adjacent pages
+and reduced motion keep the placeholder static.
+
+The play badge over a video poster or its placeholder uses the
+[video badge color exception](../shared/components.md#color-exceptions) in
+the viewer and on inline video tiles.
 
 Video and audio share the same Material 3 playback control bar: `PlayPauseButton`
 (with Material Symbols `play_arrow` / `pause` and automatic replay from start
@@ -366,6 +378,11 @@ cancelling system UI restores item, zoom, scroll and focus.
   viewport. Verify 0dp fit padding and identical skeleton size in
   light and dark. Exercise partial reveal, reverse, cancel, zoom,
   original upgrade, pane expand, and TalkBack at limits.
+- Hold an image read without a thumbnail and a video metadata read without
+  a playable source. Verify the same 1.6s opacity pulse on the active page
+  and static placeholders on adjacent pages and with reduced motion.
+  Compare the play badge on a paused video and an inline tile against the
+  shared color exception.
 - Compare no thumbnail, thumbnail-only, successful original,
   terminal original failure, and access loss during preparation.
   Preserve allowed content and Back. Change pages during a pending

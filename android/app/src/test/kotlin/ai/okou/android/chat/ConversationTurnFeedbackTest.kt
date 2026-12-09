@@ -266,7 +266,7 @@ class ConversationTurnFeedbackTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun recoveryDetailsStackWhenTheTextSizeOutgrowsTheAvailableWidth() {
+    fun recoveryDetailsStackBelow312DpOrAboveFontScale13() {
         val account = "fixture@example.test"
         val data =
             FailureRecoveryData(
@@ -286,12 +286,13 @@ class ConversationTurnFeedbackTest {
                         lastRefreshErrorCode = null,
                     ),
             )
-        val fontScale = mutableStateOf(1f)
+        val width = mutableStateOf(312.dp)
+        val fontScale = mutableStateOf(1.3f)
         compose.setContent {
             val density = Density(LocalDensity.current.density, fontScale.value)
             CompositionLocalProvider(LocalDensity provides density) {
                 OkouTheme {
-                    Box(Modifier.width(320.dp)) {
+                    Box(Modifier.width(width.value)) {
                         RecoveryInformation(data)
                     }
                 }
@@ -307,12 +308,25 @@ class ConversationTurnFeedbackTest {
         val regularBottom = maxOf(regularLabel.bottom, regularValue.bottom)
         assertEquals(4.dp, nextLabel.getUnclippedBoundsInRoot().top - regularBottom)
 
-        compose.runOnIdle { fontScale.value = 2f }
-        val stackedLabel = label.getUnclippedBoundsInRoot()
-        val stackedValue = value.getUnclippedBoundsInRoot()
-        assertEquals(4.dp, stackedValue.top - stackedLabel.bottom)
-        assertEquals(stackedLabel.left, stackedValue.left)
-        assertEquals(8.dp, nextLabel.getUnclippedBoundsInRoot().top - stackedValue.bottom)
+        fun assertStacked() {
+            val stackedLabel = label.getUnclippedBoundsInRoot()
+            val stackedValue = value.getUnclippedBoundsInRoot()
+            assertEquals(4.dp, stackedValue.top - stackedLabel.bottom)
+            assertEquals(stackedLabel.left, stackedValue.left)
+            assertEquals(8.dp, nextLabel.getUnclippedBoundsInRoot().top - stackedValue.bottom)
+        }
+
+        compose.runOnIdle {
+            width.value = 311.dp
+            fontScale.value = 1f
+        }
+        assertStacked()
+
+        compose.runOnIdle {
+            width.value = 312.dp
+            fontScale.value = 1.31f
+        }
+        assertStacked()
     }
 
     @Test

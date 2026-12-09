@@ -6,6 +6,7 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.settings.modelAccountQuotaLabel
 import ai.okou.android.settings.quotas
+import ai.okou.android.settingsDetailsStacked
 import android.text.format.DateUtils
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
@@ -34,7 +35,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -318,10 +318,8 @@ private fun RecoveryFacts(facts: List<RecoveryFact>) {
     if (facts.isEmpty()) return
     val style = MaterialTheme.typography.bodyMedium
     val valueStyle = style.copy(fontFeatureSettings = "tnum")
-    val stackedWidth =
-        with(LocalDensity.current) { MaterialTheme.typography.bodyLarge.fontSize.toDp() * 16 }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        val stacked = maxWidth < stackedWidth
+        val stacked = settingsDetailsStacked(maxWidth)
         Column(verticalArrangement = Arrangement.spacedBy(if (stacked) 8.dp else 4.dp)) {
             for (fact in facts) {
                 FlowRow(

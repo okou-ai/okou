@@ -517,9 +517,10 @@ card color for the run failure. Title uses 16/24sp `OnSurface` at weight 500.
 Description starts 4dp below in 14/20sp `OnSurfaceVariant`. Display
 account, usage, and balance 8dp below with `bodyMedium`, supporting labels,
 primary values and tabular numbers. Use 8dp horizontal and 4dp vertical
-label/value gaps. Below 16 base-font units of content width (256dp at base
-size), present each pair vertically with 4dp between label and value and
-8dp between pairs. Leave 8dp between content or state and actions, and 8dp
+label/value gaps. Apply the [shared read-only stacking rule](settings.md#settings-layout)
+to the facts' available content width. Below 312dp or above 1.3 font scale,
+place each value below its label with 4dp between label and value and 8dp
+between pairs. Leave 8dp between content or state and actions, and 8dp
 between wrapping controls. The primary action is a filled `Button`,
 secondary an `OutlinedButton`, with defaults and at least 48 × 48dp touch
 area. Use supporting text for loading/verification and `Error` for
@@ -1184,6 +1185,9 @@ are reached through Find.
 - Verify categorized recovery and same-account reset recovery.
   Retry an unconfirmed reset and verify it consumes at most one allowance.
   Verify a later server failure merges with the original turn card.
+- Compare recovery facts at 312dp of available width and 1.3 font scale,
+  below 312dp at default font scale, and at 312dp above 1.3 font scale.
+  Verify the latter two cases put each value below its label.
 - Lose a confirmed authorization's follow-up receipt. Verify the card
   checks the original input during backoff and on foreground return. If the
   prerequisite is lost, verify the card stops resending. If another client

@@ -105,8 +105,7 @@ internal fun SettingsIcon(@DrawableRes icon: Int) {
 }
 
 @Composable
-internal fun settingsDetailsStacked(): Boolean {
-    val cardWidth = LocalSettingsCardWidth.current
+internal fun settingsDetailsStacked(cardWidth: Dp? = LocalSettingsCardWidth.current): Boolean {
     val narrow = if (cardWidth != null) cardWidth < 312.dp else currentWindowSizeDp().width < 360
     return narrow || LocalDensity.current.fontScale > 1.3f
 }
