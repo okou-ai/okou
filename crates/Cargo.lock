@@ -4252,6 +4252,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "runner-browser"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.23.1",
+ "chrono",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
 name = "runner-executor"
 version = "0.30.3"
 dependencies = [

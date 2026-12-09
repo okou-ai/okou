@@ -26,6 +26,7 @@ members = [
     "kerberos-worker",
     "nbd-cow",
     "runner",
+    "runner-browser",
     "runner-executor",
     "runner-host",
     "runner-lifecycle",
