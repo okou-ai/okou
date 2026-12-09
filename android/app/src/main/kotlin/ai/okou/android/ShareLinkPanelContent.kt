@@ -138,6 +138,7 @@ internal fun ShareLinkPanelActions(
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         // Keep room for the body if the longest localized status wraps in a short window.
         val statusHeight = maxHeight / 3
+        val statusScrolls = constraints.hasBoundedHeight
         Column(
             Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.End,
@@ -158,8 +159,7 @@ internal fun ShareLinkPanelActions(
                 }
                 if (status != null) {
                     val scroll =
-                        if (constraints.hasBoundedHeight)
-                            Modifier.verticalScroll(rememberScrollState())
+                        if (statusScrolls) Modifier.verticalScroll(rememberScrollState())
                         else Modifier
                     Text(
                         stringResource(status),
