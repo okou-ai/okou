@@ -522,8 +522,11 @@ size), present each pair vertically with 4dp between label and value and
 8dp between pairs. Leave 8dp between content or state and actions, and 8dp
 between wrapping controls. The primary action is a filled `Button`,
 secondary an `OutlinedButton`, with defaults and at least 48 × 48dp touch
-area. Use supporting text for loading/verification and `Error` for
-confirmed recovery-operation failure.
+area. For the first read of recovery details, use the
+[conversation action card skeleton](#conversation-action-cards) with the
+`Loading recovery options…` accessibility label. Use supporting text for
+verification and continuation in progress, and `Error` for confirmed
+recovery-operation failure.
 
 | Confirmed failure                                       | Explanation and available action                                                                                                       |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -577,10 +580,12 @@ legacy output errors as subscription failures identically to ChatGPT and Claude.
 Use the existing Continue action and keep paid usage reset limited to eligible
 Codex accounts. For credential, reconnection, or provider-quota failures on the
 latest turn, show `Open Model accounts` to open Model accounts directly and
-return straight to the conversation card and preserved draft on Back. When
-returning to an active conversation whose latest failure card displays
-server-backed recovery details, refresh those details in place while keeping the
-displayed card and actions available during the read and on transient failure.
+return straight to the conversation card and preserved draft on Back. Refer
+to Model accounts by its Android page name in credential and reconnection
+descriptions. When returning to an active conversation whose latest failure
+card displays server-backed recovery details, refresh those details in place
+while keeping the displayed card and actions available during the read and on
+transient failure.
 
 ## Reply actions
 
@@ -753,8 +758,9 @@ and vertical gaps even when the controls wrap onto separate rows.
 For a first read without usable data, reserve the content slot and apply the
 [shared skeleton geometry](../shared/state-and-feedback.md#skeleton-and-progress-geometry)
 and [250ms delay](../shared/state-and-feedback.md#content-reads). Use a static
-`ChatSkeletonBlock` with its checking accessibility label. The block stays
-static at every animation scale. Keep usable details visible while refreshing.
+`ChatSkeletonBlock` with a localized accessibility label for the pending read.
+The slot stays blank until the delay elapses. The block stays static at every
+animation scale. Keep usable details visible while refreshing.
 
 When Android cannot open an external action URL, use the originating
 conversation's [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo)
@@ -878,19 +884,23 @@ when upgrades are available.
 
 Use native status cards for Link consent, Link spend approval and hosted
 verification links. Link consent requires a state that supports status readback.
+Before the first status arrives, use the conversation action card skeleton
+with the `Checking request…` accessibility label.
 Open the original provider link using the
 [external link rule](../shared/layout-and-navigation.md#external-links).
 Recheck typed status on return
 and on a wallet change for this workspace. Use the shared bounded retry policy
 for transient status read failures. If a status read ends in an error and the
-card has never received a status, keep the original Link consent or spend link
-available. Also keep the original spend link available when the chat reports
-that spend status is unavailable. Pending approval and approved spend have
-distinct statuses. Completion comes from the verified status. After verified
-consent, offer Continue for an explicit follow-up in the source chat using the
-returned authorization ID as its stable input ID. Show checking and disable
-Continue while verifying or sending. A failed or unconfirmed send keeps
-Continue available if the same consent is still authorized.
+card has never received a status, show `Couldn’t check authorization.` and
+keep the original Link consent or spend link available. Also keep the original
+spend link available when the chat reports that spend status is unavailable.
+Label these fallback actions and hosted handoffs `Open Link`. Pending approval
+and `Approved. Waiting to continue.` are distinct statuses. Completion comes
+from the verified status. After verified consent, offer Continue for an explicit
+follow-up in the source chat using the returned authorization ID as its stable
+input ID. Keep Continue visible and disabled with `Checking request…` while
+verifying or sending. A failed or unconfirmed send keeps Continue available if
+the same consent is still authorized.
 On Continue, reopening, foreground return, and a wallet change, check the
 known input receipt before refreshing provider consent. The original receipt
 settles delivery even after consent expires. Retain that input identity and
@@ -1181,6 +1191,12 @@ are reached through Find.
   Stop glyphs, activity text, and Okou completion mark all use the active
   palette's `OnSurfaceVariant`, and that the app bar Stop uses the
   default Material 3 `IconButton` foreground during handoff.
+- Hold the first handoff status and recovery details reads. Check that their
+  content slots stay blank before 250ms, then show a static skeleton with
+  the appropriate accessibility label at normal and reduced motion. Verify
+  both cards in light and dark appearance and at 320dp with 200% font scaling.
+  Check that hosted and fallback `Open Link` actions retain the original URL
+  in a Custom Tab.
 - Verify categorized recovery and same-account reset recovery.
   Retry an unconfirmed reset and verify it consumes at most one allowance.
   Verify a later server failure merges with the original turn card.
@@ -1188,7 +1204,9 @@ are reached through Find.
   checks the original input during backoff and on foreground return. If the
   prerequisite is lost, verify the card stops resending. If another client
   records the input, verify the card settles without a second authorization.
-  Verify that Link Wallet continues only after tapping Continue.
+  Verify that Link Wallet continues only after tapping Continue, and that
+  Continue stays visible and disabled with checking status during verification
+  and submission.
 - Verify a Google AI usage-limit failure shows the active account's known
   exhausted-window renewal times without pilot gating, and that Continue
   remains available with no paid reset offered. Verify `Open Model accounts`
