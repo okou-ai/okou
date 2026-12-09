@@ -346,6 +346,32 @@ test("The review shows stored counts and resolved rows in batch order while the 
     await expect(findMailButton("Sent", panel)).resolves.toHaveTextContent("0");
     await within(panel).findByText("Proposal 3");
     expect(within(panel).queryByText("Proposal 1")).not.toBeInTheDocument();
+    const selectReady = within(panel).getByRole("checkbox", {
+      name: "Select all ready emails",
+    });
+    click(selectReady);
+    const thirdCheckbox = within(batchRow(panel, third)).getByRole("checkbox");
+    await waitFor(() => {
+      expect(thirdCheckbox).toBeChecked();
+    });
+    click(selectReady);
+    await waitFor(() => {
+      expect(thirdCheckbox).not.toBeChecked();
+    });
+    click(await findMailButton("Expand all", panel));
+    await within(panel).findByText("Message contents 3");
+
+    // An empty filter is usable even while two details are outstanding.
+    click(await findMailButton("Sent", panel));
+    await within(panel).findByText("No matching emails");
+    await expect(findMailButton("Sent", panel)).resolves.toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    click(await findMailButton("Drafts", panel));
+    await within(panel).findByText("Message contents 3");
+    click(await findMailButton("Collapse all", panel));
+    click(await findMailButton("All", panel));
     releaseSecond.resolve();
     await findBatchStatus(panel, second, "Sent");
     click(await findMailButton("Drafts", panel));
@@ -375,6 +401,9 @@ test("The review shows stored counts and resolved rows in batch order while the 
   ]);
   await expect(findMailButton("Drafts", panel)).resolves.toHaveTextContent("1");
   await expect(findMailButton("Sent", panel)).resolves.toHaveTextContent("2");
+  expect(
+    within(batchRow(panel, third)).getByRole("checkbox"),
+  ).not.toBeChecked();
   await within(card).findByText("3 emails · 2 sent");
   await waitFor(() => {
     return expect(mailbox.batchReads).toHaveLength(2);
