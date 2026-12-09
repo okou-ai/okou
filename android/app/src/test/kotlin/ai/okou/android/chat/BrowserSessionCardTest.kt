@@ -4,7 +4,11 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.SignedTransferClient
+import ai.okou.android.artifacts.ArtifactImageFiles
 import ai.okou.android.jsonResponse
+import ai.okou.android.testImageContext
+import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
@@ -29,10 +33,19 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -241,6 +254,174 @@ class BrowserSessionCardTest {
             }
         } finally {
             keyboard.setInTouchMode(true)
+        }
+    }
+
+    @Test
+    fun screenshotRejectsUnsafeUrlsAndReusesCacheAcrossForegroundAndSignatureRotation() {
+        val png =
+            Base64.decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
+                Base64.DEFAULT,
+            )
+        val recordedImages = CopyOnWriteArrayList<RecordedRequest>()
+        MockWebServer().use { imageServer ->
+            imageServer.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        recordedImages.add(request)
+                        return MockResponse()
+                            .setHeader("Content-Type", "image/png")
+                            .setBody(Buffer().write(png))
+                    }
+                }
+            imageServer.start()
+            val signedFirst = imageServer.url("/shot-1.png?X-Amz-Signature=sig1").toString()
+            val rotatedFirst = imageServer.url("/shot-1.png?X-Amz-Signature=sig2").toString()
+            val signedSecond = imageServer.url("/shot-2.png?X-Amz-Signature=sig3").toString()
+            val currentShot = AtomicReference<String?>("http://cdn.example/insecure.png")
+            val currentName = AtomicReference("Unsafe shot")
+            ChatListApiFixture().use { api ->
+                api.commandResponse = { request ->
+                    if (request.path == "/api/chat-threads/$CHAT_PERSONAL/browser")
+                        jsonResponse(
+                            browserSessionWire(
+                                name = currentName.get(),
+                                screenshotUrl = currentShot.get(),
+                            ),
+                        )
+                    else null
+                }
+                val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
+                val store = ViewModelStore()
+                val owner =
+                    object : ViewModelStoreOwner {
+                        override val viewModelStore = store
+                    }
+                SignedTransferClient().use { transfers ->
+                    ArtifactImageFiles(::testImageContext, transfers).use { images ->
+                        try {
+                            compose.setContent {
+                                val model =
+                                    androidx.lifecycle.viewmodel.compose.viewModel(
+                                        viewModelStoreOwner = owner,
+                                    ) {
+                                        BrowserSessionModel(
+                                            checkNotNull(api.service.browserSessions),
+                                            changes,
+                                            { throw it },
+                                            images,
+                                        )
+                                    }
+                                OkouTheme(dark = false) {
+                                    CompositionLocalProvider(LocalBrowserSessions provides model) {
+                                        BrowserSessionCard(
+                                            ConversationActionBlock.BrowserSession(
+                                                "/browsers/$CHAT_PERSONAL",
+                                                CHAT_PERSONAL,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                            compose.waitUntilAtLeastOneExists(hasText("Unsafe shot"), 5_000)
+                            compose
+                                .onAllNodesWithTag(
+                                    "browser-session-screenshot",
+                                    useUnmergedTree = true,
+                                )
+                                .assertCountEquals(0)
+                            assertEquals(0, recordedImages.size)
+
+                            currentName.set("First shot")
+                            currentShot.set(signedFirst)
+                            assertTrue(
+                                changes.tryEmit(
+                                    ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL)),
+                                ),
+                            )
+                            compose.waitUntilAtLeastOneExists(hasText("First shot"), 5_000)
+                            compose.waitUntil(5_000) {
+                                compose
+                                    .onAllNodesWithTag(
+                                        "browser-session-screenshot",
+                                        useUnmergedTree = true,
+                                    )
+                                    .fetchSemanticsNodes()
+                                    .isNotEmpty()
+                            }
+                            assertEquals(1, recordedImages.size)
+                            assertNull(recordedImages[0].getHeader("Authorization"))
+                            assertNull(recordedImages[0].getHeader("Cookie"))
+
+                            currentName.set("Rotated shot")
+                            currentShot.set(rotatedFirst)
+                            compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+                            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+                            compose.waitUntilAtLeastOneExists(hasText("Rotated shot"), 5_000)
+                            compose
+                                .onNodeWithTag(
+                                    "browser-session-screenshot",
+                                    useUnmergedTree = true,
+                                )
+                                .assertIsDisplayed()
+                            assertEquals(1, recordedImages.size)
+
+                            currentName.set("Second shot")
+                            currentShot.set(signedSecond)
+                            assertTrue(
+                                changes.tryEmit(
+                                    ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL)),
+                                ),
+                            )
+                            compose.waitUntilAtLeastOneExists(hasText("Second shot"), 5_000)
+                            compose.waitUntil(5_000) {
+                                recordedImages.size == 2 &&
+                                    compose
+                                        .onAllNodesWithTag(
+                                            "browser-session-screenshot",
+                                            useUnmergedTree = true,
+                                        )
+                                        .fetchSemanticsNodes()
+                                        .isNotEmpty()
+                            }
+                            assertEquals("/shot-2.png?X-Amz-Signature=sig3", recordedImages[1].path)
+
+                            currentName.set("Cleared shot")
+                            currentShot.set(null)
+                            assertTrue(
+                                changes.tryEmit(
+                                    ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL)),
+                                ),
+                            )
+                            compose.waitUntilAtLeastOneExists(hasText("Cleared shot"), 5_000)
+                            compose
+                                .onAllNodesWithTag(
+                                    "browser-session-screenshot",
+                                    useUnmergedTree = true,
+                                )
+                                .assertCountEquals(0)
+
+                            // Closing workspace image/transfer owners during retirement must cancel
+                            // cleanly.
+                            images.close()
+                            transfers.close()
+                            currentName.set("Third shot")
+                            currentShot.set(
+                                imageServer.url("/shot-3.png?X-Amz-Signature=sig4").toString(),
+                            )
+                            assertTrue(
+                                changes.tryEmit(
+                                    ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL)),
+                                ),
+                            )
+                            compose.waitUntilAtLeastOneExists(hasText("Third shot"), 5_000)
+                        } finally {
+                            compose.runOnIdle { store.clear() }
+                        }
+                    }
+                }
+            }
         }
     }
 }

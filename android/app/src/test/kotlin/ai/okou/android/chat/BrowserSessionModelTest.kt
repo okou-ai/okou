@@ -298,4 +298,68 @@ class BrowserSessionModelTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun workspaceSessionFailureClearsSummaryAndStopsPendingInvalidations() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        val gate = CountDownLatch(1)
+        try {
+            MockWebServer().use { server ->
+                val secondEntered = CompletableDeferred<Unit>()
+                val reads = java.util.concurrent.atomic.AtomicInteger()
+                server.dispatcher =
+                    object : Dispatcher() {
+                        override fun dispatch(request: RecordedRequest): MockResponse {
+                            val count = reads.incrementAndGet()
+                            return when (count) {
+                                1 -> MockResponse().setBody(browserSessionWire())
+                                2 -> {
+                                    secondEntered.complete(Unit)
+                                    gate.await()
+                                    MockResponse()
+                                        .setResponseCode(401)
+                                        .setBody(
+                                            """{"error":{"code":"UNAUTHORIZED","message":"Expired"}}""",
+                                        )
+                                }
+                                else -> MockResponse().setBody(browserSessionWire())
+                            }
+                        }
+                    }
+                server.start()
+                ApiClient(server.url("/"), WorkspaceTokenProvider { "token" }).use { api ->
+                    val changes = MutableSharedFlow<ChatChanges>()
+                    val failures = mutableListOf<ApiFailure>()
+                    val model =
+                        BrowserSessionModel(
+                            BrowserSessionService(api),
+                            changes,
+                            { failures.add(it) },
+                        )
+                    store.put("browser", model)
+                    model.activate(CHAT_PERSONAL)
+                    model.state.first { it[CHAT_PERSONAL]?.summary != null }
+                    changes.emit(ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL)))
+                    secondEntered.await()
+                    changes.emit(ChatChanges(resync = true))
+                    gate.countDown()
+                    model.state.first { it[CHAT_PERSONAL]?.failed == true }
+                    runCurrent()
+                    assertNull(model.state.value[CHAT_PERSONAL]?.summary)
+                    assertEquals(1, failures.size)
+                    assertTrue(
+                        failures[0] is ApiFailure.Http &&
+                            (failures[0] as ApiFailure.Http).status == 401,
+                    )
+                    assertEquals(2, reads.get())
+                    store.clear()
+                }
+            }
+        } finally {
+            gate.countDown()
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
 }

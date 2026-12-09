@@ -132,15 +132,19 @@ internal constructor(
                             mutable.update { it + (threadId to Entry(result, reading = false)) }
                         } catch (error: ApiFailure) {
                             ensureActive()
+                            val sessionFailure = error.isWorkspaceSessionFailure()
                             mutable.update {
                                 it +
                                     (threadId to
                                         (it[threadId] ?: Entry()).copy(
+                                            summary =
+                                                it[threadId]?.summary.takeUnless { sessionFailure },
                                             reading = false,
                                             failed = true,
                                         ))
                             }
-                            if (error.isWorkspaceSessionFailure()) {
+                            if (sessionFailure) {
+                                invalidated.remove(threadId)
                                 onSessionFailure(error)
                                 return@launch
                             }

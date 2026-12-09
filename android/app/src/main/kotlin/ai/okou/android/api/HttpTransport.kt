@@ -57,6 +57,11 @@ internal fun IOException.httpRejection(): HttpRejection? =
         else -> null
     }
 
+internal fun isAllowedTransportUrl(url: HttpUrl): Boolean =
+    url.username.isEmpty() &&
+        url.password.isEmpty() &&
+        (url.isHttps || (BuildConfig.DEBUG && url.host in setOf("localhost", "127.0.0.1", "::1")))
+
 internal fun validateTransportUrl(url: HttpUrl) {
     require(url.username.isEmpty() && url.password.isEmpty()) { "URL credentials are not allowed" }
     require(

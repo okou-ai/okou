@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.api.boundedTransportRetryDelayMillis
+import ai.okou.android.api.isAllowedTransportUrl
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.artifacts.ArtifactImageFiles
 import ai.okou.android.artifacts.imageVersion
@@ -161,6 +162,13 @@ internal fun BrowserSessionCard(
     }
 }
 
+private data class LoadedBrowserScreenshot(
+    val version: String,
+    val edge: Int,
+    val bitmap: Bitmap,
+    val newlyLoaded: Boolean,
+)
+
 @Composable
 private fun BrowserSessionScreenshot(
     images: ArtifactImageFiles?,
@@ -173,33 +181,67 @@ private fun BrowserSessionScreenshot(
             .aspectRatio(16f / 10)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-        val edge = with(LocalDensity.current) { maxWidth.roundToPx().coerceIn(1, 2048) }
-        val url = remember(source) { source?.toHttpUrlOrNull() }
+        val edge = with(LocalDensity.current) { maxWidth.roundToPx().coerceAtMost(2048) }
+        val url = remember(source) { source?.toHttpUrlOrNull()?.takeIf(::isAllowedTransportUrl) }
         val version =
             remember(url, threadId) { url?.let { imageVersion("browser-session:$threadId", it) } }
-        var bitmap by remember(images, version, edge) { mutableStateOf<Bitmap?>(null) }
-        LaunchedEffect(images, source, edge, resumed) {
-            if (images == null || url == null || !resumed) return@LaunchedEffect
-            retryBoundedRead(
-                canRead = { isActive },
-                retryDelay = { error, retries -> error.boundedTransportRetryDelayMillis(retries) },
-            ) {
-                try {
-                    bitmap = images.bitmap(url, version, edge)
-                    null
-                } catch (error: IOException) {
-                    error
-                }
+        val cached =
+            remember(images, version, edge) {
+                if (images != null && version != null && edge > 0)
+                    images.cachedBitmap(version, edge)
+                else null
             }
+        var loaded by remember(images, threadId) { mutableStateOf<LoadedBrowserScreenshot?>(null) }
+        val displayed =
+            when {
+                images == null || url == null || version == null || edge <= 0 -> null
+                cached != null ->
+                    LoadedBrowserScreenshot(version, edge, cached, newlyLoaded = false)
+                else -> loaded
+            }
+        LaunchedEffect(images, source, version, edge, resumed) {
+            if (images == null || url == null || version == null || edge <= 0) {
+                loaded = null
+                return@LaunchedEffect
+            }
+            if (cached != null) {
+                loaded = LoadedBrowserScreenshot(version, edge, cached, newlyLoaded = false)
+                return@LaunchedEffect
+            }
+            if (!resumed || (loaded?.version == version && loaded?.edge == edge)) {
+                return@LaunchedEffect
+            }
+            var result: Bitmap? = null
+            val failure =
+                retryBoundedRead(
+                    canRead = { isActive },
+                    retryDelay = { error, retries ->
+                        error.boundedTransportRetryDelayMillis(retries)
+                    },
+                ) {
+                    try {
+                        result = images.bitmap(url, version, edge)
+                        null
+                    } catch (error: IOException) {
+                        error
+                    }
+                }
+            loaded =
+                if (failure == null && result != null) {
+                    LoadedBrowserScreenshot(version, edge, checkNotNull(result), newlyLoaded = true)
+                } else {
+                    null
+                }
         }
         val reducedMotion = rememberReducedMotion()
         val opacity by
             animateFloatAsState(
-                if (bitmap != null) 1f else 0f,
-                if (reducedMotion) snap() else tween(OkouMotion.Short3, easing = OkouMotion.Enter),
+                if (displayed != null) 1f else 0f,
+                if (reducedMotion || displayed?.newlyLoaded == false) snap()
+                else tween(OkouMotion.Short3, easing = OkouMotion.Enter),
                 label = "browser-session-screenshot",
             )
-        bitmap?.let {
+        displayed?.bitmap?.let {
             Image(
                 remember(it) { it.asImageBitmap() },
                 contentDescription = null,

@@ -38,9 +38,9 @@ class SignedTransferClient(
     /** Stream into the consumer, enforcing the supplied size limit while reading. */
     suspend fun <T> download(url: HttpUrl, maximumBytes: Long?, read: (InputStream) -> T): T =
         withContext(dispatcher) {
+            currentCoroutineContext().ensureActive()
             check(!closed.get()) { "Transfer owner has closed" }
             validateTransportUrl(url)
-            currentCoroutineContext().ensureActive()
             try {
                 val client = if (maximumBytes == null) reads else http
                 client.newCall(Request.Builder().url(url).build()).awaitBody { body ->
