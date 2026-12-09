@@ -242,6 +242,10 @@ private fun ReplyIconButton(
             modifier
                 .minimumInteractiveComponentSize()
                 .size(IconButtonDefaults.extraSmallContainerSize()),
+        colors =
+            IconButtonDefaults.iconButtonColors(
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
     ) {
         Icon(
             painterResource(icon),

@@ -595,7 +595,7 @@ follow-up below the actions. Present Copy reply, Share reply, and Credit usage
 in that order. Hide the action row during Share conversation selection.
 
 Use Material 3 Extra Small `IconButton` controls for `content_copy` and
-`share` (`32 × 32dp` circular visual containers, `20dp` glyphs, default
+`share` (`32 × 32dp` circular visual containers, `20dp` glyphs,
 `OnSurfaceVariant` resting color) and an Extra Small `TextButton` with
 `paid` and the total for Credit usage (`32dp` minimum visual height,
 full-pill `ButtonDefaults.textShape`, `12dp` horizontal and `6dp` vertical
