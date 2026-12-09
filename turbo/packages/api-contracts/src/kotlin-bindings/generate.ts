@@ -77,6 +77,46 @@ function renderHttpAnnotation(method: string, path: string) {
     : `@${method}(${quote(path)})`;
 }
 
+function validateRouteBinding(
+  { name, response, request, route }: KotlinRouteBinding,
+  types: readonly KotlinTypeBinding[],
+): boolean {
+  if (!/^(GET|POST|PUT|PATCH|DELETE)$/u.test(route.method)) {
+    throw new Error(`${name}: unsupported Retrofit route`);
+  }
+  if (
+    Boolean(request) !== (route.body !== undefined && !isNoBody(route.body))
+  ) {
+    throw new Error(`${name}: unsupported request/response binding`);
+  }
+  const requestType = types.find((binding) => {
+    return binding.name === request;
+  });
+  const responseType = types.find((binding) => {
+    return binding.name === response;
+  });
+  const success = successResponse(route);
+  const binary =
+    "contentType" in success &&
+    success.contentType === "application/octet-stream";
+  const validResponse = binary
+    ? response === "ResponseBody" &&
+      route.method === "GET" &&
+      route.query === undefined
+    : isNoBody(success)
+      ? response === "Unit"
+      : responseType?.schema === success && responseType.direction === "output";
+  const validRequest =
+    !request ||
+    (requestType?.schema === route.body && requestType?.direction === "input");
+  if (!validResponse || !validRequest) {
+    throw new Error(
+      `${name}: DTO binding does not match the canonical route schema`,
+    );
+  }
+  return binary;
+}
+
 export function renderKotlinFiles(
   config: {
     readonly types?: readonly KotlinTypeBinding[];
@@ -105,73 +145,37 @@ export function renderKotlinFiles(
   });
   if (new Set(names).size !== names.length)
     throw new Error("Duplicate Retrofit method");
-  const methods = routes.map(
-    ({ name, response, request, route, authenticated }, index) => {
-      if (!/^(GET|POST|PUT|PATCH|DELETE)$/u.test(route.method)) {
-        throw new Error(`${name}: unsupported Retrofit route`);
-      }
-      if (
-        Boolean(request) !== (route.body !== undefined && !isNoBody(route.body))
-      )
-        throw new Error(`${name}: unsupported request/response binding`);
-      const responseType = types.find((binding) => {
-        return binding.name === response;
-      });
-      const requestType = types.find((binding) => {
-        return binding.name === request;
-      });
-      const success = successResponse(route);
-      const binary =
-        "contentType" in success &&
-        success.contentType === "application/octet-stream";
-      if (
-        (binary
-          ? response !== "ResponseBody" ||
-            route.method !== "GET" ||
-            route.query !== undefined
-          : isNoBody(success)
-            ? response !== "Unit"
-            : !responseType ||
-              responseType.schema !== success ||
-              responseType.direction !== "output") ||
-        (request &&
-          (!requestType ||
-            requestType.schema !== route.body ||
-            requestType.direction !== "input"))
-      ) {
-        throw new Error(
-          `${name}: DTO binding does not match the canonical route schema`,
-        );
-      }
-      const path = pathBinding(route);
-      const query = queries[index]!;
-      const parameters = [
-        ...(authenticated === false
-          ? []
-          : ['@Header("Authorization") token: String']),
-        ...path.parameters,
-        ...(request ? [`@Body body: ${typeName(request)}`] : []),
-        ...query.parameters,
-      ];
-      if (query.type) {
-        helpers.push(`internal suspend fun CanonicalApi.${identifier(name)}(${[
-          ...(authenticated === false ? [] : ["token: String"]),
-          ...path.arguments.map((argument) => {
-            return `${argument}: String`;
-          }),
-          ...(request ? [`body: ${typeName(request)}`] : []),
-          `query: ${typeName(query.type.name)}`,
-        ].join(", ")}): Response<${typeName(response)}> =
+  const methods = routes.map((binding, index) => {
+    const { name, response, request, route, authenticated } = binding;
+    const binary = validateRouteBinding(binding, types);
+    const path = pathBinding(route);
+    const query = queries[index]!;
+    const parameters = [
+      ...(authenticated === false
+        ? []
+        : ['@Header("Authorization") token: String']),
+      ...path.parameters,
+      ...(request ? [`@Body body: ${typeName(request)}`] : []),
+      ...query.parameters,
+    ];
+    if (query.type) {
+      helpers.push(`internal suspend fun CanonicalApi.${identifier(name)}(${[
+        ...(authenticated === false ? [] : ["token: String"]),
+        ...path.arguments.map((argument) => {
+          return `${argument}: String`;
+        }),
+        ...(request ? [`body: ${typeName(request)}`] : []),
+        `query: ${typeName(query.type.name)}`,
+      ].join(", ")}): Response<${typeName(response)}> =
     ${identifier(`${name}Wire`)}(${[...(authenticated === false ? [] : ["token"]), ...path.arguments, ...(request ? ["body"] : []), "query.toQueryParameters()"].join(", ")})`);
-        helpers.push(query.helper!);
-      }
-      const annotation = renderHttpAnnotation(
-        retrofitHttpMethod(route.method, request),
-        path.path,
-      );
-      return `${binary ? "    @Streaming\n" : ""}    ${annotation}\n    suspend fun ${identifier(query.type ? `${name}Wire` : name)}(${parameters.join(", ")}): Response<${typeName(response)}>`;
-    },
-  );
+      helpers.push(query.helper!);
+    }
+    const annotation = renderHttpAnnotation(
+      retrofitHttpMethod(route.method, request),
+      path.path,
+    );
+    return `${binary ? "    @Streaming\n" : ""}    ${annotation}\n    suspend fun ${identifier(query.type ? `${name}Wire` : name)}(${parameters.join(", ")}): Response<${typeName(response)}>`;
+  });
   const constants = {
     CLIENT_TYPE: CLIENT_TYPE_ANDROID,
     TYPE_HEADER: CLIENT_TYPE_HEADER,

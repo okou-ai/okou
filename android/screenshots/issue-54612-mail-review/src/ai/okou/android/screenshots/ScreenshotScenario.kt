@@ -19,7 +19,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
@@ -72,9 +74,28 @@ class ScreenshotScenario {
     }
 
     @Test
+    fun confirmsDeleteAndShowsReadOnlyReview() {
+        withMail("deleted", dark = false) { ui, sends ->
+            ui.action("Launch update").click()
+            ui.text(R.string.mail_review_subject)
+            ui.action(R.string.mail_review_delete).click()
+            ui.text(R.string.mail_review_delete_title)
+            ui.confirmDelete()
+            ui.text(R.string.mail_review_deleted)
+            ui.action(R.string.chat_feedback_dismiss)
+            assertEquals(0, sends.get())
+            ScreenshotCapture.capture("mail-deleted.png")
+        }
+    }
+
+    @Test
     fun reconnectInCompactDarkWindow() {
         withMail("large-dark", dark = true, size = "320x460", reconnect = true) { ui, sends ->
-            ui.action("Launch update").click()
+            ui.text(R.string.mail_review_reconnect_required)
+            ui.navigation
+                .await(By.pkg(ui.app.packageName).scrollable(true))
+                .scroll(Direction.UP, 0.75f)
+            ui.reveal("Launch update").click()
             ui.text(R.string.mail_review_reconnect_required)
             ui.action(R.string.mail_review_reconnect)
             assertEquals(0, sends.get())
@@ -90,6 +111,12 @@ class ScreenshotScenario {
         fun action(id: Int) = action(app.getString(id))
 
         fun action(value: String) = navigation.await(selector(value))
+
+        fun confirmDelete() {
+            val cancel = action(R.string.settings_cancel)
+            val delete = selector(app.getString(R.string.mail_review_delete))
+            checkNotNull(cancel.parent?.findObject(delete)).click()
+        }
 
         fun reveal(value: String) =
             navigation.reveal(
@@ -121,6 +148,7 @@ class ScreenshotScenario {
         val fixture = ChatListApiFixture()
         val device = UiDevice.getInstance(instrumentation)
         val ui = MailUi(app, ScreenshotNavigation(instrumentation))
+        val deleted = AtomicBoolean()
         val sends = AtomicInteger()
         val originalSize =
             device.executeShellCommand("wm size").substringAfter("Override size:", "").trim()
@@ -146,9 +174,13 @@ class ScreenshotScenario {
                     "/api/feature-switches/enabled" ->
                         jsonResponse("""{"enabled":["mailBatchSend"]}""")
                     "/api/mail/drafts/$first" ->
-                        if (request.method == "GET")
-                            draft(first, "Launch update", "gmail", "draft", reconnect)
-                        else MockResponse().setResponseCode(409)
+                        if (request.method == "DELETE") {
+                            deleted.set(true)
+                            MockResponse().setResponseCode(204)
+                        } else {
+                            val status = if (deleted.get()) "deleted" else "draft"
+                            draft(first, "Launch update", "gmail", status, reconnect)
+                        }
                     "/api/mail/drafts/$second" ->
                         draft(second, "Follow-up summary", "outlook", "sent")
                     "/api/mail/drafts/$first/attachments/launch-notes" ->
