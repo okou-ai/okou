@@ -90,6 +90,7 @@ internal fun ConversationReplyActions(
     usageResult: RunUsageResult?,
     onUsage: () -> Unit,
     usageOpened: Boolean,
+    active: Boolean = true,
 ) {
     val copy = reply?.takeIf { it.hasCopyableReplyText() }
     val credits = usageResult?.usage?.totalCredits
@@ -101,7 +102,11 @@ internal fun ConversationReplyActions(
     var focused by remember { mutableStateOf<ReplyPanel?>(null) }
     var returnFocus by remember { mutableStateOf<ReplyPanel?>(null) }
     val inputMode = LocalInputModeManager.current
-    LaunchedEffect(shareOpened, usageOpened) {
+    LaunchedEffect(shareOpened, usageOpened, active) {
+        if (!active) {
+            returnFocus = null
+            return@LaunchedEffect
+        }
         if (shareOpened || usageOpened) return@LaunchedEffect
         when (returnFocus) {
             ReplyPanel.Share -> if (onShare != null) shareFocus.requestFocus()

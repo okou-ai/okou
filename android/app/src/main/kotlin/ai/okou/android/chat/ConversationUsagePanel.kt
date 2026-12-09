@@ -84,17 +84,18 @@ internal fun creditUsageRows(usage: SettledRunUsage): List<CreditUsageRow> {
             val provider = recordedProvider.trim()
             val base = displayKind.substringBefore('/')
             val managed = managedUsageLabel(base)
+            val displayName = entry.displayName?.takeIf { it.isNotBlank() }
             val auto = base == "model" && provider.isAutoUsageModel()
             val identity =
                 if (base == "model") {
-                    if (auto) "auto" else entry.displayName ?: provider
+                    if (auto) "auto" else displayName ?: provider
                 } else recordedProvider
             val key = if (managed != null) "kind:$managed" else "$displayKind:$identity"
             val label =
                 when {
                     managed != null -> CreditUsageLabel.Resource(managed)
                     provider.isEmpty() || provider == "unknown" -> usageName(displayKind)
-                    base in ModelKinds -> modelUsageLabel(base, provider, entry.displayName, auto)
+                    base in ModelKinds -> modelUsageLabel(base, provider, displayName, auto)
                     else -> usageName(provider)
                 }
             rows[key] = CreditUsageRow(label, (rows[key]?.credits ?: 0L) + entry.credits)
@@ -150,11 +151,18 @@ private fun modelUsageLabel(
         return if (auto) CreditUsageLabel.Resource(R.string.app_name)
         else CreditUsageLabel.Name(displayName ?: provider)
     }
-    val stripped =
-        provider.removePrefix("fal-ai/").removePrefix("bytedance/").removePrefix("dreamina-")
+    val stripped = stripUsageProviderPrefix(provider)
     val name = generationModelName(provider) ?: generationModelName(stripped)
     return if (name != null) CreditUsageLabel.Name(name) else usageName(stripped)
 }
+
+private fun stripUsageProviderPrefix(provider: String): String =
+    when {
+        provider.startsWith("fal-ai/") -> provider.removePrefix("fal-ai/")
+        provider.startsWith("bytedance/") -> provider.removePrefix("bytedance/")
+        provider.startsWith("dreamina-") -> provider.removePrefix("dreamina-")
+        else -> provider
+    }
 
 private fun String.isAutoUsageModel() =
     this == "auto" || this == "okou-1.0" || startsWith("@preset/") && length in 9..255

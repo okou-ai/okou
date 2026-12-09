@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.ControlFailureSnackbar
+import ai.okou.android.LocalWorkspacePaneInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.currentWindowSizeDp
@@ -537,7 +538,15 @@ internal fun ConversationRoute(
             }
         val latestUsageAnchors by rememberUpdatedState(usageAnchors)
         val lifecycle = LocalLifecycleOwner.current.lifecycle
-        LaunchedEffect(usageStore, lifecycle, visible, usageAuthorized, shareVisit) {
+        LaunchedEffect(
+            usageStore,
+            threadId,
+            position,
+            lifecycle,
+            visible,
+            usageAuthorized,
+            shareVisit,
+        ) {
             if (usageStore == null || !visible || !usageAuthorized || shareVisit != null)
                 return@LaunchedEffect
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -564,10 +573,10 @@ internal fun ConversationRoute(
                 ?.takeIf { it.threadId == threadId && usageAuthorized && !missing }
                 ?.results
                 .orEmpty()
-        var usageSelection by remember { mutableStateOf<String?>(null) }
+        var usageSelection by remember(threadId) { mutableStateOf<String?>(null) }
         val selectedUsage =
             usageSelection
-                ?.takeIf { it in usageHints && shareVisit == null }
+                ?.takeIf { visible && it in usageHints && shareVisit == null }
                 ?.let { usageResults[it]?.usage }
         LaunchedEffect(usageSelection, selectedUsage) {
             if (selectedUsage == null) usageSelection = null
@@ -1195,6 +1204,9 @@ internal fun ConversationRoute(
                                                     usageOpened =
                                                         usageRun != null &&
                                                             usageRun == usageSelection,
+                                                    active =
+                                                        visible &&
+                                                            LocalWorkspacePaneInteractive.current,
                                                 )
                                             }
                                         }

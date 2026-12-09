@@ -88,6 +88,8 @@ class ConversationReplyUsageTest {
                     kind("finance/vendor", provider("provider-b", 2)),
                     kind("image/google/nano-banana-2-lite/output_image", provider("ledger", 9)),
                     kind("video/dreamina-seedance-2-5-260628/output_video", provider("ledger", 7)),
+                    kind("video/fal-ai/bytedance/custom-video/output_video", provider("ledger", 4)),
+                    kind("model", provider("vendor/blank-name", 6, "   ")),
                 ),
             )
         assertEquals(
@@ -100,6 +102,8 @@ class ConversationReplyUsageTest {
                 ),
                 CreditUsageRow(CreditUsageLabel.Name("Nano Banana 2 Lite"), 9),
                 CreditUsageRow(CreditUsageLabel.Name("Seedance 2.5"), 7),
+                CreditUsageRow(CreditUsageLabel.Name("Bytedance Custom Video"), 4),
+                CreditUsageRow(CreditUsageLabel.Name("vendor/blank-name"), 6),
             ),
             creditUsageRows(usage),
         )
