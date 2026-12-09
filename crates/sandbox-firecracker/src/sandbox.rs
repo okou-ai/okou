@@ -977,7 +977,7 @@ impl FirecrackerSandbox {
             let result = if let Some(timing) = timing.as_deref_mut() {
                 guest
                     .guest_storage_manifest_with_timing(
-                        request.manifest_json,
+                        request.payload,
                         request.run_id,
                         request.runtime_dir,
                         timeout_ms,
@@ -988,7 +988,7 @@ impl FirecrackerSandbox {
             } else {
                 guest
                     .guest_storage_manifest(
-                        request.manifest_json,
+                        request.payload,
                         request.run_id,
                         request.runtime_dir,
                         timeout_ms,

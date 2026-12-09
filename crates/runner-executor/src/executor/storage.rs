@@ -9,7 +9,7 @@ use guest_contracts::storage_files::{self, StorageFile};
 use guest_contracts::storage_manifest::Manifest;
 use sandbox::{
     EXEC_OUTPUT_LIMIT_1_MIB, EXEC_OUTPUT_LIMIT_64_KIB, ExecRequest, Sandbox,
-    StorageManifestRequest, StorageManifestTiming,
+    StorageManifestPayload, StorageManifestRequest, StorageManifestTiming,
 };
 use tracing::{info, warn};
 
@@ -259,14 +259,8 @@ async fn download_storages_with_files_inner(
         } => {
             if allow_direct_inline {
                 let mixed_started = Instant::now();
-                if let Some(bytes) = pending_archives.inline_mixed_input(&prepared_files) {
-                    let input = StorageInput::Files {
-                        payload_size_bucket: binary_payload_size_bucket(
-                            bytes.len() - prepared_files.manifest_len() - 16,
-                        ),
-                        manifest_bytes: prepared_files.manifest_len(),
-                        bytes,
-                    };
+                if let Some(vectored) = pending_archives.inline_mixed_input(&prepared_files) {
+                    let input = binary_storage_input(vectored);
                     let result = apply_storage_batch(
                         sandbox,
                         context,
@@ -417,12 +411,12 @@ async fn apply_partitioned_with_archives<'a>(
             && let [decoded_batch] = decoded.as_slice()
         {
             let encode_started = Instant::now();
-            if let Some(bytes) =
+            if let Some(vectored) =
                 pending_archives.inline_ordered_input(&ordinary_json, decoded_batch)
             {
                 let encoding_duration = encode_started.elapsed();
                 let batch_started = Instant::now();
-                let input = archives_storage_input(bytes, ordinary_json.len());
+                let input = binary_storage_input(vectored);
                 let result = apply_storage_batch(
                     sandbox,
                     context,
@@ -466,10 +460,10 @@ async fn apply_partitioned_with_archives<'a>(
         }
 
         // 2. Try single-batch archive head + remaining decoded batches.
-        if let Some(bytes) = pending_archives.inline_input(&ordinary_json) {
+        if let Some(vectored) = pending_archives.inline_input(&ordinary_json) {
             let total_batches = 1 + decoded.len();
             let batch_started = Instant::now();
-            let input = archives_storage_input(bytes, ordinary_json.len());
+            let input = binary_storage_input(vectored);
             let result = apply_storage_batch(
                 sandbox,
                 context,
@@ -607,12 +601,16 @@ async fn apply_multi_batch_archives<'a>(
         };
     let total_batches = archive_batches.len() + decoded.len() - usize::from(fold_last_ordered);
     let mut archive_iter = archive_batches.into_iter();
-    let Some((first_batch, first_bytes)) = archive_iter.next().and_then(|first_batch| {
-        let first_paths = first_batch.source_path_refs();
-        pending_archives
-            .inline_input_for_sources(&first_batch.manifest_json, &first_paths)
-            .map(|first_bytes| (first_batch, first_bytes))
-    }) else {
+    let Some(first_batch) = archive_iter.next() else {
+        pending_archives.finish_without_staging(target.telemetry);
+        return Err(RunnerError::Internal(
+            "planned archive batch exceeded binary limit".into(),
+        ));
+    };
+    let first_paths = first_batch.source_path_refs();
+    let Some(first_vectored) =
+        pending_archives.inline_input_for_sources(&first_batch.manifest_json, &first_paths)
+    else {
         pending_archives.finish_without_staging(target.telemetry);
         return Err(RunnerError::Internal(
             "planned archive batch exceeded binary limit".into(),
@@ -620,7 +618,7 @@ async fn apply_multi_batch_archives<'a>(
     };
 
     let batch_started = Instant::now();
-    let first_input = archives_storage_input(first_bytes, first_batch.manifest_json.len());
+    let first_input = binary_storage_input(first_vectored);
     let first_result = apply_storage_batch(
         target.sandbox,
         target.context,
@@ -661,7 +659,7 @@ async fn apply_multi_batch_archives<'a>(
                     )
                 })?;
                 let encode_started = Instant::now();
-                let bytes = pending_archives
+                let vectored = pending_archives
                     .inline_ordered_input_for_sources(&batch.manifest_json, &paths, &decoded_batch)
                     .ok_or_else(|| {
                         RunnerError::Internal(
@@ -669,19 +667,16 @@ async fn apply_multi_batch_archives<'a>(
                         )
                     })?;
                 (
-                    archives_storage_input(bytes, batch.manifest_json.len()),
+                    binary_storage_input(vectored),
                     Some(encode_started.elapsed()),
                 )
             } else {
-                let bytes = pending_archives
+                let vectored = pending_archives
                     .inline_input_for_sources(&batch.manifest_json, &paths)
                     .ok_or_else(|| {
                         RunnerError::Internal("planned archive batch exceeded binary limit".into())
                     })?;
-                (
-                    archives_storage_input(bytes, batch.manifest_json.len()),
-                    None,
-                )
+                (binary_storage_input(vectored), None)
             };
             let started = Instant::now();
             let batch_result = apply_storage_batch(
@@ -720,11 +715,10 @@ async fn apply_multi_batch_archives<'a>(
     .await
 }
 
-fn archives_storage_input(bytes: Vec<u8>, manifest_bytes: usize) -> StorageInput {
+fn binary_storage_input(input: storage_files::VectoredStorageInput<'_>) -> StorageInput<'_> {
     StorageInput::Files {
-        payload_size_bucket: binary_payload_size_bucket(bytes.len() - manifest_bytes - 16),
-        bytes,
-        manifest_bytes,
+        payload_size_bucket: binary_payload_size_bucket(input.payload_len()),
+        input,
     }
 }
 
@@ -801,7 +795,7 @@ fn record_storage_batch_count(telemetry: &mut JobTelemetry, count: usize) {
 async fn apply_storage_batch(
     sandbox: &dyn Sandbox,
     context: &ExecutionContext,
-    input: StorageInput,
+    input: StorageInput<'_>,
     telemetry: &mut JobTelemetry,
     (index, batch_count): (usize, usize),
     started: Instant,
@@ -844,19 +838,11 @@ enum PreparedStorageInput<'a> {
     Files(storage_files::PreparedInput<'a>),
 }
 
-impl PreparedStorageInput<'_> {
-    fn into_input(self) -> StorageInput {
+impl<'a> PreparedStorageInput<'a> {
+    fn into_input(self) -> StorageInput<'a> {
         match self {
             Self::Json(bytes) => StorageInput::Json(bytes),
-            Self::Files(input) => {
-                let manifest_bytes = input.manifest_len();
-                let payload_size_bucket = binary_payload_size_bucket(input.payload_len());
-                StorageInput::Files {
-                    bytes: input.into_bytes(),
-                    manifest_bytes,
-                    payload_size_bucket,
-                }
-            }
+            Self::Files(input) => binary_storage_input(input.into_vectored()),
         }
     }
 }
@@ -1100,16 +1086,15 @@ fn plan_multi_batch_archives(
     Ok((batches.len() >= 2).then_some(batches))
 }
 
-enum StorageInput {
+enum StorageInput<'a> {
     Json(Vec<u8>),
     Files {
-        bytes: Vec<u8>,
-        manifest_bytes: usize,
+        input: storage_files::VectoredStorageInput<'a>,
         payload_size_bucket: &'static str,
     },
 }
 
-impl StorageInput {
+impl StorageInput<'_> {
     fn payload_size_bucket(&self) -> &'static str {
         match self {
             Self::Json(_) => "none",
@@ -1123,7 +1108,7 @@ impl StorageInput {
     fn manifest_bytes(&self) -> usize {
         match self {
             Self::Json(bytes) => bytes.len(),
-            Self::Files { manifest_bytes, .. } => *manifest_bytes,
+            Self::Files { input, .. } => input.manifest_len(),
         }
     }
 
@@ -1174,7 +1159,7 @@ fn manifest_size_bucket(bytes: usize) -> &'static str {
     }
 }
 
-fn batch_outcome(input: &StorageInput, index: usize, count: usize) -> &'static str {
+fn batch_outcome(input: &StorageInput<'_>, index: usize, count: usize) -> &'static str {
     let position = if count == 1 {
         BatchPosition::Only
     } else if index == 0 {
@@ -1471,21 +1456,31 @@ enum StorageApplyOutcome {
     StageArchives,
 }
 
+enum StorageTransport<'a> {
+    Dedicated(StorageManifestPayload<'a>),
+    FallbackJson(&'a [u8]),
+}
+
 async fn apply_storage_input(
     sandbox: &dyn Sandbox,
     context: &ExecutionContext,
-    input: &StorageInput,
+    input: &StorageInput<'_>,
     guest_duration_ms: &mut Option<u32>,
     host_timing: &mut StorageManifestTiming,
     accept_inline_decline: bool,
 ) -> RunnerResult<StorageApplyOutcome> {
-    let manifest_json = match input {
-        StorageInput::Json(bytes) => bytes,
-        StorageInput::Files { bytes, .. } => bytes,
-    };
     let run_id = context.run_id.to_string();
     let runtime_dir = guest_runtime_dir(context.run_id)?;
-    let use_dedicated = input.uses_dedicated_transport();
+    let transport_input = match input {
+        StorageInput::Files { input, .. } => {
+            StorageTransport::Dedicated(StorageManifestPayload::Binary(input))
+        }
+        StorageInput::Json(bytes) if bytes.len() <= guest_control_proto::MAX_EXEC_STDIN_BYTES => {
+            StorageTransport::Dedicated(StorageManifestPayload::Json(bytes))
+        }
+        StorageInput::Json(bytes) => StorageTransport::FallbackJson(bytes),
+    };
+    let use_dedicated = matches!(transport_input, StorageTransport::Dedicated(_));
     let transport = if use_dedicated {
         "dedicated"
     } else {
@@ -1503,38 +1498,41 @@ async fn apply_storage_input(
         remove_fallback_storage_manifest(sandbox).await?;
     }
     let result: RunnerResult<StorageApplyOutcome> = async {
-        let result = if use_dedicated {
-            sandbox
-                .apply_storage_manifest_with_timing(
-                    &StorageManifestRequest {
-                        manifest_json,
-                        run_id: &run_id,
-                        runtime_dir: &runtime_dir,
-                        timeout: DEFAULT_EXEC_TIMEOUT,
-                    },
-                    host_timing,
-                )
-                .await?
-        } else {
-            sandbox
-                .write_file(STORAGE_MANIFEST_PATH, manifest_json)
-                .await?;
-            let download_cmd = guest_storage_apply_command();
-            let download_env = guest_storage_apply_env(&run_id, &runtime_dir);
-            sandbox
-                .exec_with_diagnostic_label(
-                    &ExecRequest {
-                        cmd: &download_cmd,
-                        timeout: DEFAULT_EXEC_TIMEOUT,
-                        env: &download_env,
-                        sudo: false,
-                        expected_exit_codes: &[],
-                        stdin_bytes: None,
-                        output_limits: EXEC_OUTPUT_LIMIT_1_MIB,
-                    },
-                    "storage-download",
-                )
-                .await?
+        let result = match transport_input {
+            StorageTransport::Dedicated(payload) => {
+                sandbox
+                    .apply_storage_manifest_with_timing(
+                        &StorageManifestRequest {
+                            payload,
+                            run_id: &run_id,
+                            runtime_dir: &runtime_dir,
+                            timeout: DEFAULT_EXEC_TIMEOUT,
+                        },
+                        host_timing,
+                    )
+                    .await?
+            }
+            StorageTransport::FallbackJson(manifest_json) => {
+                sandbox
+                    .write_file(STORAGE_MANIFEST_PATH, manifest_json)
+                    .await?;
+                let download_cmd = guest_storage_apply_command();
+                let download_env = guest_storage_apply_env(&run_id, &runtime_dir);
+                sandbox
+                    .exec_with_diagnostic_label(
+                        &ExecRequest {
+                            cmd: &download_cmd,
+                            timeout: DEFAULT_EXEC_TIMEOUT,
+                            env: &download_env,
+                            sudo: false,
+                            expected_exit_codes: &[],
+                            stdin_bytes: None,
+                            output_limits: EXEC_OUTPUT_LIMIT_1_MIB,
+                        },
+                        "storage-download",
+                    )
+                    .await?
+            }
         };
 
         *guest_duration_ms = result.guest_duration_ms;

@@ -4,9 +4,11 @@ use guest_control_proto::{
     DecodedExecResult, DecodedGuestStorageManifestRequest, ExecCapturedOutput, ExecTermination,
     GUEST_STORAGE_MANIFEST_MAX_RUN_ID_BYTES, GUEST_STORAGE_MANIFEST_MAX_RUNTIME_DIR_BYTES,
     GUEST_STORAGE_MANIFEST_OUTPUT_LIMIT_BYTES, MAX_EXEC_STDIN_BYTES, MSG_GUEST_STORAGE_MANIFEST,
-    MSG_GUEST_STORAGE_MANIFEST_RESULT, ProtocolError, decode_guest_storage_manifest_request,
-    decode_guest_storage_manifest_result, encode, encode_exec_result,
-    encode_guest_storage_manifest_request, encode_guest_storage_manifest_request_frame_into,
+    MSG_GUEST_STORAGE_MANIFEST_RESULT, ProtocolError, StorageManifestFramePayload,
+    decode_guest_storage_manifest_request, decode_guest_storage_manifest_result, encode,
+    encode_exec_result, encode_guest_storage_manifest_request,
+    encode_guest_storage_manifest_request_frame_into,
+    encode_guest_storage_manifest_request_frame_parts,
     encode_guest_storage_manifest_request_frame_prefix_into, encode_guest_storage_manifest_result,
     encode_guest_storage_manifest_result_frame_into,
 };
@@ -101,6 +103,133 @@ fn borrowed_storage_frame_matches_contiguous_encoding_at_large_input_boundaries(
             assert_eq!(prefix, original_prefix);
         }
     }
+}
+
+#[test]
+fn vectored_storage_frame_parts_match_contiguous_frame_bytes_and_validation() {
+    use guest_contracts::storage_files::{self, STAGED_ARCHIVE_DIR, StorageFile};
+
+    let collect_frame = |frame: &guest_control_proto::StorageManifestFrame<'_>| {
+        let mut out = Vec::new();
+        for slice in frame.slices() {
+            assert!(!slice.is_empty(), "frame slices must be non-empty");
+            out.extend_from_slice(slice);
+        }
+        out
+    };
+
+    // 1. Contiguous Bytes payloads (empty and JSON).
+    for json in [
+        b"".as_slice(),
+        b"{}".as_slice(),
+        b"{\"storages\":[]}".as_slice(),
+    ] {
+        let mut expected = Vec::new();
+        encode_guest_storage_manifest_request_frame_into(
+            &mut expected,
+            9,
+            100,
+            "run",
+            "/run",
+            json,
+        )
+        .unwrap();
+        let parts = encode_guest_storage_manifest_request_frame_parts(
+            9,
+            100,
+            "run",
+            "/run",
+            StorageManifestFramePayload::Bytes(json),
+        )
+        .unwrap();
+        assert_eq!(collect_frame(&parts), expected);
+    }
+
+    // 2. Vectored binary payloads (multi-mount, ordered archive+decoded, and > 1,024 slices).
+    let files: Vec<_> = (0..1200)
+        .map(|index| StorageFile {
+            path: format!("f-{index:04}"),
+            mode: 0o644,
+            mtime: 42,
+            content: format!("body-{index:04}").into_bytes(),
+        })
+        .collect();
+    let prepared =
+        storage_files::PreparedInput::new(b"{\"decoded\":true}".to_vec(), vec![("/m", &files)])
+            .unwrap();
+    let archive_path = format!("{STAGED_ARCHIVE_DIR}/a.tar.gz");
+    let archive_bytes = b"archive-body";
+    let vectored_ordered = storage_files::inline_archives::encode_vectored_ordered_input(
+        b"{\"outer\":true}",
+        &[(archive_path.as_str(), archive_bytes.as_slice())],
+        &prepared,
+    )
+    .unwrap();
+    let contiguous_ordered = vectored_ordered.to_vec();
+
+    let mut expected_frame = Vec::new();
+    encode_guest_storage_manifest_request_frame_into(
+        &mut expected_frame,
+        11,
+        5_000,
+        "run-11",
+        "/run/vm0/runs/run-11",
+        &contiguous_ordered,
+    )
+    .unwrap();
+    let vectored_frame = encode_guest_storage_manifest_request_frame_parts(
+        11,
+        5_000,
+        "run-11",
+        "/run/vm0/runs/run-11",
+        StorageManifestFramePayload::Vectored(&vectored_ordered),
+    )
+    .unwrap();
+    assert!(vectored_frame.slices().count() > 2048);
+    assert_eq!(collect_frame(&vectored_frame), expected_frame);
+
+    // 3. Validation error parity for Vectored & Bytes.
+    assert!(
+        encode_guest_storage_manifest_request_frame_parts(
+            11,
+            0,
+            "run-11",
+            "/run",
+            StorageManifestFramePayload::Vectored(&vectored_ordered),
+        )
+        .is_err()
+    );
+    assert!(
+        encode_guest_storage_manifest_request_frame_parts(
+            11,
+            1,
+            "",
+            "/run",
+            StorageManifestFramePayload::Vectored(&vectored_ordered),
+        )
+        .is_err()
+    );
+    assert!(
+        encode_guest_storage_manifest_request_frame_parts(
+            11,
+            1,
+            "run-11",
+            "relative",
+            StorageManifestFramePayload::Vectored(&vectored_ordered),
+        )
+        .is_err()
+    );
+    let oversized_json = vec![b' '; MAX_EXEC_STDIN_BYTES + 1];
+    assert!(
+        encode_guest_storage_manifest_request_frame_parts(
+            11,
+            1,
+            "run-11",
+            "/run",
+            StorageManifestFramePayload::Bytes(&oversized_json),
+        )
+        .is_err()
+    );
 }
 
 #[test]

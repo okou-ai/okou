@@ -270,8 +270,10 @@ pub use payloads::guest_storage_manifest::{
     DecodedGuestStorageManifestRequest, DecodedGuestStorageManifestResult,
     GUEST_STORAGE_MANIFEST_MAX_RUN_ID_BYTES, GUEST_STORAGE_MANIFEST_MAX_RUNTIME_DIR_BYTES,
     GUEST_STORAGE_MANIFEST_OUTPUT_LIMIT_BYTES, GUEST_STORAGE_RESOURCE_SUMMARY_LIMIT_BYTES,
-    decode_guest_storage_manifest_request, decode_guest_storage_manifest_result,
-    encode_guest_storage_manifest_request, encode_guest_storage_manifest_request_frame_into,
+    StorageManifestFrame, StorageManifestFramePayload, decode_guest_storage_manifest_request,
+    decode_guest_storage_manifest_result, encode_guest_storage_manifest_request,
+    encode_guest_storage_manifest_request_frame_into,
+    encode_guest_storage_manifest_request_frame_parts,
     encode_guest_storage_manifest_request_frame_prefix_into, encode_guest_storage_manifest_result,
     encode_guest_storage_manifest_result_frame_into,
 };

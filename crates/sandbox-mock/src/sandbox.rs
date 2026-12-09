@@ -1005,7 +1005,7 @@ impl Sandbox for MockSandbox {
         request: &StorageManifestRequest<'_>,
     ) -> Result<ExecResult> {
         let call = StorageManifestCall {
-            manifest_json: request.manifest_json.to_vec(),
+            manifest_json: request.payload.to_vec(),
             run_id: request.run_id.to_string(),
             runtime_dir: request.runtime_dir.to_string(),
             timeout: request.timeout,
@@ -1039,12 +1039,15 @@ impl Sandbox for MockSandbox {
                 })
             })
             .unwrap_or_else(|| {
-                let check_only = serde_json::from_slice::<
-                    guest_contracts::storage_manifest::Manifest,
-                >(request.manifest_json)
-                .ok()
-                .and_then(|value| value.archive_readiness)
-                .is_some_and(|value| value.check_only);
+                let check_only = match request.payload {
+                    StorageManifestPayload::Json(bytes) => {
+                        serde_json::from_slice::<guest_contracts::storage_manifest::Manifest>(bytes)
+                            .ok()
+                            .and_then(|value| value.archive_readiness)
+                            .is_some_and(|value| value.check_only)
+                    }
+                    StorageManifestPayload::Binary(_) => false,
+                };
                 if check_only {
                     Ok(ExecResult::new(0, b"true\n".to_vec(), Vec::new()))
                 } else {

@@ -40,14 +40,22 @@ async fn decoded_files_cross_the_contained_bulk_input_boundary() {
         mtime: 1,
         content: vec![42; 200_000],
     }];
-    let input =
-        storage_files::encode_input(br#"{"storageMounts":[]}"#, &[("/mount", &files)]).unwrap();
+    let vectored =
+        storage_files::encode_vectored_input(br#"{"storageMounts":[]}"#, &[("/mount", &files)])
+            .unwrap();
+    let expected = vectored.to_vec();
     let result = host
-        .guest_storage_manifest(&input, "test-run", "/run", 1000, Duration::from_secs(5))
+        .guest_storage_manifest(
+            sandbox::StorageManifestPayload::Binary(&vectored),
+            "test-run",
+            "/run",
+            1000,
+            Duration::from_secs(5),
+        )
         .await
         .unwrap();
     assert_eq!(result.termination, ExecTermination::Exited { exit_code: 0 });
-    assert_eq!(result.stdout, input);
+    assert_eq!(result.stdout, expected);
     assert!(result.stderr.is_empty());
     drop(host);
     join_raw_guest_connection(guest);
@@ -92,7 +100,7 @@ async fn storage_resources_cross_the_real_client_server_boundary() {
         }
         let result = host
             .guest_storage_manifest(
-                b"{}",
+                sandbox::StorageManifestPayload::Json(b"{}"),
                 "8d7a07c8-15b2-446f-9f47-36d32028baa6",
                 "/run",
                 1000,

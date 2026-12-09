@@ -132,7 +132,11 @@ async fn late_handoff_retains_bounded_fresh_archives_and_their_permits() {
                 assert_eq!(paths(&sandbox), std::slice::from_ref(&ordinary_path));
             }
             let manifest = serde_json::to_vec(&input.initial.manifest).unwrap();
-            let encoded = input.pending_archives.inline_input(&manifest).unwrap();
+            let encoded = input
+                .pending_archives
+                .inline_input(&manifest)
+                .unwrap()
+                .to_vec();
             let (_, payload) = guest_contracts::storage_files::split_input(&encoded).unwrap();
             let sources = guest_contracts::storage_files::inline_archives::decode(payload).unwrap();
             assert_eq!(sources.get(fresh_path.as_str()), Some(&archive.as_slice()));
@@ -898,7 +902,7 @@ async fn assert_ready_input_lifecycle(split: bool, inline: bool) {
                             Some(warm.as_slice())
                         );
                     }
-                    let encoded = input.pending_archives.inline_input(b"{}").unwrap();
+                    let encoded = input.pending_archives.inline_input(b"{}").unwrap().to_vec();
                     let (_, payload) =
                         guest_contracts::storage_files::split_input(&encoded).unwrap();
                     let sources =
@@ -980,7 +984,11 @@ async fn assert_ready_input_lifecycle(split: bool, inline: bool) {
         if inline {
             assert!(staged.is_empty());
             let manifest = serde_json::to_vec(&input.initial.manifest).unwrap();
-            let encoded = input.pending_archives.inline_input(&manifest).unwrap();
+            let encoded = input
+                .pending_archives
+                .inline_input(&manifest)
+                .unwrap()
+                .to_vec();
             let (_, payload) = guest_contracts::storage_files::split_input(&encoded).unwrap();
             let sources = guest_contracts::storage_files::inline_archives::decode(payload).unwrap();
             assert_eq!(
@@ -1206,7 +1214,11 @@ async fn fresh_only_handoff_retains_multi_archive_batch_up_to_limit_and_tracks_p
         if retain {
             assert!(sandbox.write_files_calls().is_empty());
             let manifest = serde_json::to_vec(&input.initial.manifest).unwrap();
-            let encoded = input.pending_archives.inline_input(&manifest).unwrap();
+            let encoded = input
+                .pending_archives
+                .inline_input(&manifest)
+                .unwrap()
+                .to_vec();
             let (_, payload) = guest_contracts::storage_files::split_input(&encoded).unwrap();
             let sources = guest_contracts::storage_files::inline_archives::decode(payload).unwrap();
             assert_eq!(

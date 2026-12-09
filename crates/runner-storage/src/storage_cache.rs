@@ -1208,26 +1208,33 @@ impl PendingGuestArchives {
         self.fresh_source_count() > 0
     }
 
-    /// Try attaching the held sources within the existing binary input limit.
-    pub fn inline_input(&self, manifest: &[u8]) -> Option<Vec<u8>> {
-        let sources = self.inline_sources().collect::<Vec<_>>();
-        guest_contracts::storage_files::inline_archives::encode_input(manifest, &sources)
-    }
-
-    /// Try attaching a selected subset of held sources within the existing binary input limit.
-    pub fn inline_input_for_sources(&self, manifest: &[u8], paths: &[&str]) -> Option<Vec<u8>> {
-        let sources = self.select_inline_sources(paths)?;
-        guest_contracts::storage_files::inline_archives::encode_input(manifest, &sources)
-    }
-
-    /// Attach ready archives and a prepared decoded batch within one request.
-    pub fn inline_ordered_input(
+    /// Try attaching the held sources within the existing binary input limit without copying payloads.
+    pub fn inline_input(
         &self,
         manifest: &[u8],
-        files: &guest_contracts::storage_files::PreparedInput<'_>,
-    ) -> Option<Vec<u8>> {
+    ) -> Option<guest_contracts::storage_files::VectoredStorageInput<'_>> {
         let sources = self.inline_sources().collect::<Vec<_>>();
-        guest_contracts::storage_files::inline_archives::encode_ordered_input(
+        guest_contracts::storage_files::inline_archives::encode_vectored_input(manifest, &sources)
+    }
+
+    /// Try attaching a selected subset of held sources within the existing binary input limit without copying payloads.
+    pub fn inline_input_for_sources(
+        &self,
+        manifest: &[u8],
+        paths: &[&str],
+    ) -> Option<guest_contracts::storage_files::VectoredStorageInput<'_>> {
+        let sources = self.select_inline_sources(paths)?;
+        guest_contracts::storage_files::inline_archives::encode_vectored_input(manifest, &sources)
+    }
+
+    /// Attach ready archives and a prepared decoded batch within one request without copying payloads.
+    pub fn inline_ordered_input<'a>(
+        &'a self,
+        manifest: &[u8],
+        files: &guest_contracts::storage_files::PreparedInput<'a>,
+    ) -> Option<guest_contracts::storage_files::VectoredStorageInput<'a>> {
+        let sources = self.inline_sources().collect::<Vec<_>>();
+        guest_contracts::storage_files::inline_archives::encode_vectored_ordered_input(
             manifest, &sources, files,
         )
     }
@@ -1250,20 +1257,20 @@ impl PendingGuestArchives {
         .is_some()
     }
 
-    /// Attach a selected subset of ready archives and a prepared decoded batch within one request.
-    pub fn inline_ordered_input_for_sources(
-        &self,
+    /// Attach a selected subset of ready archives and a prepared decoded batch within one request without copying payloads.
+    pub fn inline_ordered_input_for_sources<'a>(
+        &'a self,
         manifest: &[u8],
         paths: &[&str],
-        files: &guest_contracts::storage_files::PreparedInput<'_>,
-    ) -> Option<Vec<u8>> {
+        files: &guest_contracts::storage_files::PreparedInput<'a>,
+    ) -> Option<guest_contracts::storage_files::VectoredStorageInput<'a>> {
         let sources = self.select_inline_sources(paths)?;
-        guest_contracts::storage_files::inline_archives::encode_ordered_input(
+        guest_contracts::storage_files::inline_archives::encode_vectored_ordered_input(
             manifest, &sources, files,
         )
     }
 
-    fn select_inline_sources(&self, paths: &[&str]) -> Option<Vec<(&str, &[u8])>> {
+    fn select_inline_sources<'a>(&'a self, paths: &[&str]) -> Option<Vec<(&'a str, &'a [u8])>> {
         let by_path: HashMap<&str, &[u8]> = self.inline_sources().collect();
         paths
             .iter()
@@ -1275,13 +1282,15 @@ impl PendingGuestArchives {
             .collect()
     }
 
-    /// Include the held archive table and decoded files within one manifest's byte budget.
-    pub fn inline_mixed_input(
-        &self,
-        files: &guest_contracts::storage_files::PreparedInput<'_>,
-    ) -> Option<Vec<u8>> {
+    /// Include the held archive table and decoded files within one manifest's byte budget without copying payloads.
+    pub fn inline_mixed_input<'a>(
+        &'a self,
+        files: &guest_contracts::storage_files::PreparedInput<'a>,
+    ) -> Option<guest_contracts::storage_files::VectoredStorageInput<'a>> {
         let sources = self.inline_sources().collect::<Vec<_>>();
-        guest_contracts::storage_files::inline_archives::encode_mixed_input(&sources, files)
+        guest_contracts::storage_files::inline_archives::encode_vectored_mixed_input(
+            &sources, files,
+        )
     }
 
     fn inline_sources(&self) -> impl ExactSizeIterator<Item = (&str, &[u8])> {

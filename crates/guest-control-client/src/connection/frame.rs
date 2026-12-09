@@ -14,7 +14,7 @@ use std::borrow::Cow;
 use std::io::{self, IoSlice};
 use std::time::Duration;
 
-use guest_control_proto::WriteFilesFrame;
+use guest_control_proto::{StorageManifestFrame, WriteFilesFrame};
 use sandbox::OperationCancellationContext;
 use tokio::io::AsyncWriteExt;
 use tokio::net::unix::OwnedWriteHalf;
@@ -23,6 +23,9 @@ use tokio::time::Instant;
 use crate::{RequestWriteError, RequestWriteStage};
 
 use super::{ConnectionCloseReason, Shared};
+
+/// Linux `IOV_MAX` ceiling so high-slice-count vectored writes never trigger `EINVAL`.
+const MAX_IOV_PER_WRITE: usize = 1024;
 
 /// `Skip` is a successful no-frame outcome, decided under the writer lock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +45,30 @@ pub(crate) enum OutboundFrame<'a> {
         suffix: &'a [u8],
     },
     WriteFiles(WriteFilesFrame<'a>),
+    StorageManifest(StorageManifestFrame<'a>),
+}
+
+async fn write_vectored_slices<'a>(
+    writer: &mut OwnedWriteHalf,
+    slices: impl Iterator<Item = &'a [u8]>,
+    error_message: &'static str,
+) -> io::Result<()> {
+    let mut iovecs: Vec<_> = slices
+        .filter(|slice| !slice.is_empty())
+        .map(IoSlice::new)
+        .collect();
+    let mut remaining = iovecs.as_mut_slice();
+    while !remaining.is_empty() {
+        let chunk = remaining
+            .get(..remaining.len().min(MAX_IOV_PER_WRITE))
+            .unwrap_or(remaining);
+        let written = writer.write_vectored(chunk).await?;
+        if written == 0 {
+            return Err(io::Error::new(io::ErrorKind::WriteZero, error_message));
+        }
+        IoSlice::advance_slices(&mut remaining, written);
+    }
+    Ok(())
 }
 
 impl<'a> OutboundFrame<'a> {
@@ -61,22 +88,20 @@ impl<'a> OutboundFrame<'a> {
                 }
             }
             Self::WriteFiles(frame) => {
-                let mut slices: Vec<_> = frame
-                    .slices()
-                    .filter(|slice| !slice.is_empty())
-                    .map(IoSlice::new)
-                    .collect();
-                let mut remaining = slices.as_mut_slice();
-                while !remaining.is_empty() {
-                    let written = writer.write_vectored(remaining).await?;
-                    if written == 0 {
-                        return Err(io::Error::new(
-                            io::ErrorKind::WriteZero,
-                            "failed to finish writing file batch frame",
-                        ));
-                    }
-                    IoSlice::advance_slices(&mut remaining, written);
-                }
+                write_vectored_slices(
+                    writer,
+                    frame.slices(),
+                    "failed to finish writing file batch frame",
+                )
+                .await?;
+            }
+            Self::StorageManifest(frame) => {
+                write_vectored_slices(
+                    writer,
+                    frame.slices(),
+                    "failed to finish writing storage manifest frame",
+                )
+                .await?;
             }
         }
         Ok(())

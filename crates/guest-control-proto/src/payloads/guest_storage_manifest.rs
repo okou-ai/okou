@@ -34,6 +34,59 @@ pub struct DecodedGuestStorageManifestResult<'a> {
     pub resource_summary: &'a [u8],
 }
 
+/// Storage-manifest payload borrowed by [`StorageManifestFrame`].
+#[derive(Clone, Copy, Debug)]
+pub enum StorageManifestFramePayload<'a> {
+    /// Contiguous JSON manifest or encoded binary storage-files input.
+    Bytes(&'a [u8]),
+    /// Pre-validated vectored binary storage-files input.
+    Vectored(&'a guest_contracts::storage_files::VectoredStorageInput<'a>),
+}
+
+/// A complete guest storage-manifest request frame with borrowed payload slices.
+pub struct StorageManifestFrame<'a> {
+    header: Vec<u8>,
+    payload: StorageManifestFramePayload<'a>,
+}
+
+enum StorageManifestFramePayloadSlices<'a> {
+    Bytes(std::option::IntoIter<&'a [u8]>),
+    Vectored(guest_contracts::storage_files::VectoredStorageSlices<'a>),
+}
+
+impl<'a> Iterator for StorageManifestFramePayloadSlices<'a> {
+    type Item = &'a [u8];
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Bytes(iter) => iter.next(),
+            Self::Vectored(iter) => iter.next(),
+        }
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        match self {
+            Self::Bytes(iter) => iter.size_hint(),
+            Self::Vectored(iter) => iter.size_hint(),
+        }
+    }
+}
+
+impl StorageManifestFrame<'_> {
+    /// Iterate over the slices in wire order. Send all slices as one frame.
+    pub fn slices(&self) -> impl Iterator<Item = &[u8]> + '_ {
+        let payload = match self.payload {
+            StorageManifestFramePayload::Bytes(bytes) => StorageManifestFramePayloadSlices::Bytes(
+                (!bytes.is_empty()).then_some(bytes).into_iter(),
+            ),
+            StorageManifestFramePayload::Vectored(input) => {
+                StorageManifestFramePayloadSlices::Vectored(input.slices())
+            }
+        };
+        std::iter::once(self.header.as_slice()).chain(payload)
+    }
+}
+
 /// Decoded fixed guest storage-manifest request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DecodedGuestStorageManifestRequest<'a> {
@@ -146,6 +199,47 @@ pub fn encode_guest_storage_manifest_request_frame_prefix_into<'a>(
         |prefix| append_request_prefix(prefix, timeout_ms, &request),
     )?;
     Ok(manifest_json)
+}
+
+/// Encode the outer frame prefix and borrow the validated storage-manifest payload slices.
+///
+/// Send all slices returned by [`StorageManifestFrame::slices`] in order under
+/// the same frame write. The encoded body length covers the prefix and all
+/// payload slices.
+///
+/// # Errors
+///
+/// Uses the same validation as [`encode_guest_storage_manifest_request_frame_into`].
+pub fn encode_guest_storage_manifest_request_frame_parts<'a>(
+    seq: u32,
+    timeout_ms: u32,
+    run_id: &str,
+    runtime_dir: &str,
+    payload: StorageManifestFramePayload<'a>,
+) -> Result<StorageManifestFrame<'a>, ProtocolError> {
+    let context = RunContext {
+        run_id,
+        runtime_dir,
+    };
+    let (request, borrowed_len) = match payload {
+        StorageManifestFramePayload::Bytes(bytes) => {
+            (validate_request(timeout_ms, context, bytes)?, bytes.len())
+        }
+        StorageManifestFramePayload::Vectored(input) => (
+            validate_vectored_request(timeout_ms, context, input)?,
+            input.total_len(),
+        ),
+    };
+    let mut header = Vec::new();
+    encode_with_borrowed_payload_into(
+        &mut header,
+        MSG_GUEST_STORAGE_MANIFEST,
+        seq,
+        request_prefix_len(&request.context),
+        borrowed_len,
+        |header| append_request_prefix(header, timeout_ms, &request),
+    )?;
+    Ok(StorageManifestFrame { header, payload })
 }
 
 /// Decode a fixed guest storage-manifest request payload.
@@ -271,12 +365,7 @@ fn validate_request<'a>(
     context: RunContext<'a>,
     manifest_json: &[u8],
 ) -> Result<ValidatedRequest<'a>, ProtocolError> {
-    if timeout_ms == 0 {
-        return Err(ProtocolError::InvalidPayload(
-            "guest_storage_manifest timeout_ms must be positive",
-        ));
-    }
-    let context = context.validate(&RunContextErrors::STORAGE_MANIFEST)?;
+    let context = validate_request_context(timeout_ms, context)?;
     if manifest_json.starts_with(guest_contracts::storage_files::INPUT_MAGIC) {
         guest_contracts::storage_files::split_input(manifest_json)
             .map_err(|_| ProtocolError::InvalidPayload("invalid storage files input framing"))?;
@@ -287,8 +376,46 @@ fn validate_request<'a>(
         ));
     }
 
-    let manifest_len = ensure_u32_len("manifest_json", manifest_json.len())?;
-    let payload_len = checked_payload_len_add(request_prefix_len(&context), manifest_json.len())?;
+    finish_validate_request(context, manifest_json.len())
+}
+
+fn validate_vectored_request<'a>(
+    timeout_ms: u32,
+    context: RunContext<'a>,
+    input: &guest_contracts::storage_files::VectoredStorageInput<'_>,
+) -> Result<ValidatedRequest<'a>, ProtocolError> {
+    let context = validate_request_context(timeout_ms, context)?;
+    if input.manifest_len() > guest_contracts::storage_files::MAX_MANIFEST_BYTES
+        || input.payload_len() == 0
+        || input.payload_len() > guest_contracts::storage_files::MAX_PAYLOAD_BYTES
+        || input.total_len() > guest_contracts::storage_files::MAX_INPUT_BYTES
+    {
+        return Err(ProtocolError::InvalidPayload(
+            "invalid storage files input framing",
+        ));
+    }
+
+    finish_validate_request(context, input.total_len())
+}
+
+fn validate_request_context(
+    timeout_ms: u32,
+    context: RunContext<'_>,
+) -> Result<EncodedRunContext<'_>, ProtocolError> {
+    if timeout_ms == 0 {
+        return Err(ProtocolError::InvalidPayload(
+            "guest_storage_manifest timeout_ms must be positive",
+        ));
+    }
+    context.validate(&RunContextErrors::STORAGE_MANIFEST)
+}
+
+fn finish_validate_request(
+    context: EncodedRunContext<'_>,
+    manifest_bytes: usize,
+) -> Result<ValidatedRequest<'_>, ProtocolError> {
+    let manifest_len = ensure_u32_len("manifest_json", manifest_bytes)?;
+    let payload_len = checked_payload_len_add(request_prefix_len(&context), manifest_bytes)?;
     ensure_payload_fits_message(payload_len)?;
     Ok(ValidatedRequest {
         context,
