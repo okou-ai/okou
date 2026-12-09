@@ -18,7 +18,7 @@ use self::attachment::AutoAttachment;
 use crate::policy::blocked_command;
 use crate::proxy::Lifecycle;
 use crate::scope::WindowScope;
-use crate::wire::{DispatchCheck, PeerConnection, PeerEvent, PeerWire, QueuedEvent};
+use crate::wire::{DispatchCheck, PeerConnection, PeerWire, QueuedEvent, UpstreamFrame};
 use crate::{Object, PolicyDecision, ProtocolError, ProxyLimits, TargetInfo, text_field};
 
 type Channel = Option<String>;
@@ -38,11 +38,24 @@ struct PendingAttach {
     automatic: bool,
 }
 
+enum OrderedReply {
+    Passthrough(oneshot::Sender<Reply>),
+    Adapt {
+        method: &'static str,
+        key: RequestKey,
+        route: ReplyRoute,
+        params: Value,
+        flatten: bool,
+        done: oneshot::Sender<()>,
+    },
+}
+
 #[derive(Default)]
 struct State {
     sessions: HashMap<String, Session>,
     pending: HashMap<RequestKey, Option<PendingAttach>>,
-    rejected_attachments: HashSet<String>,
+    next_order: u64,
+    ordered_replies: HashMap<u64, OrderedReply>,
     queued_events: HashMap<Channel, usize>,
     discovery: HashMap<Channel, Arc<Object>>,
     visible: HashMap<Channel, HashSet<String>>,
@@ -65,6 +78,7 @@ fn empty_params() -> Value {
 }
 
 /// Captures the accepted reply encoding even if its session is since retired.
+#[derive(Clone)]
 struct ReplyRoute {
     flat: Channel,
     legacy: Vec<String>,
@@ -91,19 +105,14 @@ struct InFlight {
     peer: Arc<Peer>,
     key: RequestKey,
     route: ReplyRoute,
+    release_pending: bool,
     _bytes: Option<OwnedSemaphorePermit>,
 }
 
 impl Drop for InFlight {
     fn drop(&mut self) {
-        let mut state = self.peer.lock();
-        state.pending.remove(&self.key);
-        if !state
-            .pending
-            .values()
-            .any(|attach| attach.as_ref().is_some_and(|attach| !attach.automatic))
-        {
-            state.rejected_attachments.clear();
+        if self.release_pending {
+            self.peer.lock().pending.remove(&self.key);
         }
     }
 }
@@ -147,9 +156,9 @@ pub(crate) async fn serve<S>(
         }
     };
     let router = async {
-        while let Some(event) = connection.events.recv().await {
-            match event {
-                PeerEvent::Message(mut message) => {
+        while let Some(frame) = connection.inbound.recv().await {
+            match frame {
+                UpstreamFrame::Event(mut message) => {
                     let method = text_field(&message.value, "method").unwrap_or_default();
                     let channel = text_field(&message.value, "sessionId").map(str::to_owned);
                     if !method.starts_with("Target.") {
@@ -169,12 +178,18 @@ pub(crate) async fn serve<S>(
                             continue;
                         }
                     }
-                    if target_events.try_send(PeerEvent::Message(message)).is_err() {
+                    if target_events
+                        .try_send(UpstreamFrame::Event(message))
+                        .is_err()
+                    {
                         return;
                     }
                 }
-                PeerEvent::Barrier(done) => {
-                    if target_events.try_send(PeerEvent::Barrier(done)).is_err() {
+                UpstreamFrame::Reply { tag, result } => {
+                    if target_events
+                        .try_send(UpstreamFrame::Reply { tag, result })
+                        .is_err()
+                    {
                         return;
                     }
                 }
@@ -182,9 +197,9 @@ pub(crate) async fn serve<S>(
         }
     };
     let ordered = async {
-        while let Some(event) = adapted.recv().await {
-            match event {
-                PeerEvent::Message(event) => {
+        while let Some(frame) = adapted.recv().await {
+            match frame {
+                UpstreamFrame::Event(event) => {
                     let queued = (!text_field(&event.value, "method")
                         .unwrap_or_default()
                         .starts_with("Target."))
@@ -203,8 +218,8 @@ pub(crate) async fn serve<S>(
                         return;
                     }
                 }
-                PeerEvent::Barrier(done) => {
-                    let _ = done.send(());
+                UpstreamFrame::Reply { tag, result } => {
+                    peer.ordered_reply(tag, result).await;
                 }
             }
         }
@@ -416,20 +431,20 @@ impl Peer {
             peer: Arc::clone(self),
             key,
             route,
+            release_pending: true,
             _bytes: bytes,
         })
     }
 
     async fn execute(self: Arc<Self>, mut command: Command, mut inflight: InFlight, mut depth: u8) {
         loop {
-            let channel = &inflight.key.0;
             if command.params.is_null() {
                 command.params = Value::Object(Object::new());
             }
             let result = if !command.params.is_object() {
                 Err(invalid_params())
             } else {
-                self.authorize(&command, channel).await
+                self.authorize(&command, &inflight.key.0).await
             };
             let result = match result {
                 Ok(()) if command.method == "Target.sendMessageToTarget" => {
@@ -437,7 +452,7 @@ impl Peer {
                         .params
                         .as_object_mut()
                         .ok_or_else(invalid_params)
-                        .and_then(|params| self.nested(params, channel, depth));
+                        .and_then(|params| self.nested(params, &inflight.key.0, depth));
                     match nested {
                         Ok((child, nested, route)) => {
                             self.send(
@@ -459,13 +474,19 @@ impl Peer {
                             depth += 1;
                             continue;
                         }
-                        Err(error) => Err(error),
+                        Err(error) => Some(Err(error)),
                     }
                 }
-                Ok(()) => self.dispatch(command, channel, &mut inflight._bytes).await,
-                Err(error) => Err(error),
+                Ok(()) => self.dispatch(command, &mut inflight).await,
+                Err(error) => Some(Err(error)),
             };
-            self.send(inflight.route.encode(response(inflight.key.1, result)));
+            if let Some(result) = result {
+                if inflight.release_pending {
+                    self.lock().pending.remove(&inflight.key);
+                    inflight.release_pending = false;
+                }
+                self.send(inflight.route.encode(response(inflight.key.1, result)));
+            }
             return;
         }
     }
@@ -585,26 +606,26 @@ impl Peer {
     async fn dispatch(
         self: &Arc<Self>,
         command: Command,
-        channel: &Channel,
-        bytes: &mut Option<OwnedSemaphorePermit>,
-    ) -> Reply {
+        inflight: &mut InFlight,
+    ) -> Option<Reply> {
         let method = command.method.as_str();
+        let channel = inflight.key.0.clone();
         let mut value = command.params;
         let Some(params) = value.as_object_mut() else {
-            return Err(invalid_params());
+            return Some(Err(invalid_params()));
         };
         match method {
             "Target.closeTarget" | "Page.close" => {
                 let target = if method == "Page.close" {
-                    self.channel_target(channel)
+                    self.channel_target(&channel)
                 } else {
                     text_field(params, "targetId").map(str::to_owned)
                 };
                 if let Some(info) = target.as_deref().and_then(|id| self.scope.target(id)) {
                     if info.target_type() == "browser" {
-                        return Err(ProtocolError::scoped(
+                        return Some(Err(ProtocolError::scoped(
                             "This chat's Browser window must remain open; close individual tabs instead",
-                        ));
+                        )));
                     }
                     if info.target_type() == "page"
                         || (info.target_type() == "tab" && method == "Target.closeTarget")
@@ -612,11 +633,11 @@ impl Peer {
                         let peer = Arc::clone(self);
                         let scope = Arc::clone(&self.scope);
                         let wire = self.wire.clone();
-                        let session = channel.clone();
+                        let session = channel;
                         let target_id = info.target_id().to_owned();
                         let method = command.method;
-                        return self
-                            .mutation(bytes.take(), async move {
+                        return Some(
+                            self.mutation(inflight._bytes.take(), async move {
                                 scope
                                     .close_target(&target_id, |ownership, dispatched, retry| {
                                         let check_peer = Arc::clone(&peer);
@@ -656,7 +677,8 @@ impl Peer {
                                     })
                                     .await
                             })
-                            .await;
+                            .await,
+                        );
                     }
                 }
             }
@@ -664,27 +686,33 @@ impl Peer {
                 let scope = Arc::clone(&self.scope);
                 let params = std::mem::take(params);
                 let result = self
-                    .mutation(bytes.take(), async move { scope.create(params).await })
+                    .mutation(
+                        inflight._bytes.take(),
+                        async move { scope.create(params).await },
+                    )
                     .await;
-                return self.settle_reply(method, channel, result).await;
+                return Some(self.settle_reply(method, &channel, result).await);
             }
             "Browser.getWindowBounds" | "Browser.setContentsSize" => {
                 params.insert("windowId".into(), self.scope.window_id.into());
             }
             "Browser.getWindowForTarget" if !params.contains_key("targetId") => {
-                let target = match self.channel_target(channel) {
+                let target = match self.channel_target(&channel) {
                     Some(id) => id,
-                    None => self.scope.first_page().await?.target_id().to_owned(),
+                    None => match self.scope.first_page().await {
+                        Ok(info) => info.target_id().to_owned(),
+                        Err(error) => return Some(Err(error)),
+                    },
                 };
                 params.insert("targetId".into(), target.into());
             }
             "Target.setAutoAttach" | "Target.autoAttachRelated"
-                if self.channel_target(channel).is_none() && attachment::valid(method, params) =>
+                if self.channel_target(&channel).is_none() && attachment::valid(method, params) =>
             {
                 let result = self
-                    .configure_attachment(channel, method, std::mem::take(params))
+                    .configure_attachment(&channel, method, std::mem::take(params))
                     .await;
-                return self.settle_reply(method, channel, result).await;
+                return Some(self.settle_reply(method, &channel, result).await);
             }
             _ => {}
         }
@@ -700,19 +728,30 @@ impl Peer {
         } else {
             true
         };
-        let adapt = match method {
-            "Target.setDiscoverTargets" | "Target.setAutoAttach" => value.clone(),
-            "Target.attachToTarget" => json!({ "targetId": text_field(params, "targetId") }),
-            "Target.detachFromTarget" => json!({ "sessionId": text_field(params, "sessionId") }),
-            _ => Value::Null,
-        };
-        let result = self.forward(method, value, channel).await;
-        let result = self.settle_reply(method, channel, result).await?;
-        self.adapt_reply(method, channel, adapt, flatten, result)
-            .await
+        let adapt = adapted_method(method).map(|adapted| {
+            let params = match adapted {
+                "Target.setDiscoverTargets" | "Target.setAutoAttach" => {
+                    Value::Object(params.clone())
+                }
+                "Target.attachToTarget" => json!({ "targetId": text_field(params, "targetId") }),
+                "Target.detachFromTarget" => {
+                    json!({ "sessionId": text_field(params, "sessionId") })
+                }
+                _ => Value::Null,
+            };
+            (adapted, params, flatten)
+        });
+        self.forward(method, value, inflight, adapt).await
     }
 
-    async fn forward(self: &Arc<Self>, method: &str, params: Value, channel: &Channel) -> Reply {
+    async fn forward(
+        self: &Arc<Self>,
+        method: &str,
+        params: Value,
+        inflight: &mut InFlight,
+        adapt: Option<(&'static str, Value, bool)>,
+    ) -> Option<Reply> {
+        let channel = &inflight.key.0;
         let target = if target_addressed(method) {
             params
                 .get("targetId")
@@ -729,16 +768,6 @@ impl Peer {
         } else {
             None
         };
-        let ordered = matches!(
-            method,
-            "Target.getTargets"
-                | "Target.getTargetInfo"
-                | "Target.attachToTarget"
-                | "Target.attachToBrowserTarget"
-                | "Target.setDiscoverTargets"
-                | "Target.setAutoAttach"
-                | "Target.detachFromTarget"
-        );
         for attempt in 0..5u8 {
             let ownership = self.scope.ownership();
             let recheck = Arc::new(AtomicBool::new(false));
@@ -774,30 +803,108 @@ impl Peer {
                 } else {
                     None
                 };
-            let result = if ordered {
-                self.wire
-                    .ordered_request(method, params.clone(), channel.as_deref(), false, dispatch)
+            if let Some((adapted, adapt_params, flatten)) = adapt.as_ref() {
+                let (done, rx) = oneshot::channel();
+                let tag = self.register_ordered(OrderedReply::Adapt {
+                    method: adapted,
+                    key: inflight.key.clone(),
+                    route: inflight.route.clone(),
+                    params: adapt_params.clone(),
+                    flatten: *flatten,
+                    done,
+                });
+                match self
+                    .wire
+                    .send_ordered(
+                        tag,
+                        method,
+                        params.clone(),
+                        channel.as_deref(),
+                        false,
+                        dispatch,
+                    )
                     .await
-            } else {
-                self.wire
-                    .request(method, params.clone(), channel.as_deref(), false, dispatch)
-                    .await
-            };
-            if result.is_err() && recheck.load(Ordering::Acquire) && attempt < 4 {
-                self.session_available(channel).await?;
-                if let Some(child_id) = child.as_ref() {
-                    self.session_available(&Some(child_id.clone())).await?;
-                }
-                if let Some(target_id) = target.as_ref()
-                    && !self.scope.allows(target_id).await?
                 {
-                    return Err(ProtocolError::unavailable_target());
+                    Ok(()) => {
+                        inflight.release_pending = false;
+                        tokio::select! {
+                            biased;
+                            () = self.wire.closed.cancelled() => {}
+                            _ = rx => {}
+                        }
+                        return None;
+                    }
+                    Err(error) => {
+                        self.lock().ordered_replies.remove(&tag);
+                        if !recheck.load(Ordering::Acquire) || attempt >= 4 {
+                            return Some(Err(error));
+                        }
+                    }
                 }
-                continue;
+            } else {
+                let result = self
+                    .wire
+                    .request(method, params.clone(), channel.as_deref(), false, dispatch)
+                    .await;
+                if result.is_ok() || !recheck.load(Ordering::Acquire) || attempt >= 4 {
+                    return Some(self.settle_reply(method, channel, result).await);
+                }
             }
-            return result;
+            if let Err(error) = self.session_available(channel).await {
+                return Some(Err(error));
+            }
+            if let Some(child_id) = child.as_ref()
+                && let Err(error) = self.session_available(&Some(child_id.clone())).await
+            {
+                return Some(Err(error));
+            }
+            if let Some(target_id) = target.as_ref() {
+                match self.scope.allows(target_id).await {
+                    Ok(true) => {}
+                    Ok(false) => return Some(Err(ProtocolError::unavailable_target())),
+                    Err(error) => return Some(Err(error)),
+                }
+            }
         }
-        Err(ProtocolError::unconfirmed())
+        Some(Err(ProtocolError::unconfirmed()))
+    }
+
+    fn register_ordered(&self, pending: OrderedReply) -> u64 {
+        let mut state = self.lock();
+        state.next_order += 1;
+        let tag = state.next_order;
+        state.ordered_replies.insert(tag, pending);
+        tag
+    }
+
+    async fn ordered_reply(&self, tag: u64, result: Reply) {
+        let Some(pending) = self.lock().ordered_replies.remove(&tag) else {
+            return;
+        };
+        match pending {
+            OrderedReply::Passthrough(done) => {
+                let _ = done.send(result);
+            }
+            OrderedReply::Adapt {
+                method,
+                key,
+                route,
+                params,
+                flatten,
+                done,
+            } => {
+                let settled = match self.settle_reply(method, &key.0, result).await {
+                    Ok(value) => {
+                        self.adapt_reply(method, &key.0, params, flatten, value)
+                            .await
+                    }
+                    Err(error) => Err(error),
+                };
+                self.lock().pending.remove(&key);
+                self.send(route.encode(response(key.1, settled)));
+                let _ = done.send(());
+            }
+        }
     }
 
     /// Finish already-dispatched window mutations even if their client goes
@@ -891,7 +998,10 @@ impl Peer {
                     .filter(|id| !id.is_empty())
                     .ok_or_else(ProtocolError::unconfirmed)?;
                 let target = params.get("targetId").and_then(Value::as_str);
-                if self.lock().rejected_attachments.remove(session) {
+                if method == "Target.attachToTarget" && !self.lock().sessions.contains_key(session)
+                {
+                    // Target.attachedToTarget ran strictly earlier in this ordered
+                    // stream and already rejected or retired this native session.
                     return Err(ProtocolError::unavailable_target());
                 }
                 let channel_retired = self.session_available(channel).await.is_err();
@@ -904,18 +1014,26 @@ impl Peer {
                 };
                 if channel_retired || target_denied {
                     let detached = self
-                        .inject_ordered(
+                        .inject(
                             "Target.detachFromTarget",
                             json!({"sessionId": session}),
                             channel,
                         )
                         .await;
-                    if self.forget(session)
-                        && !channel_retired
-                        && let Err(error) = detached
-                    {
-                        self.wire.closed.cancel();
-                        return Err(error);
+                    if self.forget(session) && !channel_retired {
+                        if let Err(error) = detached {
+                            self.wire.closed.cancel();
+                            return Err(error);
+                        }
+                        let mut detached_params =
+                            Object::from_iter([("sessionId".into(), session.into())]);
+                        if let Some(target) = target {
+                            detached_params.insert("targetId".into(), target.into());
+                        }
+                        self.emit(
+                            channel,
+                            envelope("Target.detachedFromTarget", Value::Object(detached_params)),
+                        );
                     }
                     return Err(if channel_retired {
                         ProtocolError::unconfirmed()
@@ -1031,9 +1149,21 @@ impl Peer {
     }
 
     async fn inject_ordered(&self, method: &str, params: Value, channel: &Channel) -> Reply {
-        self.wire
-            .ordered_request(method, params, channel.as_deref(), true, None)
+        let (done, rx) = oneshot::channel();
+        let tag = self.register_ordered(OrderedReply::Passthrough(done));
+        if let Err(error) = self
+            .wire
+            .send_ordered(tag, method, params, channel.as_deref(), true, None)
             .await
+        {
+            self.lock().ordered_replies.remove(&tag);
+            return Err(error);
+        }
+        tokio::select! {
+            biased;
+            () = self.wire.closed.cancelled() => Err(ProtocolError::unavailable_session()),
+            reply = rx => reply.unwrap_or_else(|_| Err(ProtocolError::unconfirmed())),
+        }
     }
 
     async fn event(&self, event: QueuedEvent) -> Result<(), ProtocolError> {
@@ -1137,16 +1267,6 @@ impl Peer {
                         .await;
                     if channel_ok {
                         detached?;
-                    }
-                    let mut state = self.lock();
-                    if state.pending.iter().any(|(key, request)| {
-                        key.0 == channel
-                            && request.as_ref().is_some_and(|attach| {
-                                !attach.automatic
-                                    && attach.target.as_deref() == Some(info.target_id())
-                            })
-                    }) {
-                        state.rejected_attachments.insert(session.into());
                     }
                     return Ok(());
                 };
@@ -1389,6 +1509,19 @@ fn envelope(method: &str, params: Value) -> Object {
 fn replace_target_info(event: &mut Object, info: TargetInfo) {
     if let Some(params) = event.get_mut("params").and_then(Value::as_object_mut) {
         params.insert("targetInfo".into(), info.into_value());
+    }
+}
+
+fn adapted_method(method: &str) -> Option<&'static str> {
+    match method {
+        "Target.getTargets" => Some("Target.getTargets"),
+        "Target.getTargetInfo" => Some("Target.getTargetInfo"),
+        "Target.attachToTarget" => Some("Target.attachToTarget"),
+        "Target.attachToBrowserTarget" => Some("Target.attachToBrowserTarget"),
+        "Target.setDiscoverTargets" => Some("Target.setDiscoverTargets"),
+        "Target.setAutoAttach" => Some("Target.setAutoAttach"),
+        "Target.detachFromTarget" => Some("Target.detachFromTarget"),
+        _ => None,
     }
 }
 

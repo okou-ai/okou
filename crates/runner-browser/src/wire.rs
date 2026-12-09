@@ -19,20 +19,16 @@ use crate::{
 };
 
 type Reply = Result<Value, ProtocolError>;
-type Receipt = oneshot::Sender<PeerReply>;
 type Check = Box<dyn FnOnce(Reply) -> Reply + Send>;
 pub(crate) type DispatchCheck = Box<dyn FnOnce() -> Result<(), ProtocolError> + Send>;
 type Observer = Arc<dyn Fn(&Object) + Send + Sync>;
 type PeerId = u64;
 
-struct PeerReply {
-    result: Reply,
-    barrier: Option<oneshot::Receiver<()>>,
-}
-
-pub(crate) enum PeerEvent {
-    Message(QueuedEvent),
-    Barrier(oneshot::Sender<()>),
+/// A single ordered upstream stream for one peer: native events and ordered replies
+/// arrive in the exact sequence emitted by the provider WebSocket.
+pub(crate) enum UpstreamFrame {
+    Event(QueuedEvent),
+    Reply { tag: u64, result: Reply },
 }
 
 #[derive(Clone)]
@@ -96,21 +92,28 @@ impl ControlWire {
             session: session.map(str::to_owned),
             peer: None,
             internal: true,
-            ordered: false,
             check,
             dispatch: None,
         })
         .await
-        .map(|reply| reply.result)?
     }
 
-    async fn send(&self, request: Request) -> Result<PeerReply, ProtocolError> {
+    async fn send(&self, request: Request) -> Reply {
         let (reply, receipt) = oneshot::channel();
         self.tx
-            .send(Command::Request(request, reply))
+            .send(Command::Request(request, RequestMode::Direct(reply)))
             .await
             .map_err(|_| ProtocolError::unconfirmed())?;
-        receipt.await.map_err(|_| ProtocolError::unconfirmed())
+        receipt.await.map_err(|_| ProtocolError::unconfirmed())?
+    }
+
+    async fn send_ordered(&self, request: Request, tag: u64) -> Result<(), ProtocolError> {
+        let (ack, receipt) = oneshot::channel();
+        self.tx
+            .send(Command::Request(request, RequestMode::Ordered { tag, ack }))
+            .await
+            .map_err(|_| ProtocolError::unconfirmed())?;
+        receipt.await.map_err(|_| ProtocolError::unconfirmed())?
     }
 
     pub(crate) async fn acquire(
@@ -119,14 +122,14 @@ impl ControlWire {
         limits: ProxyLimits,
     ) -> Result<PeerConnection, ProtocolError> {
         let closed = CancellationToken::new();
-        let (tx, events) = mpsc::channel(limits.max_peer_egress_messages);
+        let (tx, inbound) = mpsc::channel(limits.max_peer_egress_messages);
         let (ready, receipt) = oneshot::channel();
         // Dropping this future during an incomplete upgrade cancels acquisition,
         // while the wire retains the receipt and retires any late native root.
         let acquire_guard = closed.clone().drop_guard();
         self.tx
             .send(Command::Acquire(Acquire {
-                events: tx,
+                inbound: tx,
                 allowance: Arc::new(Semaphore::new(limits.max_ws_message_bytes * 2)),
                 closed: closed.clone(),
                 ready,
@@ -141,7 +144,7 @@ impl ControlWire {
                 control: self.clone(),
                 closed,
             },
-            events,
+            inbound,
             _lifetime: acquire_guard,
         })
     }
@@ -163,65 +166,54 @@ impl PeerWire {
         internal: bool,
         dispatch: Option<DispatchCheck>,
     ) -> Reply {
-        self.send(method, params, session, internal, false, dispatch)
-            .await
-    }
-
-    /// Wait for the peer's ordered event task to drain every upstream event
-    /// that preceded this response before returning the reply.
-    pub(crate) async fn ordered_request(
-        &self,
-        method: &str,
-        params: Value,
-        session: Option<&str>,
-        internal: bool,
-        dispatch: Option<DispatchCheck>,
-    ) -> Reply {
-        self.send(method, params, session, internal, true, dispatch)
-            .await
-    }
-
-    async fn send(
-        &self,
-        method: &str,
-        params: Value,
-        session: Option<&str>,
-        internal: bool,
-        ordered: bool,
-        dispatch: Option<DispatchCheck>,
-    ) -> Reply {
-        let reply = tokio::select! {
+        tokio::select! {
             biased;
-            () = self.closed.cancelled() => return Err(ProtocolError::unavailable_session()),
+            () = self.closed.cancelled() => Err(ProtocolError::unavailable_session()),
             result = self.control.send(Request {
                 method: method.into(),
                 params,
                 session: session.map(str::to_owned),
                 peer: Some(self.id),
                 internal,
-                ordered,
                 check: None,
                 dispatch,
-            }) => result?,
-        };
-        if let Some(barrier) = reply.barrier {
-            tokio::select! {
-                biased;
-                () = self.closed.cancelled() => return Err(ProtocolError::unavailable_session()),
-                drained = barrier => {
-                    if drained.is_err() {
-                        return Err(ProtocolError::unconfirmed());
-                    }
-                }
-            }
+            }) => result,
         }
-        reply.result
+    }
+
+    /// Dispatch a peer request whose upstream response is delivered on the peer's
+    /// ordered `UpstreamFrame` stream under `tag` in exact WebSocket arrival order.
+    pub(crate) async fn send_ordered(
+        &self,
+        tag: u64,
+        method: &str,
+        params: Value,
+        session: Option<&str>,
+        internal: bool,
+        dispatch: Option<DispatchCheck>,
+    ) -> Result<(), ProtocolError> {
+        tokio::select! {
+            biased;
+            () = self.closed.cancelled() => Err(ProtocolError::unavailable_session()),
+            result = self.control.send_ordered(
+                Request {
+                    method: method.into(),
+                    params,
+                    session: session.map(str::to_owned),
+                    peer: Some(self.id),
+                    internal,
+                    check: None,
+                    dispatch,
+                },
+                tag,
+            ) => result,
+        }
     }
 }
 
 pub(crate) struct PeerConnection {
     pub(crate) peer: PeerWire,
-    pub(crate) events: mpsc::Receiver<PeerEvent>,
+    pub(crate) inbound: mpsc::Receiver<UpstreamFrame>,
     _lifetime: tokio_util::sync::DropGuard,
 }
 
@@ -232,7 +224,52 @@ pub(crate) struct QueuedEvent {
 
 enum Command {
     Acquire(Acquire),
-    Request(Request, Receipt),
+    Request(Request, RequestMode),
+}
+
+enum RequestMode {
+    Direct(oneshot::Sender<Reply>),
+    Ordered {
+        tag: u64,
+        ack: oneshot::Sender<Result<(), ProtocolError>>,
+    },
+}
+
+impl RequestMode {
+    fn is_closed(&self) -> bool {
+        match self {
+            Self::Direct(reply) => reply.is_closed(),
+            Self::Ordered { ack, .. } => ack.is_closed(),
+        }
+    }
+
+    fn reject(self, error: ProtocolError) {
+        match self {
+            Self::Direct(reply) => {
+                let _ = reply.send(Err(error));
+            }
+            Self::Ordered { ack, .. } => {
+                let _ = ack.send(Err(error));
+            }
+        }
+    }
+
+    fn into_target(
+        self,
+    ) -> (
+        ReplyTarget,
+        Option<oneshot::Sender<Result<(), ProtocolError>>>,
+    ) {
+        match self {
+            Self::Direct(reply) => (ReplyTarget::Direct(reply), None),
+            Self::Ordered { tag, ack } => (ReplyTarget::Ordered(tag), Some(ack)),
+        }
+    }
+}
+
+enum ReplyTarget {
+    Direct(oneshot::Sender<Reply>),
+    Ordered(u64),
 }
 
 struct Request {
@@ -241,13 +278,12 @@ struct Request {
     session: Option<String>,
     peer: Option<PeerId>,
     internal: bool,
-    ordered: bool,
     check: Option<Check>,
     dispatch: Option<DispatchCheck>,
 }
 
 struct Acquire {
-    events: mpsc::Sender<PeerEvent>,
+    inbound: mpsc::Sender<UpstreamFrame>,
     allowance: Arc<Semaphore>,
     closed: CancellationToken,
     ready: oneshot::Sender<Result<PeerId, ProtocolError>>,
@@ -264,7 +300,7 @@ enum Lifetime {
 
 struct Peer {
     lifetime: Lifetime,
-    events: mpsc::Sender<PeerEvent>,
+    inbound: mpsc::Sender<UpstreamFrame>,
     allowance: Arc<Semaphore>,
     closed: CancellationToken,
     _permit: Arc<OwnedSemaphorePermit>,
@@ -281,8 +317,7 @@ enum PendingKind {
         parent: Option<String>,
         attachment: bool,
         detached: Option<String>,
-        ordered: bool,
-        reply: Receipt,
+        reply: ReplyTarget,
         check: Option<Check>,
     },
     ExpiredAttachment {
@@ -421,7 +456,7 @@ impl Driver {
                     id,
                     Peer {
                         lifetime: Lifetime::Acquiring(acquire.ready),
-                        events: acquire.events,
+                        inbound: acquire.inbound,
                         allowance: acquire.allowance,
                         closed: acquire.closed,
                         _permit: acquire._permit,
@@ -430,27 +465,25 @@ impl Driver {
                 self.send(id, "Target.attachToBrowserTarget", json!({}), None)
                     .await
             }
-            Command::Request(request, reply) => self.request(request, reply).await,
+            Command::Request(request, mode) => self.request(request, mode).await,
         }
     }
 
-    async fn request(&mut self, request: Request, reply: Receipt) -> Result<(), ProxyExitReason> {
-        if reply.is_closed() {
+    async fn request(
+        &mut self,
+        request: Request,
+        mode: RequestMode,
+    ) -> Result<(), ProxyExitReason> {
+        if mode.is_closed() {
             return Ok(());
         }
         let parent = if let Some(peer_id) = request.peer {
             let Some(peer) = self.peers.get(&peer_id) else {
-                let _ = reply.send(PeerReply {
-                    result: Err(ProtocolError::unavailable_session()),
-                    barrier: None,
-                });
+                mode.reject(ProtocolError::unavailable_session());
                 return Ok(());
             };
             let Lifetime::Attached(root) = &peer.lifetime else {
-                let _ = reply.send(PeerReply {
-                    result: Err(ProtocolError::unavailable_session()),
-                    barrier: None,
-                });
+                mode.reject(ProtocolError::unavailable_session());
                 return Ok(());
             };
             if peer.closed.is_cancelled()
@@ -460,10 +493,7 @@ impl Driver {
                         .is_none_or(|owner| owner.peer != peer_id)
                 })
             {
-                let _ = reply.send(PeerReply {
-                    result: Err(ProtocolError::unavailable_session()),
-                    barrier: None,
-                });
+                mode.reject(ProtocolError::unavailable_session());
                 return Ok(());
             }
             Some(request.session.unwrap_or_else(|| root.clone()))
@@ -473,10 +503,7 @@ impl Driver {
         if let Some(check) = request.dispatch
             && let Err(error) = check()
         {
-            let _ = reply.send(PeerReply {
-                result: Err(error),
-                barrier: None,
-            });
+            mode.reject(error);
             return Ok(());
         }
         let deadline = if request.peer.is_none() {
@@ -496,6 +523,7 @@ impl Driver {
                     .map(str::to_owned)
             })
             .flatten();
+        let (reply, ack) = mode.into_target();
         let id = self.reserve(
             PendingKind::Request {
                 peer: request.peer,
@@ -505,14 +533,28 @@ impl Driver {
                     "Target.attachToTarget" | "Target.attachToBrowserTarget"
                 ),
                 detached,
-                ordered: request.ordered,
                 reply,
                 check: request.check,
             },
             deadline,
         );
         self.send(id, &request.method, request.params, parent.as_deref())
-            .await
+            .await?;
+        if let Some(ack) = ack {
+            let _ = ack.send(Ok(()));
+        }
+        Ok(())
+    }
+
+    fn deliver_ordered(&self, peer_id: PeerId, tag: u64, result: Reply) {
+        if let Some(peer) = self.peers.get(&peer_id)
+            && peer
+                .inbound
+                .try_send(UpstreamFrame::Reply { tag, result })
+                .is_err()
+        {
+            peer.closed.cancel();
+        }
     }
 
     fn remove_pending(&mut self, id: u64) -> Option<PendingKind> {
@@ -535,10 +577,16 @@ impl Driver {
             ..
         } = pending.kind
         {
-            let _ = reply.send(PeerReply {
-                result: Err(ProtocolError::unconfirmed()),
-                barrier: None,
-            });
+            match reply {
+                ReplyTarget::Direct(reply) => {
+                    let _ = reply.send(Err(ProtocolError::unconfirmed()));
+                }
+                ReplyTarget::Ordered(tag) => {
+                    if let Some(peer_id) = peer {
+                        self.deliver_ordered(peer_id, tag, Err(ProtocolError::unconfirmed()));
+                    }
+                }
+            }
             if attachment {
                 self.pending.insert(
                     id,
@@ -599,7 +647,6 @@ impl Driver {
                 parent,
                 attachment,
                 detached,
-                ordered,
                 reply,
                 check,
             } => {
@@ -613,50 +660,59 @@ impl Driver {
                 {
                     self.forget_session(&session);
                 }
-                if attachment && let Ok(value) = &result {
-                    let Some(session) = value
-                        .get("sessionId")
-                        .and_then(Value::as_str)
-                        .filter(|id| !id.is_empty())
-                    else {
-                        return Err(ProxyExitReason::ControlTransportRetired);
-                    };
-                    if reply.is_closed() {
-                        self.detach_if_live(session, parent.as_deref(), peer)
-                            .await?;
-                        return Ok(());
-                    } else if let Some(peer) = peer {
-                        self.record_session(session, peer, parent.clone())?;
+                match reply {
+                    ReplyTarget::Direct(reply) => {
+                        if attachment && let Ok(value) = &result {
+                            let Some(session) = value
+                                .get("sessionId")
+                                .and_then(Value::as_str)
+                                .filter(|id| !id.is_empty())
+                            else {
+                                return Err(ProxyExitReason::ControlTransportRetired);
+                            };
+                            if reply.is_closed() {
+                                self.detach_if_live(session, parent.as_deref(), peer)
+                                    .await?;
+                                return Ok(());
+                            } else if let Some(peer) = peer {
+                                self.record_session(session, peer, parent.clone())?;
+                            }
+                        }
+                        let result = match check {
+                            Some(check) if !reply.is_closed() => check(result),
+                            _ => result,
+                        };
+                        // The receiver can disappear after the is_closed check.
+                        if let Err(Ok(late)) = reply.send(result)
+                            && attachment
+                            && let Some(session) = late.get("sessionId").and_then(Value::as_str)
+                        {
+                            self.detach_if_live(session, parent.as_deref(), peer)
+                                .await?;
+                        }
                     }
-                }
-                let result = match check {
-                    Some(check) if !reply.is_closed() => check(result),
-                    _ => result,
-                };
-                let barrier = if ordered
-                    && !reply.is_closed()
-                    && let Some(peer_id) = peer
-                    && let Some(peer) = self.peers.get(&peer_id)
-                {
-                    let (tx, rx) = oneshot::channel();
-                    if peer.events.try_send(PeerEvent::Barrier(tx)).is_err() {
-                        peer.closed.cancel();
-                        None
-                    } else {
-                        Some(rx)
+                    ReplyTarget::Ordered(tag) => {
+                        let Some(peer_id) = peer else {
+                            return Ok(());
+                        };
+                        if attachment && let Ok(value) = &result {
+                            let Some(session) = value
+                                .get("sessionId")
+                                .and_then(Value::as_str)
+                                .filter(|id| !id.is_empty())
+                            else {
+                                return Err(ProxyExitReason::ControlTransportRetired);
+                            };
+                            if self.peers.get(&peer_id).is_none_or(|p| {
+                                p.closed.is_cancelled()
+                                    || !matches!(p.lifetime, Lifetime::Attached(_))
+                            }) {
+                                return Ok(());
+                            }
+                            self.record_session(session, peer_id, parent.clone())?;
+                        }
+                        self.deliver_ordered(peer_id, tag, result);
                     }
-                } else {
-                    None
-                };
-                // The receiver can disappear after the is_closed check.
-                if let Err(PeerReply {
-                    result: Ok(late), ..
-                }) = reply.send(PeerReply { result, barrier })
-                    && attachment
-                    && let Some(session) = late.get("sessionId").and_then(Value::as_str)
-                {
-                    self.detach_if_live(session, parent.as_deref(), peer)
-                        .await?;
                 }
             }
             PendingKind::ExpiredAttachment { parent, peer } => {
@@ -886,8 +942,8 @@ impl Driver {
                     Arc::clone(&peer.allowance).try_acquire_many_owned(len).ok()
                 });
                 if allowance.is_none_or(|bytes| {
-                    peer.events
-                        .try_send(PeerEvent::Message(QueuedEvent {
+                    peer.inbound
+                        .try_send(UpstreamFrame::Event(QueuedEvent {
                             value,
                             _bytes: bytes,
                         }))

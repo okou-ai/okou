@@ -1611,3 +1611,67 @@ async fn late_child_attach_on_retired_parent_channel_keeps_peer_alive() {
     }));
     harness.finish().await;
 }
+
+#[tokio::test]
+async fn attach_reply_and_immediate_detach_preserve_wire_order_and_never_resurrect_session() {
+    let harness = Harness::new().await;
+    let mut client = harness.client().await;
+    let mut attach = harness
+        .provider
+        .hold("Target.attachToTarget", Some("A"))
+        .await;
+    let req = client
+        .send(
+            "Target.attachToTarget",
+            json!({"targetId": "A", "flatten": true}),
+            None,
+        )
+        .await;
+    let call = attach.observed().await;
+    // Emit Target.attachedToTarget, reply to Target.attachToTarget, and immediately emit
+    // Target.detachedFromTarget in one upstream burst.
+    let session = harness
+        .provider
+        .edit(move |browser| browser.attach_target("A", call.session))
+        .await;
+    attach
+        .receipt(&harness.provider, json!({"sessionId": session.clone()}))
+        .await;
+    harness
+        .provider
+        .edit({
+            let session = session.clone();
+            move |browser| browser.detach(&session)
+        })
+        .await;
+
+    let reply = client.reply(req).await;
+    assert_eq!(reply["result"]["sessionId"], session);
+    // attachedToTarget must have preceded the reply, while detachedFromTarget must arrive AFTER it.
+    assert!(
+        client.pending().iter().any(|event| {
+            event["method"] == "Target.attachedToTarget" && event["params"]["sessionId"] == session
+        }),
+        "expected Target.attachedToTarget before reply: {:?}",
+        client.pending()
+    );
+    assert!(
+        !client.pending().iter().any(|event| {
+            event["method"] == "Target.detachedFromTarget"
+                && event["params"]["sessionId"] == session
+        }),
+        "Target.detachedFromTarget overtook Target.attachToTarget reply: {:?}",
+        client.pending()
+    );
+    client
+        .event("Target.detachedFromTarget", |event| {
+            event["params"]["sessionId"] == session
+        })
+        .await;
+    // Verify the session is genuinely retired and not resurrected by adapt_reply.
+    let after = client
+        .request("Runtime.enable", json!({}), Some(&session))
+        .await;
+    assert_eq!(after["error"]["code"], -32000);
+    harness.finish().await;
+}
