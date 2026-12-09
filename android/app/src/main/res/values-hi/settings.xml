@@ -170,4 +170,16 @@
     <string name="settings_feature_switches_beta">बीटा</string>
     <string name="settings_feature_switches_alpha">अल्फ़ा</string>
     <string name="settings_feature_switches_internal">आंतरिक</string>
+    <string name="settings_about">ऐप के बारे में</string>
+    <string name="settings_open_source_licenses">ओपन सोर्स लाइसेंस</string>
+    <string name="settings_licenses_search">लाइसेंस खोजें</string>
+    <string name="settings_licenses_empty">कोई मिलता-जुलता लाइसेंस नहीं मिला</string>
+    <string name="settings_licenses_unavailable">ऐप में शामिल लाइसेंस नहीं पढ़े जा सके।</string>
+    <string name="settings_license_name">लाइसेंस</string>
+    <string name="settings_license_copyright">कॉपीराइट</string>
+    <string name="settings_license_artifacts">आर्टिफ़ैक्ट</string>
+    <string name="settings_license_source">स्रोत</string>
+    <string name="settings_license_website">प्रोजेक्ट की वेबसाइट</string>
+    <string name="settings_license_notices">सूचनाएँ</string>
+    <string name="settings_license_text">लाइसेंस का पाठ</string>
 </resources>

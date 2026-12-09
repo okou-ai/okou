@@ -81,9 +81,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import java.io.File
 import java.io.IOException
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -173,7 +175,16 @@ internal fun ChatDraftAttachments(
                 }
             } else {
                 cached?.let { available ->
-                    DraftAttachmentPreview(preview, file, available) { previewKey = null }
+                    ChatAttachmentFilePreview(
+                        preview.filename,
+                        preview.contentType,
+                        preview.size,
+                        file,
+                        available,
+                        tooLarge = preview.failure == AttachmentFailure.TooLarge,
+                    ) {
+                        previewKey = null
+                    }
                 }
             }
         }
@@ -520,25 +531,37 @@ internal fun attachmentIcon(type: String) =
         else -> R.drawable.ic_folder
     }
 
+private val ConcreteMediaType = Regex("^[a-z0-9!#\$&^_.+-]+/[a-z0-9!#\$&^_.+-]+$")
+
 @Composable
-private fun DraftAttachmentPreview(
-    attachment: DraftChatAttachment,
+internal fun ChatAttachmentFilePreview(
+    filename: String,
+    contentType: String,
+    size: Long?,
     file: File,
     cached: Boolean,
+    tooLarge: Boolean = false,
     close: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val savedMessage = stringResource(R.string.artifact_saved)
+    val mediaType =
+        contentType.substringBefore(';').trim().lowercase(Locale.ROOT).takeIf {
+            ConcreteMediaType.matches(it)
+        } ?: "application/octet-stream"
+    val safeFilename =
+        filename
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .filterNot { it.isISOControl() }
+            .trim()
+            .takeUnless { it.isEmpty() || it == "." || it == ".." } ?: "attachment"
     var unavailable by remember(cached) { mutableStateOf(!cached) }
     val text by
-        produceState<String?>(null, file, cached) {
-            if (
-                cached &&
-                    (attachment.contentType.startsWith("text/", ignoreCase = true) ||
-                        attachment.contentType == "application/json")
-            )
+        produceState<String?>(null, file, cached, mediaType) {
+            if (cached && (mediaType.startsWith("text/") || mediaType == "application/json"))
                 value =
                     withContext(Dispatchers.IO) {
                         try {
@@ -552,7 +575,7 @@ private fun DraftAttachmentPreview(
                     }
         }
     val save =
-        rememberLauncherForActivityResult(CreateDocument(attachment.contentType)) { uri ->
+        rememberLauncherForActivityResult(CreateDocument(mediaType)) { uri ->
             if (uri != null)
                 scope.launch {
                     unavailable =
@@ -575,7 +598,7 @@ private fun DraftAttachmentPreview(
                 }
         }
     SettingsSheet(
-        title = attachment.filename,
+        title = filename,
         onDismiss = close,
         titleMaxLines = 1,
         pinActions = true,
@@ -596,12 +619,16 @@ private fun DraftAttachmentPreview(
                     TextButton(
                         onClick = {
                             snackbar.currentSnackbarData?.dismiss()
-                            save.launch(attachment.filename)
+                            try {
+                                save.launch(safeFilename)
+                            } catch (_: ActivityNotFoundException) {
+                                unavailable = true
+                            }
                         },
                     ) {
                         Text(stringResource(R.string.chat_attachment_save))
                     }
-                    if (!attachment.contentType.isAttachmentImage)
+                    if (!mediaType.isAttachmentImage)
                         TextButton(
                             onClick = {
                                 val uri =
@@ -609,15 +636,17 @@ private fun DraftAttachmentPreview(
                                         context,
                                         "${context.packageName}.chat-attachments",
                                         file,
-                                        attachment.filename,
+                                        safeFilename,
                                     )
                                 try {
                                     context.startActivity(
                                         Intent(Intent.ACTION_VIEW)
-                                            .setDataAndType(uri, attachment.contentType)
+                                            .setDataAndType(uri, mediaType)
                                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
                                     )
                                 } catch (_: ActivityNotFoundException) {
+                                    unavailable = true
+                                } catch (_: SecurityException) {
                                     unavailable = true
                                 }
                             },
@@ -629,16 +658,25 @@ private fun DraftAttachmentPreview(
             }
         },
     ) {
-        if (attachment.contentType.isAttachmentImage && !unavailable)
+        if (mediaType.isAttachmentImage && !unavailable) {
+            val imageRequest =
+                remember(file, context) {
+                    ImageRequest.Builder(context)
+                        .data(file)
+                        .memoryCachePolicy(CachePolicy.DISABLED)
+                        .diskCachePolicy(CachePolicy.DISABLED)
+                        .build()
+                }
             AsyncImage(
-                model = file,
-                contentDescription = attachment.filename,
+                model = imageRequest,
+                contentDescription = filename,
                 modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f),
                 contentScale = ContentScale.Fit,
                 onError = { unavailable = true },
             )
+        }
         Text(
-            attachmentSummary(attachment.contentType, attachment.size),
+            attachmentSummary(mediaType, size),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -649,7 +687,7 @@ private fun DraftAttachmentPreview(
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        if (attachment.failure == AttachmentFailure.TooLarge)
+        if (tooLarge)
             Text(
                 stringResource(R.string.chat_attachment_too_large),
                 style = MaterialTheme.typography.bodyMedium,

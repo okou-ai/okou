@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mail_review_draft">郵件草稿</string>
+    <string name="mail_review_batch">批次郵件</string>
+    <string name="mail_review_no_subject">（無主旨）</string>
+    <string name="mail_review_loading">正在載入郵件草稿…</string>
+    <string name="mail_review_draft_status">草稿</string>
+    <string name="mail_review_sending">正在傳送…</string>
+    <string name="mail_review_sent">已傳送</string>
+    <string name="mail_review_deleted">已刪除</string>
+    <string name="mail_review_unavailable">郵件草稿無法使用</string>
+    <string name="mail_review_read_failed">無法載入這封草稿。</string>
+    <string name="mail_review_rate_limited">郵件服務暫時限制請求。請稍後再試。</string>
+    <string name="mail_review_write_rejected">操作未完成。請檢查草稿後再試一次。</string>
+    <string name="mail_review_changed">草稿已變更。請先檢閱最新版本。</string>
+    <string name="mail_review_send_unconfirmed">無法確認郵件是否已傳送。請先檢查狀態。</string>
+    <string name="mail_review_delete_unconfirmed">無法確認草稿是否已刪除。請檢查草稿狀態。</string>
+    <string name="mail_review_reconnect_required">需要重新連結</string>
+    <string name="mail_review_reconnect">重新連結</string>
+    <string name="mail_review_no_recipients">沒有收件者</string>
+    <string name="mail_review_to_summary">收件者 %1$s</string>
+    <string name="mail_review_to_more">收件者 %1$s（另有 %2$d 人）</string>
+    <string name="mail_review_from">寄件者</string>
+    <string name="mail_review_to">收件者</string>
+    <string name="mail_review_cc">副本</string>
+    <string name="mail_review_bcc">密件副本</string>
+    <string name="mail_review_subject">主旨</string>
+    <plurals name="mail_review_progress">
+        <item quantity="other">已傳送 %1$d / %2$d</item>
+    </plurals>
+    <string name="mail_review_check_status">檢查狀態</string>
+    <string name="mail_review_delete">刪除</string>
+    <string name="mail_review_delete_title">要刪除郵件草稿嗎？</string>
+    <string name="mail_review_delete_description">這會從你的郵件帳號移除草稿。</string>
+    <string name="mail_review_detail_unavailable">無法查看草稿詳細資料。</string>
+    <string name="mail_review_inline_image">郵件圖片</string>
+    <plurals name="mail_review_email_count">
+        <item quantity="other">%d 封郵件</item>
+    </plurals>
+</resources>

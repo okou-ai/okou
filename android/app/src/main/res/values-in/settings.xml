@@ -170,4 +170,16 @@
     <string name="settings_feature_switches_beta">Beta</string>
     <string name="settings_feature_switches_alpha">Alpha</string>
     <string name="settings_feature_switches_internal">Internal</string>
+    <string name="settings_about">Tentang</string>
+    <string name="settings_open_source_licenses">Lisensi sumber terbuka</string>
+    <string name="settings_licenses_search">Cari lisensi</string>
+    <string name="settings_licenses_empty">Tidak ada lisensi yang cocok</string>
+    <string name="settings_licenses_unavailable">Lisensi bawaan tidak dapat dibaca.</string>
+    <string name="settings_license_name">Lisensi</string>
+    <string name="settings_license_copyright">Hak cipta</string>
+    <string name="settings_license_artifacts">Artefak</string>
+    <string name="settings_license_source">Sumber</string>
+    <string name="settings_license_website">Situs web proyek</string>
+    <string name="settings_license_notices">Pemberitahuan</string>
+    <string name="settings_license_text">Teks lisensi</string>
 </resources>

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.113.0](https://github.com/okou-ai/okou/compare/android-v0.112.1...android-v0.113.0) (2026-12-09)
+
+
+### Features
+
+* **android:** add reply actions and per-run credit usage ([#55262](https://github.com/okou-ai/okou/issues/55262)) ([b0faf71](https://github.com/okou-ai/okou/commit/b0faf71e893518ab28f66b3909b483372104823e))
+
+
+### Bug Fixes
+
+* **android:** align handoff and recovery card first reads ([#55290](https://github.com/okou-ai/okou/issues/55290)) ([9ce8576](https://github.com/okou-ai/okou/commit/9ce85766b1b08329535f07f98c7f2606fecd465e))
+* **android:** recover chat cache failures silently ([#55298](https://github.com/okou-ai/okou/issues/55298)) ([e0bd314](https://github.com/okou-ai/okou/commit/e0bd314d117829be9ea72ba04c1a12a2bb1ed84a))
+
 ## [0.112.1](https://github.com/okou-ai/okou/compare/android-v0.112.0...android-v0.112.1) (2026-12-09)
 
 

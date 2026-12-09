@@ -160,7 +160,11 @@ internal suspend fun Call.awaitBytes(maximumBytes: Long): ByteArray = awaitBody 
     body.bounded(maximumBytes).use { it.bytes() }
 }
 
-internal suspend fun <T> Call.awaitBody(read: (ResponseBody) -> T): T =
+internal suspend fun <T> Call.awaitBody(read: (ResponseBody) -> T): T = awaitResponse {
+    read(checkNotNull(it.body))
+}
+
+internal suspend fun <T> Call.awaitResponse(read: (Response) -> T): T =
     suspendCancellableCoroutine { continuation ->
         continuation.invokeOnCancellation { cancel() }
         enqueue(
@@ -172,9 +176,7 @@ internal suspend fun <T> Call.awaitBody(read: (ResponseBody) -> T): T =
                 override fun onResponse(call: Call, response: Response) {
                     // Keep the Call cancellable until streamed body consumption and cleanup finish.
                     // This callback runs on OkHttp's IO executor, not the main thread.
-                    continuation.resumeWith(
-                        runCatching { response.use { read(checkNotNull(it.body)) } },
-                    )
+                    continuation.resumeWith(runCatching { response.use(read) })
                 }
             },
         )

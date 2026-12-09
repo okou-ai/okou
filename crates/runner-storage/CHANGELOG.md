@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.15](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.14...runner-storage-v0.13.15) (2026-12-09)
+
+
+### Performance Improvements
+
+* **runner:** avoid ordinary-read starvation under small fresh delivery ([#55302](https://github.com/okou-ai/okou/issues/55302)) ([5ae870b](https://github.com/okou-ai/okou/commit/5ae870b39875aee018120c522558c5576b5c0707))
+
 ## [0.13.14](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.13...runner-storage-v0.13.14) (2026-12-09)
 
 ## [0.13.13](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.12...runner-storage-v0.13.13) (2026-12-09)

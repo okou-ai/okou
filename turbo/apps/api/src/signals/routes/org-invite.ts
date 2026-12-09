@@ -805,7 +805,11 @@ export const orgInviteRoutes: readonly RouteEntry[] = [
   {
     route: orgInviteContract.invite,
     handler: authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
+      {
+        requireOrganization: true,
+        missingOrganizationStatus: 401,
+        orgAdminOAuth: "write",
+      },
       withInvitationWriteRateLimit(inviteInner$, {
         code: "INVITATION_SEND_RATE_LIMITED",
         message:

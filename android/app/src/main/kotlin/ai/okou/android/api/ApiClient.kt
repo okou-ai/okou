@@ -76,6 +76,7 @@ import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.updates.isAndroidVersion
 import java.io.Closeable
+import java.io.File
 import java.io.IOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
@@ -96,6 +97,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
@@ -160,6 +162,7 @@ class ApiClient(
     private val required = MutableStateFlow<RequiredUpdate?>(null)
     val updateRequired = required.asStateFlow()
     private val http: okhttp3.OkHttpClient
+    private val readHttp: okhttp3.OkHttpClient
     private val writes: CanonicalApi
     private val reads: CanonicalApi
 
@@ -194,6 +197,7 @@ class ApiClient(
                     )
                 }
                 .build()
+        readHttp = http.forCanonicalReads()
         val retrofit =
             Retrofit.Builder()
                 .baseUrl(origin)
@@ -202,12 +206,7 @@ class ApiClient(
                 .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
                 .build()
         writes = retrofit.create(CanonicalApi::class.java)
-        reads =
-            retrofit
-                .newBuilder()
-                .client(http.forCanonicalReads())
-                .build()
-                .create(CanonicalApi::class.java)
+        reads = retrofit.newBuilder().client(readHttp).build().create(CanonicalApi::class.java)
     }
 
     suspend fun organization(): Organization = read { organization(it) }
@@ -624,6 +623,46 @@ class ApiClient(
 
     internal suspend fun <T> write(request: suspend CanonicalApi.(String) -> Response<T>): T =
         write(200, request)
+
+    internal suspend fun getMailDraft(id: String) = read { mailDraft(it, id) }
+
+    internal suspend fun getMailDraftBatch(id: String) = read { mailDraftBatch(it, id) }
+
+    internal suspend fun submitMailDraft(id: String) = write { sendMailDraft(it, id) }
+
+    internal suspend fun discardMailDraft(id: String) = writeNoContent { deleteMailDraft(it, id) }
+
+    internal suspend fun getMailDraftPart(id: String, partId: String, limit: Long): ByteArray =
+        readMailDraftPart(id, partId, limit) { it.bytes() }
+
+    internal suspend fun copyMailDraftPart(id: String, partId: String, file: File, limit: Long) {
+        withContext(dispatcher) {
+            file.outputStream().use { output ->
+                readMailDraftPart(id, partId, limit) { body -> body.byteStream().copyTo(output) }
+            }
+        }
+    }
+
+    private suspend fun <T> readMailDraftPart(
+        id: String,
+        partId: String,
+        limit: Long,
+        consume: (ResponseBody) -> T,
+    ): T = read { token ->
+        val request = mailDraftPart(token, id, partId).request()
+        // Keep cancellation active while the binary body is being consumed.
+        readHttp.newCall(request).awaitResponse { response ->
+            if (response.code != 200) throw ApiFailure.IncompatibleResponse()
+            val body = checkNotNull(response.body)
+            val result =
+                try {
+                    body.bounded(limit).use(consume)
+                } catch (_: ResponseLimitExceeded) {
+                    throw ApiFailure.IncompatibleResponse()
+                }
+            Response.success(result)
+        }
+    }
 
     private suspend fun <T> write(
         success: Int,
