@@ -14,6 +14,26 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1248.0](https://github.com/okou-ai/okou/compare/app-v0.1247.1...app-v0.1248.0) (2026-12-09)
+
+
+### Features
+
+* **app:** add contextual composer placeholders ([#55250](https://github.com/okou-ai/okou/issues/55250)) ([21996d8](https://github.com/okou-ai/okou/commit/21996d8bbbba6ce59f533db5dfdc081b1e77327a))
+
+
+### Bug Fixes
+
+* **app:** refine the for you card layout and motion ([#55186](https://github.com/okou-ai/okou/issues/55186)) ([4388a23](https://github.com/okou-ai/okou/commit/4388a23ca7781f54ff62731f8d89e44923d34f67))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.929.0
+    * @okouai/ui bumped to 1.27.22
+
 ## [0.1247.1](https://github.com/okou-ai/okou/compare/app-v0.1247.0...app-v0.1247.1) (2026-12-09)
 
 
